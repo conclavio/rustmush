@@ -45,6 +45,7 @@
     composeReplayWindow,
     computeReplayScorecard,
     findAdjacentReplayHighlightMs,
+    formatReplayFocusUnitBadge,
     frameAt,
     listReplayShotRows,
     listReplayWreckRows,
@@ -241,6 +242,11 @@
   );
   const scorecard = $derived(
     !live && doc !== null ? computeReplayScorecard(doc, app.replay.cursorMs) : null,
+  );
+  const focusUnitBadge = $derived(
+    !live && doc !== null && scorecard !== null
+      ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus)
+      : null,
   );
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
   const prevHighlightMs = $derived(
@@ -599,6 +605,9 @@
                 >Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</span
               >
             {/if}
+            {#if focusUnitBadge}
+              <span class="sc-focus" aria-label="focused replay unit stats">{focusUnitBadge}</span>
+            {/if}
           </div>
         {/if}
       {/if}
@@ -844,6 +853,11 @@
 
   .sc-topgun {
     color: #fde047;
+    font-weight: 600;
+  }
+
+  .sc-focus {
+    color: #7dd3fc;
     font-weight: 600;
   }
 

@@ -718,7 +718,18 @@ namespace TacSim.Space
                         OfferCutThrust = true
                     });
                 }
-                if (deltaVMps < 100)
+                if (deltaVMps < 35)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "low_dv",
+                        IsDanger = true,
+                        Label = "BINGO DELTA-V",
+                        Detail = $"{Math.Max(0, deltaVMps)} m/s",
+                        OfferCutThrust = true
+                    });
+                }
+                else if (deltaVMps < 100)
                 {
                     alerts.Add(new SpaceCombatAlertItem
                     {
@@ -918,6 +929,7 @@ namespace TacSim.Space
             public string Kind;
             public string RichBadge;
             public bool NeedsOffenseSwitch;
+            public bool NeedsCloseIntercept;
         }
 
         public static SpaceEngagementSolutionResult EvaluateSpaceEngagementSolution(
@@ -979,7 +991,7 @@ namespace TacSim.Space
             if (hasTooHot)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
             if (hasPastReach)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>" };
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
 
             return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
         }
