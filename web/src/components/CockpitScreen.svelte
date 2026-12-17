@@ -2011,7 +2011,11 @@
             <button
               type="button"
               class="inline-btn volley-btn"
-              title="FIRE ALL"
+              class:overheat-risk={thermalTelemetry?.volleyWouldOverheat}
+              data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
+              title={thermalTelemetry?.volleyWouldOverheat
+                ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
+                : "FIRE ALL"}
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
             {#if weaponsReadiness}
@@ -2457,6 +2461,12 @@
     margin: 0.1rem 0 0.2rem;
     font-family: var(--font-mono);
     font-size: 0.75rem;
+  }
+
+  .volley-btn.overheat-risk {
+    border-color: #ef4444;
+    color: #fecaca;
+    background: rgba(153, 27, 27, 0.42);
   }
 
   .wpn-summary-pill {

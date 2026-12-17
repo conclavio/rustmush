@@ -42,6 +42,7 @@ import {
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
+  nextSpaceEmconPosture,
   parseSpaceCombatEvent,
   pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
@@ -1434,5 +1435,12 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(dqPassiveSnap, null, { inPdcCount: 0, minTtiS: null }),
     ).toEqual({ tone: "nominal", label: "Hdg 045° · 120 m/s · Passive" });
+
+    // Wave DW: Canonical ship EMCON posture cycler
+    expect(nextSpaceEmconPosture("ghost")).toBe("passive");
+    expect(nextSpaceEmconPosture("passive")).toBe("standard");
+    expect(nextSpaceEmconPosture("standard")).toBe("combat");
+    expect(nextSpaceEmconPosture("combat")).toBe("ghost");
+    expect(nextSpaceEmconPosture(null)).toBe("combat");
   });
 });

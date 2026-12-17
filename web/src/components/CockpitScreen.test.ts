@@ -1825,5 +1825,23 @@ describe("interactive cockpit controls", () => {
     expect(balAdv.textContent).toBe("2v1");
     expect(balAdv.getAttribute("data-tone")).toBe("ok");
   });
+
+  it("Wave DW: Volley button flags data-overheat-risk when firing all ready weapons would overheat", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const wpns = raw["weapons"] as Array<Record<string, unknown>>;
+    expect(wpns.length).toBeGreaterThan(0);
+    raw["heat"] = { heat: 95, max: 100, overheated: false };
+    raw["weapons"] = wpns.map((w) => ({ ...w, ready: true, ready_in_ms: 0, heat_per_shot: 20 }));
+    cockpit.applyFrame(raw);
+    await tick();
+    const volleyBtn = screen.getByRole("button", { name: "Volley" });
+    expect(volleyBtn.getAttribute("data-overheat-risk")).toBe("true");
+
+    raw["heat"] = { heat: 10, max: 100, overheated: false };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(volleyBtn.getAttribute("data-overheat-risk")).toBeNull();
+  });
 });
 

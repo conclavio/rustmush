@@ -74,6 +74,7 @@
     formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
     getActivePicketAlert,
+    nextSpaceEmconPosture,
     orbitalTargetCommand,
     pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
@@ -2195,13 +2196,18 @@
                 {#if orbitalHolotankSummary.pdcRangeKm !== null}
                   <span class="sv-pill">PDC Ring {orbitalHolotankSummary.pdcRangeKm} km</span>
                 {/if}
-                {#if app.tacsim.spaceFire.emcon && app.tacsim.spaceFire.emcon.trim().toLowerCase() !== "standard"}
+                {#if app.tacsim.spaceFire.emcon && app.tacsim.spaceFire.emcon.trim().length > 0}
                   {@const emNorm = app.tacsim.spaceFire.emcon.trim().toLowerCase()}
-                  <span
-                    class="sv-pill"
+                  {@const nextEmcon = nextSpaceEmconPosture(emNorm)}
+                  <button
+                    type="button"
+                    class="qbtn sv-emcon-btn"
                     class:warn={emNorm === "ghost" || emNorm === "passive"}
+                    class:active={emNorm === "combat"}
                     aria-label="ship emcon posture"
-                    >Emcon: {emNorm.charAt(0).toUpperCase() + emNorm.slice(1)}</span
+                    title={`Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
+                    onclick={() => onCmd(`+helm/emcon ${nextEmcon}`)}
+                    >Emcon: {emNorm.charAt(0).toUpperCase() + emNorm.slice(1)}</button
                   >
                 {/if}
                 {#if spaceAttitudeBadge}
@@ -3997,7 +4003,8 @@
     color: #bae6fd;
   }
 
-  .sv-pill.warn {
+  .sv-pill.warn,
+  .sv-emcon-btn.warn {
     border-color: #d97706;
     color: #fde68a;
   }

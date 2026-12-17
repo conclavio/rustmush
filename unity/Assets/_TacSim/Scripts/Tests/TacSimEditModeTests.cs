@@ -29523,7 +29523,7 @@ namespace TacSim.Tests
                 arena.ExitArena();
                 hud.Overlays.SetHelmSeatedVisible(true);
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("LEAD 006°", hud.Overlays.SpaceLeadNoseButtonLabelSnapshot);
+                Assert.AreEqual("LEAD 006° +0° (5.0s)", hud.Overlays.SpaceLeadNoseButtonLabelSnapshot);
                 string cvLeadCmd = null;
                 System.Action<string> cvSpaceHandler = c => cvLeadCmd = c;
                 hud.Overlays.OnCommandRequested += cvSpaceHandler;
@@ -30049,6 +30049,26 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("2v1", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DW: Unity Armor Schematic live Hull Integrity % header & 6-DOF Docking Reticle over-speed danger
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""scarred"", ""internals"": 30, ""internals_max"": 50, ""facets"": [] },
+                        { ""id"": ""turret"", ""condition"": ""scarred"", ""internals"": 30, ""internals_max"": 50, ""facets"": [] }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                Assert.AreEqual("HULL 60%  |  ARMOR & HEAT", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+
+                arena.ResetSessionState();
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.dw"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4800, ""vz_mmps"": 950 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(hud.TacticalBrackets.DockingClosureDanger, "Closure > 800 mm/s must trigger DockingClosureDanger");
+                StringAssert.Contains("OVER-SPEED!", hud.TacticalBrackets.DockingReticleStatusSnapshot);
             }
             finally
             {

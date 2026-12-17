@@ -9862,8 +9862,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sortToggle.textContent).toBe("Sort: Threat");
 
     expect(screen.getByLabelText("ship prograde alignment").textContent).toBe("Prograde");
-    // Wave DU: Ship combat vitals bar displays non-standard EMCON posture pill
-    expect(screen.getByLabelText("ship emcon posture").textContent).toBe("Emcon: Combat");
+    // Wave DU + DW: Ship combat vitals bar displays 1-click EMCON posture cycle button
+    const emconBtn = screen.getByLabelText("ship emcon posture");
+    expect(emconBtn.textContent).toBe("Emcon: Combat");
+    await fireEvent.click(emconBtn);
+    expect(sent).toContain("+helm/emcon ghost");
     const tacStrip = screen.getByLabelText("space fire control and mounts");
     expect(tacStrip.textContent).toContain("+150 m/s");
     expect(tacStrip.textContent).toContain("T-1m 33s");
