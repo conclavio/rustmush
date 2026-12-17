@@ -823,3 +823,168 @@ export function findAdjacentReplayHighlightMs(
   }
   return null;
 }
+
+export interface ReplayUnitStats {
+  shots: number;
+  hits: number;
+  kills: number;
+}
+
+export interface ReplayTimelinePin {
+  tMs: number;
+  fracPct: number;
+  kind: "hit" | "wreck";
+  label: string;
+}
+
+export interface ReplayScorecard {
+  redTotal: number;
+  redAlive: number;
+  redShots: number;
+  redHits: number;
+  redAccuracyPct: number;
+  blueTotal: number;
+  blueAlive: number;
+  blueShots: number;
+  blueHits: number;
+  blueAccuracyPct: number;
+  totalShots: number;
+  totalHits: number;
+  totalWrecks: number;
+  overallAccuracyPct: number;
+  topGun: { callsign: string; team: "red" | "blue"; hits: number; kills: number } | null;
+  unitStats: ReplayUnitStats[];
+  pins: ReplayTimelinePin[];
+}
+
+/**
+ * Pure cumulative match scorecard and clickable timeline pins computed strictly
+ * from the replay document at `cursorMs` (zero lookups into any other store).
+ */
+export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplayScorecard {
+  const n = doc.roster.length;
+  const unitStats: ReplayUnitStats[] = Array.from({ length: n }, () => ({
+    shots: 0,
+    hits: 0,
+    kills: 0,
+  }));
+  const wrecked = new Set<number>();
+
+  let redTotal = 0;
+  let blueTotal = 0;
+  for (const r of doc.roster) {
+    if (r.team === "blue") blueTotal += 1;
+    else redTotal += 1;
+  }
+
+  let redShots = 0;
+  let redHits = 0;
+  let blueShots = 0;
+  let blueHits = 0;
+
+  for (const s of doc.shots) {
+    if (s.t_ms > cursorMs) continue;
+    const entry = doc.roster[s.shooter];
+    const stat = unitStats[s.shooter];
+    if (!entry || !stat) continue;
+    stat.shots += 1;
+    const isHit = s.outcome === "hit";
+    if (isHit) stat.hits += 1;
+    if (entry.team === "blue") {
+      blueShots += 1;
+      if (isHit) blueHits += 1;
+    } else {
+      redShots += 1;
+      if (isHit) redHits += 1;
+    }
+  }
+
+  for (const [tMs, victimIdx] of doc.destroyed) {
+    if (tMs > cursorMs) continue;
+    wrecked.add(victimIdx);
+    let killer = -1;
+    let bestHitMs = -1;
+    for (const s of doc.shots) {
+      if (s.t_ms > tMs) continue;
+      if (s.target === victimIdx && s.outcome === "hit" && s.t_ms >= bestHitMs) {
+        bestHitMs = s.t_ms;
+        killer = s.shooter;
+      }
+    }
+    const kStat = unitStats[killer];
+    if (kStat) kStat.kills += 1;
+  }
+
+  let redAlive = 0;
+  let blueAlive = 0;
+  let topGunIdx = -1;
+  let topScore = 0;
+  for (let i = 0; i < n; i += 1) {
+    const r = doc.roster[i]!;
+    if (!wrecked.has(i)) {
+      if (r.team === "blue") blueAlive += 1;
+      else redAlive += 1;
+    }
+    const st = unitStats[i]!;
+    const score = st.kills * 100 + st.hits * 10;
+    if (score > topScore) {
+      topScore = score;
+      topGunIdx = i;
+    }
+  }
+
+  const totalShots = redShots + blueShots;
+  const totalHits = redHits + blueHits;
+  const pins: ReplayTimelinePin[] = [];
+  const endMs = Math.max(1, doc.end_ms);
+  const pushPin = (tMs: number, kind: "hit" | "wreck", label: string): void => {
+    if (pins.length >= 24) return;
+    pins.push({
+      tMs,
+      fracPct: Math.max(0, Math.min(100, Number(((tMs / endMs) * 100).toFixed(2)))),
+      kind,
+      label,
+    });
+  };
+  for (const [tMs, victimIdx] of doc.destroyed) {
+    const cs = doc.roster[victimIdx]?.callsign ?? "?";
+    pushPin(tMs, "wreck", `${cs} wrecked`);
+  }
+  for (const s of doc.shots) {
+    if (s.outcome !== "hit") continue;
+    const sh = doc.roster[s.shooter]?.callsign ?? "?";
+    const tg = doc.roster[s.target]?.callsign ?? "?";
+    pushPin(s.t_ms, "hit", `${sh} hit ${tg}`);
+  }
+  pins.sort((a, b) => a.tMs - b.tMs);
+
+  const topGun =
+    topGunIdx >= 0
+      ? {
+          callsign: doc.roster[topGunIdx]!.callsign,
+          team: doc.roster[topGunIdx]!.team,
+          hits: unitStats[topGunIdx]!.hits,
+          kills: unitStats[topGunIdx]!.kills,
+        }
+      : null;
+
+  return {
+    redTotal,
+    redAlive,
+    redShots,
+    redHits,
+    redAccuracyPct: redShots > 0 ? Math.round((redHits / redShots) * 100) : 0,
+    blueTotal,
+    blueAlive,
+    blueShots,
+    blueHits,
+    blueAccuracyPct: blueShots > 0 ? Math.round((blueHits / blueShots) * 100) : 0,
+    totalShots,
+    totalHits,
+    totalWrecks: wrecked.size,
+    overallAccuracyPct: totalShots > 0 ? Math.round((totalHits / totalShots) * 100) : 0,
+    topGun,
+    unitStats,
+    pins,
+  };
+}

@@ -539,9 +539,12 @@ namespace TacSim.UI
                     : string.Empty;
                 int redAlive = frame != null ? frame.RedAliveCount : 0;
                 int blueAlive = frame != null ? frame.BlueAliveCount : 0;
+                var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
+                string redAcc = teamStats.RedShots > 0 ? $" ({teamStats.RedAccuracyPct}%)" : string.Empty;
+                string blueAcc = teamStats.BlueShots > 0 ? $" ({teamStats.BlueAccuracyPct}%)" : string.Empty;
                 _headerBannerText.text =
                     $"<color=#FFCC55>[REPLAY]</color> MATCH #{doc.MatchId}{modeTag} — {outcomeTxt}   |   " +
-                    $"<color=#FF6655>RED {redAlive}</color> vs <color=#55AAFF>BLUE {blueAlive}</color>";
+                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>";
                 _provenanceLabelText.text = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 _clockReadoutText.text = $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}";

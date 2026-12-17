@@ -210,6 +210,43 @@ describe("ReplayScreen mounted", () => {
 
     localStorage.removeItem("rustmush.pictureHd");
   });
+
+  it("Wave AB: supports playback speed presets, team filtering, timeline event pins, and combat scorecard", async () => {
+    vi.useFakeTimers();
+    try {
+      const { replay } = await opened();
+      // Cycle speed 1x -> 2x and verify double-speed stepping
+      const speedBtn = screen.getByRole("button", { name: "playback speed" });
+      expect(speedBtn.textContent).toBe("1x");
+      await fireEvent.click(speedBtn);
+      await tick();
+      expect(speedBtn.textContent).toBe("2x");
+
+      await fireEvent.click(screen.getByRole("button", { name: "play" }));
+      vi.advanceTimersByTime(1_000);
+      expect(replay.cursorMs).toBe(7000);
+      await fireEvent.click(screen.getByRole("button", { name: "pause" }));
+
+      // Scorecard reflects hits/wrecks at cursorMs = 7000
+      const sc = screen.getByLabelText("replay combat scorecard");
+      expect(sc.textContent).toContain("Red");
+      expect(sc.textContent).toContain("Blue");
+      expect(sc.textContent).toContain("Top Gun:");
+
+      // Clickable timeline pin jumps directly to that combat moment
+      const pinBtn = screen.getByRole("button", { name: "Jump to RA hit BA" });
+      await fireEvent.click(pinBtn);
+      expect(replay.cursorMs).toBe(6000);
+
+      // Team filter narrows displayed unit roster cleanly
+      await fireEvent.click(screen.getByRole("button", { name: "Filter red units" }));
+      await tick();
+      const redUnits = [...document.querySelectorAll("button.unit")].map((b) => b.textContent);
+      expect(redUnits).toEqual(["RA", "RB"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // The live picture (16b cut I.4; 16c N10): the same screen in LIVE mode — no
