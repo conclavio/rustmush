@@ -136,12 +136,16 @@ namespace TacSim.Tests
             Assert.AreEqual(-1f, TacSimSpaceCombatTactics.ComputeMountCooldownFraction(
                 new SpaceMountTelemetry { Family = "spinal", State = "ready", ReadyInMs = 0 }), 0.001f);
 
-            string critVitals = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(25, 890, 60, "AUTO");
+            string critVitals = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(25, 890, 60, "AUTO", 18.5);
             StringAssert.Contains("#FF5555", critVitals);
             StringAssert.Contains("25%", critVitals);
             StringAssert.Contains("89%", critVitals);
             StringAssert.Contains("60 m/s", critVitals);
             StringAssert.Contains("AUTO", critVitals);
+            StringAssert.Contains("18.5 km", critVitals);
+
+            Assert.AreEqual("INCOMING TORPEDOES (2) · TTI 7s", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 7));
+            Assert.AreEqual("INCOMING TORPEDOES (1)", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(1, -1));
         }
     }
 }

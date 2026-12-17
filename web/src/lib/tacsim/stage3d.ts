@@ -1246,6 +1246,7 @@ export class TacsimStage3D {
   });
   private readonly holoBlipGeo = new THREE.SphereGeometry(1, 10, 8);
   private readonly holoTetherGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
+  private readonly holoPdcRingGeo = new THREE.RingGeometry(0.94, 1.0, 32);
   private readonly holoBlipMats = new Map<number, THREE.MeshBasicMaterial>();
   private readonly sharedPoolGeos = new Set<THREE.BufferGeometry>();
   private readonly sharedPoolMats = new Set<THREE.Material>();
@@ -1318,6 +1319,7 @@ export class TacsimStage3D {
     this.sharedPoolGeos.add(this.cargoCrateGeo);
     this.sharedPoolGeos.add(this.holoBlipGeo);
     this.sharedPoolGeos.add(this.holoTetherGeo);
+    this.sharedPoolGeos.add(this.holoPdcRingGeo);
     this.sharedPoolMats.add(this.cargoCrateMat);
 
     this.scene.background = new THREE.Color(0x06090f);
@@ -3602,6 +3604,18 @@ export class TacsimStage3D {
 
     const rawRange = typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"]) ? obj["range_km"] : 1000;
     const rangeKm = Math.max(1, rawRange);
+    const pdcRangeKm =
+      typeof obj["pdc_range_km"] === "number" && Number.isFinite(obj["pdc_range_km"])
+        ? obj["pdc_range_km"]
+        : 0;
+    if (pdcRangeKm > 0) {
+      const pdcRadius = Math.max(0.09, Math.min(0.72, (pdcRangeKm / rangeKm) * 0.65));
+      const pdcRing = new THREE.Mesh(this.holoPdcRingGeo, this.getOrCreateHoloMat(0x38bdf8));
+      pdcRing.rotation.x = -Math.PI / 2;
+      pdcRing.scale.setScalar(pdcRadius);
+      pdcRing.userData["holoKind"] = "pdc_envelope";
+      this.holotankContactsGroup.add(pdcRing);
+    }
     const lockedIdRaw =
       typeof obj["lock"] === "string"
         ? obj["lock"].trim().toLowerCase()
@@ -3642,11 +3656,13 @@ export class TacsimStage3D {
       } else {
         const col = isLocked
           ? 0xff3344
-          : kind === "asteroid" || kind === "rock"
-            ? 0xffc844
-            : rel === "hostile"
-              ? 0xff5544
-              : 0x55ccff;
+          : kind === "derelict"
+            ? 0x34d399
+            : kind === "asteroid" || kind === "rock"
+              ? 0xffc844
+              : rel === "hostile"
+                ? 0xff5544
+                : 0x55ccff;
         addBlip(x, y, z, isLocked ? 0.058 : 0.045, col, "contact");
         if (isLocked) {
           const dist = Math.hypot(x, y, z);
@@ -3684,6 +3700,38 @@ export class TacsimStage3D {
       }
       y = Math.max(-0.45, Math.min(0.45, y));
       addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
+      if (
+        typeof rec["target_x_km"] === "number" &&
+        typeof rec["target_y_km"] === "number" &&
+        Number.isFinite(rec["target_x_km"]) &&
+        Number.isFinite(rec["target_y_km"])
+      ) {
+        const ttz = typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"]) ? rec["target_z_km"] : obsZ;
+        let gx = ((rec["target_x_km"] - obsX) / rangeKm) * 0.65;
+        let gz = ((rec["target_y_km"] - obsY) / rangeKm) * 0.65;
+        let gy = Math.max(-0.45, Math.min(0.45, ((ttz - obsZ) / rangeKm) * 0.45));
+        const gHoriz = Math.hypot(gx, gz);
+        if (gHoriz > 0.72) {
+          const s = 0.72 / gHoriz;
+          gx *= s;
+          gz *= s;
+        }
+        const dx = gx - x;
+        const dy = gy - y;
+        const dz = gz - z;
+        const segLen = Math.hypot(dx, dy, dz);
+        if (segLen > 0.015) {
+          const vecMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xff9933));
+          vecMesh.scale.set(0.75, segLen, 0.75);
+          vecMesh.position.set(x + dx * 0.5, y + dy * 0.5, z + dz * 0.5);
+          vecMesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3(dx / segLen, dy / segLen, dz / segLen),
+          );
+          vecMesh.userData["holoKind"] = "torpedo_vector";
+          this.holotankContactsGroup!.add(vecMesh);
+        }
+      }
       plottedTorpedoes += 1;
     }
 

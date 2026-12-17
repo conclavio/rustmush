@@ -1841,7 +1841,7 @@ namespace TacSim.UI
                 if (showVitals)
                 {
                     if (_spaceVitalsText != null)
-                        _spaceVitalsText.text = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel);
+                        _spaceVitalsText.text = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
                     float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
                     if (_spaceHullBarFillRect != null)
                         _spaceHullBarFillRect.anchorMax = new Vector2(hullF, 1f);
@@ -1863,7 +1863,7 @@ namespace TacSim.UI
             {
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
                 if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
-                    _spaceTorpedoAlertText.text = $"INCOMING TORPEDOES ({threat.LiveTorpedoCount})";
+                    _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(threat.LiveTorpedoCount, _space.MinTorpedoTtiSeconds);
             }
 
             string activeLockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
