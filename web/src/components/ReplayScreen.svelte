@@ -287,6 +287,16 @@
       focus: listReplayShotRows(doc, app.replay.cursorMs, "focus", app.replay.focus).length,
     };
   });
+  const unitTeamCounts = $derived.by(() => {
+    const units = view?.units ?? [];
+    let red = 0;
+    let blue = 0;
+    for (const u of units) {
+      if (u.side === "red") red += 1;
+      else if (u.side === "blue") blue += 1;
+    }
+    return { all: units.length, red, blue } as const;
+  });
   const teamLeadBadge = $derived.by(() => {
     if (!scorecard) return null;
     const diff = scorecard.redAlive - scorecard.blueAlive;
@@ -687,14 +697,14 @@
         <div class="units-head">
           <h4 class="pt">units</h4>
           <div class="team-filter" role="group" aria-label="unit team filter">
-            {#each ["all", "red", "blue"] as side (side)}
+            {#each ["all", "red", "blue"] as const as side (side)}
               <button
                 type="button"
                 class="ctrl-btn"
                 class:active={teamFilter === side}
                 aria-label={`Filter ${side} units`}
-                onclick={() => (teamFilter = side as "all" | "red" | "blue")}
-                >{side}</button
+                onclick={() => (teamFilter = side)}
+                >{side} ({unitTeamCounts[side]})</button
               >
             {/each}
           </div>

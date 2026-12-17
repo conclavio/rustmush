@@ -10268,6 +10268,10 @@ namespace TacSim.Tests
                 // 1. Roster team filter toggles cleanly between ALL (4), RED (2), and BLUE (2)
                 Assert.AreEqual(TacSim.UI.ReplayRosterTeamFilter.All, hud.ReplayHud.ActiveRosterTeamFilter);
                 Assert.AreEqual(4, hud.ReplayHud.VisibleRosterRowCount);
+                // Wave CW: Team filter buttons surface live unit counts
+                Assert.AreEqual("ALL (4)", hud.ReplayHud.GetTeamFilterButtonLabelForTests(0));
+                Assert.AreEqual("RED (2)", hud.ReplayHud.GetTeamFilterButtonLabelForTests(1));
+                Assert.AreEqual("BLUE (2)", hud.ReplayHud.GetTeamFilterButtonLabelForTests(2));
 
                 hud.ReplayHud.SetRosterTeamFilter(TacSim.UI.ReplayRosterTeamFilter.Red);
                 Assert.AreEqual(2, hud.ReplayHud.VisibleRosterRowCount);
@@ -29504,6 +29508,18 @@ namespace TacSim.Tests
                 {
                     hud.Overlays.OnCommandRequested -= cvSpaceHandler;
                 }
+
+                // Wave CW: 3D Ballistic Lead Pip marker in Unity 3D Orbital Stage
+                Assert.IsTrue(space.IsBallisticLeadPipVisible, "3D orbital stage must show ballistic lead pip for moving locked ship with railgun flight_ms");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""fire"": { ""lock_id"": ""raider_cu"", ""mounts"": [] } }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cu"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4 }
+                    ]
+                }"));
+                Assert.IsFalse(space.IsBallisticLeadPipVisible, "3D ballistic lead pip must hide when no ballistic flight_ms mount is present");
             }
             finally
             {
