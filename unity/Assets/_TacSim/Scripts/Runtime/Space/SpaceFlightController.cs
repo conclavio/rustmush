@@ -157,6 +157,8 @@ namespace TacSim.Space
         public double PdcRangeKm { get; private set; }
         public int MinTorpedoTtiSeconds { get; private set; } = -1;
         public int IncomingTorpedoCount { get; private set; }
+        public int IncomingTorpedoesInPdcRange { get; private set; }
+        public double NearestIncomingTorpedoKm { get; private set; } = -1.0;
         public int OutboundTorpedoCount { get; private set; }
         public int MinOutboundTorpedoTtiSeconds { get; private set; } = -1;
 
@@ -1442,6 +1444,8 @@ namespace TacSim.Space
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
             IncomingTorpedoCount = 0;
+            IncomingTorpedoesInPdcRange = 0;
+            NearestIncomingTorpedoKm = -1.0;
             OutboundTorpedoCount = 0;
             MinOutboundTorpedoTtiSeconds = -1;
             EmconPosture = "standard";
@@ -1554,6 +1558,8 @@ namespace TacSim.Space
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
             IncomingTorpedoCount = 0;
+            IncomingTorpedoesInPdcRange = 0;
+            NearestIncomingTorpedoKm = -1.0;
             OutboundTorpedoCount = 0;
             MinOutboundTorpedoTtiSeconds = -1;
 
@@ -1748,6 +1754,20 @@ namespace TacSim.Space
                         IncomingTorpedoCount++;
                         if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
                             MinTorpedoTtiSeconds = ttiS;
+                        if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
+                        {
+                            double tdx = tp.Double("x_km", obsXKm) - obsXKm;
+                            double tdy = tp.Double("y_km", obsYKm) - obsYKm;
+                            double tdz = tp.Double("z_km", obsZKm) - obsZKm;
+                            double torpKm = Math.Sqrt(tdx * tdx + tdy * tdy + tdz * tdz);
+                            if (!double.IsNaN(torpKm) && !double.IsInfinity(torpKm))
+                            {
+                                if (NearestIncomingTorpedoKm < 0.0 || torpKm < NearestIncomingTorpedoKm)
+                                    NearestIncomingTorpedoKm = torpKm;
+                                if (PdcRangeKm > 0.05 && torpKm <= PdcRangeKm)
+                                    IncomingTorpedoesInPdcRange++;
+                            }
+                        }
                     }
                     string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
                     UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos, isOutbound);

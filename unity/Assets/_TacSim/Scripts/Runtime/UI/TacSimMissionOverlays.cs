@@ -651,6 +651,15 @@ namespace TacSim.UI
             OnArenaCockpitVerbRequested?.Invoke($"scan {safeDesig}");
             return true;
         }
+        public bool ClickLockCrippledTargetForTests()
+        {
+            if (_arena == null || _arena.State == null) return false;
+            var opp = TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(_arena.State.Contacts, _arena.State.LockedDesignator);
+            if (!opp.Found || !MushProtocol.TryValidateSafeCommandToken(opp.Designator, out string safeDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
+            return true;
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -2156,7 +2165,12 @@ namespace TacSim.UI
             {
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
                 if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
-                    _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(threat.LiveTorpedoCount, _space.MinTorpedoTtiSeconds, _space.PdcModeLabel);
+                    _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(
+                        threat.LiveTorpedoCount,
+                        _space.MinTorpedoTtiSeconds,
+                        _space.PdcModeLabel,
+                        _space.IncomingTorpedoesInPdcRange,
+                        _space.NearestIncomingTorpedoKm);
             }
             if (_spaceCriticalAlertBar != null)
             {
@@ -4496,11 +4510,13 @@ namespace TacSim.UI
                 : string.Empty;
             var rearOpp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(s.Contacts, s.LockedDesignator);
             string rearTag = rearOpp.Found ? $"  |  {rearOpp.RichTag}" : string.Empty;
+            var crippledOpp = TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(s.Contacts, s.LockedDesignator);
+            string crippledTag = crippledOpp.Found ? $"  |  {crippledOpp.RichTag}" : string.Empty;
             var unscanned = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(s.Contacts);
             string scanTag = unscanned.Found && unscanned.Unclassified ? $"  |  {unscanned.RichTag}" : string.Empty;
 
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{rearTag}{scanTag}{tallyTag}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{rearTag}{crippledTag}{scanTag}{tallyTag}";
             _arenaBannerText.text = !string.IsNullOrEmpty(s.MatchBanner)
                 ? s.MatchBanner
                 : (!string.IsNullOrEmpty(s.LastCatchupSummary) ? $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(s.LastCatchupSummary)}</color>" : string.Empty);

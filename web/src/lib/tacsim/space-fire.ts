@@ -938,6 +938,8 @@ export interface OrbitalHolotankTacticalSummary {
   contacts: OrbitalContactDetail[];
   liveTorpedoCount: number;
   minTorpedoTtiS: number | null;
+  inPdcEnvelopeCount?: number;
+  minIncomingTorpedoKm?: number | null;
   outboundTorpedoCount?: number;
   minOutboundTorpedoTtiS?: number | null;
   pdcRangeKm: number | null;
@@ -1094,6 +1096,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       contacts: [],
       liveTorpedoCount: 0,
       minTorpedoTtiS: null,
+      inPdcEnvelopeCount: 0,
+      minIncomingTorpedoKm: null,
       outboundTorpedoCount: 0,
       minOutboundTorpedoTtiS: null,
       pdcRangeKm: null,
@@ -1107,6 +1111,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
   const seen = new Set<string>();
   let liveTorpedoCount = 0;
   let minTorpedoTtiS: number | null = null;
+  let inPdcEnvelopeCount = 0;
+  let minIncomingTorpedoKm: number | null = null;
   let outboundTorpedoCount = 0;
   let minOutboundTorpedoTtiS: number | null = null;
   let derelictCount = 0;
@@ -1190,6 +1196,25 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       } else {
         liveTorpedoCount += 1;
         recordIncomingTti(tp["tti_s"]);
+        if (
+          typeof tp["x_km"] === "number" &&
+          typeof tp["y_km"] === "number" &&
+          Number.isFinite(tp["x_km"]) &&
+          Number.isFinite(tp["y_km"])
+        ) {
+          const tz =
+            typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
+          const distKm = Math.hypot(tp["x_km"] - obsXKm, tp["y_km"] - obsYKm, tz - obsZKm);
+          if (Number.isFinite(distKm)) {
+            const roundedKm = Number(distKm.toFixed(1));
+            if (minIncomingTorpedoKm === null || roundedKm < minIncomingTorpedoKm) {
+              minIncomingTorpedoKm = roundedKm;
+            }
+            if (pdcRangeKm !== null && distKm <= pdcRangeKm) {
+              inPdcEnvelopeCount += 1;
+            }
+          }
+        }
       }
     }
   }
@@ -1370,6 +1395,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     contacts,
     liveTorpedoCount: Math.max(liveTorpedoCount, torpContacts),
     minTorpedoTtiS,
+    inPdcEnvelopeCount,
+    minIncomingTorpedoKm,
     outboundTorpedoCount: Math.max(outboundTorpedoCount, outboundContacts),
     minOutboundTorpedoTtiS,
     pdcRangeKm,
@@ -1947,6 +1974,8 @@ export function computeMountCooldownPct(
 export interface CombinedTorpedoThreat {
   count: number;
   minTtiS: number | null;
+  inPdcCount: number;
+  nearestInboundKm: number | null;
   imminent: boolean;
   pdcManualWarning: boolean;
   outboundCount: number;
@@ -1962,7 +1991,12 @@ export interface CombinedTorpedoThreat {
 export function summarizeCombinedTorpedoThreat(
   holoSummary: Pick<
     OrbitalHolotankTacticalSummary,
-    "liveTorpedoCount" | "minTorpedoTtiS" | "outboundTorpedoCount" | "minOutboundTorpedoTtiS"
+    | "liveTorpedoCount"
+    | "minTorpedoTtiS"
+    | "inPdcEnvelopeCount"
+    | "minIncomingTorpedoKm"
+    | "outboundTorpedoCount"
+    | "minOutboundTorpedoTtiS"
   >,
   cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
   pdcMode?: "AUTO" | "MAN" | null,
@@ -2005,10 +2039,14 @@ export function summarizeCombinedTorpedoThreat(
   ) {
     minOutboundTtiS = cockpitOutboundMinTti;
   }
+  const inPdcCount = holoSummary.inPdcEnvelopeCount ?? 0;
+  const nearestInboundKm = holoSummary.minIncomingTorpedoKm ?? null;
   return {
     count,
     minTtiS,
-    imminent: count > 0 && minTtiS !== null && minTtiS <= 10,
+    inPdcCount,
+    nearestInboundKm,
+    imminent: count > 0 && ((minTtiS !== null && minTtiS <= 10) || inPdcCount > 0),
     pdcManualWarning: count > 0 && pdcMode === "MAN",
     outboundCount,
     minOutboundTtiS,

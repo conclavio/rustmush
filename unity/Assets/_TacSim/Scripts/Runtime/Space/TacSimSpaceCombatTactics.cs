@@ -499,14 +499,21 @@ namespace TacSim.Space
             return $"HULL <color={hullCol}><b>{safeHull}%</b></color>  ·  HEAT <color={heatCol}><b>{safeHeatPct}%</b></color>  ·  dV <color={dvCol}><b>{safeDv} m/s</b></color>{pdcPart}";
         }
 
-        public static string FormatTorpedoAlertHeadline(int torpedoCount, int minTtiSeconds, string pdcMode = null)
+        public static string FormatTorpedoAlertHeadline(
+            int torpedoCount,
+            int minTtiSeconds,
+            string pdcMode = null,
+            int inPdcRangeCount = 0,
+            double nearestKm = -1.0)
         {
             int count = Math.Max(0, torpedoCount);
             string pdcUp = (pdcMode ?? string.Empty).Trim().ToUpperInvariant();
+            string rangePart = nearestKm >= 0.0 ? $" · {nearestKm:0.0} km" : string.Empty;
+            string pdcInPart = inPdcRangeCount > 0 ? $" · IN PDC ({inPdcRangeCount})" : string.Empty;
             string pdcWarn = (pdcUp == "MAN" || pdcUp == "MANUAL") ? " · PDC MANUAL!" : string.Empty;
             if (minTtiSeconds >= 0)
-                return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s{pdcWarn}";
-            return $"INCOMING TORPEDOES ({count}){pdcWarn}";
+                return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s{rangePart}{pdcInPart}{pdcWarn}";
+            return $"INCOMING TORPEDOES ({count}){rangePart}{pdcInPart}{pdcWarn}";
         }
 
         public static string FormatSpaceAttitudeBadge(float yawDeg, float pitchDeg, float rollDeg, float speedMps)
