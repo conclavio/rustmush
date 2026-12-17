@@ -1194,6 +1194,38 @@ describe("interactive cockpit controls", () => {
     expect(baRow?.getAttribute("data-relation")).toBe("hostile");
     expect(baRow?.textContent).toContain("Rear");
     expect(baRow?.textContent).toContain("Crit");
+
+    // Wave BT: Sealed mind profile & ROM fallback pill in cockpit bar
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      mind: {
+        name: "Standard Doctrine",
+        profiles: ["hold", "aggressive"],
+        active: 1,
+        class: "II",
+        core: "II",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: 42000,
+        off: false,
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("sealed mind status").textContent).toBe("Mind: aggressive (II)");
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      mind: {
+        name: null,
+        profiles: ["hold"],
+        active: 0,
+        class: "II",
+        core: "II",
+        channels: ["helm"],
+        next_switch_ms: null,
+        off: true,
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("sealed mind status").textContent).toBe("Mind: ROM Fallback");
   });
 });
 

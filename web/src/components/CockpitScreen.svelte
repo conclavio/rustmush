@@ -73,6 +73,7 @@
     evaluateCrippledFinishOpportunity,
     evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
+    evaluateGroundMindStatus,
     evaluateGroundScopeStatus,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
@@ -229,6 +230,7 @@
     frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm) : null,
   );
   const matchModeBadge = $derived(formatMatchModeBadge(frame?.mode));
+  const groundMindStatus = $derived(evaluateGroundMindStatus(frame?.mind));
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1332,6 +1334,13 @@
       {/if}
       {#if matchModeBadge}
         <span class="mode-pill" aria-label="arena match mode">{matchModeBadge}</span>
+      {/if}
+      {#if groundMindStatus}
+        <span
+          class="mind-status-pill"
+          class:rom={groundMindStatus.romFallback}
+          aria-label="sealed mind status">{groundMindStatus.label}</span
+        >
       {/if}
       {#if ownArmorAdvisory}
         <span
@@ -2669,6 +2678,23 @@
     color: #cbd5e1;
     font-size: 0.7rem;
     font-weight: 600;
+  }
+
+  .mind-status-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    background: rgba(12, 74, 110, 0.3);
+    color: #bae6fd;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .mind-status-pill.rom {
+    border-color: rgba(251, 146, 60, 0.72);
+    background: rgba(154, 52, 18, 0.36);
+    color: #fed7aa;
+    font-weight: 700;
   }
 
   .dossier-arc {
