@@ -964,3 +964,124 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
   }
   return null;
 }
+
+export interface DockingHudTelemetry {
+  targetLabel: string;
+  dxMm: number;
+  dyMm: number;
+  dzMm: number;
+  vxMmps: number;
+  vyMmps: number;
+  vzMmps: number;
+  pitchDeg: number;
+  yawDeg: number;
+  rollDeg: number;
+  dampenersOn: boolean;
+  lateralOk: boolean;
+  attitudeOk: boolean;
+  rollOk: boolean;
+  closureOk: boolean;
+  rangeOk: boolean;
+  closureDanger: boolean;
+  greenCount: number;
+  allGreen: boolean;
+}
+
+/**
+ * Evaluates live 60 Hz 6-DOF Bow Docking gate status and collar-scrape danger
+ * strictly matching `crates/tacsim/src/space/docking.rs` (`D-35-14`).
+ */
+export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry | null {
+  const root = asObj(rawFeed);
+  if (!root) return null;
+  const pose = asObj(root["start_pose"]) && root["dx_mm"] == null && root["lateral_x_mm"] == null
+    ? asObj(root["start_pose"])!
+    : root;
+
+  const num = (a: string, b?: string, fallback = 0): number => {
+    const v1 = pose[a];
+    if (typeof v1 === "number" && Number.isFinite(v1)) return v1;
+    if (b) {
+      const v2 = pose[b];
+      if (typeof v2 === "number" && Number.isFinite(v2)) return v2;
+    }
+    return fallback;
+  };
+
+  const hasPose =
+    pose["dx_mm"] != null ||
+    pose["lateral_x_mm"] != null ||
+    pose["dz_mm"] != null ||
+    pose["range_z_mm"] != null;
+  if (!hasPose) return null;
+
+  const dxMm = Math.round(num("dx_mm", "lateral_x_mm", 0));
+  const dyMm = Math.round(num("dy_mm", "lateral_y_mm", 0));
+  const dzMm = Math.round(num("dz_mm", "range_z_mm", 0));
+  const vxMmps = Math.round(num("vx_mmps", "vel_x_mmps", 0));
+  const vyMmps = Math.round(num("vy_mmps", "vel_y_mmps", 0));
+  const vzMmps = Math.round(num("vz_mmps", "closure_mmps", 0));
+  const pitchMdeg = Math.round(num("pitch_mdeg", "pitch_err_mdeg", 0));
+  const yawMdeg = Math.round(num("yaw_mdeg", "yaw_err_mdeg", 0));
+  const rollMdeg = Math.round(num("roll_mdeg", "roll_err_mdeg", 0));
+  const pitchRate = Math.round(num("pitch_rate_mdeg_s", undefined, 0));
+  const yawRate = Math.round(num("yaw_rate_mdeg_s", undefined, 0));
+  const rollRate = Math.round(num("roll_rate_mdeg_s", undefined, 0));
+
+  const lateralOk =
+    Math.abs(dxMm) <= 250 &&
+    Math.abs(dyMm) <= 250 &&
+    Math.abs(vxMmps) <= 300 &&
+    Math.abs(vyMmps) <= 300;
+  const attitudeOk =
+    Math.abs(pitchMdeg) <= 2000 &&
+    Math.abs(yawMdeg) <= 2000 &&
+    Math.abs(pitchRate) <= 500 &&
+    Math.abs(yawRate) <= 500;
+  const rollOk = Math.abs(rollMdeg) <= 3000 && Math.abs(rollRate) <= 500;
+  const closureOk = vzMmps >= 100 && vzMmps <= 800;
+  const rangeOk = dzMm <= 500;
+  const closureDanger = vzMmps > 800;
+  const greenCount =
+    (lateralOk ? 1 : 0) +
+    (attitudeOk ? 1 : 0) +
+    (rollOk ? 1 : 0) +
+    (closureOk ? 1 : 0) +
+    (rangeOk ? 1 : 0);
+
+  const targetLabel =
+    typeof root["target_label"] === "string" && root["target_label"].trim().length > 0
+      ? root["target_label"].trim()
+      : typeof root["target_name"] === "string" && root["target_name"].trim().length > 0
+        ? root["target_name"].trim()
+        : "Docking Collar";
+
+  const dampenersOn =
+    typeof root["dampeners"] === "boolean"
+      ? root["dampeners"]
+      : typeof pose["dampeners_on"] === "boolean"
+        ? pose["dampeners_on"]
+        : true;
+
+  return {
+    targetLabel,
+    dxMm,
+    dyMm,
+    dzMm,
+    vxMmps,
+    vyMmps,
+    vzMmps,
+    pitchDeg: Math.round((pitchMdeg / 1000) * 10) / 10,
+    yawDeg: Math.round((yawMdeg / 1000) * 10) / 10,
+    rollDeg: Math.round((rollMdeg / 1000) * 10) / 10,
+    dampenersOn,
+    lateralOk,
+    attitudeOk,
+    rollOk,
+    closureOk,
+    rangeOk,
+    closureDanger,
+    greenCount,
+    allGreen: greenCount === 5,
+  };
+}

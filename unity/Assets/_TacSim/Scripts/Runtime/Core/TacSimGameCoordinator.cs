@@ -543,6 +543,7 @@ namespace TacSim.Core
             Hud.OnCycleOrbitalCameraRequested += HandleCycleOrbitalCamera;
             Hud.OnCycleBridgeHoloZoomRequested += HandleCycleBridgeHoloZoom;
             Hud.OnSpaceQuickFireRequested += HandleSpaceQuickFire;
+            Hud.OnSpaceCombatHotkeyRequested += HandleSpaceCombatHotkey;
             Hud.OnBugReportRequested += () =>
             {
                 Hud?.BugReportModal?.BeginCaptureAndOpen(CaptureBugReportContext);
@@ -1699,6 +1700,29 @@ namespace TacSim.Core
                 ExecutePlayerCommand("+tac/beam");
                 Hud?.FloatingCallouts?.ShowCallout("WEAPONS FREE — FIRING", new Color(1f, 0.44f, 0.28f, 1f));
             }
+        }
+
+        private void HandleSpaceCombatHotkey(string actionKey, bool shiftHeld)
+        {
+            if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
+                return;
+            int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
+            string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;
+            string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(actionKey, lockId, salvo, shiftHeld);
+            if (string.IsNullOrEmpty(cmd)) return;
+
+            ExecutePlayerCommand(cmd);
+            string callout = actionKey == "torp"
+                ? $"TORPEDO SALVO x{salvo} LAUNCHED [F2]"
+                : (actionKey == "railgun"
+                    ? "SPINAL RAILGUN FIRED [F3]"
+                    : (actionKey == "pdc"
+                        ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC POINT DEFENSE [P]")
+                        : "TACTICAL SCAN PING [R]"));
+            Color col = actionKey == "pdc"
+                ? new Color(0.35f, 0.92f, 1f, 1f)
+                : (actionKey == "scan" ? new Color(0.55f, 0.95f, 0.78f, 1f) : new Color(1f, 0.56f, 0.30f, 1f));
+            Hud?.FloatingCallouts?.ShowCallout(callout, col, 1.4f);
         }
 
         public bool CycleWalkTargetForTest(int direction = 1)

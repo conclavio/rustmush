@@ -929,6 +929,34 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Holo-Tank" }));
     expect(picture.spaceMode).toBe("holotank");
+
+    // Wave AF: Space combat PDC hotkeys (`p` -> point defense, `P` -> auto) and 6-DOF Docking 5-Gate telemetry HUD
+    helm.mockClear();
+    await fireEvent.keyDown(frame, { key: "p" });
+    await fireEvent.keyDown(frame, { key: "P" });
+    expect(helm.mock.calls).toEqual([["+tac/pdc point"], ["+tac/pdc auto"]]);
+
+    picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.7.1",
+      target_label: "Ceres Cradle 02",
+      dx_mm: 80,
+      dy_mm: -40,
+      dz_mm: 400,
+      vx_mmps: 0,
+      vy_mmps: 0,
+      vz_mmps: 950,
+      pitch_mdeg: 500,
+      yaw_mdeg: -400,
+      roll_mdeg: 1000,
+      dampeners: true,
+    });
+    await tick();
+    const dockHud = screen.getByLabelText("6-DOF docking alignment telemetry");
+    expect(dockHud.textContent).toContain("4/5");
+    expect(dockHud.textContent).toContain("Z 400mm");
+    expect(dockHud.textContent).toContain("Clos 950mm/s");
+    expect(dockHud.textContent).toContain("Over-speed! Brake (F)");
     unmount();
   });
 });

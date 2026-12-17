@@ -109,8 +109,8 @@ namespace TacSim.UI
                 "ORBITAL SPACE FLIGHT & 6-DOF DOCKING",
                 new Vector2(0f, 0f), new Vector2(0.495f, 0.49f),
                 "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
-                "<b>[Tab]</b> Cycle Radar Contacts & Asteroids\n" +
-                "<b>[Space]</b> Fire Primary Beam at Held Lock\n" +
+                "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
+                "<b>[Space]</b> Beam  <b>[F2]</b> Torp Salvo  <b>[F3]</b> Railgun  <b>[P]</b> PDC\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
                 "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Arrows] Att\n" +
                 "<b>Docking:</b> [Q/E] Roll  [X] Dampeners  [G] Assist");

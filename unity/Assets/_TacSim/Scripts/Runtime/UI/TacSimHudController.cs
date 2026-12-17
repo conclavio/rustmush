@@ -81,6 +81,7 @@ namespace TacSim.UI
         public event Action OnCycleOrbitalCameraRequested;
         public event Action OnCycleBridgeHoloZoomRequested;
         public event Action OnSpaceQuickFireRequested;
+        public event Action<string, bool> OnSpaceCombatHotkeyRequested;
         public event Action OnCloseReplayRequested;
         public event Action OnEscapePressedWithNoModal;
         public event Action OnBugReportRequested;
@@ -4036,6 +4037,22 @@ namespace TacSim.UI
                 else if (Input.GetKeyDown(KeyCode.Space))
                 {
                     OnSpaceQuickFireRequested?.Invoke();
+                }
+                else if (Input.GetKeyDown(KeyCode.F2))
+                {
+                    OnSpaceCombatHotkeyRequested?.Invoke("torp", shiftHeld);
+                }
+                else if (Input.GetKeyDown(KeyCode.F3))
+                {
+                    OnSpaceCombatHotkeyRequested?.Invoke("railgun", shiftHeld);
+                }
+                else if (Input.GetKeyDown(KeyCode.P))
+                {
+                    OnSpaceCombatHotkeyRequested?.Invoke("pdc", shiftHeld);
+                }
+                else if (Input.GetKeyDown(KeyCode.R))
+                {
+                    OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
                 }
                 else if (Input.GetKeyDown(KeyCode.F5))
                 {
@@ -8735,15 +8752,30 @@ namespace TacSim.UI
             _dockingPanel.SetActive(true);
             var gates = session.EvaluateGates();
             bool[] ok = { gates.LateralOk, gates.AttitudeOk, gates.RollOk, gates.ClosureOk, gates.RangeOk };
+            bool overSpeed = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
             for (int i = 0; i < 5; i++)
             {
-                _gatePills[i].color = ok[i]
-                    ? new Color(0.12f, 0.62f, 0.34f, 0.95f)
-                    : new Color(0.55f, 0.32f, 0.08f, 0.95f);
+                if (i == 3 && overSpeed)
+                {
+                    _gatePills[i].color = new Color(0.76f, 0.16f, 0.16f, 0.96f);
+                }
+                else
+                {
+                    _gatePills[i].color = ok[i]
+                        ? new Color(0.12f, 0.62f, 0.34f, 0.95f)
+                        : new Color(0.55f, 0.32f, 0.08f, 0.95f);
+                }
             }
 
-            var sb = new StringBuilder(320);
-            sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN]\n", MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount);
+            var sb = new StringBuilder(380);
+            float remainSec = Mathf.Max(0f, (session.EffectiveMaxFrames - session.FramesStepped) / 60f);
+            sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN]  ({2:0.0}s left)\n",
+                MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount, remainSec);
+            string closureAlert = TacSimSpaceCombatTactics.FormatDockingClosureAlert(session.VzMmps, session.DzMm);
+            if (!string.IsNullOrEmpty(closureAlert))
+            {
+                sb.AppendFormat("<color=#FF5544><b>[!] {0}</b></color>\n", closureAlert);
+            }
             if (QuestJournal != null)
             {
                 bool hasDest = QuestJournal.TryGetActiveDestinationPort(out var qDest);

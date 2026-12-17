@@ -99,6 +99,16 @@ namespace TacSim.Tests
                 new SpaceMountTelemetry { Id = "r1", Family = "spinal", State = "cycling", Rounds = 12 }
             };
             Assert.AreEqual("1/3 RDY · 1 DEF · 6 TORP · 12 RAIL", TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts));
+
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatDockingClosureAlert(450, 800));
+            Assert.AreEqual("OVER-SPEED CLOSURE — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 2000));
+            Assert.AreEqual("COLLAR SCRAPE RISK — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 900));
+
+            Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4, false));
+            Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2, false));
+            Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1, false));
+            Assert.AreEqual("+tac/pdc point", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
+            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
         }
     }
 }
