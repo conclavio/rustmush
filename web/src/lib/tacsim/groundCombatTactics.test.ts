@@ -5,6 +5,7 @@ import {
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
   computeSpeedPresets,
+  evaluateClosestThreatAdvisory,
   evaluateGroundCombatAlerts,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
@@ -559,5 +560,21 @@ describe("groundCombatTactics", () => {
       angleLabel: "Angle Left",
       summary: "Armor 58% · Weak Front 20%",
     });
+
+    // Wave BJ: Closest hostile threat & rear-flank ambush warning
+    const flankThreat = evaluateClosestThreatAdvisory([
+      { ...base, designator: "B1", range_m: 320, bearing_deg: 20, relative_deg: 15 },
+      { ...base, designator: "B2", range_m: 115, bearing_deg: 190, relative_deg: 165 },
+    ]);
+    expect(flankThreat).toEqual({
+      designator: "B2",
+      rangeM: 115,
+      bearingDeg: 190,
+      relativeDeg: 165,
+      rearOrFlank: true,
+      dangerClose: true,
+      label: "Threat: B2 115m @ 190° (Rear!)",
+    });
+    expect(evaluateClosestThreatAdvisory([])).toBeNull();
   });
 });

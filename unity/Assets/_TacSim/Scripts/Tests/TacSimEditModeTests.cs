@@ -28458,6 +28458,27 @@ namespace TacSim.Tests
                 StringAssert.Contains("WEAK FRONT 10%", hud.Overlays.ArenaOwnArmorSnapshot);
                 Assert.IsTrue(hud.Overlays.ClickAngleArmorForTests());
 
+                // Wave BJ: Space fire solution diagnostics & Ground rear-flank closest threat advisory
+                var solDef = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
+                    new[] { new TacSim.Space.SpaceMountTelemetry { Id = "laser_port", Family = "laser", Mode = "defense", State = "ready" } },
+                    hasLock: true, lockId: "raider_near");
+                Assert.IsTrue(solDef.Valid && solDef.NeedsOffenseSwitch && solDef.Kind == "defense_only");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 310, ""bearing_deg"": 15 },
+                        { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [10, 4], ""range_m"": 110, ""bearing_deg"": 180 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                var closest = TacSim.Arena.TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(arena.State.Contacts, arena.State.HeadingDeg);
+                Assert.IsTrue(closest.Found && closest.Designator == "B2" && closest.RearOrFlank && closest.DangerClose);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickLockClosestThreatForTests());
+                CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

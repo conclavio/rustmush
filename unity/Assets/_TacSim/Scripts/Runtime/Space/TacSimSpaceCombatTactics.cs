@@ -847,6 +847,78 @@ namespace TacSim.Space
                     : (best.DistanceKm > 0 ? $" · {best.DistanceKm} km" : string.Empty));
             return $"REF {MushProtocol.EscapeUnityRichText(best.Label)} {best.BearingDeg:000}° {pit}°{distPart}";
         }
+
+        public struct SpaceEngagementSolutionResult
+        {
+            public bool Valid;
+            public string Kind;
+            public string RichBadge;
+            public bool NeedsOffenseSwitch;
+        }
+
+        public static SpaceEngagementSolutionResult EvaluateSpaceEngagementSolution(
+            IReadOnlyList<SpaceMountTelemetry> mounts,
+            bool hasLock,
+            string lockId = null)
+        {
+            var res = new SpaceEngagementSolutionResult { Kind = string.Empty, RichBadge = string.Empty };
+            if (!hasLock || mounts == null || mounts.Count == 0) return res;
+
+            var alpha = EvaluateSpaceAlphaStrike(mounts, lockId, 1);
+            if (alpha.ReadyOffensiveCount > 0)
+            {
+                string detail = alpha.TotalDamage > 0
+                    ? $"{alpha.ReadyOffensiveCount} RDY · {alpha.TotalDamage} DMG"
+                    : (alpha.MinFlightMs > 0 ? $"{alpha.ReadyOffensiveCount} RDY · {alpha.MinFlightMs / 1000f:0.0}s TOF" : $"{alpha.ReadyOffensiveCount} RDY");
+                return new SpaceEngagementSolutionResult
+                {
+                    Valid = true,
+                    Kind = "weapons_hot",
+                    RichBadge = $"<color=#77FFAA><b>SOL: {detail}</b></color>"
+                };
+            }
+
+            int minCycleMs = int.MaxValue;
+            bool hasPastReach = false;
+            bool hasTooHot = false;
+            bool hasDefenseLaser = false;
+            int offensiveCapable = 0;
+
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null) continue;
+                string fam = (m.Family ?? string.Empty).Trim().ToLowerInvariant();
+                if (fam == "point_defence") continue;
+                offensiveCapable++;
+                string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                string mode = (m.Mode ?? string.Empty).Trim().ToLowerInvariant();
+                if (fam == "laser" && (mode == "defense" || mode == "defence") && st == "ready")
+                {
+                    hasDefenseLaser = true;
+                    continue;
+                }
+                if (st == "cycling" && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
+                    minCycleMs = m.ReadyInMs;
+                else if (st == "past_reach")
+                    hasPastReach = true;
+                else if (st == "too_hot")
+                    hasTooHot = true;
+            }
+
+            if (offensiveCapable == 0)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO OFFENSIVE MOUNTS</color>" };
+            if (hasDefenseLaser)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "defense_only", RichBadge = "<color=#FFCC55><b>LASERS ON DEFENSE</b></color>", NeedsOffenseSwitch = true };
+            if (minCycleMs < int.MaxValue)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "cycling", RichBadge = $"<color=#77DDFF>CYCLING {minCycleMs / 1000f:0.0}s</color>" };
+            if (hasTooHot)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
+            if (hasPastReach)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>" };
+
+            return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

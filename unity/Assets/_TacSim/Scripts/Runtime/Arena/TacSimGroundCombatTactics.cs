@@ -772,5 +772,55 @@ namespace TacSim.Arena
                 SummaryRich = rich
             };
         }
+
+        public struct ClosestThreatAdvisoryResult
+        {
+            public bool Found;
+            public string Designator;
+            public int RangeM;
+            public int BearingDeg;
+            public bool RearOrFlank;
+            public bool DangerClose;
+            public string RichTag;
+        }
+
+        public static ClosestThreatAdvisoryResult EvaluateClosestThreatAdvisory(
+            IReadOnlyList<ArenaContactState> contacts,
+            float ownHeadingDeg)
+        {
+            var res = new ClosestThreatAdvisoryResult { Designator = string.Empty, RichTag = string.Empty };
+            if (contacts == null || contacts.Count == 0) return res;
+
+            ArenaContactState nearest = null;
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                var c = contacts[i];
+                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
+                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                if (nearest == null || c.RangeM < nearest.RangeM)
+                    nearest = c;
+            }
+            if (nearest == null) return res;
+
+            int rangeM = Math.Max(0, (int)Math.Round(nearest.RangeM));
+            int brg = (((int)Math.Round(nearest.BearingDeg) % 360) + 360) % 360;
+            float signedRel = ((nearest.BearingDeg - ownHeadingDeg + 540f) % 360f) - 180f;
+            bool rearOrFlank = Math.Abs(signedRel) >= 120f;
+            bool dangerClose = rangeM <= 150;
+            string safeDesig = TacSim.Net.MushProtocol.EscapeUnityRichText(nearest.Designator);
+            string suffix = rearOrFlank ? " REAR!" : (dangerClose ? " CLOSE!" : string.Empty);
+            string col = (rearOrFlank || dangerClose) ? "#FF6655" : "#FFCC55";
+            return new ClosestThreatAdvisoryResult
+            {
+                Found = true,
+                Designator = nearest.Designator,
+                RangeM = rangeM,
+                BearingDeg = brg,
+                RearOrFlank = rearOrFlank,
+                DangerClose = dangerClose,
+                RichTag = $"<color={col}><b>FOE {safeDesig} {rangeM}m @ {brg:000}°{suffix}</b></color>"
+            };
+        }
     }
 }

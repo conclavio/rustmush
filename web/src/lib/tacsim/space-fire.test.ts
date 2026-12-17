@@ -23,6 +23,7 @@ import {
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
   evaluateSpaceCombatAlerts,
+  evaluateSpaceEngagementSolution,
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
@@ -701,5 +702,48 @@ describe("space-fire combat tactics", () => {
     expect(bodySnap.canopyBodies).toHaveLength(2);
     expect(formatNearestCanopyBodyBadge(bodySnap.canopyBodies)).toBe("Ref: CERES 045° -4° · 18k km");
     expect(formatNearestCanopyBodyBadge([])).toBeNull();
+
+    // Wave BJ: Space weapon engagement solution classifier (weapons hot, defense screen, cycling, past reach)
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_1",
+            mounts: [
+              { id: "laser_port", family: "laser", mode: "defence", state: "ready", ready_in_ms: 0 },
+            ],
+          },
+        }),
+      ),
+    ).toEqual({
+      kind: "defense_only",
+      label: "Lasers on Defense Screen",
+      actionLabel: "Switch Offense",
+      actionCommand: "+tac/pdc offense",
+    });
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_1",
+            mounts: [
+              { id: "laser_port", family: "laser", mode: "offence", state: "cycling", ready_in_ms: 2400 },
+            ],
+          },
+        }),
+      ),
+    ).toEqual({ kind: "cycling", label: "Cycling · Ready in 2.4s" });
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_1",
+            mounts: [
+              { id: "laser_port", family: "laser", mode: "offence", state: "past_reach", ready_in_ms: 0 },
+            ],
+          },
+        }),
+      ),
+    ).toEqual({ kind: "past_reach", label: "Past Reach · Close Range" });
   });
 });

@@ -53,6 +53,7 @@
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
     evaluateSpaceCombatAlerts,
+    evaluateSpaceEngagementSolution,
     evaluateSpaceShipVitals,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
@@ -1266,6 +1267,7 @@
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
+  const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
       app.tacsim.spaceFire.mounts,
@@ -2047,6 +2049,21 @@
                   class:near={lockedSpinalAlignment.near}
                   aria-label="spinal target alignment">{lockedSpinalAlignment.label}</span
                 >
+              {/if}
+              {#if spaceFireSolution}
+                <span
+                  class="solution-pill"
+                  data-kind={spaceFireSolution.kind}
+                  aria-label="space weapon firing solution">{spaceFireSolution.label}</span
+                >
+                {#if spaceFireSolution.actionLabel && spaceFireSolution.actionCommand}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
+                    >{spaceFireSolution.actionLabel}</button
+                  >
+                {/if}
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -3438,6 +3455,31 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     font-weight: 600;
+  }
+
+  .solution-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.12rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(110, 231, 183, 0.5);
+    background: rgba(6, 78, 59, 0.28);
+    color: #a7f3d0;
+  }
+
+  .solution-pill[data-kind="past_reach"],
+  .solution-pill[data-kind="thermal_hold"],
+  .solution-pill[data-kind="defense_only"] {
+    border-color: rgba(251, 191, 36, 0.6);
+    background: rgba(146, 64, 14, 0.3);
+    color: #fde68a;
+  }
+
+  .solution-pill[data-kind="cycling"] {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: rgba(12, 74, 110, 0.3);
+    color: #bae6fd;
   }
 
   .picket-alert-bar {
