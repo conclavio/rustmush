@@ -2674,5 +2674,36 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(scanLockBtn.disabled).toBe(true);
   });
+
+  it("Wave FJ: disables weapons-free rule controls and standing rule pills when hull is wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["rules"] = [{ slot: 1, rule: { action: "lock" } }];
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const wfToggle = screen.getByLabelText("weapons free toggle") as HTMLButtonElement;
+    const wfSelect = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
+    const wfSlider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
+    const clearRules = screen.getByRole("button", { name: "Clear All Rules" }) as HTMLButtonElement;
+    expect(wfToggle.disabled).toBe(false);
+    expect(wfSelect.disabled).toBe(false);
+    expect(wfSlider.disabled).toBe(false);
+    expect(clearRules.disabled).toBe(false);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(wfToggle.disabled).toBe(true);
+    expect(wfSelect.disabled).toBe(true);
+    expect(wfSlider.disabled).toBe(true);
+    expect(clearRules.disabled).toBe(true);
+    const presetButtons = [
+      ...screen.getByRole("group", { name: "weapons free odds presets" }).querySelectorAll("button"),
+    ] as HTMLButtonElement[];
+    expect(presetButtons.length).toBe(3);
+    expect(presetButtons.every((b) => b.disabled)).toBe(true);
+  });
 });
 

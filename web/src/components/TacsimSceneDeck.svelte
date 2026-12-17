@@ -3065,9 +3065,14 @@
                   >{orbitalContactSort === "threat" ? "Sort: Threat" : "Sort: Range"}</button
                 >
                 {#if nearestHostileOrbital}
+                  {@const nearestHostileLocked =
+                    (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
+                    nearestHostileOrbital.id.toLowerCase()}
                   <button
                     type="button"
                     class="qbtn danger"
+                    class:active={nearestHostileLocked}
+                    aria-pressed={nearestHostileLocked}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestHostileOrbital.id}`)}
                     >Lock Hostile ({nearestHostileOrbital.label})</button
                   >
@@ -3081,6 +3086,14 @@
                       ? formatClosureEtaBadge(ct.rangeKm * 1000, ct.closingMps)
                       : null}
                   {@const ctAlt = !ct.isRock ? formatAltitudeDeltaBadge(ct.deltaZKm) : null}
+                  {@const inPdc =
+                    !ct.isRock &&
+                    !ct.isFriendly &&
+                    !ct.isDerelict &&
+                    orbitalHolotankSummary.pdcRangeKm !== null &&
+                    orbitalHolotankSummary.pdcRangeKm > 0 &&
+                    ct.rangeKm !== null &&
+                    ct.rangeKm <= orbitalHolotankSummary.pdcRangeKm}
                   <button
                     type="button"
                     class="contact-pill"
@@ -3088,12 +3101,16 @@
                     class:hostile={ct.isHostile}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
+                    data-in-pdc={inPdc ? "true" : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
                     <span>{ct.label}{#if ct.isDerelict} [Derelict]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
+                    {/if}
+                    {#if inPdc}
+                      <span class="ct-pdc" aria-label={`contact ${ct.id} inside pdc range`}>In PDC</span>
                     {/if}
                     {#if !ct.isRock && typeof ct.bearingDeg === "number"}
                       <span class="ct-brg" aria-label={`bearing for ${ct.id}`}
@@ -4711,6 +4728,16 @@
   .ct-burn {
     color: #fb923c;
     font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .ct-pdc {
+    color: #fecaca;
+    background: rgba(153, 27, 27, 0.72);
+    border: 1px solid #f87171;
+    border-radius: 3px;
+    padding: 0 0.24rem;
+    font-size: 0.62rem;
     font-weight: 700;
   }
 

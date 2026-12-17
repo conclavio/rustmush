@@ -31450,6 +31450,47 @@ namespace TacSim.Tests
                 StringAssert.Contains("WRECKED", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
                 Assert.IsFalse(hud.Overlays.IsTargetScanInteractable, "Scan Lock must disable when own vehicle is wrecked");
                 arena.ResetSessionState();
+
+                // Wave FJ: Tactical Overview per-contact [PDC] badge + BEST lock disable/already-locked state
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_fj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fj"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[PDC]", hud.TacticalOverview.FirstRowDistanceText);
+                Assert.IsTrue(hud.TacticalOverview.IsLockBestInteractable, "BEST button should be enabled when a hostile ship exists");
+                Assert.IsTrue(hud.TacticalOverview.IsLockBestAlreadyLockedSnapshot, "BEST button should highlight when best hostile is already locked");
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": """",
+                    ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsFalse(hud.TacticalOverview.IsLockBestInteractable, "BEST button must disable when no lockable space target exists");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 80, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45, ""hit_odds_pct"": 78 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(hud.TacticalOverview.IsLockBestInteractable);
+                Assert.IsTrue(hud.TacticalOverview.IsLockBestAlreadyLockedSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 80, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45, ""hit_odds_pct"": 78 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.IsFalse(hud.TacticalOverview.IsLockBestInteractable, "Arena BEST button must disable when wrecked");
+                arena.ResetSessionState();
             }
             finally
             {
