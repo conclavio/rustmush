@@ -340,6 +340,27 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             return true;
         }
+        public bool ClickSpaceAlignProForTests()
+        {
+            if (_space == null || !_space.HasProgradeVector) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
+            return true;
+        }
+        public bool ClickSpaceAimOrLeadForTests()
+        {
+            if (_space == null) return false;
+            if (_space.TryGetLockedBallisticLeadDeg(out int lBrg, out int lPit, out _))
+            {
+                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(lBrg, lPit));
+                return true;
+            }
+            if (_space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit))
+            {
+                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
+                return true;
+            }
+            return false;
+        }
         public bool ClickSpaceInterceptActionForTests()
         {
             if (_space == null) return false;
@@ -2103,11 +2124,7 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
-            AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () =>
-            {
-                if (_space != null && _space.HasProgradeVector)
-                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
-            });
+            AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
             AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
             AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());

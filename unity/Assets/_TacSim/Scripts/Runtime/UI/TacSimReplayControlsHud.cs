@@ -89,6 +89,7 @@ namespace TacSim.UI
         private Text _speedBtnLabel;
         private Button _prevKfBtn;
         private Button _nextKfBtn;
+        private Button _prevWreckBtn;
         private Button _prevEventBtn;
         private Button _nextEventBtn;
         private Button _nextWreckBtn;
@@ -198,6 +199,12 @@ namespace TacSim.UI
         {
             _arena?.StepReplayToEvent(+1);
             RefreshView();
+        }
+        public bool ClickPrevWreckForTests()
+        {
+            bool moved = _arena != null && _arena.StepReplayToWreck(-1);
+            RefreshView();
+            return moved;
         }
         public bool ClickNextWreckForTests()
         {
@@ -413,6 +420,11 @@ namespace TacSim.UI
             _prevKfBtn = CreateBtn(ctrlRow.transform, "<< KF", new Color(0.14f, 0.28f, 0.40f), () =>
             {
                 _arena?.StepReplayKeyframe(-1);
+                RefreshView();
+            });
+            _prevWreckBtn = CreateBtn(ctrlRow.transform, "<< WRECK", new Color(0.50f, 0.16f, 0.18f), () =>
+            {
+                _arena?.StepReplayToWreck(-1);
                 RefreshView();
             });
             _prevEventBtn = CreateBtn(ctrlRow.transform, "<< EV", new Color(0.42f, 0.24f, 0.14f), () =>
@@ -659,6 +671,7 @@ namespace TacSim.UI
             if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null;
             if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null;
             if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null;
+            if (_prevWreckBtn != null) _prevWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;
             if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
             if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
             if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;

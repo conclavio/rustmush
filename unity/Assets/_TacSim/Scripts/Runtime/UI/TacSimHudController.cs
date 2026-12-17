@@ -3864,6 +3864,12 @@ namespace TacSim.UI
                     return Overlays.ClickSpaceFlipRetroForTests();
                 case KeyCode.H:
                     return Overlays.ClickSpaceMatchLockForTests();
+                case KeyCode.J:
+                    return Overlays.ClickSpaceAimOrLeadForTests();
+                case KeyCode.O:
+                    return Overlays.ClickSpaceAlignProForTests();
+                case KeyCode.Y:
+                    return Overlays.ClickSpaceApproachLockForTests();
                 default:
                     return false;
             }
@@ -4103,6 +4109,18 @@ namespace TacSim.UI
                 else if (Input.GetKeyDown(KeyCode.H))
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.H);
+                }
+                else if (Input.GetKeyDown(KeyCode.J))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.J);
+                }
+                else if (Input.GetKeyDown(KeyCode.O))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.O);
+                }
+                else if (Input.GetKeyDown(KeyCode.Y))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.Y);
                 }
                 else if (Input.GetKeyDown(KeyCode.F5))
                 {

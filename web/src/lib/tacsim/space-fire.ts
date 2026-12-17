@@ -2385,6 +2385,7 @@ export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
   salvoCount = 1,
+  aimOrLeadCmd?: string | null,
 ): SpaceBridgeHotkeyAction | null {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   if (key === " ") {
@@ -2420,6 +2421,19 @@ export function resolveSpaceBridgeHotkey(
   if (low === "h") {
     if (!lockId) return null;
     return { commands: [`+helm/match ${lockId}`], isTactical: false };
+  }
+  if (low === "y") {
+    if (!lockId) return null;
+    return { commands: [`+helm/approach ${lockId}`], isTactical: false };
+  }
+  if (low === "o") {
+    const pro = buildProgradeSlewCommand(snap, false);
+    if (!pro) return null;
+    return { commands: [pro], isTactical: false };
+  }
+  if (low === "j") {
+    if (!aimOrLeadCmd) return null;
+    return { commands: [aimOrLeadCmd], isTactical: false };
   }
   if (low === "g") {
     if (!lockId) return null;

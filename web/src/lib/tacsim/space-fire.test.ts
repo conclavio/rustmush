@@ -1317,5 +1317,12 @@ describe("space-fire combat tactics", () => {
     expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual({ commands: ["+helm/decouple"], isTactical: false });
     expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual({ commands: ["+helm/heading 225,-10"], isTactical: false });
     expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual({ commands: ["+helm/match raider_dh"], isTactical: false });
+    // Wave DI: O (align prograde), Y (approach lock), J (aim/lead nose slew) hotkeys
+    expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual({ commands: ["+helm/heading 45,10"], isTactical: false });
+    expect(resolveSpaceBridgeHotkey("y", dhSnap)).toEqual({ commands: ["+helm/approach raider_dh"], isTactical: false });
+    expect(resolveSpaceBridgeHotkey("j", dhSnap, 1, "+helm/heading 12,-3")).toEqual({
+      commands: ["+helm/heading 12,-3"],
+      isTactical: false,
+    });
   });
 });
