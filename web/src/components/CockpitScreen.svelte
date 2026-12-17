@@ -162,10 +162,17 @@
   }
 
   function issueSquadOrder(
-    objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "RELEASE",
+    objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
     arg?: string | number | null,
   ): void {
     app.helm(formatSquadOrderCommand(frame?.detachment?.all_order_prefill, objective, arg));
+  }
+
+  function clearAllStandingRules(): void {
+    if (!frame) return;
+    for (const rule of frame.rules) {
+      app.helm(`MIND RULE ${rule.slot} OFF`);
+    }
   }
 
   function setHullPosture(posture: "return" | "guard" | "hold"): void {
@@ -979,6 +986,12 @@
         <button
           type="button"
           class="inline-btn"
+          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "SUPPORT")}
+          onclick={() => issueSquadOrder("SUPPORT")}>Squad Support</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "RELEASE")}
           onclick={() => issueSquadOrder("RELEASE")}>Squad Release</button
         >
@@ -1280,6 +1293,12 @@
                 onclick={() => app.helm(`MIND RULE ${rule.slot} OFF`)}
               >S{rule.slot} {rule.action} ×</button>
             {/each}
+            <button
+              type="button"
+              class="inline-btn rule-clear-all"
+              title="Clear all active standing rules"
+              onclick={clearAllStandingRules}>Clear All Rules</button
+            >
           </div>
         {/if}
         {#each view.weapons as line, i (i)}

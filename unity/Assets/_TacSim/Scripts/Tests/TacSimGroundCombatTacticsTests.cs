@@ -123,6 +123,9 @@ namespace TacSim.Tests
                 "ORDER ALL SCREEN 270",
                 TacSimGroundCombatTactics.FormatSquadOrderCommand(null, "screen", "270"));
             Assert.AreEqual(
+                "ORDER ALL SUPPORT",
+                TacSimGroundCombatTactics.FormatSquadOrderCommand(null, "support"));
+            Assert.AreEqual(
                 "ORDER DT:7:8:9 ALL WITHDRAW",
                 TacSimGroundCombatTactics.FormatSquadOrderCommand("ORDER DT:7:8:9 ALL ", "withdraw"));
 

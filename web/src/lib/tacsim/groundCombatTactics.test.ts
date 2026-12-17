@@ -215,6 +215,7 @@ describe("groundCombatTactics", () => {
     expect(presets.map((p) => p.kph)).toEqual([-20, 30, 45, 60]);
 
     expect(formatSquadOrderCommand(null, "SCREEN", 135)).toBe("ORDER ALL SCREEN 135");
+    expect(formatSquadOrderCommand(null, "SUPPORT")).toBe("ORDER ALL SUPPORT");
     expect(formatSquadOrderCommand("ORDER DT:7:8:9 ALL ", "WITHDRAW")).toBe(
       "ORDER DT:7:8:9 ALL WITHDRAW",
     );
