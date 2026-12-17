@@ -1037,5 +1037,27 @@ namespace TacSim.Arena
             }
             return $"<color=#88CCFF>MIND: CLASS {safeCls}</color>";
         }
+
+        public static string FormatSectionHealthSummary(IReadOnlyList<ArenaSectionState> sections)
+        {
+            if (sections == null || sections.Count == 0) return string.Empty;
+            int intact = 0, scarred = 0, crit = 0, destroyed = 0;
+            for (int i = 0; i < sections.Count; i++)
+            {
+                var sec = sections[i];
+                if (sec == null) continue;
+                string cond = (sec.Condition ?? string.Empty).Trim().ToLowerInvariant();
+                int pct = sec.InternalsMax > 0 ? (int)Math.Round(sec.Internals * 100.0 / sec.InternalsMax) : 100;
+                if (pct <= 0 || cond == "destroyed") destroyed++;
+                else if (pct < 45 || cond == "crippled") crit++;
+                else if (pct < 80 || cond == "scarred") scarred++;
+                else intact++;
+            }
+            var parts = new List<string>(4) { $"{intact}/{sections.Count} INTACT" };
+            if (scarred > 0) parts.Add($"{scarred} SCAR");
+            if (crit > 0) parts.Add($"{crit} CRIT");
+            if (destroyed > 0) parts.Add($"{destroyed} LOST");
+            return string.Join(" · ", parts);
+        }
     }
 }

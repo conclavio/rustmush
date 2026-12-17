@@ -88,12 +88,14 @@
     formatMatchModeBadge,
     formatOddsFloorBadge,
     formatRelativeArcBadge,
+    formatShipSimLeaderBadge,
     formatSquadOrderCommand,
     formatWeaponCycleCountdown,
     pickBestHostileContact,
     summarizeCombatEvents,
     summarizeCatchupReport,
     summarizeGroundWeaponsReadiness,
+    summarizeSectionHealthCounts,
     summarizeSensorForces,
     summarizeStandingOrder,
     type ContactFilterMode,
@@ -231,6 +233,8 @@
   );
   const matchModeBadge = $derived(formatMatchModeBadge(frame?.mode));
   const groundMindStatus = $derived(evaluateGroundMindStatus(frame?.mind));
+  const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
+  const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -909,6 +913,9 @@
             {/if}
             {#if ssim.my_best_score !== null && ssim.my_best_rank !== null}
               <span class="ship-sim-pb">PB #{ssim.my_best_rank} ({ssim.my_best_score}){#if ssim.my_best_medal && ssim.my_best_medal !== "None"}{" "}· {ssim.my_best_medal}{/if}</span>
+            {/if}
+            {#if shipSimLeaderBadge}
+              <span class="ship-sim-meta" aria-label="drill leaderboard leader">{shipSimLeaderBadge}</span>
             {/if}
             {#if ssim.pace_target_label && ssim.pace_target_s && frame.t_ms !== null}
               {@const paceDeltaS = Math.trunc(ssim.pace_target_s - frame.t_ms / 1000)}
@@ -1618,6 +1625,13 @@
 
       <section class="pane damage-pane" aria-label="damage">
         <h4 class="pt">damage</h4>
+        {#if sectionHealthSummary}
+          <div
+            class="damage-summary"
+            class:crit={sectionHealthSummary.critical > 0 || sectionHealthSummary.destroyed > 0}
+            aria-label="section health summary">{sectionHealthSummary.label}</div
+          >
+        {/if}
         {#if look?.doll && frame}
           <DollView doll={look.doll} sections={frame.sections} label={look.label} />
         {/if}
@@ -2695,6 +2709,17 @@
     background: rgba(154, 52, 18, 0.36);
     color: #fed7aa;
     font-weight: 700;
+  }
+
+  .damage-summary {
+    font-size: 0.7rem;
+    color: #94a3b8;
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+  }
+
+  .damage-summary.crit {
+    color: #fca5a5;
   }
 
   .dossier-arc {

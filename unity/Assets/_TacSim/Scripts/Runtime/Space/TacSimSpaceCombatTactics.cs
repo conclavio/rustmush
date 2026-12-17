@@ -387,6 +387,33 @@ namespace TacSim.Space
             return "OVER-SPEED CLOSURE — BRAKE [F]";
         }
 
+        public static string FormatDockingGuidanceHint(
+            bool lateralOk,
+            bool attitudeOk,
+            bool rollOk,
+            bool closureOk,
+            bool allGreen,
+            long closureMmps,
+            long rangeZMm)
+        {
+            string etaPrefix = (closureMmps > 20 && rangeZMm > 0)
+                ? $"ETA {(rangeZMm / (double)closureMmps):0.0}s · "
+                : string.Empty;
+            if (closureMmps > DockingClientSession.GateClosureMaxMmps)
+                return $"{etaPrefix}BRAKE CLOSURE [F]";
+            if (!lateralOk)
+                return $"{etaPrefix}CENTER LATERAL [W/A/S/D]";
+            if (!attitudeOk)
+                return $"{etaPrefix}ALIGN ATTITUDE [ARROWS]";
+            if (!rollOk)
+                return $"{etaPrefix}LEVEL ROLL [Q/E]";
+            if (!closureOk && closureMmps < DockingClientSession.GateClosureMinMmps)
+                return $"{etaPrefix}ADD CLOSURE [R]";
+            if (allGreen)
+                return $"{etaPrefix}READY FOR CAPTURE!";
+            return $"{etaPrefix}HOLD ALIGNMENT";
+        }
+
         public static string ResolveSpaceCombatHotkeyCommand(
             string actionKey,
             string lockedShipId,

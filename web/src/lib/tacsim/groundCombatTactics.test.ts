@@ -26,6 +26,7 @@ import {
   formatMatchModeBadge,
   formatOddsFloorBadge,
   formatRelativeArcBadge,
+  formatShipSimLeaderBadge,
   formatSquadOrderCommand,
   formatWeaponCycleCountdown,
   pickBestHostileContact,
@@ -34,6 +35,7 @@ import {
   summarizeCatchupReport,
   summarizeCombatEvents,
   summarizeGroundWeaponsReadiness,
+  summarizeSectionHealthCounts,
   summarizeSensorForces,
   summarizeStandingOrder,
 } from "./groundCombatTactics";
@@ -793,6 +795,44 @@ describe("groundCombatTactics", () => {
       activeProfile: "hold",
       classWord: "II",
       label: "Mind: ROM Fallback",
+    });
+
+    // Wave BU: Ship-Sim drill leaderboard leader badge & multi-section structural health counts
+    expect(
+      formatShipSimLeaderBadge({
+        rig_name: "Sim Pod",
+        hull_name: "Phoenix",
+        ship_class: "Dray",
+        mode: "drill",
+        active_drill: "gauntlet",
+        drill_title: "Gauntlet",
+        target_s: 90,
+        my_best_score: 820,
+        my_best_rank: 2,
+        leader_pilot: "Kestrel",
+        leader_score: 940,
+        leader_elapsed_s: 72,
+        relay_delay_s: 0,
+        docked: true,
+        voyage_dest: null,
+        voyage_eta_s: null,
+        voyage_pct: null,
+        voyage_summary: null,
+      }),
+    ).toBe("Leader: Kestrel (940 · 01:12)");
+    expect(
+      summarizeSectionHealthCounts([
+        { id: "hull", condition: "intact", internals: 60, internals_max: 60, facets: [] },
+        { id: "turret", condition: "crippled", internals: 15, internals_max: 60, facets: [] },
+        { id: "drive", condition: "destroyed", internals: 0, internals_max: 40, facets: [] },
+      ]),
+    ).toEqual({
+      intact: 1,
+      scarred: 0,
+      critical: 1,
+      destroyed: 1,
+      total: 3,
+      label: "Sections: 1/3 Intact · 1 Crit · 1 Lost",
     });
   });
 });

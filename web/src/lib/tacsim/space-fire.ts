@@ -1761,6 +1761,8 @@ export interface DockingHudTelemetry {
   closureDanger: boolean;
   greenCount: number;
   allGreen: boolean;
+  touchdownEtaS: number | null;
+  coachHint: string;
 }
 
 /**
@@ -1839,6 +1841,23 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
         ? pose["dampeners_on"]
         : true;
 
+  const allGreen = greenCount === 5;
+  const touchdownEtaS =
+    vzMmps > 20 && dzMm > 0 ? Number((dzMm / vzMmps).toFixed(1)) : null;
+  const coachHint = closureDanger
+    ? "Brake Closure (F)"
+    : !lateralOk
+      ? "Center Lateral (W/A/S/D)"
+      : !attitudeOk
+        ? "Align Attitude (Arrows)"
+        : !rollOk
+          ? "Level Roll (Q/E)"
+          : vzMmps < 100
+            ? "Add Closure (R)"
+            : allGreen
+              ? "Ready for Capture!"
+              : "Hold Alignment";
+
   return {
     targetLabel,
     dxMm,
@@ -1858,7 +1877,9 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     rangeOk,
     closureDanger,
     greenCount,
-    allGreen: greenCount === 5,
+    allGreen,
+    touchdownEtaS,
+    coachHint,
   };
 }
 

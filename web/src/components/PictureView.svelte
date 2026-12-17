@@ -1329,6 +1329,16 @@
         <span class="dock-metric">Lat {dockingHud.dxMm},{dockingHud.dyMm}mm</span>
         <span class="dock-metric">Att {dockingHud.pitchDeg}/{dockingHud.yawDeg}/{dockingHud.rollDeg}°</span>
         <span class="dock-metric">Damp: {dockingHud.dampenersOn ? "Coupled" : "Free"}</span>
+        {#if dockingHud.touchdownEtaS !== null}
+          <span class="dock-metric" aria-label="docking contact eta"
+            >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span
+          >
+        {/if}
+        <span
+          class="dock-metric"
+          class:danger={dockingHud.closureDanger}
+          aria-label="docking alignment guidance">{dockingHud.coachHint}</span
+        >
         {#if dockingHud.closureDanger}
           <span class="dock-danger-pill">Over-speed! Brake (F)</span>
         {/if}
