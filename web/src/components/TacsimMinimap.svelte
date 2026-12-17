@@ -283,6 +283,9 @@
           <circle cx="90" cy="90" r="26" class="mm-radar-ring" />
           <circle cx="90" cy="90" r="52" class="mm-radar-ring" />
           <circle cx="90" cy="90" r="78" class="mm-radar-ring" />
+          <text x="92" y="66" class="mm-ring-lbl">{Math.max(1, Math.round(orbitalRadarPlot.rangeKm / 3))}k</text>
+          <text x="92" y="40" class="mm-ring-lbl">{Math.max(1, Math.round((orbitalRadarPlot.rangeKm * 2) / 3))}k</text>
+          <text x="92" y="16" class="mm-ring-lbl">{Math.max(1, Math.round(orbitalRadarPlot.rangeKm))}k</text>
           <line x1="90" y1="10" x2="90" y2="170" class="mm-radar-axis" />
           <line x1="10" y1="90" x2="170" y2="90" class="mm-radar-axis" />
           <text x="90" y="9" text-anchor="middle" class="mm-cardinal">N</text>
@@ -1004,6 +1007,13 @@
     fill: #64748b;
     font-size: 7.5px;
     font-weight: 700;
+    font-family: var(--font-mono);
+    pointer-events: none;
+  }
+
+  .mm-ring-lbl {
+    fill: #64748b;
+    font-size: 6px;
     font-family: var(--font-mono);
     pointer-events: none;
   }

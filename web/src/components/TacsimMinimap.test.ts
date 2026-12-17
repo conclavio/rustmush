@@ -140,11 +140,22 @@ describe("TacsimMinimap Orbital Radar", () => {
     // Wave CR: Non-coplanar contact (z_km: 8) renders above-ecliptic ▲ indicator on orbital radar
     const altTag = document.querySelector('.mm-blip-alt[data-alt="above"]');
     expect(altTag?.textContent).toBe("▲");
+    // Wave CY: Concentric range-ring distance scale ticks render and update on zoom
+    expect([...document.querySelectorAll(".mm-ring-lbl")].map((el) => el.textContent)).toEqual([
+      "33k",
+      "67k",
+      "100k",
+    ]);
 
     // Zoom in (+ -> 50 km) and back out (− -> 100 km)
     await fireEvent.click(screen.getByRole("button", { name: "Zoom radar in" }));
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).toContain("Orbital Radar (50 km)");
+    expect([...document.querySelectorAll(".mm-ring-lbl")].map((el) => el.textContent)).toEqual([
+      "17k",
+      "33k",
+      "50k",
+    ]);
     await fireEvent.click(screen.getByRole("button", { name: "Zoom radar out" }));
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).toContain("Orbital Radar (100 km)");

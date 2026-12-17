@@ -1803,6 +1803,9 @@ namespace TacSim.UI
             bool obstructed = ti.HasTargetSample && ti.IsLineOfSightObstructed;
             if (_opticsRangefinderLabel != null)
             {
+                string objOpticsTag = _arena.TryGetActiveObjectiveBearingDeg(out float objBrg, out float objDistM, out string objLbl)
+                    ? $" · OBJ {objLbl} {objDistM:0}m ({TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(objBrg, st.HeadingDeg)})"
+                    : string.Empty;
                 if (!string.IsNullOrEmpty(st.LockedDesignator))
                 {
                     ArenaContactState locked = null;
@@ -1829,7 +1832,7 @@ namespace TacSim.UI
                         ? $" · {ti.LineOfSightStatus} LOS"
                         : " · CLEAR LOS";
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}";
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}{objOpticsTag}";
                     _opticsRangefinderLabel.color = obstructed
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
@@ -1837,7 +1840,7 @@ namespace TacSim.UI
                 else
                 {
                     string cover = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                    _opticsRangefinderLabel.text = $"NO LOCK · TAB TO ACQUIRE · SIGHT {st.SightMeters:0}m · {cover}";
+                    _opticsRangefinderLabel.text = $"NO LOCK · TAB TO ACQUIRE · SIGHT {st.SightMeters:0}m · {cover}{objOpticsTag}";
                     _opticsRangefinderLabel.color = new Color(0.68f, 0.88f, 0.96f);
                 }
             }

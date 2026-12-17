@@ -97,6 +97,7 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
   import {
+    evaluateGroundVisorObjective,
     evaluateGroundVisorOwnVitals,
     evaluateGroundVisorRangefinder,
     extractGroundVisorCombatFeedback,
@@ -279,6 +280,9 @@
   );
   const visorVitals = $derived(
     spaceMode === null ? evaluateGroundVisorOwnVitals(frame) : null,
+  );
+  const visorObjective = $derived(
+    spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
   );
   const visorClockPosition = $derived.by(() => {
     if (spaceMode !== null || frame === null || !frame.lock_designator) return null;
@@ -1740,6 +1744,15 @@
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}
+      {#if visorObjective}
+        <div
+          class="visor-obj-pill"
+          data-on-obj={visorObjective.onObjective ? "true" : "false"}
+          aria-label="gunner visor objective status"
+        >
+          {visorObjective.label}
+        </div>
+      {/if}
       {#if visorRangefinder}
         <div
           class="visor-rangefinder-bar"
@@ -2168,6 +2181,27 @@
 
   .vv-spd {
     color: #93c5fd;
+  }
+
+  .visor-obj-pill {
+    position: absolute;
+    right: 0.45rem;
+    top: 0.45rem;
+    padding: 0.16rem 0.5rem;
+    border-radius: 4px;
+    background: rgba(6, 13, 24, 0.78);
+    border: 1px solid rgba(250, 204, 21, 0.52);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #fde68a;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .visor-obj-pill[data-on-obj="true"] {
+    border-color: rgba(52, 211, 153, 0.72);
+    color: #6ee7b7;
   }
 
   .visor-damage-flash {

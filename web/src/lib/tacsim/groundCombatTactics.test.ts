@@ -18,6 +18,7 @@ import {
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
   evaluateGroundThrottleGauge,
+  evaluateGroundVisorObjective,
   evaluateGroundVisorOwnVitals,
   evaluateGroundVisorRangefinder,
   extractGroundVisorCombatFeedback,
@@ -1225,5 +1226,31 @@ describe("groundCombatTactics", () => {
       }),
     );
     expect(cxHealthy?.weakFacetLabel).toBeNull();
+
+    // Wave CY: Gunner Visor Hold/Objective range + clock-face bearing badge
+    expect(
+      evaluateGroundVisorObjective(
+        makeFrame({
+          cell: [10, 10],
+          heading_deg: 0,
+          objective: { letter: "B", cell: [24, 10], radius_cells: 3 },
+        }),
+      ),
+    ).toEqual({
+      onObjective: false,
+      label: "Obj B · 140m · 3 o'clock",
+    });
+    expect(
+      evaluateGroundVisorObjective(
+        makeFrame({
+          cell: [23, 10],
+          heading_deg: 0,
+          objective: { letter: "B", cell: [24, 10], radius_cells: 3 },
+        }),
+      ),
+    ).toEqual({
+      onObjective: true,
+      label: "Obj B · On Point",
+    });
   });
 });

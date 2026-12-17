@@ -2436,3 +2436,25 @@ export function evaluateGroundVisorOwnVitals(
     throttleLabel: throttle.label,
   };
 }
+
+export interface GroundVisorObjectiveBadge {
+  onObjective: boolean;
+  label: string;
+}
+
+/**
+ * Formats a compact live Hold/Objective range + clock-face bearing badge for the Web
+ * first-person Gunner Visor when an active ground objective is present.
+ */
+export function evaluateGroundVisorObjective(
+  frame: CockpitFrame | null,
+  cellCm = 1000,
+): GroundVisorObjectiveBadge | null {
+  const tel = evaluateObjectiveTelemetry(frame, cellCm);
+  if (!tel || !frame) return null;
+  if (tel.onObjective) {
+    return { onObjective: true, label: `${tel.label} · On Point` };
+  }
+  const clock = formatClockPosition(tel.bearingDeg, frame.heading_deg);
+  return { onObjective: false, label: `${tel.label} · ${tel.rangeM}m · ${clock}` };
+}

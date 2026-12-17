@@ -1580,5 +1580,16 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor weakest armor facet").textContent).toMatch(/Weak \w+ \d+%/);
   });
+
+  it("Wave CY: Gunner Visor surfaces live Hold Objective range & clock-face bearing pill", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["cell"] = [10, 10];
+    raw["heading_deg"] = 0;
+    raw["objective"] = { letter: "B", cell: [24, 10], radius_cells: 3 };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("gunner visor objective status").textContent).toContain("Obj B · 140m · 3 o'clock");
+  });
 });
 
