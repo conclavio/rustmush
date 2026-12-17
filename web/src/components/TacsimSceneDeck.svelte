@@ -2237,6 +2237,12 @@
             {/if}
 
             {#if nearestDerelictOrbital}
+              {@const derelictLocked =
+                (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
+                nearestDerelictOrbital.id.toLowerCase()}
+              {@const derelictTowed =
+                (app.tacsim.spaceTowTarget ?? "").toLowerCase() ===
+                nearestDerelictOrbital.id.toLowerCase()}
               <div class="salvage-opportunity-bar" aria-label="salvageable derelict opportunity">
                 <span
                   >Derelict Adrift: {nearestDerelictOrbital.label}{#if nearestDerelictOrbital.rangeKm !== null}
@@ -2246,6 +2252,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={derelictLocked}
+                    aria-pressed={derelictLocked}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestDerelictOrbital.id}`)}
                     >Lock Derelict</button
                   >
@@ -2273,6 +2281,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={derelictTowed}
+                    aria-pressed={derelictTowed}
                     onclick={() => onCmd(buildSalvageTowCommand(nearestDerelictOrbital.id, false))}
                     >Tow Salvage</button
                   >

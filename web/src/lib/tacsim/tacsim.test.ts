@@ -10575,6 +10575,32 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAutoBtn.getAttribute("aria-pressed")).toBe("true");
     expect(torpEvadeBtn.disabled).toBe(true);
     expect(torpEvadeBtn.getAttribute("data-dry-dv")).toBe("true");
+
+    // Wave FO: Salvage opportunity bar highlights Lock Derelict & Tow Salvage when locked/towing that derelict
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "standard",
+      fire: {
+        lock_id: "#42",
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
+    await tick();
+    const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" });
+    const towSalvageBtn = screen.getByRole("button", { name: "Tow Salvage" });
+    expect(lockDerelictBtn.classList.contains("active")).toBe(true);
+    expect(lockDerelictBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(towSalvageBtn.classList.contains("active")).toBe(true);
+    expect(towSalvageBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 

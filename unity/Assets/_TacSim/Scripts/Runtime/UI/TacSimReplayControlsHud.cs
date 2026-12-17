@@ -98,6 +98,7 @@ namespace TacSim.UI
         private Button _back10Btn;
         private Button _fwd10Btn;
         private Button _speedBtn;
+        private Button _unitFocusBtn;
         private Image _opticsBtnBg;
         private Text _opticsBtnLabel;
         private Button _closeBtn;
@@ -150,6 +151,11 @@ namespace TacSim.UI
         public string TopGunButtonSnapshot => _topGunLabel != null ? _topGunLabel.text : string.Empty;
         public bool ClickFocusTopGunForTests() => FocusTopGunUnit();
         public bool ClickJumpToEndForTests() => JumpToReplayEnd();
+        public bool IsReplayPrevEventInteractable => _prevEventBtn != null && _prevEventBtn.interactable;
+        public bool IsReplayNextEventInteractable => _nextEventBtn != null && _nextEventBtn.interactable;
+        public bool IsReplayPrevWreckInteractable => _prevWreckBtn != null && _prevWreckBtn.interactable;
+        public bool IsReplayNextWreckInteractable => _nextWreckBtn != null && _nextWreckBtn.interactable;
+        public bool IsReplayUnitFocusInteractable => _unitFocusBtn != null && _unitFocusBtn.interactable;
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -472,7 +478,7 @@ namespace TacSim.UI
             _speedBtn = CreateBtn(ctrlRow.transform, "1x", new Color(0.32f, 0.28f, 0.16f), CyclePlaybackSpeed);
             _speedBtnLabel = _speedBtn.GetComponentInChildren<Text>();
 
-            CreateBtn(ctrlRow.transform, "UNIT [TAB]", new Color(0.18f, 0.34f, 0.48f), () =>
+            _unitFocusBtn = CreateBtn(ctrlRow.transform, "UNIT [TAB]", new Color(0.18f, 0.34f, 0.48f), () =>
             {
                 _arena?.CycleReplayFocusUnit(+1);
                 OnFocusUnitChanged?.Invoke();
@@ -693,10 +699,11 @@ namespace TacSim.UI
             if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null && !atEnd;
             if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null && !atStart;
             if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null && !atEnd;
-            if (_prevWreckBtn != null) _prevWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;
-            if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
-            if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
-            if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;
+            if (_prevWreckBtn != null) _prevWreckBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, -1).HasValue;
+            if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, -1).HasValue;
+            if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, +1).HasValue;
+            if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, +1).HasValue;
+            if (_unitFocusBtn != null) _unitFocusBtn.interactable = doc != null && doc.Roster.Count > 1;
             if (_back10Btn != null) _back10Btn.interactable = !isLive && doc != null && !atStart;
             if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null && !atEnd;
             if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
