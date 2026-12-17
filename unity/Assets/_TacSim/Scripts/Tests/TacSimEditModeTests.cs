@@ -30244,7 +30244,7 @@ namespace TacSim.Tests
                 arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), eeGrid);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""cell"": [2, 5], ""heading_deg"": 90, ""lock_designator"": ""B1"", ""lock_range_m"": 80, ""lock_hit_percent"": 62,
+                    ""cell"": [2, 5], ""x_cm"": 2500, ""y_cm"": 5500, ""heading_deg"": 90, ""lock_designator"": ""B1"", ""lock_range_m"": 80, ""lock_hit_percent"": 62,
                     ""contacts"": [
                         { ""designator"": ""B1"", ""bearing_deg"": 90, ""range_m"": 80, ""cell"": [10, 5], ""friendly"": false }
                     ]
@@ -30358,6 +30358,65 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("IMMOBILE", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
                 StringAssert.Contains("UNID U1 (240m)", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ResetSessionState();
+
+                // Wave EH: Space PDC rotary drum ammo on [8] PDC AUTO slot & Ground Target Dossier terrain cover + LOS status
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_eh"",
+                        ""lock"": { ""id"": ""raider_eh"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""pdc_dorsal"", ""family"": ""point_defence"", ""state"": ""ready"", ""rounds"": 400, ""rounds_max"": 800 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[8] PDC AUTO [ON] (400/800)", hud.Overlays.SpacePdcAutoSlotLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_eh"",
+                        ""lock"": { ""id"": ""raider_eh"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""pdc_dorsal"", ""family"": ""point_defence"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 800 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[8] PDC AUTO [ON] (DRY)", hud.Overlays.SpacePdcAutoSlotLabelSnapshot);
+
+                var ehGrid = new DecodedTerrainGrid
+                {
+                    Id = "eh_dossier_cover",
+                    DisplayName = "Cover Ridge",
+                    Biome = "temperate",
+                    Width = 16,
+                    Height = 16,
+                    CellSizeM = 10f,
+                    OriginCellX = 0,
+                    OriginCellY = 0,
+                    SpanCells = 1,
+                    Classes = new TerrainCellClass[16 * 16],
+                    ElevMeters = new float[16 * 16]
+                };
+                for (int i = 0; i < ehGrid.Classes.Length; i++) ehGrid.Classes[i] = TerrainCellClass.Ground;
+                ehGrid.Classes[5 * 16 + 10] = TerrainCellClass.WoodsHeavy;
+                for (int ry = 0; ry < 16; ry++)
+                    for (int rx = 5; rx <= 7; rx++)
+                        ehGrid.ElevMeters[ry * 16 + rx] = 28f;
+                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), ehGrid);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""cell"": [2, 5], ""x_cm"": 2500, ""y_cm"": 5500, ""heading_deg"": 90, ""lock_designator"": ""B1"", ""lock_range_m"": 80, ""lock_hit_percent"": 62,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 80, ""friendly"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("COVER: <color=#FBBF24><b>HEAVY WOODS</b></color>", hud.Overlays.ArenaTargetInspectSnapshot);
+                StringAssert.Contains("LOS: <color=#FF7755><b>RIDGE</b></color>", hud.Overlays.ArenaTargetInspectSnapshot);
                 arena.ResetSessionState();
             }
             finally

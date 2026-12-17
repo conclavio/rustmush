@@ -86,6 +86,7 @@
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatEvents,
     summarizeLaserPosture,
+    summarizePointDefenseInventory,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
     summarizeSpinalInventory,
@@ -1334,6 +1335,9 @@
   const spaceSpinalInventory = $derived(
     summarizeSpinalInventory(app.tacsim.spaceFire.mounts),
   );
+  const spacePdcInventory = $derived(
+    summarizePointDefenseInventory(app.tacsim.spaceFire.mounts),
+  );
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2465,6 +2469,14 @@
                   class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
                   onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
                 >
+                {#if spacePdcInventory.badgeLabel}
+                  <span
+                    class="pdc-mag-badge"
+                    class:dry={spacePdcInventory.isDry}
+                    class:low={spacePdcInventory.isLow}
+                    aria-label="point defense ammo">{spacePdcInventory.badgeLabel}</span
+                  >
+                {/if}
                 {#if lockedOrbitalAim}
                   <button
                     type="button"
@@ -4153,7 +4165,8 @@
   }
 
   .torp-mag-badge,
-  .rail-mag-badge {
+  .rail-mag-badge,
+  .pdc-mag-badge {
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 700;
@@ -4165,14 +4178,16 @@
   }
 
   .torp-mag-badge.low,
-  .rail-mag-badge.low {
+  .rail-mag-badge.low,
+  .pdc-mag-badge.low {
     background: rgba(146, 64, 14, 0.35);
     border-color: rgba(251, 191, 36, 0.55);
     color: #fde68a;
   }
 
   .torp-mag-badge.dry,
-  .rail-mag-badge.dry {
+  .rail-mag-badge.dry,
+  .pdc-mag-badge.dry {
     background: rgba(127, 29, 29, 0.45);
     border-color: rgba(248, 113, 113, 0.65);
     color: #fecaca;

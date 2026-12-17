@@ -1271,6 +1271,13 @@
                   >{lockedDossier.rangeAdvice}</span
                 >
               {/if}
+              {#if terrainTactics.targetTerrain && terrainTactics.targetTerrain.coverTone !== "open"}
+                <span
+                  class="dossier-cover"
+                  data-tone={terrainTactics.targetTerrain.coverTone}
+                  aria-label="locked target terrain cover">Cover: {terrainTactics.targetTerrain.name}</span
+                >
+              {/if}
               {#if lockedDossier.stalePlot}
                 <span class="dossier-stale" aria-label="stale sensor plot warning"
                   >Stale plot ({lockedDossier.ageS}s)</span
@@ -3040,6 +3047,16 @@
     border: 1px solid rgba(251, 146, 60, 0.65);
     color: #fed7aa;
     background: rgba(194, 65, 12, 0.28);
+  }
+
+  .dossier-cover {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+    background: rgba(146, 64, 14, 0.28);
   }
 
   .dossier-scan-age {

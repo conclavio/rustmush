@@ -1549,6 +1549,60 @@ namespace TacSim.Space
                     : string.Empty);
             return res;
         }
+
+        public struct SpacePointDefenseInventorySummary
+        {
+            public bool HasPointDefense;
+            public int MountCount;
+            public bool HasMagazineCount;
+            public int TotalRounds;
+            public int TotalRoundsMax;
+            public bool IsDry;
+            public bool IsLow;
+            public string BadgeLabel;
+        }
+
+        public static SpacePointDefenseInventorySummary SummarizePointDefenseInventory(IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            var res = new SpacePointDefenseInventorySummary { BadgeLabel = string.Empty };
+            if (mounts == null || mounts.Count == 0)
+                return res;
+
+            int emptyCount = 0;
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null || !string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                res.HasPointDefense = true;
+                res.MountCount++;
+                if (string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase))
+                    emptyCount++;
+                if (m.Rounds >= 0)
+                {
+                    res.HasMagazineCount = true;
+                    res.TotalRounds += m.Rounds;
+                }
+                if (m.RoundsMax > 0)
+                    res.TotalRoundsMax += m.RoundsMax;
+            }
+
+            if (!res.HasPointDefense)
+                return res;
+
+            res.IsDry = (res.HasMagazineCount && res.TotalRounds == 0)
+                || (!res.HasMagazineCount && emptyCount == res.MountCount);
+            res.IsLow = !res.IsDry
+                && res.HasMagazineCount
+                && ((res.TotalRoundsMax > 0 && res.TotalRounds * 4 <= res.TotalRoundsMax)
+                    || (res.TotalRoundsMax <= 0 && res.TotalRounds <= 100));
+            res.BadgeLabel = res.IsDry
+                ? "DRY"
+                : (res.HasMagazineCount
+                    ? (res.TotalRoundsMax > 0 ? $"{res.TotalRounds}/{res.TotalRoundsMax}" : $"{res.TotalRounds}")
+                    : string.Empty);
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

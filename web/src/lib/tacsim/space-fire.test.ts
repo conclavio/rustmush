@@ -52,6 +52,7 @@ import {
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
   summarizeLaserPosture,
+  summarizePointDefenseInventory,
   summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
@@ -1525,6 +1526,24 @@ describe("space-fire combat tactics", () => {
     expect(
       summarizeSpinalInventory([
         { id: "rail_spine", family: "spinal", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 8, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
+
+    // Wave EH: Point-defense rotary gun drum ammo inventory & dry warning
+    expect(summarizePointDefenseInventory([])).toMatchObject({ hasPointDefense: false, isDry: false, badgeLabel: null });
+    expect(
+      summarizePointDefenseInventory([
+        { id: "pdc_dorsal", family: "point_defence", state: "ready", readyInMs: 0, mode: null, rounds: 400, roundsMax: 800, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ hasPointDefense: true, totalRounds: 400, totalRoundsMax: 800, isDry: false, isLow: false, badgeLabel: "400/800" });
+    expect(
+      summarizePointDefenseInventory([
+        { id: "pdc_dorsal", family: "point_defence", state: "ready", readyInMs: 0, mode: null, rounds: 80, roundsMax: null, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: false, isLow: true, badgeLabel: "80" });
+    expect(
+      summarizePointDefenseInventory([
+        { id: "pdc_dorsal", family: "point_defence", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 800, damage: null, flightMs: null },
       ]),
     ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
   });
