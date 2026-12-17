@@ -204,8 +204,11 @@ namespace TacSim.UI
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
         private Text _spaceSalvoToggleLabel;
+        private Button _spaceBeamSlotBtn;
         private Text _spaceBeamSlotLabel;
+        private Button _spaceRailgunSlotBtn;
         private Text _spaceRailgunSlotLabel;
+        private Button _spaceTorpedoSlotBtn;
         private Text _spaceTorpedoSlotLabel;
         private Text _spaceLaserOffSlotLabel;
         private Text _spaceLaserDefSlotLabel;
@@ -261,6 +264,9 @@ namespace TacSim.UI
         public string SpaceBeamSlotLabelSnapshot => _spaceBeamSlotLabel != null ? _spaceBeamSlotLabel.text : string.Empty;
         public string SpaceRailgunSlotLabelSnapshot => _spaceRailgunSlotLabel != null ? _spaceRailgunSlotLabel.text : string.Empty;
         public string SpaceTorpedoSlotLabelSnapshot => _spaceTorpedoSlotLabel != null ? _spaceTorpedoSlotLabel.text : string.Empty;
+        public bool IsSpaceBeamSlotInteractable => _spaceBeamSlotBtn != null && _spaceBeamSlotBtn.interactable;
+        public bool IsSpaceRailgunSlotInteractable => _spaceRailgunSlotBtn != null && _spaceRailgunSlotBtn.interactable;
+        public bool IsSpaceTorpedoSlotInteractable => _spaceTorpedoSlotBtn != null && _spaceTorpedoSlotBtn.interactable;
         public string SpaceLaserOffenseSlotLabelSnapshot => _spaceLaserOffSlotLabel != null ? _spaceLaserOffSlotLabel.text : string.Empty;
         public string SpaceLaserDefenseSlotLabelSnapshot => _spaceLaserDefSlotLabel != null ? _spaceLaserDefSlotLabel.text : string.Empty;
         public string SpacePdcAutoSlotLabelSnapshot => _spacePdcAutoSlotLabel != null ? _spacePdcAutoSlotLabel.text : string.Empty;
@@ -479,6 +485,7 @@ namespace TacSim.UI
         public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSquadOrderSnapshot { get; private set; } = string.Empty;
         public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
+        public bool IsArenaFireMainInteractable => _fireMainBtn != null && _fireMainBtn.interactable;
         public bool IsArenaVolleyInteractable => _hullVolleyBtn != null && _hullVolleyBtn.interactable;
         public bool IsArenaVolleyOverheatRisk { get; private set; }
         public bool ClickSpaceInvertRollForTests()
@@ -974,6 +981,7 @@ namespace TacSim.UI
         private Texture2D _arenaArmorDollTex;
         private Color32[] _arenaArmorDollPixels;
         private string _lastArmorDollSignature = string.Empty;
+        private Button _fireMainBtn;
         private Text _fireBtnLabel;
         private Button _hullVolleyBtn;
         private Image _hullVolleyBg;
@@ -1936,9 +1944,12 @@ namespace TacSim.UI
             CreateStancePill(rowTac.transform, "Space Helm", new Color(0.18f, 0.42f, 0.72f, 0.96f), new Color(0.92f, 0.97f, 1f));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 2, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
-            _spaceBeamSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam")).GetComponentInChildren<Text>();
-            _spaceRailgunSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun")).GetComponentInChildren<Text>();
-            _spaceTorpedoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp")).GetComponentInChildren<Text>();
+            _spaceBeamSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
+            _spaceBeamSlotLabel = _spaceBeamSlotBtn.GetComponentInChildren<Text>();
+            _spaceRailgunSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun"));
+            _spaceRailgunSlotLabel = _spaceRailgunSlotBtn.GetComponentInChildren<Text>();
+            _spaceTorpedoSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp"));
+            _spaceTorpedoSlotLabel = _spaceTorpedoSlotBtn.GetComponentInChildren<Text>();
             _spaceLaserOffSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense")).GetComponentInChildren<Text>();
             _spaceLaserDefSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point")).GetComponentInChildren<Text>();
             _spacePdcAutoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto")).GetComponentInChildren<Text>();
@@ -3083,6 +3094,8 @@ namespace TacSim.UI
                 _spaceDoctrineSilentBg.color = silentRunLive ? new Color(0.14f, 0.54f, 0.68f) : new Color(0.14f, 0.28f, 0.42f);
 
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
+            if (_spaceBeamSlotBtn != null)
+                _spaceBeamSlotBtn.interactable = !beamReadiness.IsBlocked;
             if (_spaceBeamSlotLabel != null)
             {
                 _spaceBeamSlotLabel.text = beamReadiness.TotalLasers > 0 && !string.IsNullOrEmpty(beamReadiness.BadgeLabel)
@@ -3107,6 +3120,10 @@ namespace TacSim.UI
 
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
+            if (_spaceRailgunSlotBtn != null)
+                _spaceRailgunSlotBtn.interactable = !spinalInv.IsDry;
+            if (_spaceTorpedoSlotBtn != null)
+                _spaceTorpedoSlotBtn.interactable = !torpInv.IsDry;
             if (_spaceRailgunSlotLabel != null)
             {
                 _spaceRailgunSlotLabel.text = spinalInv.HasSpinal && !string.IsNullOrEmpty(spinalInv.BadgeLabel)
@@ -5162,9 +5179,9 @@ namespace TacSim.UI
             _arenaWeaponText.supportRichText = true;
             SetRect(_arenaWeaponText.rectTransform, new Vector2(0f, 0.16f), new Vector2(1f, 0.33f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
 
-            var fireBtn = CreateBtn(hullCard.transform, "FIRE MAIN WEAPON [SPACE]", new Color(0.72f, 0.18f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("fire"));
-            SetRect(fireBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.16f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
-            _fireBtnLabel = fireBtn.GetComponentInChildren<Text>();
+            _fireMainBtn = CreateBtn(hullCard.transform, "FIRE MAIN WEAPON [SPACE]", new Color(0.72f, 0.18f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("fire"));
+            SetRect(_fireMainBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.16f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
+            _fireBtnLabel = _fireMainBtn.GetComponentInChildren<Text>();
 
             _hullVolleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => OnArenaCockpitVerbRequested?.Invoke("fire all"));
             _hullVolleyBg = _hullVolleyBtn.GetComponent<Image>();
@@ -6637,6 +6654,7 @@ namespace TacSim.UI
 
             int wpnTotal = s.Weapons != null ? s.Weapons.Count : 0;
             int wpnReady = 0;
+            int wpnNonDry = 0;
             int readyVolleyHeat = 0;
             if (s.Weapons != null)
             {
@@ -6645,6 +6663,7 @@ namespace TacSim.UI
                     var ww = s.Weapons[wi];
                     if (ww == null) continue;
                     bool dry = ww.RoundsMax > 0 && ww.Rounds <= 0;
+                    if (!dry) wpnNonDry++;
                     if (ww.Ready && !dry)
                     {
                         wpnReady++;
@@ -6654,6 +6673,8 @@ namespace TacSim.UI
             }
             bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
+            if (_fireMainBtn != null)
+                _fireMainBtn.interactable = !s.IsWreck && (wpnTotal == 0 || wpnNonDry > 0);
             if (_hullVolleyBtn != null)
                 _hullVolleyBtn.interactable = !s.IsWreck && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)

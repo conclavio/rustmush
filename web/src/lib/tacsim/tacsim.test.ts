@@ -10320,6 +10320,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByLabelText("incoming torpedo vitals").textContent).toBe("In 1 Torp (9s)");
     expect(screen.getByLabelText("outbound torpedo vitals").textContent).toBe("Out 1 (14s)");
+
+    // Wave EY: Fire Beam button disables when all lasers are locked to Defense mode
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" }],
+      },
+    });
+    await tick();
+    const beamBtn = screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement;
+    expect(beamBtn.disabled).toBe(true);
+    expect(beamBtn.getAttribute("data-blocked")).toBe("true");
     deck.unmount();
   });
 

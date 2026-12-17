@@ -1210,15 +1210,26 @@
         {#if frame.weapons.length > 0}
           <span class="wpn-slots" aria-label="weapon quick-fire slots">
             {#each frame.weapons.slice(0, 4) as w, idx (w.id)}
+              {@const isDry = w.rounds_max > 0 && w.rounds <= 0}
+              {@const isCycling = !isDry && !w.ready && w.ready_in_ms > 0}
+              {@const cdSec = Math.max(1, Math.ceil(w.ready_in_ms / 1000))}
               <button
                 type="button"
                 class="toggle zoom-btn wpn-slot-btn"
-                class:armed={w.ready}
-                title={`Fire ${w.id} (Shift+${idx + 1})`}
+                class:armed={w.ready && !isDry}
+                class:danger={isDry}
+                disabled={frame.wreck || isDry}
+                data-dry={isDry ? "true" : "false"}
+                data-cycling={isCycling ? "true" : "false"}
+                title={isDry
+                  ? `${w.id} is out of ammo`
+                  : isCycling
+                    ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
+                    : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
-                }}>{idx + 1}:{w.id}</button
+                }}>{idx + 1}:{w.id}{isDry ? " Dry" : isCycling ? ` ${cdSec}s` : ""}</button
               >
             {/each}
           </span>
