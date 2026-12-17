@@ -30109,6 +30109,21 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[STALE 16s]", hud.TacticalOverview.FirstRowDisplayName);
+
+                // Wave DZ: Unity Space Lock Summary 3D altitude delta (`▲4.0k`) & :0.0 decimal format fixes on reticle + 3D brackets
+                arena.ResetSessionState();
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("▲4.0k", hud.Overlays.SpaceLockSummaryText);
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("20.0 KM", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                bool sawBracketKm = false;
+                for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                {
+                    if (hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi).Contains("20.4 km"))
+                        sawBracketKm = true;
+                }
+                Assert.IsTrue(sawBracketKm, "Space 3D contact bracket must format range with :0.0 tenths (20.4 km)");
             }
             finally
             {

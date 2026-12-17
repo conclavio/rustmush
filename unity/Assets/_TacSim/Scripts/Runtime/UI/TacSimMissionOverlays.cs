@@ -2404,13 +2404,20 @@ namespace TacSim.UI
                     string burnTag = _space.TryGetLockedContactBurnAccelMps2(out float burnAccel)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatContactBurnRich(burnAccel)}"
                         : string.Empty;
+                    string altTag = string.Empty;
+                    if (_space.TryGetLockedContactOffsetZKm(out double lkZKm))
+                    {
+                        string altCompact = TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(lkZKm);
+                        if (!string.IsNullOrEmpty(altCompact))
+                            altTag = $"  |  <color=#88EEFF><b>{altCompact}</b></color>";
+                    }
                     string spinalTag = _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
                         : string.Empty;
                     string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
                     string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}{solTag}{advTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
             }
             else if (_spaceLockSummaryText != null)

@@ -7954,7 +7954,7 @@ namespace TacSim.UI
                 string badge = row.IsWantedBid ? $"<color=#FFBB55>[BID #{row.ListingId}]</color>" : $"<color=#55DDFF>[ASK #{row.ListingId}]</color>";
                 string measureInfo = string.Empty;
                 if (good != null && good.Stowage == "stow.bulk")
-                    measureInfo = $" <color=#7799B5>({good.VolumeLPerUnit / 1000f:0.1} m³/t)</color>";
+                    measureInfo = $" <color=#7799B5>({good.VolumeLPerUnit / 1000f:0.0} m³/t)</color>";
                 else if (good != null && good.Stowage == "stow.propellant")
                     measureInfo = " <color=#DDA055>(tank)</color>";
                 else if (good != null && good.Stowage == "stow.provisions")

@@ -1862,5 +1862,23 @@ describe("interactive cockpit controls", () => {
     expect(dryBtn.disabled).toBe(true);
     expect(dryBtn.getAttribute("data-dry")).toBe("true");
   });
+
+  it("Wave DZ: Target Dossier renders 1-click Next Hostile button when another live hostile is on scope", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    raw["lock_designator"] = "B1";
+    raw["contacts"] = [
+      { ...contacts[0]!, designator: "B1", friendly: false, relation: "hostile", reads_dead: false, range_m: 140 },
+      { ...contacts[0]!, designator: "B2", friendly: false, relation: "hostile", reads_dead: false, range_m: 210 },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const nextBtn = screen.getByRole("button", { name: "next hostile target" });
+    expect(nextBtn.textContent).toBe("Next Hostile (B2)");
+    await fireEvent.click(nextBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
+  });
 });
 
