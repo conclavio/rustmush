@@ -280,6 +280,20 @@
   const isDriveHoldLive = $derived(
     isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
   );
+  const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
+    if (!frame || frame.wreck) return null;
+    if (
+      frame.weapons_free === false &&
+      Math.abs(frame.speed_kph) < 1 &&
+      (frame.ecm === null || frame.ecm === "off")
+    ) {
+      return "ambush";
+    }
+    if (frame.weapons_free === true && (frame.ecm === null || frame.ecm === "on")) {
+      return "assault";
+    }
+    return null;
+  });
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
   const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
@@ -1557,6 +1571,8 @@
         <button
           type="button"
           class="inline-btn"
+          class:active={activeGroundStance === "ambush"}
+          aria-pressed={activeGroundStance === "ambush"}
           title="Silent Emcon + Hold Fire + Full Stop"
           disabled={frame.wreck}
           onclick={() => {
@@ -1568,6 +1584,8 @@
         <button
           type="button"
           class="inline-btn"
+          class:active={activeGroundStance === "assault"}
+          aria-pressed={activeGroundStance === "assault"}
           title="Active ECM + Weapons Free"
           disabled={frame.wreck}
           onclick={() => {

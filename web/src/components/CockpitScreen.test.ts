@@ -2164,5 +2164,29 @@ describe("interactive cockpit controls", () => {
     expect(offBtn.classList.contains("active")).toBe(true);
     expect(offBtn.getAttribute("data-driving")).toBe("true");
   });
+
+  it("Wave EM: Ground Ambush and Assault stance buttons reflect active stealth-hold vs assault posture", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["weapons_free"] = false;
+    raw["speed_kph"] = 0;
+    raw["ecm"] = "off";
+    cockpit.applyFrame(raw);
+    await tick();
+    const ambushBtn = screen.getByRole("button", { name: "Ambush" });
+    const assaultBtn = screen.getByRole("button", { name: "Assault" });
+    expect(ambushBtn.classList.contains("active")).toBe(true);
+    expect(ambushBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(assaultBtn.classList.contains("active")).toBe(false);
+
+    raw["weapons_free"] = true;
+    raw["ecm"] = "on";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(ambushBtn.classList.contains("active")).toBe(false);
+    expect(assaultBtn.classList.contains("active")).toBe(true);
+    expect(assaultBtn.getAttribute("aria-pressed")).toBe("true");
+  });
 });
 

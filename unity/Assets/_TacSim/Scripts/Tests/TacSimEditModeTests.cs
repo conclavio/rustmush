@@ -30573,6 +30573,40 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("DRIVING:B", hud.Overlays.ActiveArenaDriveHoldSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EM: Space 5-Band Armor Roll active highlight + INV 180 button & Ground Ambush/Assault stance active highlight
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""roll_deg"": 178,
+                    ""fire"": { ""lock_id"": ""raider_em"", ""lock"": { ""id"": ""raider_em"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("180", hud.Overlays.ActiveSpaceRollPresetSnapshot);
+                string emRollCmd = string.Empty;
+                System.Action<string> emHandler = c => emRollCmd = c;
+                hud.Overlays.OnCommandRequested += emHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceInvertRollForTests());
+                    Assert.AreEqual("+helm/roll 180", emRollCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= emHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": false, ""speed_kph"": 0, ""ecm"": ""off""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("AMBUSH", hud.Overlays.ActiveArenaStancePresetSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": true, ""speed_kph"": 24, ""ecm"": ""on""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("ASSAULT", hud.Overlays.ActiveArenaStancePresetSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

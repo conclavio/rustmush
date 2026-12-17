@@ -1353,6 +1353,15 @@
     }
     return null;
   });
+  const activeSpaceRollPreset = $derived.by(() => {
+    const r = app.tacsim.spaceFire.rollDeg;
+    if (r === null || !Number.isFinite(r)) return null;
+    for (const preset of [-90, 0, 90, 180] as const) {
+      const delta = ((((r - preset) % 360) + 540) % 360) - 180;
+      if (Math.abs(delta) <= 15) return preset;
+    }
+    return null;
+  });
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2676,10 +2685,20 @@
             <div class="visor-bridge-row" aria-label="naval armor roll, combat burn, and salvage tow controls">
               <div class="bridge-group">
                 <span class="bridge-lbl">Armor Roll</span>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(-90))}>Roll -90°</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(0))}>Level 0°</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(90))}>Roll +90°</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(180))}>Invert 180°</button>
+                {#each [
+                  { deg: -90, label: "Roll -90°" },
+                  { deg: 0, label: "Level 0°" },
+                  { deg: 90, label: "Roll +90°" },
+                  { deg: 180, label: "Invert 180°" },
+                ] as rp (rp.deg)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={activeSpaceRollPreset === rp.deg}
+                    aria-pressed={activeSpaceRollPreset === rp.deg}
+                    onclick={() => onCmd(buildRollManeuverCommand(rp.deg))}>{rp.label}</button
+                  >
+                {/each}
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Spinal Slew</span>

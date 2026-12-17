@@ -10116,6 +10116,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.getByLabelText("space mining telemetry").textContent).toBe("Laser R1 · 2 Drones");
+
+    // Wave EM: Space 5-Band Armor Roll buttons highlight live ship bank angle
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      roll_deg: -88,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const rollNeg = screen.getByRole("button", { name: "Roll -90°" });
+    const levelBtn = screen.getByRole("button", { name: "Level 0°" });
+    expect(rollNeg.classList.contains("active")).toBe(true);
+    expect(rollNeg.getAttribute("aria-pressed")).toBe("true");
+    expect(levelBtn.classList.contains("active")).toBe(false);
     deck.unmount();
   });
 
