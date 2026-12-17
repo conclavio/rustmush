@@ -30218,6 +30218,68 @@ namespace TacSim.Tests
                     hud.Overlays.OnCommandRequested -= edHandler;
                 }
                 StringAssert.Contains("[K]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+
+                // Wave EE: Ground Optics target terrain cover (`TGT HEAVY WOODS`) & Space Fire Control live torpedo magazine salvo telemetry
+                var eeGrid = new DecodedTerrainGrid
+                {
+                    Id = "ee_cover_test",
+                    DisplayName = "Cover Ridge",
+                    Biome = "temperate",
+                    Width = 16,
+                    Height = 16,
+                    CellSizeM = 10f,
+                    OriginCellX = 0,
+                    OriginCellY = 0,
+                    SpanCells = 1,
+                    Classes = new TerrainCellClass[16 * 16],
+                    ElevMeters = new float[16 * 16]
+                };
+                for (int i = 0; i < eeGrid.Classes.Length; i++) eeGrid.Classes[i] = TerrainCellClass.Ground;
+                eeGrid.Classes[5 * 16 + 10] = TerrainCellClass.WoodsHeavy;
+                var eeSample = TacSim.Arena.TacSimArenaEnvironmentBuilder.EvaluateUnitTerrainContext(
+                    eeGrid, 25f, 55f, 2.5f, hasTarget: true, targetLocalX: 105f, targetLocalZ: 55f);
+                Assert.AreEqual("HEAVY WOODS", eeSample.TargetCoverLabel);
+                Assert.IsTrue(eeSample.TargetHasCover);
+
+                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), eeGrid);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""cell"": [2, 5], ""heading_deg"": 90, ""lock_designator"": ""B1"", ""lock_range_m"": 80, ""lock_hit_percent"": 62,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""bearing_deg"": 90, ""range_m"": 80, ""cell"": [10, 5], ""friendly"": false }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("TGT HEAVY WOODS", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                arena.ResetSessionState();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ee"",
+                        ""lock"": { ""id"": ""raider_ee"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("SALVO x1 (6/12)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
+                hud.Overlays.CycleSpaceSalvoForTests();
+                Assert.AreEqual("SALVO x2 (6/12)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ee"",
+                        ""lock"": { ""id"": ""raider_ee"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("SALVO x2 (DRY)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
             }
             finally
             {

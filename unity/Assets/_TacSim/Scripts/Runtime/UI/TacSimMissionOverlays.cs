@@ -207,6 +207,7 @@ namespace TacSim.UI
         private readonly Dictionary<string, int> _spaceMountMaxCooldownMs = new Dictionary<string, int>(8, StringComparer.OrdinalIgnoreCase);
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
+        public string SpaceSalvoToggleLabelSnapshot => _spaceSalvoToggleLabel != null ? _spaceSalvoToggleLabel.text : string.Empty;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
@@ -2649,8 +2650,19 @@ namespace TacSim.UI
                     _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
                 }
             }
+            var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             if (_spaceSalvoToggleLabel != null)
-                _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
+                _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
+            if (_spaceSalvoToggleBtn != null)
+            {
+                var salvoImg = _spaceSalvoToggleBtn.GetComponent<Image>();
+                if (salvoImg != null)
+                {
+                    salvoImg.color = torpInv.IsDry
+                        ? new Color(0.46f, 0.14f, 0.14f)
+                        : (torpInv.IsLow ? new Color(0.56f, 0.34f, 0.10f) : new Color(0.48f, 0.28f, 0.14f));
+                }
+            }
             bool hasAim = _space.TryGetLockedContactBearingPitchDeg(out int aimBrg, out int aimPit);
             if (_spaceAimNoseBtn != null)
                 _spaceAimNoseBtn.interactable = hasAim;

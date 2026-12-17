@@ -2126,13 +2126,16 @@ namespace TacSim.UI
                     string elevTag = string.Empty;
                     if (ti.HasTargetSample && Mathf.Abs(ti.ElevationDeltaM) >= 3.0f)
                         elevTag = ti.ElevationDeltaM > 0f ? $" · +{Mathf.RoundToInt(ti.ElevationDeltaM)}m" : $" · {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
+                    string tgtCoverTag = ti.HasTargetSample && ti.TargetHasCover && !string.IsNullOrEmpty(ti.TargetCoverLabel)
+                        ? $" · TGT {ti.TargetCoverLabel}"
+                        : string.Empty;
                     string losTag = obstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus)
                         ? $" · {ti.LineOfSightStatus} LOS"
                         : " · CLEAR LOS";
                     bool stalePlot = locked != null && locked.AgeMs >= 10000;
                     string staleTag = stalePlot ? $" · STALE {locked.AgeMs / 1000}s!" : string.Empty;
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{losTag}{staleTag}{objOpticsTag}";
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{objOpticsTag}";
                     _opticsRangefinderLabel.color = obstructed || stalePlot
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));

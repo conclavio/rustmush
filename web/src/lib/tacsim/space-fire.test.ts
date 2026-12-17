@@ -54,6 +54,7 @@ import {
   summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
+  summarizeTorpedoInventory,
   type SpaceMountRow,
 } from "./space-fire";
 
@@ -1472,5 +1473,24 @@ describe("space-fire combat tactics", () => {
       commands: ["+helm/emcon passive"],
       isTactical: false,
     });
+
+    // Wave EE: Live torpedo magazine inventory aggregation & dry lockout
+    expect(summarizeTorpedoInventory([])).toMatchObject({ hasTubes: false, isDry: false, badgeLabel: null });
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_p", family: "tubes", state: "ready", readyInMs: 0, mode: null, rounds: 4, roundsMax: 6, damage: null, flightMs: null },
+        { id: "tube_s", family: "tubes", state: "cycling", readyInMs: 2500, mode: null, rounds: 2, roundsMax: 6, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ hasTubes: true, tubeCount: 2, readyTubeCount: 1, totalRounds: 6, totalRoundsMax: 12, isDry: false, isLow: false, badgeLabel: "6/12" });
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_p", family: "tubes", state: "ready", readyInMs: 0, mode: null, rounds: 2, roundsMax: 12, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: false, isLow: true, badgeLabel: "2/12" });
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_p", family: "tubes", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 12, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
   });
 });

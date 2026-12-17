@@ -3491,3 +3491,79 @@ export function nextSpaceEmconPosture(current: string | null | undefined): Space
   if (idx < 0) return "combat";
   return SPACE_EMCON_ORDER[(idx + 1) % SPACE_EMCON_ORDER.length]!;
 }
+
+export interface SpaceTorpedoInventorySummary {
+  hasTubes: boolean;
+  tubeCount: number;
+  readyTubeCount: number;
+  totalRounds: number | null;
+  totalRoundsMax: number | null;
+  isDry: boolean;
+  isLow: boolean;
+  badgeLabel: string | null;
+}
+
+/** Summarizes total torpedo tube inventory across all `tubes` mounts for live salvo launch controls. */
+export function summarizeTorpedoInventory(
+  mounts: readonly SpaceMountRow[],
+): SpaceTorpedoInventorySummary {
+  let tubeCount = 0;
+  let readyTubeCount = 0;
+  let emptyTubeCount = 0;
+  let hasRounds = false;
+  let totalRounds = 0;
+  let totalRoundsMax = 0;
+
+  for (const m of mounts) {
+    if (m.family !== "tubes") continue;
+    tubeCount += 1;
+    if (m.state === "ready") readyTubeCount += 1;
+    if (m.state === "empty") emptyTubeCount += 1;
+    if (m.rounds !== null && Number.isFinite(m.rounds)) {
+      hasRounds = true;
+      totalRounds += Math.max(0, Math.round(m.rounds));
+    }
+    if (m.roundsMax !== null && Number.isFinite(m.roundsMax) && m.roundsMax > 0) {
+      totalRoundsMax += Math.round(m.roundsMax);
+    }
+  }
+
+  if (tubeCount === 0) {
+    return {
+      hasTubes: false,
+      tubeCount: 0,
+      readyTubeCount: 0,
+      totalRounds: null,
+      totalRoundsMax: null,
+      isDry: false,
+      isLow: false,
+      badgeLabel: null,
+    };
+  }
+
+  const roundsOut = hasRounds ? totalRounds : null;
+  const maxOut = totalRoundsMax > 0 ? totalRoundsMax : null;
+  const isDry =
+    (roundsOut !== null && roundsOut === 0) ||
+    (roundsOut === null && emptyTubeCount === tubeCount);
+  const isLow =
+    !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
+  const badgeLabel = isDry
+    ? "Dry"
+    : roundsOut !== null
+      ? maxOut !== null
+        ? `${roundsOut}/${maxOut}`
+        : `${roundsOut}`
+      : null;
+
+  return {
+    hasTubes: true,
+    tubeCount,
+    readyTubeCount,
+    totalRounds: roundsOut,
+    totalRoundsMax: maxOut,
+    isDry,
+    isLow,
+    badgeLabel,
+  };
+}

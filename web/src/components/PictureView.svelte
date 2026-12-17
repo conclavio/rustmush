@@ -116,6 +116,7 @@
     waitingNote = "",
     combatTally = null,
     terrainCover = null,
+    targetTerrainCover = null,
     forceBalance = null,
   }: {
     app: GameApp;
@@ -135,6 +136,8 @@
     combatTally?: string | null;
     /** Optional own terrain cover label (`Woods`, `Rubble`, etc.) passed from CockpitScreen. */
     terrainCover?: string | null;
+    /** Optional locked target terrain cover label (`Woods`, `Ridge`, etc.) passed from CockpitScreen. */
+    targetTerrainCover?: string | null;
     /** Optional live team force balance ratio (`1v2`, `2v1`) passed from CockpitScreen. */
     forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
   } = $props();
@@ -297,6 +300,9 @@
   );
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
   const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
+  const visorTargetTerrainCover = $derived(
+    spaceMode === null && frame !== null && frame.lock_designator ? (targetTerrainCover ?? null) : null,
+  );
   const visorForceBalance = $derived(spaceMode === null && frame !== null ? (forceBalance ?? null) : null);
   const visorObjective = $derived(
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
@@ -1862,6 +1868,10 @@
             <span class="visor-rf-sep" aria-hidden="true">·</span>
             <span class="visor-rf-clock" aria-label="visor target clock bearing">{visorClockPosition}</span>
           {/if}
+          {#if visorTargetTerrainCover}
+            <span class="visor-rf-sep" aria-hidden="true">·</span>
+            <span class="visor-rf-cover" aria-label="visor target terrain cover">Tgt {visorTargetTerrainCover}</span>
+          {/if}
         </div>
       {/if}
       {#if !drawnHere}
@@ -2406,5 +2416,10 @@
     border-color: rgba(248, 113, 113, 0.65);
     color: #fecaca;
     background: rgba(127, 29, 29, 0.42);
+  }
+
+  .visor-rf-cover {
+    color: #fbbf24;
+    font-weight: 700;
   }
 </style>
