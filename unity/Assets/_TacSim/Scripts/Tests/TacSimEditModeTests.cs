@@ -29254,6 +29254,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TacticalBrackets.IsDockingReticleVisible);
                 StringAssert.Contains("ETA 20.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("DAMP: COUPLED", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                StringAssert.Contains("LAT ", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("CENTER LATERAL", hud.TacticalBrackets.DockingReticleStatusSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -29932,6 +29933,19 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("ECM OFF", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DR: Ground Arena Minimap header surfaces live UNID count & LOCK callsign
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0 },
+                        { ""designator"": ""U1"", ""cell"": [22, 18], ""relation"": ""unknown"", ""range_m"": 240, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("1 UNID", hud.Minimap.HeaderText);
+                StringAssert.Contains("LOCK B1", hud.Minimap.HeaderText);
             }
             finally
             {

@@ -2108,6 +2108,13 @@
                   <button
                     type="button"
                     class="qbtn"
+                    title={`+helm/approach ${nearestDerelictOrbital.id}`}
+                    onclick={() => onCmd(`+helm/approach ${nearestDerelictOrbital.id}`)}
+                    >Approach Derelict</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
                     title={`+helm/dock ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/dock ${nearestDerelictOrbital.id}`)}
                     >Dock Derelict</button
