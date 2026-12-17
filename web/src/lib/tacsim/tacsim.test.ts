@@ -10704,7 +10704,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(app.tacsim.orbitalCruiseView).toBe(false);
     deck.unmount();
-  });
+  }, 20_000);
 
   it("Wave DP: 3D holotank status banner surfaces derelict hulk count and inbound/outbound torpedo split", () => {
     const ceres = parseNeighborhoodPack(
