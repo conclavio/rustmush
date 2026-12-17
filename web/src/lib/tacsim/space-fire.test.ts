@@ -7,6 +7,7 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
+  evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
   parseSpaceCombatEvent,
@@ -173,5 +174,48 @@ describe("space-fire combat tactics", () => {
       },
     ]);
     expect(readiness.summary).toBe("1/3 ready · 1 def · 6 torps · 12 slugs");
+  });
+
+  it("evaluates 6-DOF docking alignment gates and flags over-speed closure danger", () => {
+    const overspeed = evaluateDockingTelemetry({
+      target_label: "Ceres Cradle 04",
+      start_pose: {
+        dx_mm: 100,
+        dy_mm: -120,
+        dz_mm: 420,
+        vx_mmps: 40,
+        vy_mmps: -30,
+        vz_mmps: 920,
+        pitch_mdeg: 1000,
+        yaw_mdeg: -1200,
+        roll_mdeg: 1500,
+      },
+      dampeners: true,
+    });
+    expect(overspeed).not.toBeNull();
+    expect(overspeed?.targetLabel).toBe("Ceres Cradle 04");
+    expect(overspeed?.lateralOk).toBe(true);
+    expect(overspeed?.attitudeOk).toBe(true);
+    expect(overspeed?.rollOk).toBe(true);
+    expect(overspeed?.rangeOk).toBe(true);
+    expect(overspeed?.closureOk).toBe(false);
+    expect(overspeed?.closureDanger).toBe(true);
+    expect(overspeed?.greenCount).toBe(4);
+    expect(overspeed?.allGreen).toBe(false);
+
+    const clamped = evaluateDockingTelemetry({
+      dx_mm: 40,
+      dy_mm: 10,
+      dz_mm: 200,
+      vz_mmps: 350,
+      pitch_mdeg: 200,
+      yaw_mdeg: -100,
+      roll_mdeg: 400,
+      dampeners: false,
+    });
+    expect(clamped?.allGreen).toBe(true);
+    expect(clamped?.greenCount).toBe(5);
+    expect(clamped?.closureDanger).toBe(false);
+    expect(clamped?.dampenersOn).toBe(false);
   });
 });

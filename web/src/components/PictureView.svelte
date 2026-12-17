@@ -95,6 +95,7 @@
   import { storageGet, storageSet } from "$lib/storage";
   import { detachmentKeyPrefill } from "$lib/detachment";
   import { tacsimAudio } from "$lib/tacsim/audio";
+  import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
   import { untrack } from "svelte";
 
   let {
@@ -127,6 +128,12 @@
   /** The look's swing: `-1` left, `0` still, `1` right. */
   let lookTurn = $state<-1 | 0 | 1>(0);
   let submittedDockingSessionId = $state<string | null>(null);
+  let liveDockingFeed = $state<Record<string, unknown> | null>(null);
+
+  $effect(() => {
+    void app.picture.spaceDockingData;
+    liveDockingFeed = null;
+  });
 
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
   const PICTURE_HD_KEY = "rustmush.pictureHd";
@@ -167,6 +174,7 @@
         ? local.stepDocking(app.picture.spaceDockingData, mask)
         : null;
     if (stepped !== null) {
+      liveDockingFeed = stepped.feed;
       local?.forget();
       if (stepped.clamped && submittedDockingSessionId !== stepped.session_id) {
         submittedDockingSessionId = stepped.session_id;
@@ -260,6 +268,11 @@
   const viewKind = $derived(app.picture.kind);
   /** Active space camera mode (`holotank`, `space_cockpit`, or `docking`, `SF.18`). */
   const spaceMode = $derived(app.picture.spaceMode);
+  const dockingHud = $derived(
+    spaceMode === "docking"
+      ? evaluateDockingTelemetry(liveDockingFeed ?? app.picture.spaceDockingData)
+      : null,
+  );
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
   /** The zoom of the camera that is up, permille: the store's, so each
    * ground camera keeps its own (the TUI's `zoom_by_camera`) and the screen
@@ -1280,7 +1293,7 @@
         </span>
       {/if}
       <span class="dim legend"
-        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z x c fire · r scan · + − zoom · v view{:else if spaceMode === "space_cockpit"}q e / , . look · z x c fire · r scan · + − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
+        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z x c fire · p pdc · r scan · + − zoom · v view{:else if spaceMode === "space_cockpit"}q e / , . look · z x c fire · p pdc · r scan · + − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
         b glass · z startup · m emcon · l auto-target · F auto-fire · y N answer · F1–F6 order{/if}</span
       >
       <button
@@ -1297,6 +1310,30 @@
     </button>
   </header>
   {#if wanted && spaceMode === "docking"}
+    {#if dockingHud}
+      <div class="dock-hud-bar" role="status" aria-label="6-DOF docking alignment telemetry">
+        <span class="dock-gate-count" class:ready={dockingHud.allGreen}>{dockingHud.greenCount}/5</span>
+        <span class="dock-gate-pill" class:ok={dockingHud.lateralOk}>LAT</span>
+        <span class="dock-gate-pill" class:ok={dockingHud.attitudeOk}>ATT</span>
+        <span class="dock-gate-pill" class:ok={dockingHud.rollOk}>ROLL</span>
+        <span
+          class="dock-gate-pill"
+          class:ok={dockingHud.closureOk}
+          class:danger={dockingHud.closureDanger}>CLOS</span
+        >
+        <span class="dock-gate-pill" class:ok={dockingHud.rangeOk}>RNG</span>
+        <span class="dock-metric">Z {dockingHud.dzMm}mm</span>
+        <span class="dock-metric" class:danger={dockingHud.closureDanger}
+          >Clos {dockingHud.vzMmps}mm/s</span
+        >
+        <span class="dock-metric">Lat {dockingHud.dxMm},{dockingHud.dyMm}mm</span>
+        <span class="dock-metric">Att {dockingHud.pitchDeg}/{dockingHud.yawDeg}/{dockingHud.rollDeg}°</span>
+        <span class="dock-metric">Damp: {dockingHud.dampenersOn ? "Coupled" : "Free"}</span>
+        {#if dockingHud.closureDanger}
+          <span class="dock-danger-pill">Over-speed! Brake (F)</span>
+        {/if}
+      </div>
+    {/if}
     <div class="dock-toolbar" role="group" aria-label="6-DOF docking controls">
       <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK TRANS UP")}
         >Trans Up (W)</button
@@ -1771,6 +1808,64 @@
     border-color: var(--accent, #6aa0ff);
     color: var(--fg);
     background: var(--bg-input);
+  }
+
+  .dock-hud-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 0.3rem;
+    padding: 0.25rem 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    background: rgba(8, 18, 30, 0.85);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .dock-gate-count {
+    font-weight: 700;
+    color: #fbbf24;
+    padding-right: 0.2rem;
+  }
+
+  .dock-gate-count.ready {
+    color: #4ade80;
+  }
+
+  .dock-gate-pill {
+    padding: 0.05rem 0.32rem;
+    border-radius: 3px;
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    background: rgba(120, 53, 15, 0.5);
+    color: #fde68a;
+    font-weight: 700;
+  }
+
+  .dock-gate-pill.ok {
+    border-color: rgba(74, 222, 128, 0.65);
+    background: rgba(20, 83, 45, 0.65);
+    color: #bbf7d0;
+  }
+
+  .dock-gate-pill.danger,
+  .dock-danger-pill {
+    border: 1px solid rgba(248, 113, 113, 0.85);
+    background: rgba(153, 27, 27, 0.72);
+    color: #fecaca;
+    font-weight: 700;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+  }
+
+  .dock-metric {
+    color: var(--fg-muted);
+  }
+
+  .dock-metric.danger {
+    color: #f87171;
+    font-weight: 700;
   }
 
   .dock-toolbar {

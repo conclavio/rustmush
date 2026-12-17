@@ -360,5 +360,37 @@ namespace TacSim.Space
             }
             return false;
         }
+
+        public static string FormatDockingClosureAlert(long closureMmps, long rangeZMm)
+        {
+            if (closureMmps <= DockingClientSession.GateClosureMaxMmps)
+                return string.Empty;
+            if (rangeZMm <= 1200)
+                return "COLLAR SCRAPE RISK — BRAKE [F]";
+            return "OVER-SPEED CLOSURE — BRAKE [F]";
+        }
+
+        public static string ResolveSpaceCombatHotkeyCommand(
+            string actionKey,
+            string lockedShipId,
+            int salvoCount,
+            bool shiftHeld)
+        {
+            switch ((actionKey ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "beam":
+                    return "+tac/beam";
+                case "torp":
+                    return BuildTorpedoSalvoCommand(lockedShipId, salvoCount);
+                case "railgun":
+                    return "+tac/railgun";
+                case "scan":
+                    return "+tac/scan";
+                case "pdc":
+                    return shiftHeld ? "+tac/pdc auto" : "+tac/pdc point";
+                default:
+                    return string.Empty;
+            }
+        }
     }
 }
