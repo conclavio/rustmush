@@ -29031,9 +29031,51 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("AUTO #1 >=65% REAR KEEP 2 <=350m", hud.Overlays.ArenaWeaponSnapshot);
 
+                // Wave CE: Space 1-click Slew-to-Lock, Orbital Radar own-ship velocity vector, and Arena contact relative arc badge
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B9"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [20, 10], ""range_m"": 140, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, forceImmediate: true);
+                StringAssert.Contains("[STBD 90°]", hud.TacticalOverview.FirstRowDisplayName);
+
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ce"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.25, ""vy_kms"": 0.15 },
+                        { ""id"": ""raider_ce"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 0, ""y_km"": 30, ""z_km"": 0, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_ce"", ""lock"": { ""id"": ""raider_ce"", ""label"": ""Raider"", ""range_m"": 30000, ""facet"": ""front"" }, ""mounts"": [{ ""id"": ""spinal_1"", ""family"": ""spinal"", ""state"": ""ready"" }] }
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasOwnVelocityVector);
+
+                string ceSlewCmd = null;
+                System.Action<string> ceHandler = c => ceSlewCmd = c;
+                hud.Overlays.OnCommandRequested += ceHandler;
+                try
+                {
+                    hud.Overlays.RefreshSpaceFireCard();
+                    Assert.IsTrue(hud.Overlays.IsSpaceSlewLockButtonVisible);
+                    Assert.IsTrue(hud.Overlays.ClickSpaceSlewLockForTests());
+                    Assert.AreEqual("+helm/heading 90,0", ceSlewCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= ceHandler;
+                }
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
                 Assert.AreEqual(string.Empty, hud.Overlays.SpaceCombatTallySnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceSlewLockButtonVisible);
             }
             finally
             {

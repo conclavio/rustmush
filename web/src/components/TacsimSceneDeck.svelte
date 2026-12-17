@@ -2154,6 +2154,19 @@
                   class:near={lockedSpinalAlignment.near}
                   aria-label="spinal target alignment">{lockedSpinalAlignment.label}</span
                 >
+                {#if !lockedSpinalAlignment.aligned && lockedOrbitalAim}
+                  {@const slewCmd = buildAttitudeSlewCommand(
+                    lockedOrbitalAim.bearingDeg,
+                    lockedOrbitalAim.pitchDeg,
+                  )}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    aria-label="slew nose to locked target"
+                    title={slewCmd}
+                    onclick={() => onCmd(slewCmd)}>Slew to Lock</button
+                  >
+                {/if}
               {/if}
               {#if spaceFireSolution}
                 <span

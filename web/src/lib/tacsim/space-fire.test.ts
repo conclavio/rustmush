@@ -1070,5 +1070,22 @@ describe("space-fire combat tactics", () => {
       summary: "1 Fired · 1 Salvo · 1 Hit · 1 PDC",
     });
     expect(summarizeSpaceCombatEvents([])).toBeNull();
+
+    // Wave CE: Orbital Radar own-ship velocity / prograde drift vector tip
+    const driftPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.25, vy_kms: 0.15, kind: "ship" },
+          { id: "raider_ce", label: "Corsair", x_km: 20, y_km: 0, z_km: 0, kind: "ship", relation: "hostile" },
+        ],
+      },
+      null,
+      0,
+    );
+    expect(driftPlot?.ownVelTip).not.toBeNull();
+    expect(driftPlot!.ownVelTip!.x).toBeGreaterThan(90);
+    expect(driftPlot!.ownVelTip!.y).toBeLessThan(90);
+    expect(radarPlot?.ownVelTip).toBeNull();
   });
 });

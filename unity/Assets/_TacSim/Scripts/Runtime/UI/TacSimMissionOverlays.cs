@@ -164,6 +164,8 @@ namespace TacSim.UI
         private Button _spaceAdvisoryBtn;
         private Text _spaceAdvisoryLabel;
         private string _boundSpaceAdvisoryCmd = string.Empty;
+        private Button _spaceSlewLockBtn;
+        private string _boundSpaceSlewLockCmd = string.Empty;
         private Text _spaceCombatLogText;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTallyFired;
@@ -203,6 +205,14 @@ namespace TacSim.UI
             if (_spaceFireCard == null || !_spaceFireCard.activeSelf || _spaceAdvisoryBtn == null || !_spaceAdvisoryBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
                 return false;
             OnCommandRequested?.Invoke(_boundSpaceAdvisoryCmd);
+            return true;
+        }
+        public bool IsSpaceSlewLockButtonVisible => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceSlewLockBtn != null && _spaceSlewLockBtn.gameObject.activeSelf;
+        public bool ClickSpaceSlewLockForTests()
+        {
+            if (!IsSpaceSlewLockButtonVisible || string.IsNullOrEmpty(_boundSpaceSlewLockCmd))
+                return false;
+            OnCommandRequested?.Invoke(_boundSpaceSlewLockCmd);
             return true;
         }
         public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
@@ -1021,6 +1031,8 @@ namespace TacSim.UI
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
             _spacePicketAlertActive = false;
+            _boundSpaceSlewLockCmd = string.Empty;
+            if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
             _spaceTallyFired = 0;
             _spaceTallySalvos = 0;
@@ -1898,6 +1910,15 @@ namespace TacSim.UI
             if (_spaceAdvisoryLabel != null) _spaceAdvisoryLabel.fontSize = 8;
             _spaceAdvisoryBtn.gameObject.SetActive(false);
 
+            _spaceSlewLockBtn = CreateBtn(lockBtnsArea.transform, "SLEW LOCK", new Color(0.14f, 0.36f, 0.54f), () =>
+            {
+                if (!string.IsNullOrEmpty(_boundSpaceSlewLockCmd))
+                    OnCommandRequested?.Invoke(_boundSpaceSlewLockCmd);
+            });
+            var slewLbl = _spaceSlewLockBtn.GetComponentInChildren<Text>();
+            if (slewLbl != null) slewLbl.fontSize = 8;
+            _spaceSlewLockBtn.gameObject.SetActive(false);
+
             // Wave AC: 5-Band Armor Roll, Tactical Combat Micro-Burns & Post-Combat Salvage Tow Strip
             var maneuverRow = CreatePanel(_spaceFireCard.transform, "SpaceManeuverAndSalvageRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -134f), new Vector2(-8f, -108f), Color.clear);
             var mvHlg = maneuverRow.AddComponent<HorizontalLayoutGroup>();
@@ -2196,6 +2217,15 @@ namespace TacSim.UI
                 _spaceAdvisoryBtn.gameObject.SetActive(advAct.Valid);
                 if (advAct.Valid && _spaceAdvisoryLabel != null)
                     _spaceAdvisoryLabel.text = advAct.ButtonLabel;
+            }
+            if (_spaceSlewLockBtn != null)
+            {
+                string slewCmd = string.Empty;
+                bool showSlew = hasLockForEmcon &&
+                    _space.TryGetLockedContactBearingPitchDeg(out int slewBrg, out int slewPit) &&
+                    TacSimSpaceCombatTactics.TryBuildLockSlewCommand(_space.ShipYawDeg, _space.ShipPitchDeg, slewBrg, slewPit, out slewCmd);
+                _boundSpaceSlewLockCmd = showSlew ? slewCmd : string.Empty;
+                _spaceSlewLockBtn.gameObject.SetActive(showSlew);
             }
             if (_spaceFireHeaderText != null)
             {

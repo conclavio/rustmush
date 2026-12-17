@@ -1226,6 +1226,20 @@ namespace TacSim.Space
             res.RichSummary = FormatSpaceCombatTallyRich(res.Fired, res.Salvos, res.Impacts, res.PdcIntercepts);
             return res;
         }
+
+        public static bool TryBuildLockSlewCommand(
+            float shipYawDeg,
+            float shipPitchDeg,
+            int targetBearingDeg,
+            int targetPitchDeg,
+            out string command)
+        {
+            command = string.Empty;
+            int angle = ComputeProgradeAngleDeg(shipYawDeg, shipPitchDeg, targetBearingDeg, targetPitchDeg);
+            if (angle <= 5) return false;
+            command = BuildAttitudeSlewCommand(targetBearingDeg, targetPitchDeg);
+            return true;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

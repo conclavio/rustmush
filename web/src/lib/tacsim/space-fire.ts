@@ -2630,6 +2630,7 @@ export interface OrbitalRadarPlot {
   pdcRadiusPx: number | null;
   pdcAlert: boolean;
   shipYawDeg: number;
+  ownVelTip: { x: number; y: number } | null;
   lockedBlip: { x: number; y: number } | null;
   blips: OrbitalRadarBlipPlot[];
 }
@@ -2850,6 +2851,18 @@ export function computeOrbitalRadarPlot(
       ? Number(Math.max(10, Math.min(MAX_R, (pdcRangeKm / rangeKm) * MAX_R)).toFixed(1))
       : null;
 
+  const ownVMag = Math.hypot(obsVx, obsVy);
+  const ownVelTip =
+    ownVMag > 0.005
+      ? (() => {
+          const lenPx = Math.min(26, Math.max(12, Math.log10(1 + ownVMag * 20) * 18));
+          return {
+            x: Number((90 + (obsVy / ownVMag) * lenPx).toFixed(1)),
+            y: Number((90 - (obsVx / ownVMag) * lenPx).toFixed(1)),
+          };
+        })()
+      : null;
+
   return {
     rangeKm,
     pdcRangeKm,
@@ -2859,6 +2872,7 @@ export function computeOrbitalRadarPlot(
       typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
         ? ((Math.round(shipYawDeg) % 360) + 360) % 360
         : 0,
+    ownVelTip,
     lockedBlip,
     blips,
   };

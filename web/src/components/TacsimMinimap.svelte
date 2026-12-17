@@ -295,6 +295,21 @@
               class="mm-lock-line"
             />
           {/if}
+          {#if orbitalRadarPlot.ownVelTip}
+            <line
+              x1="90"
+              y1="90"
+              x2={orbitalRadarPlot.ownVelTip.x}
+              y2={orbitalRadarPlot.ownVelTip.y}
+              class="mm-own-vel"
+            />
+            <circle
+              cx={orbitalRadarPlot.ownVelTip.x}
+              cy={orbitalRadarPlot.ownVelTip.y}
+              r="2.2"
+              class="mm-own-vel-tip"
+            />
+          {/if}
           <g transform={`translate(90, 90) rotate(${orbitalRadarPlot.shipYawDeg})`}>
             <polygon points="0,-7 4.5,5 0,2.5 -4.5,5" class="mm-self-chevron" />
           </g>
@@ -875,6 +890,18 @@
 
   .mm-blip-vel[data-kind="hostile"] {
     stroke: #fca5a5;
+  }
+
+  .mm-own-vel {
+    stroke: #38bdf8;
+    stroke-width: 1.5;
+    stroke-dasharray: 3 2;
+    pointer-events: none;
+  }
+
+  .mm-own-vel-tip {
+    fill: #7dd3fc;
+    pointer-events: none;
   }
 
   .mm-blip-lbl {
