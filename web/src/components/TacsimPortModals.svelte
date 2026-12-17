@@ -65,6 +65,13 @@
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
   import {
+    buildSimAiClassCommand,
+    buildSimQuickPresetCommands,
+    resolveSimChassisDossier,
+    SIM_AI_CLASS_TIERS,
+    SIM_QUICK_PRESETS,
+  } from "$lib/tacsim/groundCombatTactics";
+  import {
     buildNpcTopics,
     classifyInventoryCategory,
     classifyShipSimMedal,
@@ -149,6 +156,9 @@
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
   let copiedSimReceipt = $state<boolean>(false);
+  let selectedSimUnit = $state<string>("line_tank");
+  let selectedSimAiClass = $state<string | null>(null);
+  let selectedSimMode = $state<"skirmish" | "hold">("skirmish");
   let rowQtyOverrides = $state<Record<number, number>>({});
   let invCategory = $state<InventoryCategory>("all");
   let invSubView = $state<"hold" | "locker">("hold");
@@ -5558,13 +5568,86 @@
         <div class="act-row">
           <span class="muted">Unit Chassis:</span>
           {#each SIM_UNIT_CHASSIS as u (u.id)}
-            <button type="button" class="qchip" onclick={() => onCmd(`SIM UNIT ${u.id}`)}>{u.label}</button>
+            <button
+              type="button"
+              class="qchip"
+              class:active-sim-chip={selectedSimUnit === u.id}
+              onclick={() => {
+                selectedSimUnit = u.id;
+                onCmd(`SIM UNIT ${u.id}`);
+              }}>{u.label}</button
+            >
           {/each}
           <span class="muted">Match Mode:</span>
           {#each ["skirmish", "hold"] as mode (mode)}
-            <button type="button" class="qchip" onclick={() => onCmd(`SIM MODE ${mode}`)}>{mode}</button>
+            <button
+              type="button"
+              class="qchip"
+              class:active-sim-chip={selectedSimMode === mode}
+              onclick={() => {
+                selectedSimMode = mode as "skirmish" | "hold";
+                onCmd(`SIM MODE ${mode}`);
+              }}>{mode}</button
+            >
           {/each}
           <button type="button" class="qchip" onclick={() => onCmd("SIM RANGE 1")}>Range 1</button>
+        </div>
+        {@const chassisSpec = resolveSimChassisDossier(selectedSimUnit)}
+        {@const simMaxAi = isShipSimBay ? Math.max(1, trade.simulator?.maxAiPerSide ?? 3) : 6}
+        <div class="sim-chassis-dossier" role="status" aria-label="simulator chassis dossier">
+          <strong class="sim-chassis-title">{chassisSpec.title}</strong>
+          <span class="sim-chassis-stat">Armor: {chassisSpec.armorSummary}</span>
+          <span class="sim-chassis-stat">Weapons: {chassisSpec.weaponsSummary}</span>
+          <span class="sim-chassis-stat">Optics: {chassisSpec.opticsSummary}</span>
+          <span class="muted">{chassisSpec.roleSummary}</span>
+        </div>
+        <div class="act-row" role="group" aria-label="simulator ai fill and core class">
+          <span class="muted">AI Fill:</span>
+          {#each [1, 2, 4, 6].filter((n) => n <= simMaxAi) as aiN (aiN)}
+            <button
+              type="button"
+              class="qchip"
+              onclick={() => onCmd(`sim ai ${aiN}`)}>{aiN}v{aiN}</button
+            >
+          {/each}
+          <span class="muted">AI Core Class:</span>
+          {#each SIM_AI_CLASS_TIERS as tier (tier.tier)}
+            <button
+              type="button"
+              class="qchip"
+              class:active-sim-chip={selectedSimAiClass === tier.tier}
+              onclick={() => {
+                selectedSimAiClass = tier.tier;
+                onCmd(buildSimAiClassCommand(tier.tier));
+              }}>{tier.label}</button
+            >
+          {/each}
+        </div>
+        <div class="act-row" role="group" aria-label="simulator quick presets and lifecycle">
+          <span class="muted">Quick Presets:</span>
+          {#each SIM_QUICK_PRESETS as preset (preset.id)}
+            <button
+              type="button"
+              class="qchip"
+              onclick={() => {
+                selectedSimMode = preset.mode;
+                const [aiCmd, modeCmd] = buildSimQuickPresetCommands(
+                  preset.aiCount,
+                  preset.mode,
+                  simMaxAi,
+                );
+                onCmd(aiCmd);
+                onCmd(modeCmd);
+              }}>{preset.label}</button
+            >
+          {/each}
+          <span class="muted">Match:</span>
+          <button type="button" class="qchip" onclick={() => onCmd("sim status")}>Status</button>
+          <button type="button" class="qchip" onclick={() => onCmd("sim history")}>History</button>
+          <button type="button" class="qchip" onclick={() => onCmd("sim report")}>My Debrief</button>
+          <button type="button" class="qchip" onclick={() => onCmd("sim leave")}>Leave Slot</button>
+          <button type="button" class="qchip" onclick={() => onCmd("sim concede")}>Concede</button>
+          <button type="button" class="qchip" onclick={() => onCmd("sim abort")}>Abort</button>
         </div>
 
       {:else if modal === "rig"}
@@ -6882,6 +6965,34 @@
 
   .slot-chip.red { color: #ff8877; border-color: #883328; }
   .slot-chip.blue { color: #77bbff; border-color: #285588; }
+
+  .sim-chassis-dossier {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.65rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-left: 3px solid #38bdf8;
+    background: rgba(8, 20, 34, 0.72);
+    font-size: 0.75rem;
+  }
+
+  .sim-chassis-title {
+    color: #7dd3fc;
+  }
+
+  .sim-chassis-stat {
+    font-family: var(--font-mono);
+    color: var(--fg);
+  }
+
+  .qchip.active-sim-chip {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.22);
+    color: #e0f2fe;
+  }
 
   .book-acct-btns {
     display: flex;

@@ -4458,4 +4458,35 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+sortie/extract");
     r2.unmount();
   });
+
+  it("renders Wave AE simulator chassis dossier, AI fill/core class cap, quick presets, and match lifecycle controls", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sim");
+    render(TacsimPortModals, { props: { app, onCmd } });
+
+    const dossier = screen.getByLabelText("simulator chassis dossier");
+    expect(dossier.textContent).toContain("Line Tank");
+    expect(dossier.textContent).toContain("Front 400 / Turret 350");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Biped Mk2" }));
+    expect(onCmd).toHaveBeenCalledWith("SIM UNIT biped_mk2");
+    expect(dossier.textContent).toContain("Biped Mk2");
+    expect(dossier.textContent).toContain("Thermal Mk1");
+
+    const aiRow = screen.getByRole("group", { name: "simulator ai fill and core class" });
+    await fireEvent.click(within(aiRow).getByRole("button", { name: "4v4" }));
+    expect(onCmd).toHaveBeenCalledWith("sim ai 4");
+    await fireEvent.click(within(aiRow).getByRole("button", { name: "Class II" }));
+    expect(onCmd).toHaveBeenCalledWith("sim ai class II");
+
+    const lifeRow = screen.getByRole("group", { name: "simulator quick presets and lifecycle" });
+    await fireEvent.click(within(lifeRow).getByRole("button", { name: "1v1 Duel" }));
+    expect(onCmd).toHaveBeenCalledWith("sim ai 1");
+    expect(onCmd).toHaveBeenCalledWith("sim mode skirmish");
+    await fireEvent.click(within(lifeRow).getByRole("button", { name: "My Debrief" }));
+    expect(onCmd).toHaveBeenCalledWith("sim report");
+    await fireEvent.click(within(lifeRow).getByRole("button", { name: "Concede" }));
+    expect(onCmd).toHaveBeenCalledWith("sim concede");
+  });
 });

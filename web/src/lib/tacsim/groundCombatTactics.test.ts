@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildSimAiClassCommand,
+  buildSimQuickPresetCommands,
   computeSpeedPresets,
   evaluateLockedTargetDossier,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
   evaluateWeaponFit,
   formatSquadOrderCommand,
+  resolveSimChassisDossier,
   sampleArenaTerrainAt,
   summarizeCombatEvents,
 } from "./groundCombatTactics";
@@ -256,5 +259,20 @@ describe("groundCombatTactics", () => {
     expect(terrain.selfTerrain?.name).toBe("Woods");
     expect(terrain.targetDesignator).toBe("BA");
     expect(terrain.targetTerrain).toEqual({ glyph: "^", name: "Ridge", coverTone: "rough" });
+  });
+
+  it("resolves simulator chassis dossiers and formats AI core class and quick-match presets", () => {
+    const mech = resolveSimChassisDossier("tacsim.unit.biped_mk2");
+    expect(mech.title).toBe("Biped Mk2");
+    expect(mech.opticsSummary).toBe("Thermal Mk1");
+    expect(resolveSimChassisDossier("unknown_chassis").id).toBe("line_tank");
+
+    expect(buildSimAiClassCommand("0")).toBe("sim ai class 0");
+    expect(buildSimAiClassCommand("ii")).toBe("sim ai class II");
+    expect(buildSimAiClassCommand("III")).toBe("sim ai class III");
+    expect(buildSimAiClassCommand("bogus")).toBe("sim ai class I");
+
+    expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim ai 3", "sim mode hold"]);
+    expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim ai 1", "sim mode skirmish"]);
   });
 });
