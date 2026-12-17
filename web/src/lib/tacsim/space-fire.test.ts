@@ -1571,5 +1571,22 @@ describe("space-fire combat tactics", () => {
         { id: "laser_p", family: "laser", state: "too_hot", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
       ]),
     ).toMatchObject({ isBlocked: true, tone: "danger", badgeLabel: "Hot" });
+
+    // Wave EK: Spinal & Torpedo cycling / hot / past_reach status suffixes when 0 mounts ready
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_spine", family: "spinal", state: "cycling", readyInMs: 2200, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: 2000 },
+      ]),
+    ).toMatchObject({ statusSuffix: "2.2s", badgeLabel: "4/8 · 2.2s" });
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_p", family: "tubes", state: "cycling", readyInMs: 3500, mode: null, rounds: 6, roundsMax: 12, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ statusSuffix: "3.5s", badgeLabel: "6/12 · 3.5s" });
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_spine", family: "spinal", state: "past_reach", readyInMs: 0, mode: null, rounds: 4, roundsMax: 8, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ statusSuffix: "Far", badgeLabel: "4/8 · Far" });
   });
 });

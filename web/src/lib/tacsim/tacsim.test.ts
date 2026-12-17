@@ -10089,6 +10089,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(btn75.classList.contains("active")).toBe(true);
     expect(btn75.getAttribute("aria-pressed")).toBe("true");
     expect(btn0.classList.contains("active")).toBe(false);
+
+    // Wave EK: Cycling spinal railgun & torpedo tubes append countdown suffix onto ammo badges
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "rail_spine", family: "spinal", state: "cycling", ready_in_ms: 2200, rounds: 4, rounds_max: 8 },
+          { id: "tube_port", family: "tubes", state: "cycling", ready_in_ms: 3500, rounds: 6, rounds_max: 12 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("4/8 · 2.2s");
+    expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("6/12 · 3.5s");
     deck.unmount();
   });
 

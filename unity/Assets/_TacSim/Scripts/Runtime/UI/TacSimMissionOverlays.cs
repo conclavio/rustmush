@@ -162,6 +162,10 @@ namespace TacSim.UI
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
+        private Image _mobHdgNBg;
+        private Image _mobHdgEBg;
+        private Image _mobHdgSBg;
+        private Image _mobHdgWBg;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -314,6 +318,7 @@ namespace TacSim.UI
         }
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
+        public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
         public bool ClickSpaceEvadeUpForTests()
         {
             if (_space == null) return false;
@@ -2732,11 +2737,12 @@ namespace TacSim.UI
             }
             if (_spaceTorpedoSlotLabel != null)
             {
+                string torpSuffix = !string.IsNullOrEmpty(torpInv.StatusSuffix) ? $" · {torpInv.StatusSuffix}" : string.Empty;
                 string torpBadge = torpInv.IsDry
                     ? "DRY"
                     : (torpInv.HasMagazineCount
-                        ? (torpInv.TotalRoundsMax > 0 ? $"{torpInv.TotalRounds}/{torpInv.TotalRoundsMax}" : $"{torpInv.TotalRounds}")
-                        : string.Empty);
+                        ? (torpInv.TotalRoundsMax > 0 ? $"{torpInv.TotalRounds}/{torpInv.TotalRoundsMax}{torpSuffix}" : $"{torpInv.TotalRounds}{torpSuffix}")
+                        : torpInv.StatusSuffix);
                 _spaceTorpedoSlotLabel.text = torpInv.HasTubes && !string.IsNullOrEmpty(torpBadge)
                     ? $"[5] TORPEDO ({torpBadge})"
                     : "[5] TORPEDO";
@@ -4843,10 +4849,10 @@ namespace TacSim.UI
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out _, out int maxKph);
                 _arena.SetPresetSpeedKph(maxKph);
             }).GetComponent<Image>();
-            AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0));
-            AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90));
-            AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180));
-            AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270));
+            _mobHdgNBg = AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0)).GetComponent<Image>();
+            _mobHdgEBg = AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90)).GetComponent<Image>();
+            _mobHdgSBg = AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180)).GetComponent<Image>();
+            _mobHdgWBg = AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270)).GetComponent<Image>();
             AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
             AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
             AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
@@ -5311,6 +5317,18 @@ namespace TacSim.UI
             if (_mobRevBg != null) _mobRevBg.color = revActive ? new Color(0.62f, 0.38f, 0.20f) : new Color(0.32f, 0.22f, 0.18f);
             if (_mobHalfBg != null) _mobHalfBg.color = halfActive ? new Color(0.18f, 0.50f, 0.68f) : new Color(0.16f, 0.30f, 0.42f);
             if (_mobMaxBg != null) _mobMaxBg.color = maxActive ? new Color(0.18f, 0.64f, 0.48f) : new Color(0.16f, 0.42f, 0.36f);
+
+            bool hdgN = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 0f)) <= 15f;
+            bool hdgE = !s.IsWreck && !hdgN && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 90f)) <= 15f;
+            bool hdgS = !s.IsWreck && !hdgN && !hdgE && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 180f)) <= 15f;
+            bool hdgW = !s.IsWreck && !hdgN && !hdgE && !hdgS && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 270f)) <= 15f;
+            ActiveArenaHeadingPresetSnapshot = hdgN ? "N" : (hdgE ? "E" : (hdgS ? "S" : (hdgW ? "W" : string.Empty)));
+            Color hdgActiveCol = new Color(0.18f, 0.50f, 0.68f);
+            Color hdgIdleCol = new Color(0.14f, 0.24f, 0.36f);
+            if (_mobHdgNBg != null) _mobHdgNBg.color = hdgN ? hdgActiveCol : hdgIdleCol;
+            if (_mobHdgEBg != null) _mobHdgEBg.color = hdgE ? hdgActiveCol : hdgIdleCol;
+            if (_mobHdgSBg != null) _mobHdgSBg.color = hdgS ? hdgActiveCol : hdgIdleCol;
+            if (_mobHdgWBg != null) _mobHdgWBg.color = hdgW ? hdgActiveCol : hdgIdleCol;
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
