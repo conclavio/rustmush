@@ -1428,3 +1428,30 @@ export function evaluatePendingDetachmentOrder(
     label: `Pending Order (${from}): ${objective}`,
   };
 }
+
+/**
+ * Formats a cycling weapon's remaining reload/recharge countdown (e.g. `"Cycling 2.4s"`),
+ * or `null` when ready or no timer is active.
+ */
+export function formatWeaponCycleCountdown(
+  weapon: Pick<CockpitWeapon, "ready" | "ready_in_ms"> | null | undefined,
+): string | null {
+  if (!weapon || weapon.ready || weapon.ready_in_ms <= 0) {
+    return null;
+  }
+  return `Cycling ${(weapon.ready_in_ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * Formats the match's Compact odds floor (`odds_floor_permille`, e.g. `350` -> `"Floor 35%"`)
+ * so pilots can see the minimum lawful firing odds next to their weapons-free threshold.
+ */
+export function formatOddsFloorBadge(
+  oddsFloorPermille: number | null | undefined,
+): string | null {
+  if (typeof oddsFloorPermille !== "number" || !Number.isFinite(oddsFloorPermille) || oddsFloorPermille <= 0) {
+    return null;
+  }
+  const pct = Math.max(1, Math.min(100, Math.round(oddsFloorPermille / 10)));
+  return `Floor ${pct}%`;
+}

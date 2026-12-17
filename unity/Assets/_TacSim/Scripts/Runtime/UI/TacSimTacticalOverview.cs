@@ -27,6 +27,7 @@ namespace TacSim.UI
         public readonly Color AccentColor;
         public readonly bool IsLocked;
         public readonly bool IsRock;
+        public readonly bool IsDerelict;
         public readonly bool IsQuestTarget;
         public readonly int SurfaceCellX;
         public readonly int SurfaceCellY;
@@ -42,7 +43,8 @@ namespace TacSim.UI
             bool isRock = false,
             int surfaceCellX = -1,
             int surfaceCellY = -1,
-            bool isQuestTarget = false)
+            bool isQuestTarget = false,
+            bool isDerelict = false)
         {
             Id = id ?? string.Empty;
             DisplayName = displayName ?? string.Empty;
@@ -52,6 +54,7 @@ namespace TacSim.UI
             AccentColor = accentColor;
             IsLocked = isLocked;
             IsRock = isRock;
+            IsDerelict = isDerelict;
             IsQuestTarget = isQuestTarget;
             SurfaceCellX = surfaceCellX;
             SurfaceCellY = surfaceCellY;
@@ -70,6 +73,7 @@ namespace TacSim.UI
     {
         public event Action<string, bool> OnSpaceRowClicked;       // (id, isRock)
         public event Action<string, bool> OnSpaceRowSecondaryAct;  // (id, isRock -> match vel / beam)
+        public event Action<string> OnSpaceDerelictTowClicked;     // (derelictId -> +helm/tow)
         public event Action<int, int> OnSurfaceBeaconDriveClicked; // (siteX, siteY)
         public event Action<string> OnArenaContactLockClicked;     // (designator)
         public event Action<string> OnArenaContactScanClicked;     // (designator)
@@ -123,6 +127,8 @@ namespace TacSim.UI
         public string FirstRowId => _entries.Count > 0 ? _entries[0].Id : string.Empty;
         public string FirstRowBadge => _entries.Count > 0 ? _entries[0].Badge : string.Empty;
         public string FirstRowDistanceText => _entries.Count > 0 ? _entries[0].DistanceText : string.Empty;
+        public string FirstRowActionLabelForTests => VisibleRowCount > 0 && _rowPool.Count > 0 && _rowPool[0].ActLabel != null ? (_rowPool[0].ActLabel.text ?? string.Empty) : string.Empty;
+        public string SortButtonLabelForTests => _sortBtnLabel != null ? (_sortBtnLabel.text ?? string.Empty) : string.Empty;
 
         public void BuildDrawer(Transform hudRoot, Font sharedFont)
         {
@@ -250,7 +256,9 @@ namespace TacSim.UI
         {
             _sortArenaByOdds = !_sortArenaByOdds;
             if (_sortBtnLabel != null)
-                _sortBtnLabel.text = _sortArenaByOdds ? "ODDS" : "DIST";
+                _sortBtnLabel.text = _sortArenaByOdds
+                    ? (_activeStage == TacSimActiveStage.ShipHelmSeated ? "THRT" : "ODDS")
+                    : "DIST";
             SyncOverview(_activeStage, forceImmediate: true);
         }
 
@@ -385,17 +393,35 @@ namespace TacSim.UI
                             distStr = $"{distStr} {TacSimSpaceCombatTactics.FormatContactBurnCompact(b.AccelMps2)}";
                         Color col = b.IsLocked
                             ? new Color(1.0f, 0.34f, 0.24f)
-                            : (b.IsRock ? new Color(1.0f, 0.80f, 0.30f) : (b.IsHostile ? new Color(1.0f, 0.44f, 0.36f) : new Color(0.36f, 0.90f, 1.0f)));
-                        string badge = b.IsLocked ? "LOCK" : (b.IsRock ? "ORE" : (b.IsHostile ? "HOST" : "SHIP"));
+                            : (b.IsRock
+                                ? new Color(1.0f, 0.80f, 0.30f)
+                                : (b.IsDerelict
+                                    ? new Color(0.28f, 0.92f, 0.70f)
+                                    : (b.IsHostile ? new Color(1.0f, 0.44f, 0.36f) : new Color(0.36f, 0.90f, 1.0f))));
+                        string badge = b.IsLocked
+                            ? "LOCK"
+                            : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : "SHIP")));
+                        float sortKey;
+                        if (_sortArenaByOdds)
+                        {
+                            float tier = b.IsRock ? 200000f : (b.IsHostile ? 0f : 100000f);
+                            int clampedClosing = b.HasClosingSpeed ? Math.Max(-20000, Math.Min(20000, b.ClosingMps)) : -20000;
+                            sortKey = tier + (25000f - clampedClosing) + (float)b.RangeKm * 0.01f;
+                        }
+                        else
+                        {
+                            sortKey = (float)b.RangeKm;
+                        }
                         _entries.Add(new OverviewRowEntry(
                             b.Id,
                             string.IsNullOrEmpty(b.Label) ? b.Id : b.Label,
                             distStr,
-                            (float)b.RangeKm,
+                            sortKey,
                             badge,
                             col,
                             b.IsLocked,
-                            b.IsRock));
+                            b.IsRock,
+                            isDerelict: b.IsDerelict));
                     }
                     break;
                 }
@@ -504,6 +530,9 @@ namespace TacSim.UI
                         : $"ORBITAL OVERVIEW ({_entries.Count}) [T]");
             }
 
+            if (_sortBtnLabel != null)
+                _sortBtnLabel.text = _sortArenaByOdds ? (isSpace ? "THRT" : "ODDS") : "DIST";
+
             if (isArena && _arena?.State?.Contacts != null)
             {
                 int totalLive = 0, hostileLive = 0, allyLive = 0;
@@ -519,6 +548,22 @@ namespace TacSim.UI
                 if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalLive})";
                 if (_filterLabels[1] != null) _filterLabels[1].text = $"FOES ({hostileLive})";
                 if (_filterLabels[2] != null) _filterLabels[2].text = $"ALLY ({allyLive})";
+            }
+            else if (isSpace && _space != null)
+            {
+                int totalSpace = 0, shipCount = 0, rockCount = 0;
+                var blips = _space.RadarBlips;
+                for (int i = 0; i < blips.Count; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                    totalSpace++;
+                    if (b.IsRock) rockCount++;
+                    else shipCount++;
+                }
+                if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalSpace})";
+                if (_filterLabels[1] != null) _filterLabels[1].text = $"SHIPS ({shipCount})";
+                if (_filterLabels[2] != null) _filterLabels[2].text = $"ROCKS ({rockCount})";
             }
             else
             {
@@ -556,7 +601,7 @@ namespace TacSim.UI
                             ? "DRIVE"
                             : (stage == TacSimActiveStage.SimulatorArena
                                 ? "SCAN"
-                                : (e.IsRock ? "MATCH" : "BEAM"));
+                                : (e.IsRock ? "MATCH" : (e.IsDerelict ? "TOW" : "BEAM")));
                     }
                     row.Root.SetActive(true);
                 }
@@ -599,7 +644,10 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                OnSpaceRowSecondaryAct?.Invoke(e.Id, e.IsRock);
+                if (e.IsDerelict && OnSpaceDerelictTowClicked != null)
+                    OnSpaceDerelictTowClicked.Invoke(e.Id);
+                else
+                    OnSpaceRowSecondaryAct?.Invoke(e.Id, e.IsRock);
             }
         }
 

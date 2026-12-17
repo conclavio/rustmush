@@ -37,6 +37,7 @@ import {
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
   resolveSpaceBridgeHotkey,
+  sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
@@ -783,5 +784,14 @@ describe("space-fire combat tactics", () => {
         { id: "r1", label: "Raider", isRock: false, isHostile: true, isFriendly: false, rangeKm: 4 },
       ]),
     ).toBeNull();
+
+    // Wave BN: Orbital contact range vs threat priority sorting
+    const unsorted = [
+      { id: "h1", label: "Hulk", isRock: false, isHostile: false, isFriendly: false, isDerelict: true, rangeKm: 5 },
+      { id: "r_slow", label: "Raider Slow", isRock: false, isHostile: true, isFriendly: false, rangeKm: 10, closingMps: 40 },
+      { id: "r_fast", label: "Raider Fast", isRock: false, isHostile: true, isFriendly: false, rangeKm: 28, closingMps: 260 },
+    ];
+    expect(sortOrbitalContacts(unsorted, "range").map((c) => c.id)).toEqual(["h1", "r_slow", "r_fast"]);
+    expect(sortOrbitalContacts(unsorted, "threat").map((c) => c.id)).toEqual(["r_fast", "r_slow", "h1"]);
   });
 });
