@@ -29640,6 +29640,30 @@ namespace TacSim.Tests
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("1 OUT T-12s", hud.Minimap.HeaderText);
                 StringAssert.Contains("1 IN T-5s", hud.Minimap.HeaderText);
+
+                // Wave DD: Unity Space 1-click APPROACH (+helm/approach <id>), retro-stop ETA, & Gunner Optics standing rules
+                string ddCmd = null;
+                System.Action<string> ddHandler = c => ddCmd = c;
+                hud.Overlays.OnCommandRequested += ddHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceApproachLockForTests());
+                    Assert.AreEqual("+helm/approach raider_cx", ddCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= ddHandler;
+                }
+                string stopRich = TacSim.Space.TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(15.5f, 480, 310f);
+                StringAssert.Contains("STOP ~20s", stopRich);
+                StringAssert.Contains("BURN 1.6G (31s dV)", stopRich);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""rules"": [ { ""slot"": 1, ""rule"": { ""action"": ""lock"" } }, { ""slot"": 2, ""rule"": { ""action"": ""fire"" } } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("2 RULES", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

@@ -1208,8 +1208,22 @@ describe("groundCombatTactics", () => {
       heatTone: "danger",
       ewLabel: null,
       ewTone: "ok",
+      holdFire: false,
+      rulesLabel: null,
       throttleLabel: "Flank 90%",
     });
+    // Wave DD: Standing rules count & Hold Fire posture surfaced in Gunner Visor own vitals
+    const ddRules = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        weapons_free: false,
+        rules: [
+          { slot: 1, action: "lock" },
+          { slot: 2, action: "fire" },
+        ],
+      }),
+    );
+    expect(ddRules?.holdFire).toBe(true);
+    expect(ddRules?.rulesLabel).toBe("2 Rules");
     // Wave DB: Gunner Visor EW/jamming telemetry (`Jammed 42%` / `ECM On`)
     expect(
       evaluateGroundVisorOwnVitals(

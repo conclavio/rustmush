@@ -1266,5 +1266,28 @@ describe("space-fire combat tactics", () => {
       )?.low,
     ).toBe(true);
     expect(evaluateSpaceBurnEndurance({ contacts: [{ id: "self", you: true, ax_mps2: 0, ay_mps2: 0, az_mps2: 0 }] }, 480)).toBeNull();
+    // Wave DD: Moving own-ship burn endurance includes retro-stop time estimate (`Stop ~Xs`) and warns when speed > dV
+    expect(
+      evaluateSpaceBurnEndurance(
+        {
+          contacts: [{ id: "self", you: true, vx_kms: 0.31, vy_kms: 0, vz_kms: 0, ax_mps2: 15.5, ay_mps2: 0, az_mps2: 0 }],
+        },
+        480,
+      ),
+    ).toEqual({
+      gLoad: 1.6,
+      burnSec: 31,
+      stopSec: 20,
+      low: false,
+      label: "Burn 1.6G · 31s dV · Stop ~20s",
+    });
+    expect(
+      evaluateSpaceBurnEndurance(
+        {
+          contacts: [{ id: "self", you: true, vx_kms: 0.6, vy_kms: 0, vz_kms: 0, ax_mps2: 15.5, ay_mps2: 0, az_mps2: 0 }],
+        },
+        480,
+      )?.low,
+    ).toBe(true);
   });
 });
