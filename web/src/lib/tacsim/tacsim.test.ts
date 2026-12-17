@@ -11321,4 +11321,81 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave GQ: Space Bridge auto-clamps torpedo salvo size when rounds drop and disables zero-round ready mounts", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 778,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 180,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gq",
+        mounts: [
+          { id: "tube_gq", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+          { id: "rail_gq", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Zero-round spinal mount disables primary fire button even when state reports ready
+    const mountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
+    const railBtn = mountBtns.find((b) => b.textContent?.includes("rail_gq"));
+    expect(railBtn?.disabled).toBe(true);
+
+    // Select x4 salvo when 4 torpedoes available, then drop magazine to 1 -> auto-clamps to x1!
+    const x4Btn = screen.getByRole("button", { name: "x4" }) as HTMLButtonElement;
+    const x1Btn = screen.getByRole("button", { name: "x1" }) as HTMLButtonElement;
+    await fireEvent.click(x4Btn);
+    await tick();
+    expect(x4Btn.getAttribute("aria-pressed")).toBe("true");
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 180,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gq",
+        mounts: [
+          { id: "tube_gq", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 1, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    expect(x4Btn.disabled).toBe(true);
+    expect(x1Btn.getAttribute("aria-pressed")).toBe("true");
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Launch Torpedo" }));
+    expect(onCmd).toHaveBeenCalledWith("+tac/torp raider_gq");
+
+    deck.unmount();
+  });
 });
