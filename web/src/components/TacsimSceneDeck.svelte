@@ -2183,16 +2183,34 @@
                   </div>
                 {/if}
                 <div class="visor-btns">
-                  <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
-                    >All Lasers Defense</button
-                  >
-                  <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}
-                    >Auto Point Defense</button
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    class:active={spaceLaserPosture.allDefense}
+                    aria-pressed={spaceLaserPosture.allDefense}
+                    disabled={app.tacsim.spaceFire.mounts.length > 0 &&
+                      spaceLaserPosture.totalLasers === 0}
+                    title={app.tacsim.spaceFire.mounts.length > 0 &&
+                    spaceLaserPosture.totalLasers === 0
+                      ? "No laser mounts installed"
+                      : "+tac/pdc point"}
+                    onclick={() => sendTacCmd("+tac/pdc point")}>All Lasers Defense</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    title={buildCombatBurnCommand(0, 5, 0, 10)}
+                    class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                    aria-pressed={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                    onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : buildCombatBurnCommand(0, 5, 0, 10)}
                     onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Burn</button
                   >
                 </div>

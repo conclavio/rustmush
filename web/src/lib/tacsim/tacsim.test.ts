@@ -10548,6 +10548,33 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(copyLogBtn);
     await tick();
     expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave FM: Incoming torpedo alert strip disables All Lasers Defense without lasers, disables Evade Burn at 0 dV, and marks active states
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [{ id: "t_fm", x_km: 10, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0 }],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      delta_v_mps: 0,
+      fire: {
+        mounts: [{ id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 8 }],
+      },
+    });
+    await tick();
+    const torpBar = screen.getByLabelText("incoming torpedo alert");
+    const torpBtns = [...torpBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const torpDefBtn = torpBtns.find((b) => b.textContent?.trim() === "All Lasers Defense")!;
+    const torpAutoBtn = torpBtns.find((b) => b.textContent?.trim() === "Auto Point Defense")!;
+    const torpEvadeBtn = torpBtns.find((b) => b.textContent?.trim() === "Evade Burn")!;
+    expect(torpDefBtn.disabled).toBe(true);
+    expect(torpAutoBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(torpEvadeBtn.disabled).toBe(true);
+    expect(torpEvadeBtn.getAttribute("data-dry-dv")).toBe("true");
     deck.unmount();
   });
 

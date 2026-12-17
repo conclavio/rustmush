@@ -2773,6 +2773,14 @@ describe("interactive cockpit controls", () => {
     expect(picWfBtn.disabled).toBe(true);
     expect(picWfSel.disabled).toBe(true);
     expect(picWfSlider.disabled).toBe(true);
+
+    // Wave FM: Ground wreck debrief Copy Debrief button toggles aria-pressed and active class
+    const copyDebriefBtn = screen.getByLabelText("copy ground combat debrief") as HTMLButtonElement;
+    expect(copyDebriefBtn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(copyDebriefBtn);
+    await tick();
+    expect(copyDebriefBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(copyDebriefBtn.classList.contains("active")).toBe(true);
   });
 });
 
