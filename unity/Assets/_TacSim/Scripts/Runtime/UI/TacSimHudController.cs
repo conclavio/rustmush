@@ -1258,6 +1258,7 @@ namespace TacSim.UI
             // 0. Pooled 3D Screen-Space Tactical Brackets & Floating Callouts Layers (rendered behind HUD panels & modals)
             TacticalBrackets = gameObject.GetComponent<TacSimTacticalBrackets>() ?? gameObject.AddComponent<TacSimTacticalBrackets>();
             TacticalBrackets.BuildLayer(_hudRoot.transform, _uiFont);
+            TacticalBrackets.OnDockAbortClicked += () => OnCommandSubmitted?.Invoke("+helm/dock abort");
 
             FloatingCallouts = gameObject.GetComponent<TacSimFloatingCallouts>() ?? gameObject.AddComponent<TacSimFloatingCallouts>();
             FloatingCallouts.BuildLayer(_hudRoot.transform, _uiFont);

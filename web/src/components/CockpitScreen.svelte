@@ -105,6 +105,7 @@
     summarizeCatchupReport,
     summarizeDetachmentRoster,
     summarizeGroundWeaponsReadiness,
+    summarizeLockedWeaponOdds,
     summarizeSectionHealthCounts,
     summarizeSensorForces,
     summarizeStandingOrder,
@@ -242,6 +243,7 @@
   const weaponsReadiness = $derived(
     frame ? summarizeGroundWeaponsReadiness(frame.weapons) : null,
   );
+  const lockedWeaponOdds = $derived(summarizeLockedWeaponOdds(frame));
   const oddsFloorBadge = $derived(formatOddsFloorBadge(frame?.odds_floor_permille));
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
@@ -1236,6 +1238,21 @@
             {#if (lockedDossier.criticalVitals?.length ?? 0) > 0}
               <div class="dossier-vital-crit" aria-label="critical fatal section">
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
+              </div>
+            {/if}
+            {#if lockedWeaponOdds.length > 0}
+              <div class="dossier-weapon-odds" aria-label="locked target weapon odds">
+                {#each lockedWeaponOdds as wo (wo.id)}
+                  <button
+                    type="button"
+                    class="wpn-odds-chip"
+                    class:ready={wo.ready}
+                    data-tone={wo.tone}
+                    title={`FIRE ${wo.id}`}
+                    disabled={frame.wreck || lockedDossier.readsDead}
+                    onclick={() => app.helm(`FIRE ${wo.id}`)}>{wo.id} {wo.percent}%</button
+                  >
+                {/each}
               </div>
             {/if}
             <div class="dossier-actions">
@@ -2319,6 +2336,40 @@
     text-align: right;
     color: var(--fg-muted);
     font-weight: 700;
+  }
+
+  .dossier-weapon-odds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.22rem;
+  }
+
+  .wpn-odds-chip {
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.72);
+    color: #cbd5e1;
+    border-radius: 3px;
+    padding: 0.06rem 0.34rem;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .wpn-odds-chip[data-tone="high"] {
+    border-color: rgba(52, 211, 153, 0.6);
+    color: #6ee7b7;
+  }
+
+  .wpn-odds-chip[data-tone="mid"] {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+
+  .wpn-odds-chip[data-tone="low"] {
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fca5a5;
   }
 
   .wf-controls {

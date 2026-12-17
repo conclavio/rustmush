@@ -1394,6 +1394,13 @@
       <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
         >Dampeners (X)</button
       >
+      <button
+        type="button"
+        class="toggle zoom-btn dock-abort-btn"
+        aria-label="abort 6-DOF docking"
+        title="+helm/dock abort"
+        onclick={() => app.helm("+helm/dock abort")}>Abort Dock</button
+      >
     </div>
   {/if}
   {#if wanted}
@@ -2134,5 +2141,11 @@
   .visor-hitmarker[data-kind="miss"] {
     stroke: rgba(148, 163, 184, 0.7);
     stroke-width: 2;
+  }
+
+  .dock-abort-btn {
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fecaca;
+    background: rgba(127, 29, 29, 0.42);
   }
 </style>

@@ -47,6 +47,7 @@ import {
   summarizeCombatEvents,
   summarizeDetachmentRoster,
   summarizeGroundWeaponsReadiness,
+  summarizeLockedWeaponOdds,
   summarizeSectionHealthCounts,
   summarizeSensorForces,
   summarizeStandingOrder,
@@ -1146,5 +1147,30 @@ describe("groundCombatTactics", () => {
       ]),
     ).toEqual({ hitmarker: "crit", incomingFlash: "struck" });
     expect(extractGroundVisorCombatFeedback([])).toEqual({ hitmarker: "none", incomingFlash: "none" });
+
+    // Wave CQ: Per-weapon locked target hit-odds breakdown chips
+    expect(
+      summarizeLockedWeaponOdds(
+        makeFrame({
+          lock_designator: "B1",
+          weapons: [
+            makeWeapon({ id: "cannon", ready: true, percent: 74 }),
+            makeWeapon({ id: "mg", ready: false, percent: 42 }),
+          ],
+          contacts: [
+            {
+              ...mkContact("B1", false, "hostile"),
+              odds: [
+                { weapon: "cannon", p_permille: 740, percent: 74 },
+                { weapon: "mg", p_permille: 420, percent: 42 },
+              ],
+            },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { id: "cannon", percent: 74, ready: true, tone: "high" },
+      { id: "mg", percent: 42, ready: false, tone: "mid" },
+    ]);
   });
 });

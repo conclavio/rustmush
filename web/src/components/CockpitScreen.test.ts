@@ -1529,5 +1529,14 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByRole("button", { name: "Hostiles" }).textContent).toMatch(/^Hostiles \(\d+\)$/);
     expect(screen.getByRole("button", { name: "Allies" }).textContent).toMatch(/^Allies \(\d+\)$/);
   });
+
+  it("Wave CQ: Target Dossier renders clickable per-weapon hit-odds chips that fire that weapon", async () => {
+    const { app } = await seated();
+    const oddsRow = screen.getByLabelText("locked target weapon odds");
+    expect(oddsRow.textContent).toContain("cannon 62%");
+    expect(oddsRow.textContent).toContain("machine_gun 21%");
+    await fireEvent.click(screen.getByRole("button", { name: "machine_gun 21%" }));
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun");
+  });
 });
 
