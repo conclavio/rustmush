@@ -2547,6 +2547,13 @@
                   <button
                     type="button"
                     class="qbtn"
+                    aria-label="match velocity with locked target"
+                    title={`+helm/match ${lockTarget}`}
+                    onclick={() => onCmd(`+helm/match ${lockTarget}`)}>Match Lock</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
                     title={`+helm/dock ${lockTarget}`}
                     onclick={() => onCmd(`+helm/dock ${lockTarget}`)}>Dock Lock</button
                   >

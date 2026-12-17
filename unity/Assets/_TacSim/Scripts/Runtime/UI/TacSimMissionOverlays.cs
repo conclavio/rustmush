@@ -306,6 +306,17 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+helm/dock {safeId}");
             return true;
         }
+        public bool ClickSpaceMatchLockForTests()
+        {
+            if (_space == null) return false;
+            string matchId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
+            if (string.IsNullOrEmpty(matchId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
+                matchId = dId;
+            if (string.IsNullOrEmpty(matchId) || !MushProtocol.TryValidateSafeCommandToken(matchId, out string safeId))
+                return false;
+            OnCommandRequested?.Invoke($"+helm/match {safeId}");
+            return true;
+        }
         public bool ClickSpaceInterceptActionForTests()
         {
             if (_space == null) return false;
@@ -2079,6 +2090,7 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             });
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
+            AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
             {
