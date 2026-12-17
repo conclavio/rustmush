@@ -1348,5 +1348,29 @@ describe("space-fire combat tactics", () => {
         flightMs: null,
       }),
     ).toBe("Tubes · 2/12!");
+
+    // Wave DL: Space reticle offensive cycle countdown, thermal critical warning, & incoming torpedo PDC readiness
+    const dlSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 120,
+      heat_permille: 910,
+      pdc_mode: "manual",
+      fire: {
+        lock_id: "raider_dl",
+        lock: { id: "raider_dl", label: "Corsair", range_m: 12000, facet: "front" },
+        mounts: [
+          { id: "spinal_1", family: "spinal", state: "cycling", ready_in_ms: 2400 },
+          { id: "pdc_1", family: "point_defence", state: "ready" },
+        ],
+      },
+    });
+    expect(
+      evaluateSpaceCenterReticle(dlSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · Cycle 2.4s · Heat 91%!" });
+    expect(
+      evaluateSpaceCenterReticle(dlSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 1, minTtiS: 4 }),
+    ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)! · PDC Manual!" });
   });
 });

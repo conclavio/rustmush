@@ -1675,5 +1675,20 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor combat tally").textContent).toBe("1K · 1/2H");
   });
+
+  it("Wave DL: Gunner Visor rangefinder surfaces Vital! damage callout on scanned critical locked target", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["lock_designator"] = desig;
+    raw["scan_tables"] = [["hull", "reactor"]];
+    contacts[0]!["condition"] = { table: 0, bands: "gr", age_ms: 400 };
+    contacts[0]!["fatal"] = ["reactor"];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("gunner visor rangefinder").textContent).toContain("Vital!");
+  });
 });
 

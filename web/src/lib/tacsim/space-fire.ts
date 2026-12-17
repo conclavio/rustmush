@@ -3246,14 +3246,25 @@ export function evaluateSpaceCenterReticle(
   lockedClosingMps?: number | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
+    const pdcStr =
+      snap.pdcMode === "MAN"
+        ? " · PDC Manual!"
+        : snap.pdcMode === "AUTO"
+          ? " · PDC Auto"
+          : "";
     return {
       tone: "danger",
       label:
         torpThreat.minTtiS !== null
-          ? `Incoming Torp (T-${torpThreat.minTtiS}s)!`
-          : "Incoming Torpedo Alert!",
+          ? `Incoming Torp (T-${torpThreat.minTtiS}s)!${pdcStr}`
+          : `Incoming Torpedo Alert!${pdcStr}`,
     };
   }
+  const heatPct =
+    snap.heatPermille !== null && Number.isFinite(snap.heatPermille) && snap.heatPermille >= 850
+      ? Math.max(0, Math.min(100, Math.round(snap.heatPermille / 10)))
+      : 0;
+  const heatStr = heatPct >= 85 ? ` · Heat ${heatPct}%!` : "";
   if ((snap.lock !== null || snap.lockId !== null) && lockedAim !== null && snap.yawDeg !== null && snap.pitchDeg !== null) {
     const offDeg = computeProgradeAngleDeg(
       snap.yawDeg,
@@ -3276,13 +3287,37 @@ export function evaluateSpaceCenterReticle(
         : rawFacet === "top" || rawFacet === "dorsal"
           ? " · [Top]"
           : "";
+    let cycleStr = "";
+    if (snap.mounts.length > 0) {
+      let hasOffensive = false;
+      let anyReady = false;
+      let minCycleMs = Number.POSITIVE_INFINITY;
+      for (const m of snap.mounts) {
+        if (m.family === "point_defence" || m.mode === "defense") continue;
+        hasOffensive = true;
+        if (m.state === "ready") {
+          anyReady = true;
+          break;
+        }
+        if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycleMs) {
+          minCycleMs = m.readyInMs;
+        }
+      }
+      if (hasOffensive && !anyReady && Number.isFinite(minCycleMs)) {
+        cycleStr = ` · Cycle ${(minCycleMs / 1000).toFixed(1)}s`;
+      }
+    }
+    const baseTone: SpaceCenterReticleState["tone"] =
+      offDeg <= 5 ? "aligned" : offDeg <= 20 ? "caution" : "nominal";
+    const tone: SpaceCenterReticleState["tone"] =
+      heatPct >= 95 ? "danger" : heatPct >= 85 && baseTone === "nominal" ? "caution" : baseTone;
     if (offDeg <= 5) {
-      return { tone: "aligned", label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}` };
+      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
     }
     if (offDeg <= 20) {
-      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}` };
+      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
     }
-    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}` };
+    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
@@ -3291,7 +3326,9 @@ export function evaluateSpaceCenterReticle(
       typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
         ? ` · ${ownBurnG.toFixed(1)}G`
         : "";
-    return { tone: "nominal", label: `Hdg ${hdg}° · ${spd}${burnStr}` };
+    const tone: SpaceCenterReticleState["tone"] =
+      heatPct >= 95 ? "danger" : heatPct >= 85 ? "caution" : "nominal";
+    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}` };
   }
   return null;
 }
