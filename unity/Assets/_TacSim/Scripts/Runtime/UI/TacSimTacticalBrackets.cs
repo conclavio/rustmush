@@ -791,6 +791,9 @@ namespace TacSim.UI
                     if (lf == "rear" || lf == "aft") exposedTag = " · [AFT]";
                     else if (lf == "top" || lf == "dorsal") exposedTag = " · [TOP]";
                 }
+                string pdcInTag = (_space.ActiveLock != null && _space.PdcRangeKm > 0.0 && _space.ActiveLock.RangeM > 0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0)
+                    ? " · [IN PDC]"
+                    : string.Empty;
                 string cycleTag = string.Empty;
                 if (_space.FireMounts != null && _space.FireMounts.Count > 0)
                 {
@@ -833,13 +836,13 @@ namespace TacSim.UI
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else
                 {
@@ -853,7 +856,7 @@ namespace TacSim.UI
                         pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                         txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                     }
-                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
             }
             else

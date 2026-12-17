@@ -363,7 +363,15 @@ describe("ReplayScreen mounted", () => {
       replay.seek(0);
       await tick();
       expect((screen.getByRole("button", { name: "restart replay" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "rewind ten seconds" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "forward ten seconds" }) as HTMLButtonElement).disabled).toBe(false);
       expect((screen.getByRole("button", { name: "jump to end of replay" }) as HTMLButtonElement).disabled).toBe(false);
+      // Wave FH: +10s and End disable at final frame while -10s enables
+      replay.seek(replay.doc!.end_ms);
+      await tick();
+      expect((screen.getByRole("button", { name: "rewind ten seconds" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "forward ten seconds" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "jump to end of replay" }) as HTMLButtonElement).disabled).toBe(true);
     } finally {
       vi.useRealTimers();
     }

@@ -190,6 +190,10 @@ namespace TacSim.UI
                 return n;
             }
         }
+        public bool IsReplayRestartInteractable => _restartBtn != null && _restartBtn.interactable;
+        public bool IsReplayBack10Interactable => _back10Btn != null && _back10Btn.interactable;
+        public bool IsReplayFwd10Interactable => _fwd10Btn != null && _fwd10Btn.interactable;
+        public bool IsReplayJumpEndInteractable => _jumpEndBtn != null && _jumpEndBtn.interactable;
         public void ClickPrevEventForTests()
         {
             _arena?.StepReplayToEvent(-1);
@@ -683,16 +687,18 @@ namespace TacSim.UI
                     _scrubberFill.rectTransform.anchorMax = new Vector2(0f, 1f);
             }
 
-            if (_restartBtn != null) _restartBtn.interactable = !isLive && doc != null;
-            if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null;
-            if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null;
-            if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null;
+            bool atStart = !isLive && doc != null && _arena.ReplayCursorMs <= 0.5f;
+            bool atEnd = !isLive && doc != null && doc.EndMs > 0 && _arena.ReplayCursorMs >= doc.EndMs - 0.5f;
+            if (_restartBtn != null) _restartBtn.interactable = !isLive && doc != null && !atStart;
+            if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null && !atEnd;
+            if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null && !atStart;
+            if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null && !atEnd;
             if (_prevWreckBtn != null) _prevWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;
             if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
             if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
             if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && doc.Destroyed.Count > 0;
-            if (_back10Btn != null) _back10Btn.interactable = !isLive && doc != null;
-            if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null;
+            if (_back10Btn != null) _back10Btn.interactable = !isLive && doc != null && !atStart;
+            if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null && !atEnd;
             if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
             if (_speedBtn != null) _speedBtn.interactable = !isLive && doc != null;
             if (_copyAarBtn != null) _copyAarBtn.interactable = !isLive && doc != null;

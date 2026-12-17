@@ -1490,6 +1490,7 @@
       lockedOrbitalClosingMps,
       lockedOrbitalDeltaZKm,
       lockedOrbitalBurnBadge,
+      orbitalHolotankSummary.pdcRangeKm,
     ),
   );
   const lockedClosureEta = $derived.by(() => {

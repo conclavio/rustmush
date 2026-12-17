@@ -3291,6 +3291,7 @@ export function evaluateSpaceCenterReticle(
   lockedClosingMps?: number | null,
   lockedDeltaZKm?: number | null,
   lockedBurnBadge?: string | null,
+  pdcRangeKm?: number | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     const pdcStr =
@@ -3366,6 +3367,10 @@ export function evaluateSpaceCenterReticle(
         : rawFacet === "top" || rawFacet === "dorsal"
           ? " · [Top]"
           : "";
+    const pdcInStr =
+      rngM > 0 && typeof pdcRangeKm === "number" && Number.isFinite(pdcRangeKm) && pdcRangeKm > 0 && rngM <= pdcRangeKm * 1000
+        ? " · [In PDC]"
+        : "";
     let cycleStr = "";
     if (snap.mounts.length > 0) {
       let hasOffensive = false;
@@ -3395,12 +3400,12 @@ export function evaluateSpaceCenterReticle(
           ? "caution"
           : baseTone;
     if (offDeg <= 5) {
-      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
     if (offDeg <= 20) {
-      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
-    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
