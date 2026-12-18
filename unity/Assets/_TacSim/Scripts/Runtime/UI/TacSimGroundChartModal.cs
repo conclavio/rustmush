@@ -291,6 +291,8 @@ namespace TacSim.UI
         private Text _headingText;
         private Text _footerText;
         private Text _dossierText;
+        private Button _planSiteBtn;
+        private Text _planSiteLbl;
         private Button _undockSiteBtn;
         private Image _undockSiteBg;
         private Text _undockSiteLbl;
@@ -306,6 +308,7 @@ namespace TacSim.UI
         private SpaceFlightController _spaceStage;
         private string _questRecommendedFamily = string.Empty;
         private string _questReturnPortId = string.Empty;
+        private bool _questReturnBlocked;
         private string _questRestockCmd = string.Empty;
         private bool _questNeedsRigRecovery;
         private RawImage _mapImage;
@@ -319,7 +322,10 @@ namespace TacSim.UI
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;
         public string QuestBannerButtonLabelSnapshot => _questWashBtnLbl != null ? _questWashBtnLbl.text : string.Empty;
+        public bool IsQuestBannerButtonInteractable => _questWashBtn != null && _questWashBtn.interactable;
         public string DossierTextSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
+        public bool IsPlanSiteButtonInteractable => _planSiteBtn != null && _planSiteBtn.interactable;
+        public string PlanSiteButtonLabelSnapshot => _planSiteLbl != null ? _planSiteLbl.text : string.Empty;
         public string UndockSiteLabelSnapshot => _undockSiteLbl != null ? _undockSiteLbl.text : string.Empty;
         public Color UndockSiteColorSnapshot => _undockSiteBg != null ? _undockSiteBg.color : Color.clear;
         public bool IsUndockSiteButtonInteractable => _undockSiteBtn != null && _undockSiteBtn.interactable;
@@ -487,7 +493,8 @@ namespace TacSim.UI
             var act1 = CreatePanel(rightPane.transform, "GroundActs1", new Vector2(0f, 0.08f), new Vector2(1f, 0.15f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a1 = act1.AddComponent<HorizontalLayoutGroup>();
             a1.spacing = 6f; a1.childControlWidth = true; a1.childControlHeight = true; a1.childForceExpandWidth = true;
-            CreateButton(act1.transform, "Plan (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlanPassage);
+            _planSiteBtn = CreateButton(act1.transform, "Plan (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlanPassage);
+            _planSiteLbl = _planSiteBtn.GetComponentInChildren<Text>();
             _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", new Color(0.14f, 0.56f, 0.36f), DispatchUndockToSite);
             _undockSiteBg = _undockSiteBtn.GetComponent<Image>();
             _undockSiteLbl = _undockSiteBtn.GetComponentInChildren<Text>();
@@ -560,7 +567,7 @@ namespace TacSim.UI
             RefreshSiteRowsAndDossier();
         }
 
-        private bool IsShipDepartureBlocked(out string label)
+        private bool IsPlanBlocked(out string label)
         {
             if (_spaceStage != null && _spaceStage.IsHullWrecked)
             {
@@ -572,7 +579,15 @@ namespace TacSim.UI
                 label = "Docking Active";
                 return true;
             }
-            if (_tradeState != null && _tradeState.IsVoyageUnderWay)
+            label = string.Empty;
+            return false;
+        }
+
+        private bool IsShipDepartureBlocked(out string label)
+        {
+            if (IsPlanBlocked(out label))
+                return true;
+            if (_tradeState != null && _tradeState.HasActiveVoyage)
             {
                 label = "Under Way";
                 return true;
@@ -601,8 +616,12 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(cmd);
                 return true;
             }
+            if (_questReturnBlocked)
+                return false;
             if (!string.IsNullOrEmpty(_questReturnPortId))
             {
+                if (IsPlanBlocked(out _))
+                    return false;
                 OnCommandRequested?.Invoke($"+ship/plan {_questReturnPortId}");
                 return true;
             }
@@ -681,8 +700,10 @@ namespace TacSim.UI
         {
             if (_questBanner == null) return;
             _questReturnPortId = string.Empty;
+            _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
             _questNeedsRigRecovery = false;
+            bool planBlocked = IsPlanBlocked(out string planBlockLabel);
             if (_questJournal != null && _questJournal.TryGetActiveSurfaceMiningStatus(out var qMine))
             {
                 _questRecommendedFamily = qMine.RecommendedFamily;
@@ -730,7 +751,6 @@ namespace TacSim.UI
                                 _ => "Ceres Freeport"
                             };
                         }
-                        _questReturnPortId = retPortId;
                         string pfPart = string.Empty;
                         if (hasStowage && oreQty >= 1)
                         {
@@ -741,7 +761,16 @@ namespace TacSim.UI
                             string pfBadge = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
                             pfPart = $"  ·  <color={pfHex}><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
                         }
-                        extra = $"  ·  <color=#55EE99>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>{pfPart}";
+                        if (planBlocked)
+                        {
+                            _questReturnBlocked = true;
+                            extra = $"  ·  <color=#FF7766>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} — {MushProtocol.EscapeUnityRichText(planBlockLabel)}</color>{pfPart}";
+                        }
+                        else
+                        {
+                            _questReturnPortId = retPortId;
+                            extra = $"  ·  <color=#55EE99>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>{pfPart}";
+                        }
                     }
                 }
                 else
@@ -751,8 +780,7 @@ namespace TacSim.UI
                         int tankT = Mathf.Max(0, _tradeState.TankTonnes);
                         int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
                         QuestTradeNeed preRestock = default;
-                        bool restockBlocked = (_spaceStage != null && (_spaceStage.IsHullWrecked || _spaceStage.IsDockingActive)) ||
-                            _tradeState.IsVoyageUnderWay;
+                        bool restockBlocked = planBlocked || _tradeState.HasActiveVoyage;
                         if (!restockBlocked && _questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock))
                         {
                             bool isAboardDocked = !string.IsNullOrEmpty(_tradeState.AboardDockedPortHint);
@@ -773,34 +801,41 @@ namespace TacSim.UI
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))
                     {
-                        extra += $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} (+ship/plan {MushProtocol.EscapeUnityRichText(recSite.Venue)})</color>";
+                        extra += planBlocked
+                            ? $"  ·  <color=#FF7766>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} ({MushProtocol.EscapeUnityRichText(planBlockLabel)})</color>"
+                            : $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} (+ship/plan {MushProtocol.EscapeUnityRichText(recSite.Venue)})</color>";
                     }
                 }
                 if (_questBannerText != null)
                     _questBannerText.text = $"{leadTag}{stepTag} {scanMark} Scan  {soundMark} Sound  {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}{holdTxt}{extra}";
                 if (_questWashBtn != null)
                 {
+                    _questWashBtn.interactable = !_questReturnBlocked;
                     var wImg = _questWashBtn.GetComponent<Image>();
                     if (wImg != null)
                     {
                         wImg.color = _questNeedsRigRecovery
                             ? new Color(0.68f, 0.22f, 0.20f, 1f)
-                            : (!string.IsNullOrEmpty(_questRestockCmd)
-                                ? new Color(0.64f, 0.32f, 0.12f, 1f)
-                                : (!string.IsNullOrEmpty(_questReturnPortId)
-                                    ? new Color(0.14f, 0.52f, 0.34f, 1f)
-                                    : new Color(0.62f, 0.44f, 0.12f, 1f)));
+                            : (_questReturnBlocked
+                                ? new Color(0.42f, 0.16f, 0.16f, 1f)
+                                : (!string.IsNullOrEmpty(_questRestockCmd)
+                                    ? new Color(0.64f, 0.32f, 0.12f, 1f)
+                                    : (!string.IsNullOrEmpty(_questReturnPortId)
+                                        ? new Color(0.14f, 0.52f, 0.34f, 1f)
+                                        : new Color(0.62f, 0.44f, 0.12f, 1f))));
                     }
                 }
                 if (_questWashBtnLbl != null)
                 {
                     _questWashBtnLbl.text = _questNeedsRigRecovery
                         ? "RECOVER RIG"
-                        : (!string.IsNullOrEmpty(restockBtnLabel)
-                            ? restockBtnLabel
-                            : (!string.IsNullOrEmpty(_questReturnPortId)
-                                ? $"RETURN: {_questReturnPortId.ToUpperInvariant()}"
-                                : $"{qMine.RecommendedFamily.ToUpperInvariant()} WASH"));
+                        : (_questReturnBlocked
+                            ? planBlockLabel.ToUpperInvariant()
+                            : (!string.IsNullOrEmpty(restockBtnLabel)
+                                ? restockBtnLabel
+                                : (!string.IsNullOrEmpty(_questReturnPortId)
+                                    ? $"RETURN: {_questReturnPortId.ToUpperInvariant()}"
+                                    : $"{qMine.RecommendedFamily.ToUpperInvariant()} WASH")));
                 }
                 _questBanner.SetActive(true);
                 if (_sitesListBoxRect != null)
@@ -823,6 +858,7 @@ namespace TacSim.UI
             ActiveFamily = "volatiles";
             _questNeedsRigRecovery = false;
             _questReturnPortId = string.Empty;
+            _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
             SetOpen(false);
             RefreshUi();
@@ -896,6 +932,7 @@ namespace TacSim.UI
 
         public void DispatchPlanPassage()
         {
+            if (IsPlanBlocked(out _)) return;
             if (TryResolveSelectedVenue(out string venue))
                 OnCommandRequested?.Invoke($"+ship/plan {venue}");
             else
@@ -952,6 +989,7 @@ namespace TacSim.UI
 
         public bool TriggerPlotClaimForTests(int index = 0)
         {
+            if (IsPlanBlocked(out _)) return false;
             if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
                 return false;
             OnCommandRequested?.Invoke(LatestClaimsPortfolio.Claims[index].PlotCommand);
@@ -1090,6 +1128,9 @@ namespace TacSim.UI
 
             if (_dossierText == null) return;
             IsSelectedSiteLowSupplies = false;
+            bool planBlocked = IsPlanBlocked(out string planBlockedLabel);
+            if (_planSiteBtn != null) _planSiteBtn.interactable = !planBlocked;
+            if (_planSiteLbl != null) _planSiteLbl.text = planBlocked ? planBlockedLabel : "Plan (+ship/plan)";
             bool departBlocked = IsShipDepartureBlocked(out string departBlockedLabel);
             var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
             if (active == null)
@@ -1182,7 +1223,9 @@ namespace TacSim.UI
                 (MatchesQuestSite(active, qMineRow) ||
                  (!string.IsNullOrEmpty(recVenue) && string.Equals(active.Venue, recVenue, StringComparison.OrdinalIgnoreCase))))
             {
-                sb.AppendLine($"<color=#FFDD44><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)} (+ship/plan {MushProtocol.EscapeUnityRichText(active.Venue)})</color>");
+                sb.AppendLine(planBlocked
+                    ? $"<color=#FF7766><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)} ({MushProtocol.EscapeUnityRichText(planBlockedLabel)})</color>"
+                    : $"<color=#FFDD44><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)} (+ship/plan {MushProtocol.EscapeUnityRichText(active.Venue)})</color>");
             }
             bool oreAlreadyStowed = hasQuestMining &&
                                     qMineRow.MineDone &&

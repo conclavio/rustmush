@@ -873,4 +873,135 @@ describe("QuarryScreen's side pane", () => {
       r.unmount();
     }
   });
+
+  it("Wave KY: Ground Chart disables route-plan, quest return, claim plot, and suppresses preflight restock hints when wrecked, docking, or under way", async () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: { sites: Array<{ venue: string; site: string; passage: string | null; here?: boolean; best?: string; best_line?: string }> };
+    };
+    const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
+    if (ahuna) {
+      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      ahuna.here = false;
+      ahuna.best = "rich carbon_ore";
+      ahuna.best_line = "Best: rich carbon_ore seam";
+    }
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+    const focusComposer = vi.fn();
+
+    const makeApp = (opts: {
+      hullPct?: number;
+      docking?: boolean;
+      underway?: boolean;
+      mineDone?: boolean;
+      cargoQty?: number;
+      storesDays?: number;
+    }) =>
+      ({
+        quarry,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        quests: {
+          trackedKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          trackedQuest: {
+            key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+            title: "Surface Prospecting",
+            nextRoomEntry: "room.p11_service",
+          },
+          active: [
+            {
+              key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+              title: "Surface Prospecting",
+              nextRoomEntry: "room.p11_service",
+              checkpoints: [
+                {
+                  id: "mine",
+                  title: "Mine carbon_ore",
+                  instructions: "Mine carbon_ore",
+                  checked: Boolean(opts.mineDone),
+                  live_ready: Boolean(opts.mineDone),
+                },
+              ],
+            },
+          ],
+          surfaceMiningStatus: {
+            questTitle: "Surface Prospecting",
+            targetOreSlug: "carbon_ore",
+            recommendedFamily: "carbon",
+            scanDone: Boolean(opts.mineDone),
+            soundDone: Boolean(opts.mineDone),
+            mineDone: Boolean(opts.mineDone),
+          },
+          activeDestinationPort: opts.mineDone
+            ? { questTitle: "Surface Prospecting", portId: "ceres", portLabel: "Ceres Freeport" }
+            : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          ambient: { docked: !opts.underway, settledPad: false, port: "ceres" },
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          miningClaimLines: [
+            "Your claims (1 of 2):\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+          ],
+          trade: {
+            venueId: "ceres",
+            voyage: opts.underway ? { status: "departing", destination: "ahuna" } : null,
+            stowage: {
+              cargoKg: (opts.cargoQty ?? 0) * 1000,
+              cargoMaxKg: 100_000,
+              propellantKg: 2_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: opts.storesDays ?? 0,
+              cargoLines: opts.cargoQty ? [{ good: "carbon_ore", label: "Carbon Ore", qty: opts.cargoQty }] : [],
+            },
+          },
+        },
+        focusComposer,
+        refreshQuarry: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Pre-mining low stores while hull wrecked: suppresses Step ashore (+ship/leave) & Restock text, disables Plan & site row & SVG label & claim Plot
+    const rWreck = render(QuarryScreen, { props: { app: makeApp({ hullPct: 0, mineDone: false, storesDays: 0 }) } });
+    const pfWreck = screen.getByLabelText("quarry expedition preflight");
+    expect(pfWreck.textContent).not.toContain("+ship/leave");
+    expect(pfWreck.textContent).not.toContain("Restock ");
+    expect(pfWreck.textContent).toContain("Hull wrecked — restock unavailable");
+
+    const planBtn = screen.getByRole("button", { name: /Plan: Ahuna Flank/i }) as HTMLButtonElement;
+    expect(planBtn.disabled).toBe(true);
+    const portfolio = screen.getByLabelText("mining claims portfolio");
+    const claimPlotBtn = within(portfolio).getByRole("button", { name: "Plot" }) as HTMLButtonElement;
+    expect(claimPlotBtn.disabled).toBe(true);
+    const siteRowBtns = document.querySelectorAll<HTMLButtonElement>(".side button.row");
+    expect(siteRowBtns.length).toBeGreaterThan(0);
+    for (const btn of siteRowBtns) expect(btn.disabled).toBe(true);
+    const svgSite = document.querySelector("svg text[role='button']") as Element;
+    expect(svgSite?.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(svgSite);
+    expect(focusComposer).not.toHaveBeenCalled();
+    rWreck.unmount();
+
+    // 2. Under way / departing also suppresses expedition preflight Step ashore / Restock copy
+    const rWay = render(QuarryScreen, { props: { app: makeApp({ underway: true, mineDone: false, storesDays: 0 }) } });
+    const pfWay = screen.getByLabelText("quarry expedition preflight");
+    expect(pfWay.textContent).not.toContain("+ship/leave");
+    expect(pfWay.textContent).not.toContain("Restock ");
+    expect(pfWay.textContent).toContain("Under way — restock unavailable");
+    rWay.unmount();
+
+    // 3. Stowed ore during active 6-DOF docking disables Return: Ceres Freeport & action bar Sail → Ceres Freeport
+    const rDock = render(QuarryScreen, { props: { app: makeApp({ docking: true, mineDone: true, cargoQty: 2, storesDays: 10 }) } });
+    const retBtn = screen.getByRole("button", { name: /Return: Ceres Freeport/i }) as HTMLButtonElement;
+    expect(retBtn.disabled).toBe(true);
+    const bar = screen.getByLabelText("surface rig action bar");
+    expect(bar.textContent).toContain("Ore Stowed · Docking Active");
+    const sailBtn = within(bar).getByRole("button", { name: /Sail → Ceres Freeport/i }) as HTMLButtonElement;
+    expect(sailBtn.disabled).toBe(true);
+    await fireEvent.click(sailBtn);
+    expect(focusComposer).not.toHaveBeenCalled();
+    rDock.unmount();
+  });
 });

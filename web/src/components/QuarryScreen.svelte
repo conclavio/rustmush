@@ -188,13 +188,29 @@
     return rec.active !== false && rec.closed !== true && rec.refused !== true;
   });
   const quarryUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
-  const quarryDepartBlock = $derived.by((): { label: string; reason: string } | null => {
+  const quarryPlanBlock = $derived.by((): { label: string; reason: string } | null => {
     if (quarryHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
     }
     if (quarryDockingActive) {
       return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
     }
+    return null;
+  });
+  const quarryAshoreBlocked = $derived(
+    quarryHullWrecked || quarryDockingActive || quarryUnderWay,
+  );
+  const quarryAshoreBlockReason = $derived(
+    quarryHullWrecked
+      ? "Hull wrecked — restock unavailable"
+      : quarryDockingActive
+        ? "Docking active — restock unavailable"
+        : quarryUnderWay
+          ? "Under way — restock unavailable"
+          : null,
+  );
+  const quarryDepartBlock = $derived.by((): { label: string; reason: string } | null => {
+    if (quarryPlanBlock) return quarryPlanBlock;
     if (quarryUnderWay) {
       return { label: "Under Way", reason: "Ship is already under way" };
     }
@@ -252,7 +268,7 @@
       app.tacsim?.ambient?.port ||
       app.tacsim?.trade?.hullPort ||
       null;
-    const restockNeed = !ready
+    const restockNeed = !ready && !quarryAshoreBlocked
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -388,6 +404,9 @@
       return { text: "Hopper Loaded · Recover Rig (+tv/1 recover go)", tone: "recover" };
     }
     if (questMiningHoldState === "stowed" && questReturnDest) {
+      if (quarryPlanBlock) {
+        return { text: `Ore Stowed · ${quarryPlanBlock.label}`, tone: "warn" };
+      }
       return { text: `Ore Stowed · Return → ${questReturnDest.portLabel}`, tone: "ready" };
     }
     if (q.mode === "ground") {
@@ -453,9 +472,13 @@
         ? {
             id: "rig.return",
             label: `Sail → ${retDest.portLabel}`,
-            title: `+ship/plan ${retDest.portId}`,
-            tone: "ready",
-            onTrigger: () => prefill(`+ship/plan ${retDest.portId}`),
+            title: quarryPlanBlock?.reason ?? `+ship/plan ${retDest.portId}`,
+            tone: quarryPlanBlock ? "warn" : "ready",
+            badge: quarryPlanBlock?.label,
+            disabled: quarryPlanBlock !== null,
+            onTrigger: () => {
+              if (!quarryPlanBlock) prefill(`+ship/plan ${retDest.portId}`);
+            },
           }
         : q.mode === "ground"
           ? {
@@ -581,8 +604,11 @@
             <button
               type="button"
               class="qm-action"
-              title={`Prefill +ship/plan ${questReturnDest.portId}`}
-              onclick={() => prefill(`+ship/plan ${questReturnDest.portId}`)}
+              disabled={quarryPlanBlock !== null}
+              title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${questReturnDest.portId}`}
+              onclick={() => {
+                if (!quarryPlanBlock) prefill(`+ship/plan ${questReturnDest.portId}`);
+              }}
             >
               Return: {questReturnDest.portLabel}
             </button>
@@ -610,8 +636,11 @@
               <button
                 type="button"
                 class="qm-return"
-                title={`Prefill +ship/plan ${questReturnDest.portId}`}
-                onclick={() => prefill(`+ship/plan ${questReturnDest.portId}`)}
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${questReturnDest.portId}`}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${questReturnDest.portId}`);
+                }}
               >
                 Return: {questReturnDest.portLabel}
               </button>
@@ -619,8 +648,11 @@
               <button
                 type="button"
                 class="qm-plan"
-                title={`Prefill +ship/plan ${recommendedQuestSite.venue}`}
-                onclick={() => prefill(`+ship/plan ${recommendedQuestSite.venue}`)}
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${recommendedQuestSite.venue}`}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${recommendedQuestSite.venue}`);
+                }}
               >
                 Plan: {recommendedQuestSite.site}
               </button>
@@ -689,7 +721,7 @@
               class:ok={questExpeditionPreflight.ready}
               aria-label="quarry expedition preflight"
             >
-              · {#if questExpeditionPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{/if}
+              · {#if questExpeditionPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.ready && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
             </span>
           {/if}
         </div>
@@ -809,9 +841,14 @@
                 fill={isQuestSite ? "#f2c94c" : "#9fc4d8"}
                 font-size="12"
                 role="button"
-                tabindex="0"
-                onclick={() => prefill(`+ship/plan ${s.venue}`)}
-                onkeydown={(e) => e.key === "Enter" && prefill(`+ship/plan ${s.venue}`)}
+                tabindex={quarryPlanBlock ? -1 : 0}
+                aria-disabled={quarryPlanBlock ? "true" : undefined}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
+                }}
+                onkeydown={(e) => {
+                  if (e.key === "Enter" && !quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
+                }}
               >{s.letter} {s.site}{isQuestSite ? " [!]" : ""}</text>
             {/each}
           </svg>
@@ -954,7 +991,11 @@
                 type="button"
                 class="row"
                 class:quest-match={isQuestSite}
-                onclick={() => prefill(`+ship/plan ${s.venue}`)}
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${s.venue}`}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
+                }}
               >
                 {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>
@@ -1071,7 +1112,15 @@
               <div class="claim-foot">
                 <span class="muted">Worked {c.workedT}/{c.floorT}t ({c.workedPct}%)</span>
                 <div class="reading-quick-btns">
-                  <button type="button" class="mini-pin-btn" onclick={() => prefill(c.plotCommand)}>
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    disabled={quarryPlanBlock !== null}
+                    title={quarryPlanBlock?.reason ?? `Prefill ${c.plotCommand}`}
+                    onclick={() => {
+                      if (!quarryPlanBlock) prefill(c.plotCommand);
+                    }}
+                  >
                     Plot
                   </button>
                   <button
