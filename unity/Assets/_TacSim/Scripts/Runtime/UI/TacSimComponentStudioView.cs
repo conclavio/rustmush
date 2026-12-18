@@ -48,6 +48,7 @@ namespace TacSim.UI
         public ComponentDocShape CurrentShape => _shape;
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
+        public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -300,9 +301,12 @@ namespace TacSim.UI
                     var l = econ.Inputs[i];
                     bars.Add(($"In: {l.Commodity}", (float)Math.Min(1.0, l.LineTotalCr / maxVal), $"{l.Units:0.#} x {l.UnitPriceCr:0.#} = {l.LineTotalCr:0.#} cr", new Color(0.45f, 0.54f, 0.68f)));
                 }
+                var supply = TacSimSupplyChainModel.Build(_doc, _catalog.Goods);
+                LastSupplyChainGraph = supply;
+                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}";
                 _detailText.text = econ.UnknownCommodities.Count > 0
-                    ? "Unpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
-                    : "All inputs and outputs matched catalog reference prices.";
+                    ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
+                    : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
                 SetActionLabels("Add Input", "Add Output", "Work -1", "Work +1");
             }
             else

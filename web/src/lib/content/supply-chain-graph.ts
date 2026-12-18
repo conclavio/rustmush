@@ -1,0 +1,252 @@
+// DOM-free Commodity Supply-Chain Flow DAG analyzer and SVG layout generator
+// for `industry/recipes-v2.json` and `industry/hulls-v2.json` (Content Studio PR 14).
+import type { JsonValue } from "../proto";
+import type { GoodCatalogEntry } from "./store";
+import { computeRecipeEconomics } from "./catalog-editor";
+
+export type CommodityTier = "raw" | "intermediate" | "finished";
+
+export interface SupplyCommodityNode {
+  id: string;
+  label: string;
+  tier: CommodityTier;
+  referenceCr: number | null;
+  producedBy: string[];
+  consumedBy: string[];
+  x: number;
+  y: number;
+}
+
+export interface SupplyRecipeNode {
+  id: string;
+  label: string;
+  workUnits: number;
+  inputCostCr: number;
+  outputValueCr: number;
+  grossMarginCr: number;
+  marginPct: number;
+  underwater: boolean;
+  inputs: Array<{ commodity: string; units: number }>;
+  outputs: Array<{ commodity: string; units: number }>;
+  x: number;
+  y: number;
+}
+
+export interface SupplyFlowEdge {
+  fromId: string;
+  toId: string;
+  kind: "input" | "output";
+  commodity: string;
+  units: number;
+  path: string;
+}
+
+export interface SupplyChainGraph {
+  commodities: SupplyCommodityNode[];
+  recipes: SupplyRecipeNode[];
+  edges: SupplyFlowEdge[];
+  width: number;
+  height: number;
+  underwaterRecipeIds: string[];
+  unpricedCommodities: string[];
+  bestMarginRecipeId: string | null;
+  averageMarginPct: number;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Build a 3-column layered Commodity Supply-Chain DAG for an industry recipe pack. */
+export function buildSupplyChainGraph(
+  doc: JsonValue | null,
+  goodsCatalog: GoodCatalogEntry[] = [],
+): SupplyChainGraph {
+  const empty: SupplyChainGraph = {
+    commodities: [],
+    recipes: [],
+    edges: [],
+    width: 720,
+    height: 220,
+    underwaterRecipeIds: [],
+    unpricedCommodities: [],
+    bestMarginRecipeId: null,
+    averageMarginPct: 0,
+  };
+  if (!isRecord(doc) || !isRecord(doc.entries)) return empty;
+
+  const goodById = new Map<string, GoodCatalogEntry>();
+  for (const g of goodsCatalog) goodById.set(g.id, g);
+
+  const commodityMap = new Map<string, SupplyCommodityNode>();
+  const ensureCommodity = (cid: string): SupplyCommodityNode => {
+    let node = commodityMap.get(cid);
+    if (!node) {
+      const meta = goodById.get(cid);
+      node = {
+        id: cid,
+        label: meta?.label ?? cid,
+        tier: "raw",
+        referenceCr: meta ? meta.reference_major : null,
+        producedBy: [],
+        consumedBy: [],
+        x: 0,
+        y: 0,
+      };
+      commodityMap.set(cid, node);
+    }
+    return node;
+  };
+
+  const recipes: SupplyRecipeNode[] = [];
+  const underwaterRecipeIds: string[] = [];
+  const unpricedSet = new Set<string>();
+
+  for (const [id, rawEntry] of Object.entries(doc.entries)) {
+    if (!isRecord(rawEntry) || rawEntry.kind !== "recipe" || !isRecord(rawEntry.def)) continue;
+    const def = rawEntry.def;
+    const econ = computeRecipeEconomics(def as JsonValue, goodsCatalog);
+    for (const u of econ.unknownCommodities) {
+      if (!u.startsWith("tacsim.hull_kit.")) unpricedSet.add(u);
+    }
+    const pricedBoth = econ.inputCostCr > 0 && econ.outputValueCr > 0;
+    const underwater = pricedBoth && econ.grossMarginCr < 0;
+    if (underwater) underwaterRecipeIds.push(id);
+
+    const inputs = econ.inputs.map((l) => ({ commodity: l.commodity, units: l.units }));
+    const outputs = econ.outputs.map((l) => ({ commodity: l.commodity, units: l.units }));
+
+    for (const inp of inputs) {
+      const cn = ensureCommodity(inp.commodity);
+      if (!cn.consumedBy.includes(id)) cn.consumedBy.push(id);
+    }
+    for (const out of outputs) {
+      const cn = ensureCommodity(out.commodity);
+      if (!cn.producedBy.includes(id)) cn.producedBy.push(id);
+    }
+
+    recipes.push({
+      id,
+      label: typeof def.label === "string" && def.label.trim() ? def.label : id,
+      workUnits: econ.workUnits,
+      inputCostCr: econ.inputCostCr,
+      outputValueCr: econ.outputValueCr,
+      grossMarginCr: econ.grossMarginCr,
+      marginPct: econ.marginPct,
+      underwater,
+      inputs,
+      outputs,
+      x: 0,
+      y: 0,
+    });
+  }
+
+  // Classify commodity tiers: raw (consumed only), intermediate (both), finished (produced only or hull kit)
+  const rawNodes: SupplyCommodityNode[] = [];
+  const finishedNodes: SupplyCommodityNode[] = [];
+  for (const node of commodityMap.values()) {
+    const isHull = node.id.startsWith("tacsim.hull_kit.");
+    if (node.producedBy.length > 0 && node.consumedBy.length > 0 && !isHull) {
+      node.tier = "intermediate";
+      rawNodes.push(node);
+    } else if (node.producedBy.length > 0 || isHull) {
+      node.tier = "finished";
+      finishedNodes.push(node);
+    } else {
+      node.tier = "raw";
+      rawNodes.push(node);
+    }
+  }
+
+  rawNodes.sort((a, b) => a.id.localeCompare(b.id));
+  recipes.sort((a, b) => a.id.localeCompare(b.id));
+  finishedNodes.sort((a, b) => a.id.localeCompare(b.id));
+
+  const rowGap = 42;
+  const topPad = 36;
+  const maxRows = Math.max(rawNodes.length, recipes.length, finishedNodes.length, 1);
+  const height = Math.max(200, topPad * 2 + (maxRows - 1) * rowGap + 24);
+  const width = 760;
+
+  const colLeftX = 95;
+  const colMidX = 380;
+  const colRightX = 665;
+
+  const placeColumn = <T extends { x: number; y: number }>(items: T[], colX: number): void => {
+    const span = items.length > 1 ? (items.length - 1) * rowGap : 0;
+    const startY = Math.max(topPad, (height - span) / 2);
+    items.forEach((item, idx) => {
+      item.x = colX;
+      item.y = Math.round(startY + idx * rowGap);
+    });
+  };
+
+  placeColumn(rawNodes, colLeftX);
+  placeColumn(recipes, colMidX);
+  placeColumn(finishedNodes, colRightX);
+
+  const edges: SupplyFlowEdge[] = [];
+  for (const rec of recipes) {
+    for (const inp of rec.inputs) {
+      const src = commodityMap.get(inp.commodity);
+      if (!src) continue;
+      const x1 = src.x + 74;
+      const y1 = src.y;
+      const x2 = rec.x - 86;
+      const y2 = rec.y;
+      const cx = Math.round((x1 + x2) / 2);
+      edges.push({
+        fromId: src.id,
+        toId: rec.id,
+        kind: "input",
+        commodity: inp.commodity,
+        units: inp.units,
+        path: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+      });
+    }
+    for (const out of rec.outputs) {
+      const dst = commodityMap.get(out.commodity);
+      if (!dst) continue;
+      const x1 = rec.x + 86;
+      const y1 = rec.y;
+      const x2 = dst.x - 74;
+      const y2 = dst.y;
+      const cx = Math.round((x1 + x2) / 2);
+      edges.push({
+        fromId: rec.id,
+        toId: dst.id,
+        kind: "output",
+        commodity: out.commodity,
+        units: out.units,
+        path: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+      });
+    }
+  }
+
+  let bestMarginRecipeId: string | null = null;
+  let bestMargin = -Infinity;
+  let marginSum = 0;
+  let pricedCount = 0;
+  for (const rec of recipes) {
+    if (rec.inputCostCr > 0 && rec.outputValueCr > 0) {
+      marginSum += rec.marginPct;
+      pricedCount++;
+      if (rec.marginPct > bestMargin) {
+        bestMargin = rec.marginPct;
+        bestMarginRecipeId = rec.id;
+      }
+    }
+  }
+
+  return {
+    commodities: [...rawNodes, ...finishedNodes],
+    recipes,
+    edges,
+    width,
+    height,
+    underwaterRecipeIds,
+    unpricedCommodities: [...unpricedSet].sort(),
+    bestMarginRecipeId,
+    averageMarginPct: pricedCount > 0 ? Math.round((marginSum / pricedCount) * 10) / 10 : 0,
+  };
+}

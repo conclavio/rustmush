@@ -1,0 +1,89 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimSupplyChainAndStorefrontTests
+    {
+        [Test]
+        public void SupplyChainModel_ClassifiesTiersAndDetectsUnderwaterRecipes()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon ore", ReferenceMajor = 50.0 },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural alloys", ReferenceMajor = 700.0 },
+                new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial parts", ReferenceMajor = 950.0 },
+            };
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.recipes"", ""version"": 2, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""fittings"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Fittings batch"",
+                            ""work_units"": 6,
+                            ""inputs"": [
+                                { ""commodity"": ""structural_alloys"", ""units"": 5 },
+                                { ""commodity"": ""carbon_ore"", ""units"": 1 }
+                            ],
+                            ""outputs"": [
+                                { ""commodity"": ""industrial_parts"", ""units"": 5 }
+                            ]
+                        }
+                    },
+                    ""bad_loss"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Lossy scrap melt"",
+                            ""work_units"": 4,
+                            ""inputs"": [{ ""commodity"": ""industrial_parts"", ""units"": 2 }],
+                            ""outputs"": [{ ""commodity"": ""carbon_ore"", ""units"": 1 }]
+                        }
+                    }
+                }
+            }");
+
+            var graph = TacSimSupplyChainModel.Build(doc, goods);
+            Assert.AreEqual(2, graph.Recipes.Count);
+            Assert.AreEqual(3, graph.Commodities.Count);
+            Assert.AreEqual(5, graph.EdgeCount);
+            Assert.Contains("bad_loss", graph.UnderwaterRecipeIds);
+            Assert.AreEqual("fittings", graph.BestMarginRecipeId);
+            Assert.AreEqual(0, graph.UnpricedCommodities.Count);
+        }
+
+        [Test]
+        public void StorefrontBundle_ValidatesBuildsAndStagesThreeLinkedFiles()
+        {
+            var goods = new List<StorefrontGoodSpec>
+            {
+                new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240, BidPriceMajor = 540, IntakeQty = 120 }
+            };
+            var val = TacSimStorefrontBundleModel.Validate(
+                "ceres_freeport", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, goods);
+            Assert.IsTrue(val.Ok);
+            Assert.AreEqual("neighborhood.ceres_freeport.item.belt_alloys_manifold", val.StorefrontItemRef);
+            Assert.AreEqual("neighborhood.ceres_freeport.npc.belt_alloys_clerk", val.SignatoryNpcRef);
+
+            var modalGo = new GameObject("TestModalStorefront");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                modal.CreateStorefrontBundleFromWizard(
+                    "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "structural_alloys", 720, 240);
+                Assert.AreEqual(3, modal.Workspace.Count);
+                Assert.IsNotNull(modal.Workspace.Get("neighborhood.ceres_freeport"));
+                Assert.IsNotNull(modal.Workspace.Get("tacsim.cast.ceres_freeport"));
+                Assert.IsNotNull(modal.Workspace.Get("tacsim.lane.ceres_phobos"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(modalGo);
+            }
+        }
+    }
+}

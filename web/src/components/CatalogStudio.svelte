@@ -30,6 +30,7 @@
     updateWeaponBand,
     updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
+  import { buildSupplyChainGraph } from "$lib/content/supply-chain-graph";
 
   let {
     documentJson,
@@ -76,6 +77,11 @@
 
   const activeRuleEntry = $derived(
     rulesEntries.find((e) => e.id === selectedId) ?? rulesEntries[0] ?? null,
+  );
+  const supplyGraph = $derived(
+    activeRuleEntry?.kind === "recipe"
+      ? buildSupplyChainGraph(documentJson, goodsCatalog)
+      : null,
   );
 
   const goodsRows = $derived.by(() => {
@@ -1105,6 +1111,107 @@
           {:else if activeRuleEntry.kind === "recipe"}
             {@const econ = computeRecipeEconomics(def as JsonValue, goodsCatalog)}
             {@const maxBar = Math.max(1, econ.inputCostCr, econ.outputValueCr)}
+            {#if supplyGraph && supplyGraph.recipes.length > 0}
+              <div class="calc-box">
+                <div class="calc-head">
+                  <strong>
+                    Commodity Supply-Chain Flow ({supplyGraph.recipes.length} recipes · {supplyGraph.commodities.length} commodities · Avg Margin {supplyGraph.averageMarginPct}%)
+                  </strong>
+                  {#if supplyGraph.underwaterRecipeIds.length > 0}
+                    <span class="supply-warn">
+                      {supplyGraph.underwaterRecipeIds.length} underwater recipe(s)
+                    </span>
+                  {/if}
+                </div>
+                <div class="supply-svg-wrap">
+                  <svg
+                    viewBox={`0 0 ${supplyGraph.width} ${supplyGraph.height}`}
+                    class="supply-svg"
+                    aria-label="Commodity supply-chain flow diagram"
+                  >
+                    <text x="95" y="16" text-anchor="middle" fill="#8b949e" font-size="10">
+                      Inputs &amp; Ores
+                    </text>
+                    <text x="380" y="16" text-anchor="middle" fill="#8b949e" font-size="10">
+                      Recipes &amp; Margin
+                    </text>
+                    <text x="665" y="16" text-anchor="middle" fill="#8b949e" font-size="10">
+                      Finished Goods &amp; Kits
+                    </text>
+                    {#each supplyGraph.edges as edge, eIdx (`${edge.fromId}-${edge.toId}-${eIdx}`)}
+                      {@const focused =
+                        edge.fromId === activeRuleEntry.id || edge.toId === activeRuleEntry.id}
+                      <path
+                        d={edge.path}
+                        fill="none"
+                        stroke={focused ? "#58a6ff" : "#30363d"}
+                        stroke-width={focused ? 2.2 : 1.1}
+                        opacity={focused ? 0.95 : 0.48}
+                      />
+                    {/each}
+                    {#each supplyGraph.commodities as c (c.id)}
+                      {@const rel =
+                        c.consumedBy.includes(activeRuleEntry.id) ||
+                        c.producedBy.includes(activeRuleEntry.id)}
+                      <g transform={`translate(${c.x}, ${c.y})`}>
+                        <rect
+                          x="-74"
+                          y="-14"
+                          width="148"
+                          height="28"
+                          rx="4"
+                          fill={c.tier === "finished" ? "#12261e" : "#151d28"}
+                          stroke={rel ? "#79c0ff" : "#30363d"}
+                          stroke-width={rel ? 1.6 : 1}
+                        />
+                        <text x="0" y="-1" text-anchor="middle" fill="#e6edf3" font-size="9.5">
+                          {c.label.slice(0, 21)}
+                        </text>
+                        <text x="0" y="10" text-anchor="middle" fill="#8b949e" font-size="8">
+                          {c.referenceCr !== null ? `${c.referenceCr} cr` : c.tier}
+                        </text>
+                      </g>
+                    {/each}
+                    {#each supplyGraph.recipes as rec (rec.id)}
+                      {@const active = rec.id === activeRuleEntry.id}
+                      <g
+                        transform={`translate(${rec.x}, ${rec.y})`}
+                        class="supply-recipe-node"
+                        role="button"
+                        tabindex="0"
+                        onclick={() => (selectedId = rec.id)}
+                        onkeydown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") selectedId = rec.id;
+                        }}
+                      >
+                        <rect
+                          x="-86"
+                          y="-15"
+                          width="172"
+                          height="30"
+                          rx="5"
+                          fill={rec.underwater ? "#2b161b" : active ? "#172b42" : "#161b22"}
+                          stroke={active ? "#58a6ff" : rec.underwater ? "#f85149" : "#3fb950"}
+                          stroke-width={active ? 2 : 1.2}
+                        />
+                        <text x="0" y="-1" text-anchor="middle" fill="#e6edf3" font-size="9.5">
+                          {rec.label.slice(0, 24)}
+                        </text>
+                        <text
+                          x="0"
+                          y="10"
+                          text-anchor="middle"
+                          fill={rec.underwater ? "#ff7b72" : "#7ee787"}
+                          font-size="8"
+                        >
+                          {rec.workUnits}h · {rec.marginPct >= 0 ? "+" : ""}{rec.marginPct}%
+                        </text>
+                      </g>
+                    {/each}
+                  </svg>
+                </div>
+              </div>
+            {/if}
             <div class="field-grid">
               <label class="field-label">
                 <span>Recipe Label</span>
@@ -2186,5 +2293,26 @@
   .mini-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+  }
+  .supply-warn {
+    color: #ff7b72;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .supply-svg-wrap {
+    overflow-x: auto;
+    background: #090c10;
+    border: 1px solid #21262d;
+    border-radius: 5px;
+    padding: 4px;
+  }
+  .supply-svg {
+    width: 100%;
+    min-width: 560px;
+    max-height: 280px;
+    display: block;
+  }
+  .supply-recipe-node {
+    cursor: pointer;
   }
 </style>
