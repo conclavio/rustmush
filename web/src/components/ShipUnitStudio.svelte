@@ -3,6 +3,7 @@
   // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
   // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
   import type { JsonValue } from "$lib/proto";
+  import type { CatalogData } from "$lib/content/store";
   import {
     KNOWN_CORES,
     KNOWN_PLANTS,
@@ -32,15 +33,22 @@
     simulateSpaceTorpedoScreen,
     simulateUnitDuel,
   } from "$lib/content/combat-duel-sim";
+  import {
+    type BalanceAxisPreset,
+    buildFleetBalanceReport,
+    exportFleetBalanceMarkdown,
+  } from "$lib/content/fleet-balance";
 
-  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior" | "duel";
+  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior" | "duel" | "balance";
 
   let {
     documentJson,
+    catalog = null,
     onChange,
     onStatus,
   }: {
     documentJson: JsonValue | null;
+    catalog?: CatalogData | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
   } = $props();
@@ -66,10 +74,14 @@
   let screenLasers = $state<number>(1);
   let screenRotaries = $state<number>(2);
   let screenSalvo = $state<number>(2);
+  let balanceAxis = $state<BalanceAxisPreset>("armor_vs_internals");
 
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
   const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
+  const fleetBalance = $derived(
+    buildFleetBalanceReport(catalog?.units ?? [], model, balanceAxis),
+  );
   const duelSim = $derived(
     model
       ? simulateUnitDuel(model, {
@@ -354,6 +366,13 @@
             onclick={() => (activeSectionTab = "duel")}
           >
             Combat Duel &amp; TTK
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "balance"}
+            onclick={() => (activeSectionTab = "balance")}
+          >
+            Fleet Balance ({fleetBalance.rows.length})
           </button>
         </div>
 
@@ -775,7 +794,7 @@
               </div>
             {/if}
           </div>
-        {:else}
+        {:else if activeSectionTab === "interior"}
           <div class="sub-card">
             <h4>Ship Interior Compartment Graph</h4>
             {#if interiorGraphNodes.length > 0}
@@ -839,6 +858,116 @@
                 </button>
               </div>
             {/each}
+          </div>
+        {:else if activeSectionTab === "balance"}
+          <div class="sub-card">
+            <div class="card-head">
+              <strong>Cross-Fleet Balance Matrix &amp; Scatter Plot</strong>
+              <div class="field-row">
+                <select bind:value={balanceAxis} aria-label="Fleet scatter plot axes">
+                  <option value="armor_vs_internals">Armor vs Internals</option>
+                  <option value="armor_vs_mass">Armor vs Dry Mass (t)</option>
+                  <option value="weapons_vs_armor">Armor vs Weapon Count</option>
+                </select>
+                <button
+                  type="button"
+                  class="primary-btn"
+                  onclick={() => {
+                    const md = exportFleetBalanceMarkdown(fleetBalance);
+                    void navigator.clipboard?.writeText(md);
+                    onStatus?.(`Copied Markdown balance table (${fleetBalance.rows.length} designs).`);
+                  }}
+                >
+                  Copy Markdown Table
+                </button>
+              </div>
+            </div>
+
+            {#if fleetBalance.activeRow}
+              <div class="metric-chips">
+                <span class="chip accent">
+                  Class Percentile: <strong>{fleetBalance.activeArmorPercentile}th</strong>
+                </span>
+                <span class="chip">
+                  Class Median Armor: <strong>{fleetBalance.classMedianArmor}</strong>
+                  ({fleetBalance.activeVsClassMedianPct >= 0 ? "+" : ""}{fleetBalance.activeVsClassMedianPct}%)
+                </span>
+                <span class="chip">
+                  Fleet Anomalies: <strong>{fleetBalance.anomalyCount}</strong>
+                </span>
+              </div>
+            {/if}
+
+            <svg
+              viewBox="0 0 320 180"
+              class="scatter-svg"
+              role="img"
+              aria-label="Fleet balance scatter plot"
+            >
+              <line x1="36" y1="156" x2="306" y2="156" stroke="#475569" stroke-width="1" />
+              <line x1="36" y1="14" x2="36" y2="156" stroke="#475569" stroke-width="1" />
+              <text x="170" y="173" text-anchor="middle" fill="#94a3b8" font-size="9">
+                {fleetBalance.xLabel} (max {fleetBalance.maxX})
+              </text>
+              <text x="12" y="88" text-anchor="middle" fill="#94a3b8" font-size="9" transform="rotate(-90 12 88)">
+                {fleetBalance.yLabel} (max {fleetBalance.maxY})
+              </text>
+              {#each fleetBalance.rows as row (row.unitId)}
+                <g>
+                  {#if row.isActiveDraft}
+                    <circle
+                      cx={row.plotX}
+                      cy={row.plotY}
+                      r="6.5"
+                      fill="rgba(251, 191, 36, 0.28)"
+                      stroke="#fbbf24"
+                      stroke-width="1.6"
+                    />
+                  {/if}
+                  <circle
+                    cx={row.plotX}
+                    cy={row.plotY}
+                    r={row.isActiveDraft ? 3.5 : 2.8}
+                    fill={row.isActiveDraft ? "#fbbf24" : row.isShip ? "#38bdf8" : "#f59e0b"}
+                  >
+                    <title>
+                      {row.label} ({row.unitClass}): Armor {row.totalArmor}, Internals {row.totalInternals}, Weapons {row.weaponCount}
+                    </title>
+                  </circle>
+                </g>
+              {/each}
+            </svg>
+
+            <div class="balance-table-wrap">
+              <table class="balance-table">
+                <thead>
+                  <tr>
+                    <th>Design</th>
+                    <th>Class</th>
+                    <th>Armor</th>
+                    <th>Int</th>
+                    <th>EHP</th>
+                    <th>Wpns</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each fleetBalance.rows as row (row.unitId)}
+                    <tr class:active-row={row.isActiveDraft}>
+                      <td>{row.label}{row.isActiveDraft ? " *" : ""}</td>
+                      <td>{row.unitClass}</td>
+                      <td>{row.totalArmor}</td>
+                      <td>{row.totalInternals}</td>
+                      <td>{row.totalEhp}</td>
+                      <td>{row.weaponCount}</td>
+                      <td class:anom-cell={row.anomalies.length > 0}>
+                        {row.anomalies.length > 0 ? row.anomalies[0] : "Balanced"}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
           </div>
         {/if}
       </div>
@@ -1093,5 +1222,37 @@
     flex-direction: column;
     gap: 2px;
     font-size: 11px;
+  }
+  .scatter-svg {
+    width: 100%;
+    max-height: 190px;
+    background: #090d16;
+    border: 1px solid #1e293b;
+    border-radius: 5px;
+    display: block;
+  }
+  .balance-table-wrap {
+    max-height: 190px;
+    overflow-y: auto;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+  }
+  .balance-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .balance-table th,
+  .balance-table td {
+    padding: 3px 6px;
+    border-bottom: 1px solid #1e293b;
+    text-align: left;
+  }
+  .balance-table tr.active-row {
+    background: rgba(251, 191, 36, 0.14);
+    font-weight: 600;
+  }
+  .anom-cell {
+    color: #fda4af;
   }
 </style>

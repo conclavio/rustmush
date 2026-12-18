@@ -787,6 +787,7 @@
       {:else if subTab === "units"}
         <ShipUnitStudio
           {documentJson}
+          {catalog}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
         />
