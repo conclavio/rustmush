@@ -3423,9 +3423,18 @@ namespace TacSim.UI
             {
                 if (_space.ActiveLock != null)
                 {
-                    var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
-                    string calloutCol = band.IsExposed ? "#55FF99" : "#99CCEE";
-                    _spaceBandDiagramText.text = $"{TacSimSpaceCombatTactics.FormatFiveBandStripRich(_space.ActiveLock.Facet)}  {band.ShortCode} <color={calloutCol}>({band.Callout})</color>";
+                    if (_space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict))
+                    {
+                        _spaceBandDiagramText.text = lockIsDerelict
+                            ? "<color=#55DDBB>F L R A T</color>  SALVAGE HULK"
+                            : "<color=#66BBFF>F L R A T</color>  FRIENDLY LOCK";
+                    }
+                    else
+                    {
+                        var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
+                        string calloutCol = band.IsExposed ? "#55FF99" : "#99CCEE";
+                        _spaceBandDiagramText.text = $"{TacSimSpaceCombatTactics.FormatFiveBandStripRich(_space.ActiveLock.Facet)}  {band.ShortCode} <color={calloutCol}>({band.Callout})</color>";
+                    }
                 }
                 else
                 {

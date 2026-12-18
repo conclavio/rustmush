@@ -215,7 +215,7 @@ namespace TacSim.Space
                     {
                         if (!blips[i].IsFriendly) torpBlips++;
                     }
-                    else if (blips[i].IsHostile) hostiles++;
+                    else if (blips[i].IsHostile && !blips[i].IsDerelict) hostiles++;
                 }
             }
             int torps = Math.Max(Math.Max(0, liveTorpedoMarkers), torpBlips);
@@ -466,10 +466,21 @@ namespace TacSim.Space
             double bestHostileKm = double.MaxValue;
             string bestShipId = string.Empty;
             double bestShipKm = double.MaxValue;
+            string bestDerelictId = string.Empty;
+            double bestDerelictKm = double.MaxValue;
             for (int i = 0; i < blips.Count; i++)
             {
                 var b = blips[i];
                 if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
+                if (b.IsDerelict)
+                {
+                    if (b.RangeKm < bestDerelictKm)
+                    {
+                        bestDerelictKm = b.RangeKm;
+                        bestDerelictId = b.Id;
+                    }
+                    continue;
+                }
                 if (b.IsHostile && b.RangeKm < bestHostileKm)
                 {
                     bestHostileKm = b.RangeKm;
@@ -481,7 +492,9 @@ namespace TacSim.Space
                     bestShipId = b.Id;
                 }
             }
-            return !string.IsNullOrEmpty(bestHostileId) ? bestHostileId : bestShipId;
+            if (!string.IsNullOrEmpty(bestHostileId)) return bestHostileId;
+            if (!string.IsNullOrEmpty(bestShipId)) return bestShipId;
+            return bestDerelictId;
         }
 
         public static float ComputeMountMagazineFraction(SpaceMountTelemetry m)

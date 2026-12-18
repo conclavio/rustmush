@@ -324,7 +324,7 @@ namespace TacSim.Space
             for (int i = 0; i < _radarBlips.Count; i++)
             {
                 var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || !b.IsHostile || string.IsNullOrEmpty(b.Id))
+                if (b.IsRock || b.IsTorpedo || b.IsDerelict || !b.IsHostile || string.IsNullOrEmpty(b.Id))
                     continue;
                 if (b.RangeKm < bestDist)
                 {

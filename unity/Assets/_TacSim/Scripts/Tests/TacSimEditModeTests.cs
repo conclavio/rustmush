@@ -34935,5 +34935,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHJ_SpaceDerelictHostileIsolationOverviewAndNonThreatStrikeBandParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHJ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overview = coord.Hud.TacticalOverview;
+                var overlays = coord.Hud.Overlays;
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+
+                // Closer hostile-tagged derelict (5 km) + farther live hostile (25 km), derelict locked with rear facet
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_hj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hj"", ""label"": ""Broken Raider"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_hj"", ""label"": ""Live Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hj"",
+                        ""lock"": { ""id"": ""hulk_hj"", ""label"": ""Broken Raider"", ""range_m"": 5000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+
+                // 1. Nearest hostile & threat summary & PickBestSpaceTarget ignore hostile-tagged derelicts when live hostile exists
+                Assert.IsTrue(space.TryGetNearestHostileContactId(out string nearestFoe));
+                Assert.AreEqual("raider_hj", nearestFoe,
+                    "TryGetNearestHostileContactId must skip hostile-tagged derelict hulk_hj");
+                var threat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(space.RadarBlips, 0, null);
+                Assert.AreEqual(1, threat.HostileShipCount,
+                    "EvaluateThreatSummary must exclude hostile-tagged derelict from HostileShipCount");
+                Assert.AreEqual("raider_hj", TacSim.Space.TacSimSpaceCombatTactics.PickBestSpaceTarget(space.RadarBlips),
+                    "PickBestSpaceTarget must choose live hostile raider_hj ahead of closer derelict");
+
+                // 2. Tactical Overview FOES tab count, Hostiles filter, Threat sort, and non-threat [REAR] suppression
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                Assert.AreEqual("FOES (1)", overview.GetFilterTabLabelForTests(3),
+                    "Space FOES tab count must exclude hostile-tagged derelicts");
+                // Range-sorted All view: closer derelict is first, must NOT show offensive [REAR] tag
+                Assert.AreEqual("hulk_hj", overview.FirstRowId);
+                StringAssert.DoesNotContain("[REAR]", overview.FirstRowDistanceText,
+                    "Locked derelict row must omit offensive [REAR] strike-band tag");
+                // Threat sort promotes live hostile ahead of closer hostile-tagged derelict
+                overview.ToggleSortMode();
+                Assert.AreEqual("raider_hj", overview.FirstRowId,
+                    "Threat sort must rank live hostile above closer hostile-tagged derelict");
+                // Hostiles filter includes only the live hostile
+                overview.SetFilter(TacSim.UI.TacticalOverviewFilter.Hostiles);
+                Assert.AreEqual(1, overview.TotalEntryCount);
+                Assert.AreEqual("raider_hj", overview.FirstRowId);
+
+                // 3. Space 5-band strike diagram displays neutral SALVAGE HULK / FRIENDLY LOCK on non-threat lock
+                overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("SALVAGE HULK", overlays.SpaceBandDiagramSnapshot);
+                StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_hj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hj"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""ally_hj"",
+                        ""lock"": { ""id"": ""ally_hj"", ""label"": ""Escort"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("FRIENDLY LOCK", overlays.SpaceBandDiagramSnapshot);
+                StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
+
+                // 4. PickBestSpaceTarget still falls back to lone derelict when no live combatant exists
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_only"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.AreEqual("hulk_only", TacSim.Space.TacSimSpaceCombatTactics.PickBestSpaceTarget(space.RadarBlips));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
