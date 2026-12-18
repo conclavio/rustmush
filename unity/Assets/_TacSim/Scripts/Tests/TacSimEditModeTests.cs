@@ -37672,5 +37672,101 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIO_GroundPaletteEmconPowerRomDetachmentAndSquadParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIOTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var pal = coord.Hud.CommandPalette;
+                var arenaCmds = new List<string>();
+                pal.OnArenaActionRequested += arenaCmds.Add;
+
+                var grid = new DecodedTerrainGrid
+                {
+                    Width = 32,
+                    Height = 32,
+                    Classes = new TerrainCellClass[32 * 32],
+                    ElevMeters = new float[32 * 32],
+                    KeySpots = new List<ArenaKeySpotDef>
+                    {
+                        new ArenaKeySpotDef { Letter = "A", Name = "Ridge", CellX = 12, CellY = 12 }
+                    },
+                };
+                arena.BuildArenaTerrain(null, grid);
+
+                // 1. Offline/starting reactor omits Drive, All Stop, Fire Main, Volley; ROM mind omits Switch Mind Profile
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 222, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""starting"", ""wreck"": false, ""immobile"": false, ""weapons_free"": true, ""ecm"": ""on"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 20 }],
+                    ""mind"": { ""class"": ""0"", ""core"": ""0"", ""off"": true, ""profiles"": [""Line"", ""Hunter""], ""active"": 0 },
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [22, 12], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240 }]
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var startingTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(startingTitles.Contains("Drive to [A] Ridge"), "Starting reactor must omit Drive to spot");
+                Assert.IsFalse(startingTitles.Contains("All Stop [X / 0]"), "Starting reactor must omit All Stop");
+                Assert.IsFalse(startingTitles.Contains("Fire Main Weapon [Space]"), "Starting reactor must omit Fire Main");
+                Assert.IsFalse(startingTitles.Contains("Volley All Weapons [G]"), "Starting reactor must omit Volley");
+                Assert.IsFalse(startingTitles.Contains("Switch Mind Profile: Hunter"), "ROM core must omit Switch Mind Profile");
+                Assert.IsFalse(startingTitles.Contains("Power Up Reactor [Z]"), "Starting reactor must not offer duplicate Power Up");
+
+                // 2. Online reactor + programmable mind + ECM on + Detachment prefix:
+                //    EMCON emits explicit `emcon off` (not bare `emcon`), and squad entries use detachment AllOrderPrefill + Support/Withdraw/Release
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 222, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""weapons_free"": true, ""ecm"": ""on"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 20 }],
+                    ""mind"": { ""class"": ""II"", ""core"": ""II"", ""off"": false, ""profiles"": [""Line"", ""Hunter""], ""active"": 0 },
+                    ""detachment"": {
+                        ""id"": ""9"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""all_order_prefill"": ""ORDER DT:9:1:2 ALL "",
+                        ""slots"": [{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:9:1:2 1 "" }]
+                    },
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [22, 12], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240 }]
+                }"));
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var onlineTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(onlineTitles.Contains("Drive to [A] Ridge"));
+                Assert.IsTrue(onlineTitles.Contains("All Stop [X / 0]"));
+                Assert.IsTrue(onlineTitles.Contains("Fire Main Weapon [Space]"));
+                Assert.IsTrue(onlineTitles.Contains("Switch Mind Profile: Hunter"));
+                Assert.IsTrue(onlineTitles.Contains("Squad Support (R1)"));
+                Assert.IsTrue(onlineTitles.Contains("Squad Withdraw"));
+                Assert.IsTrue(onlineTitles.Contains("Squad Release Orders"));
+
+                arenaCmds.Clear();
+                pal.SetQuery("toggle emcon jammer");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "emcon off" }, arenaCmds, "EMCON palette action must emit explicit `emcon off` when jammer is active");
+
+                pal.SetOpen(true);
+                arenaCmds.Clear();
+                pal.SetQuery("squad support (r1)");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "ORDER DT:9:1:2 ALL support R1" }, arenaCmds);
+
+                pal.SetOpen(true);
+                arenaCmds.Clear();
+                pal.SetQuery("squad advance to [a]");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "ORDER DT:9:1:2 ALL advance A" }, arenaCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
