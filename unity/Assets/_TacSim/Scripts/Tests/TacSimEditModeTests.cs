@@ -41615,5 +41615,82 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKH_OrbitalRadarMinimapSuppressesPdcAlertAndLockLineOnWreckAndSpinalOnBoreAndDeckWalkDuringDocking()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKH_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var minimap = coord.Hud.Minimap;
+                var ship = coord.ShipInterior;
+                ship.BuildInterior(null, "dray_p");
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_kh"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kh"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_kh"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 12 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 92, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_kh"",
+                        ""lock"": { ""id"": ""raider_kh"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" }
+                    }
+                }"));
+
+                // 1. Healthy baseline: PDC alert, lock sightline, and spinal on-bore are all active
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(minimap.LastSpaceMinimapPdcAlert);
+                StringAssert.Contains("[PDC ALERT]", minimap.HeaderText);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasLockLine);
+                Assert.IsTrue(minimap.LastSpaceMinimapSpinalOnBore);
+
+                // 2. Wrecked ship suppresses [PDC ALERT], red PDC alert state, and lock sightline
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_kh"",
+                        ""lock"": { ""id"": ""raider_kh"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" }
+                    }
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapPdcAlert, "Wrecked hull must suppress PDC alert ring state");
+                StringAssert.DoesNotContain("[PDC ALERT]", minimap.HeaderText);
+                Assert.IsFalse(minimap.LastSpaceMinimapHasLockLine, "Wrecked hull must suppress fire-control lock sightline");
+
+                // 3. Restored hull + active 6-DOF docking tags deckplan [DOCKING] and blocks ship deckplan compartment clicks
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 92, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_kh"",
+                        ""lock"": { ""id"": ""raider_kh"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" }
+                    }
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kh.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                var walked = new List<string>();
+                minimap.OnShipCompartmentClicked += walked.Add;
+                minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("[DOCKING]", minimap.HeaderText);
+                Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.80f, 0.56f)), "Active docking must block ship deckplan clicks");
+                Assert.AreEqual(0, walked.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

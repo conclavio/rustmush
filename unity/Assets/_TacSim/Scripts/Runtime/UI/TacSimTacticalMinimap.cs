@@ -426,6 +426,8 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipInteriorWalk)
             {
+                if (_space != null && _space.IsDockingActive)
+                    return false;
                 for (int i = 0; i < _shipCompHitRects.Count; i++)
                 {
                     if (_shipCompHitRects[i].uvRect.Contains(uv))
@@ -1034,7 +1036,9 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
-                _headerText.color = _questRecoverRigFirst
+                bool deckWrecked = _space != null && _space.IsHullWrecked;
+                bool deckDocking = _space != null && _space.IsDockingActive;
+                _headerText.color = (deckWrecked || _questRecoverRigFirst)
                     ? RecoverHeaderColor
                     : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
@@ -1052,7 +1056,8 @@ namespace TacSim.UI
                 {
                     questTag = $" [RECOVER RIG!{stepPart}]";
                 }
-                _headerText.text = $"HULL DECKPLAN — {(activeId ?? "ABOARD").ToUpperInvariant()}{questTag}";
+                string stateTag = (deckWrecked ? " [WRECK]" : string.Empty) + (deckDocking ? " [DOCKING]" : string.Empty);
+                _headerText.text = $"HULL DECKPLAN — {(activeId ?? "ABOARD").ToUpperInvariant()}{stateTag}{questTag}";
             }
 
             // Clean schematic layout of Dray / Corvette compartments
@@ -1235,9 +1240,10 @@ namespace TacSim.UI
                 if (!_spaceRangeRingsText.gameObject.activeSelf)
                     _spaceRangeRingsText.gameObject.SetActive(true);
             }
-            bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+            bool spaceDocking = _space != null && _space.IsDockingActive;
+            bool pdcAlert = !spaceWrecked && _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
             string liveLockId = ResolveEffectiveSpaceLockId(_space);
@@ -1443,7 +1449,7 @@ namespace TacSim.UI
                 Color32 lockAccentCol = b.IsDerelict
                     ? new Color32(52, 211, 153, 255)
                     : (b.IsFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
-                if (blipLocked)
+                if (!spaceWrecked && blipLocked)
                 {
                     DrawLine(center, px, lockAccentCol);
                     LastSpaceMinimapHasLockLine = true;
