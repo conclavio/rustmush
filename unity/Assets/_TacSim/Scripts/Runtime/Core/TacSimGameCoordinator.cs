@@ -2038,13 +2038,17 @@ namespace TacSim.Core
             }
             if (_isAboardShip)
             {
+                bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
+                bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
+                bool underWay = TradeState != null && TradeState.IsVoyageUnderWay;
                 bool settledPad = _lastRoomView?.TacSim?.SettledPad == true;
-                string dockedPortSlug = (_hullIsDocked && !settledPad)
+                string dockedPortSlug = (_hullIsDocked && !settledPad && !dockingActive && !hullWrecked && !underWay)
                     ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
                        ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
                        ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
                     : null;
-                if ((Player != null && Player.IsSeatedAtHelm) ||
+                if (dockingActive || hullWrecked ||
+                    (Player != null && Player.IsSeatedAtHelm) ||
                     ShipInterior == null ||
                     Hud.QuestJournal == null ||
                     !Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out string shipTarget, settledPad: settledPad))
@@ -3396,7 +3400,10 @@ namespace TacSim.Core
                                         string capPortId = retPortId;
                                         bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
                                     }
-                                    if (trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
+                                    bool bayAshoreBlocked =
+                                        (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) ||
+                                        (TradeState != null && TradeState.IsVoyageUnderWay);
+                                    if (!bayAshoreBlocked && trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
                                     {
                                         bayActions.Add(("Step Ashore (+ship/leave)", () =>
                                         {

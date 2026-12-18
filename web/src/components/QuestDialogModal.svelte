@@ -63,8 +63,29 @@
       ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
       : null,
   );
+  const aboardDockingActive = $derived.by(() => {
+    if (!app.tacsim?.isAboardShip) return false;
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const aboardHullWrecked = $derived(
+    Boolean(
+      app.tacsim?.isAboardShip &&
+        typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+        Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+        app.tacsim.spaceFire.hullPct <= 0,
+    ),
+  );
+  const aboardUnderWay = $derived(
+    Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
+  );
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
       : null,
   );
@@ -381,7 +402,7 @@
                 liveStowage,
               )}
         {@const activeRestock =
-          activePreflight && !activePreflight.ready
+          activePreflight && !activePreflight.ready && !aboardAshoreBlocked
             ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort)
             : null}
         <div class="qbody">
@@ -569,7 +590,7 @@
             </button>
           {:else}
             {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
-            {#if suggested}
+            {#if suggested && !(aboardSailBlocked && suggested.command.startsWith("+ship/plan "))}
               <button
                 type="button"
                 class="btn primary"
@@ -766,9 +787,9 @@
                     {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                   </div>
                 {/if}
-                {#if nextOfferDest || q.available.length > 0}
+                {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
                   <div class="qcard-actions">
-                    {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                    {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked}
                       <button
                         type="button"
                         class="btn sm primary"
@@ -777,7 +798,7 @@
                         Step Ashore (+ship/leave)
                       </button>
                     {/if}
-                    {#if nextOfferDest}
+                    {#if nextOfferDest && !aboardSailBlocked}
                       <button
                         type="button"
                         class="btn sm primary"
@@ -875,7 +896,7 @@
                       liveStowage,
                     )}
               {@const itemRestock =
-                itemPreflight && !itemPreflight.ready
+                itemPreflight && !itemPreflight.ready && !aboardAshoreBlocked
                   ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort)
                   : null}
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
@@ -1005,7 +1026,7 @@
                     <button type="button" class="btn sm complete" onclick={() => runAndReset(item.finishCmd, false)}>Complete</button>
                   {:else if item.canCheckNow && !itemRecoverRig}
                     <button type="button" class="btn sm primary" onclick={() => runAndReset(item.checkCmd, false)}>Verify Step</button>
-                  {:else if itemSuggested}
+                  {:else if itemSuggested && !(aboardSailBlocked && itemSuggested.command.startsWith("+ship/plan "))}
                     <button
                       type="button"
                       class="btn sm primary"
@@ -1114,9 +1135,9 @@
                   {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                 </div>
               {/if}
-              {#if nextOfferDest || q.available.length > 0}
+              {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
                 <div class="qcard-actions">
-                  {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                  {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked}
                     <button
                       type="button"
                       class="btn sm primary"
@@ -1125,7 +1146,7 @@
                       Step Ashore (+ship/leave)
                     </button>
                   {/if}
-                  {#if nextOfferDest}
+                  {#if nextOfferDest && !aboardSailBlocked}
                     <button
                       type="button"
                       class="btn sm primary"

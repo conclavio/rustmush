@@ -1399,4 +1399,85 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfOk.textContent).toContain("Cargo ~9900cr");
     okView.unmount();
   });
+
+  it("Wave KO: hides Step Ashore restock prompts and +ship/plan CTAs when wrecked, docking, or under way", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#99",
+      room_name: "Bridge",
+      room_markers: [],
+      active: [],
+      available: [],
+      completed: [
+        { key: GUIDED_TOUR_KEYS[0]!, title: "Step 1" },
+        { key: GUIDED_TOUR_KEYS[1]!, title: "Step 2" },
+        { key: GUIDED_TOUR_KEYS[2]!, title: "Step 3" },
+      ],
+    });
+
+    const makeLogApp = (opts: {
+      hullPct?: number;
+      docking?: boolean;
+      voyage?: Record<string, unknown> | null;
+    }) =>
+      ({
+        quests,
+        picture: {
+          spaceMode: opts.docking ? "docking" : "cockpit",
+          spaceDockingData: opts.docking ? { active: true, target_label: "Ceres Bay 2" } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          ambient: { port: "ceres", settledPad: false },
+          spaceFire: typeof opts.hullPct === "number" ? { hullPct: opts.hullPct } : null,
+          trade: {
+            hullId: "#99",
+            hullPort: "ceres",
+            voyage: opts.voyage ?? null,
+            stowage: {
+              cargoKg: 0,
+              propellantKg: 12_000,
+              provisionsCrewDays: 0,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Docked aboard at Ceres with 0d provisions -> shows Step Ashore (+ship/leave) & Sail CTA
+    quests.openLog("active");
+    const dockedView = render(QuestDialogModal, { app: makeLogApp({ hullPct: 95 }), onCmd: vi.fn() });
+    expect(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sail → Stickney Yards/ })).toBeTruthy();
+    expect(screen.getByLabelText("next guided sailing preflight").textContent).toContain("Step ashore (+ship/leave)");
+    dockedView.unmount();
+
+    // 2. Active 6-DOF docking -> hides Step Ashore (+ship/leave), ashore hint, and Sail CTA
+    quests.openLog("active");
+    const dockingView = render(QuestDialogModal, { app: makeLogApp({ hullPct: 95, docking: true }), onCmd: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/ })).toBeNull();
+    expect(screen.getByLabelText("next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    dockingView.unmount();
+
+    // 3. Hull wrecked -> hides Step Ashore (+ship/leave), ashore hint, and Sail CTA
+    quests.openLog("active");
+    const wreckView = render(QuestDialogModal, { app: makeLogApp({ hullPct: 0 }), onCmd: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/ })).toBeNull();
+    expect(screen.getByLabelText("next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    wreckView.unmount();
+
+    // 4. Voyage under way -> hides Step Ashore (+ship/leave) and ashore hint
+    quests.openLog("active");
+    const underWayView = render(QuestDialogModal, {
+      app: makeLogApp({ hullPct: 95, voyage: { from: "ceres", to: "stickney" } }),
+      onCmd: vi.fn(),
+    });
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.getByLabelText("next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    underWayView.unmount();
+  });
 });
