@@ -3832,17 +3832,27 @@ export class TacsimStage3D {
         }
         plottedTorpedoes += 1;
       } else {
-        const col = isLocked
-          ? 0xff3344
-          : kind === "derelict"
+        const relLow = rel.toLowerCase();
+        const isFriendlyShip =
+          relLow === "friend" ||
+          relLow === "friendly" ||
+          relLow === "ally" ||
+          relLow === "own";
+        const col =
+          kind === "derelict"
             ? 0x34d399
             : kind === "asteroid" || kind === "rock"
               ? 0xffc844
-              : rel === "hostile"
-                ? 0xff5544
-                : 0x55ccff;
+              : isFriendlyShip
+                ? 0x38bdf8
+                : isLocked
+                  ? 0xff3344
+                  : relLow === "hostile"
+                    ? 0xff5544
+                    : 0x55ccff;
         const blipR = isLocked ? 0.058 : 0.045;
         const cMesh = addBlip(x, y, z, blipR, col, "contact");
+        cMesh.userData["holoColorHex"] = col;
         addDropStem(cMesh, blipR, y, col);
         if (kind !== "asteroid" && kind !== "rock") {
           const cvx =
@@ -3959,6 +3969,9 @@ export class TacsimStage3D {
             } else if (kind === "asteroid" || kind === "rock") {
               tetherHex = 0xffc844;
               tetherState = "rock";
+            } else if (isFriendlyShip) {
+              tetherHex = 0x38bdf8;
+              tetherState = "friendly";
             } else if (lockSolutionKind === "weapons_hot") {
               tetherHex = 0x4ade80;
               tetherState = "weapons_hot";
@@ -4018,13 +4031,17 @@ export class TacsimStage3D {
         typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
           ? rec["target_z_km"]
           : obsZ;
+      const tRel = typeof rec["relation"] === "string" ? rec["relation"].toLowerCase() : "";
+      const isFriendlyTorpRel =
+        tRel === "friend" || tRel === "friendly" || tRel === "own" || tRel === "ally";
       const isOutboundTorp =
-        hasTorpTarget &&
-        Math.hypot(
-          (rec["target_x_km"] as number) - obsX,
-          (rec["target_y_km"] as number) - obsY,
-          ttz - obsZ,
-        ) > 1.0;
+        isFriendlyTorpRel ||
+        (hasTorpTarget &&
+          Math.hypot(
+            (rec["target_x_km"] as number) - obsX,
+            (rec["target_y_km"] as number) - obsY,
+            ttz - obsZ,
+          ) > 1.0);
       const torpHex = isOutboundTorp ? 0x38bdf8 : 0xff6622;
       const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
       addDropStem(tMesh, 0.036, y, torpHex);

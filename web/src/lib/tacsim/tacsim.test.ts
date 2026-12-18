@@ -12063,4 +12063,98 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HP: 3D bridge holotank keeps locked friendly/derelict colors, emits friendly lock tether, and classifies friendly-relation torpedoes as outbound", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const intern = stage as unknown as {
+        holotankContactsGroup: {
+          children: Array<{ userData: Record<string, unknown> }>;
+        } | null;
+        holotankStatusBanner: { lastText: string } | null;
+      };
+      const baseAmbient = decodeTacsimRoomAmbient(null);
+      const syncBridge = (holotankData: unknown, holotankLockSolution?: string | null): void => {
+        stage.syncWorldState({
+          stationPack: ceres,
+          shipTemplate: dray,
+          isAboardShip: true,
+          serverStationRoomEntry: null,
+          serverShipCompartment: "bridge",
+          roomRevision: 1,
+          ambient: baseAmbient,
+          visibleActors: [],
+          actorSpeech: {},
+          actorComposing: {},
+          stowageCargoKg: 0,
+          holotankData,
+          holotankLockSolution,
+        });
+      };
+
+      // 1. Locked friendly ship stays cyan, emits friendly lock tether even if weapons_hot is passed,
+      //    and friendly-relation torpedo inside pdc_range_km does NOT trigger PDC Alert
+      syncBridge(
+        {
+          range_km: 100,
+          pdc_range_km: 15,
+          lock: "escort_hp",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" },
+            { id: "escort_hp", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+          ],
+          torpedoes: [{ id: "t_ally_hp", relation: "friendly", x_km: 5, y_km: 0, z_km: 0, tti_s: 9 }],
+        },
+        "weapons_hot",
+      );
+      const friendlyBlip = (intern.holotankContactsGroup?.children ?? []).find(
+        (c) => c.userData["holoKind"] === "contact",
+      );
+      expect(friendlyBlip?.userData["holoColorHex"]).toBe(0x38bdf8);
+      const friendlyTether = (intern.holotankContactsGroup?.children ?? []).find(
+        (c) => c.userData["holoKind"] === "lock_tether",
+      );
+      expect(friendlyTether?.userData["tetherState"]).toBe("friendly");
+      const pdcRing = (intern.holotankContactsGroup?.children ?? []).find(
+        (c) => c.userData["holoKind"] === "pdc_envelope",
+      );
+      expect(pdcRing?.userData["pdcAlert"]).toBe(false);
+      expect(intern.holotankStatusBanner?.lastText).not.toContain("[PDC Alert]");
+
+      // 2. Locked derelict keeps emerald salvage color instead of hostile locked red
+      syncBridge(
+        {
+          range_km: 100,
+          lock: "hulk_hp",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" },
+            { id: "hulk_hp", label: "Drifter", kind: "derelict", relation: "hostile", locked: true, x_km: 18, y_km: 0, z_km: 0 },
+          ],
+        },
+        "weapons_hot",
+      );
+      const hulkBlip = (intern.holotankContactsGroup?.children ?? []).find(
+        (c) => c.userData["holoKind"] === "contact",
+      );
+      expect(hulkBlip?.userData["holoColorHex"]).toBe(0x34d399);
+      const hulkTether = (intern.holotankContactsGroup?.children ?? []).find(
+        (c) => c.userData["holoKind"] === "lock_tether",
+      );
+      expect(hulkTether?.userData["tetherState"]).toBe("derelict");
+    } finally {
+      stage.dispose();
+    }
+  });
 });

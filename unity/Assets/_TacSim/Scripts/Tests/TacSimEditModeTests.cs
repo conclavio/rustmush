@@ -35440,5 +35440,75 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHP_BridgeAlertHolotankFriendlyLockOutboundTorpAndDerelict3DParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHPTestRoot");
+            try
+            {
+                // 1. Bridge alert stays Normal on outbound-only torpedoes & hostile-tagged derelicts, and
+                //    Bridge Holotank classifies target_x_km outbound torps + locked friendly tether cleanly
+                var shipGo = new UnityEngine.GameObject("ShipHP");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<ShipInteriorController>();
+                ship.BuildInterior(null, "dray_p");
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""escort_hp"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""escort_hp"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hp"", ""label"": ""Burned Raider"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_out_hp"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 40, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 12 }
+                    ]
+                }"));
+                Assert.AreEqual(ShipAlertLevel.Normal, ship.ActiveAlertLevel,
+                    "Outbound-only torpedo and hostile-tagged derelict must NOT trigger RedAlert or Caution");
+                Assert.AreEqual(0, ship.HoloInboundTorpedoCount,
+                    "Outbound torpedo aimed away from own ship must NOT count as inbound");
+                Assert.IsFalse(ship.IsHoloPdcIntrusionAlert,
+                    "Outbound torpedo launching inside pdc_range_km must NOT trigger PDC intrusion alert");
+                Assert.IsTrue(ship.HasHoloLockTether);
+                Assert.AreEqual("friendly", ship.HoloLockTetherState,
+                    "Locked friendly ship on 3D Bridge Holotank must render a friendly lock tether, not hostile red");
+                StringAssert.Contains("1 OUTBOUND SALVO", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("INBOUND TORPS", ship.HoloStatusBannerText);
+
+                // 2. SpaceFlightController 3D stage renders friendly lock tether and derelict hull/drop-stem style
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""lock"": ""escort_hp"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""escort_hp"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hp"", ""label"": ""Burned Raider"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""x_km"": 24, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""escort_hp"",
+                        ""lock"": { ""id"": ""escort_hp"", ""label"": ""Escort"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""laser_hp"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 80 }]
+                    }
+                }"));
+                Assert.AreEqual("friendly", space.LockTetherState,
+                    "3D Orbital Stage lock tether must report friendly instead of weapons_hot when locked onto an ally");
+                Assert.AreEqual("ship_derelict", space.GetContactStyleKeyForTests("hulk_hp"),
+                    "Hostile-tagged derelict must use salvage derelict hull style instead of hostile red");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
