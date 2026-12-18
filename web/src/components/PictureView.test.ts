@@ -1526,4 +1526,31 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(lckLedWreck?.getAttribute("fill")).toBe("#7f8a99");
     mountedWreck.unmount();
   });
+
+  it("Wave HY: 6-DOF docking HUD displays target collar label, remaining tape timer, and live dampener tooltip", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hy.web",
+      target_label: "Ceres Bay 4",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 900,
+      vz_mmps: 450,
+      dampeners_on: false,
+      max_frames: 1800,
+      frames_stepped: 1320,
+    });
+    await tick();
+
+    expect(screen.getByLabelText("docking target collar").textContent).toBe("Ceres Bay 4");
+    const remainEl = screen.getByLabelText("docking tape remaining");
+    expect(remainEl.textContent).toBe("8.0s left");
+    expect(remainEl.classList.contains("danger")).toBe(true);
+    const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
+    expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(dampBtn.title).toContain("Dampeners free");
+    sp.unmount();
+  });
 });

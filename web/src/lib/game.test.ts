@@ -4322,4 +4322,45 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(replayKinds).not.toContain("nextHit");
     expect(replayKinds).not.toContain("nextWreck");
   });
+
+  it("Wave HY: Docking command palette promotes Emergency Closure Brake on over-speed and reports live dampener state", () => {
+    const { app } = boot();
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hy.pal",
+      target_label: "Ceres Bay 4",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 1000,
+      vz_mmps: 1050,
+      dampeners: false,
+    });
+    app.paletteQuery("/");
+    const labels = app.paletteEntries.map((e) => e.label);
+    const emergencyIdx = labels.indexOf("Emergency Closure Brake (F)");
+    const dampIdx = labels.indexOf("Toggle Docking Dampeners (X)");
+    expect(emergencyIdx).toBeGreaterThanOrEqual(0);
+    expect(dampIdx).toBeGreaterThan(emergencyIdx);
+    expect(labels).not.toContain("Docking Closure Brake (F)");
+    const dampEntry = app.paletteEntries.find((e) => e.label === "Toggle Docking Dampeners (X)");
+    expect(dampEntry?.detail).toContain("Currently Free");
+
+    // Nominal closure returns standard brake entry and Coupled dampener state
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hy.pal2",
+      target_label: "Ceres Bay 4",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 2000,
+      vz_mmps: 350,
+      dampeners: true,
+    });
+    app.paletteQuery("/");
+    const nominalLabels = app.paletteEntries.map((e) => e.label);
+    expect(nominalLabels).not.toContain("Emergency Closure Brake (F)");
+    expect(nominalLabels).toContain("Docking Closure Brake (F)");
+    const dampCoupled = app.paletteEntries.find((e) => e.label === "Toggle Docking Dampeners (X)");
+    expect(dampCoupled?.detail).toContain("Currently Coupled");
+  });
 });

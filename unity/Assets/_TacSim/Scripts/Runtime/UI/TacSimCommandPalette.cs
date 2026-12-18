@@ -645,9 +645,26 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive)
             {
-                _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", "Stabilize 6-DOF translation & rotation", () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
+                var dockSession = _space.ActiveDockingSession;
+                bool overSpeed = dockSession != null && dockSession.VzMmps > DockingClientSession.GateClosureMaxMmps;
+                if (overSpeed)
+                {
+                    _allEntries.Add(new PaletteEntry(
+                        "DOCKING",
+                        "Emergency Closure Brake [F]",
+                        $"Over-speed {dockSession.VzMmps} mm/s — brake immediately",
+                        () => _space.TriggerDockingBrakePulse(),
+                        "dock brake emergency overspeed slow reverse closure"));
+                }
+                string dampDetail = dockSession != null
+                    ? (dockSession.DampenersOn ? "Currently COUPLED — release RCS dampeners" : "Currently FREE — couple RCS dampeners")
+                    : "Stabilize 6-DOF translation & rotation";
+                _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", dampDetail, () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
                 _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist [G]" : "Enable Guidance Assist [G]", "Toggle 6-DOF docking guidance assist", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: true, keyBackspaceDown: false), "dock guidance assist auto"));
-                _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
+                if (!overSpeed)
+                {
+                    _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
+                }
                 _allEntries.Add(new PaletteEntry("DOCKING", "Abort 6-DOF Docking [Backspace]", "+helm/dock abort", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true), "dock abort cancel exit"));
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && !_space.IsDockingActive)

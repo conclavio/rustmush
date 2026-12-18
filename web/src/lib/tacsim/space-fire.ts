@@ -1973,9 +1973,11 @@ export interface DockingHudTelemetry {
   rangeOk: boolean;
   closureDanger: boolean;
   collarScrapeDanger: boolean;
+  collarScrapeBounce: boolean;
   greenCount: number;
   allGreen: boolean;
   touchdownEtaS: number | null;
+  remainingSec: number | null;
   coachHint: string;
 }
 
@@ -2032,7 +2034,7 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     Math.abs(yawRate) <= 500;
   const rollOk = Math.abs(rollMdeg) <= 3000 && Math.abs(rollRate) <= 500;
   const closureOk = vzMmps >= 100 && vzMmps <= 800;
-  const rangeOk = dzMm <= 500;
+  const rangeOk = dzMm >= 0 && dzMm <= 500;
   const closureDanger = vzMmps > 800;
   const collarScrapeDanger = closureDanger && dzMm <= 1200;
   const greenCount =
@@ -2052,13 +2054,34 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
   const dampenersOn =
     typeof root["dampeners"] === "boolean"
       ? root["dampeners"]
-      : typeof pose["dampeners_on"] === "boolean"
-        ? pose["dampeners_on"]
-        : true;
+      : typeof root["dampeners_on"] === "boolean"
+        ? root["dampeners_on"]
+        : typeof pose["dampeners"] === "boolean"
+          ? pose["dampeners"]
+          : typeof pose["dampeners_on"] === "boolean"
+            ? pose["dampeners_on"]
+            : true;
 
   const allGreen = greenCount === 5;
+  const collarScrapeBounce = dzMm === 0 && vzMmps > 0 && !allGreen;
   const touchdownEtaS =
     vzMmps > 20 && dzMm > 0 ? Number((dzMm / vzMmps).toFixed(1)) : null;
+
+  const rawMaxFrames =
+    typeof root["max_frames"] === "number" && Number.isFinite(root["max_frames"]) && root["max_frames"] > 0
+      ? Math.min(3600, Math.round(root["max_frames"]))
+      : null;
+  const rawStepped =
+    typeof root["frames_stepped"] === "number" && Number.isFinite(root["frames_stepped"])
+      ? Math.max(0, Math.round(root["frames_stepped"]))
+      : typeof root["frames"] === "number" && Number.isFinite(root["frames"])
+        ? Math.max(0, Math.round(root["frames"]))
+        : null;
+  const remainingSec =
+    rawMaxFrames !== null || rawStepped !== null
+      ? Number((Math.max(0, (rawMaxFrames ?? 3600) - (rawStepped ?? 0)) / 60).toFixed(1))
+      : null;
+
   const coachHint = closureDanger
     ? "Brake Closure (F)"
     : !lateralOk
@@ -2092,9 +2115,11 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     rangeOk,
     closureDanger,
     collarScrapeDanger,
+    collarScrapeBounce,
     greenCount,
     allGreen,
     touchdownEtaS,
+    remainingSec,
     coachHint,
   };
 }

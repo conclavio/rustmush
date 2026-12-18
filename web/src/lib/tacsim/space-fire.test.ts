@@ -2169,4 +2169,31 @@ describe("space-fire combat tactics", () => {
     );
     expect(allyAhead?.spinalOnBore).toBe(false);
   });
+
+  it("Wave HY: evaluateDockingTelemetry computes remainingSec, collarScrapeBounce, negative-range guard, and root dampeners_on", () => {
+    const bounce = evaluateDockingTelemetry({
+      target_label: "Stickney Cradle 02",
+      dx_mm: 400,
+      dy_mm: 0,
+      dz_mm: 0,
+      vz_mmps: 300,
+      dampeners_on: false,
+      max_frames: 1800,
+      frames_stepped: 1500,
+    });
+    expect(bounce).not.toBeNull();
+    expect(bounce!.targetLabel).toBe("Stickney Cradle 02");
+    expect(bounce!.dampenersOn).toBe(false);
+    expect(bounce!.remainingSec).toBe(5);
+    expect(bounce!.collarScrapeBounce).toBe(true);
+
+    const negRange = evaluateDockingTelemetry({
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: -50,
+      vz_mmps: 300,
+    });
+    expect(negRange?.rangeOk).toBe(false);
+    expect(negRange?.remainingSec).toBeNull();
+  });
 });

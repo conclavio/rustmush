@@ -401,9 +401,10 @@ namespace TacSim.Space
             bool closureOk,
             bool allGreen,
             long closureMmps,
-            long rangeZMm)
+            long rangeZMm,
+            bool includeEtaPrefix = true)
         {
-            string etaPrefix = (closureMmps > 20 && rangeZMm > 0)
+            string etaPrefix = (includeEtaPrefix && closureMmps > 20 && rangeZMm > 0)
                 ? $"ETA {(rangeZMm / (double)closureMmps):0.0}s · "
                 : string.Empty;
             if (closureMmps > DockingClientSession.GateClosureMaxMmps)

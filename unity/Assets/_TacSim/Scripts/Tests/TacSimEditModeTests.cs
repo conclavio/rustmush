@@ -36303,5 +36303,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHY_SpaceDockingCorridorDangerReticleEtaDedupAndPalettePriorityParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHY_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var palette = coord.Hud.CommandPalette;
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                // 1. Over-speed docking approach triggers 3D corridor danger alert, single (deduped) reticle ETA, and Emergency Closure Brake first in palette
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.hy.1"", ""target_label"": ""Ceres Bay 4"",
+                    ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1100, ""vz_mmps"": 1100, ""dampeners"": true
+                }"));
+                Assert.IsTrue(space.IsDockingClosureDanger);
+                Assert.IsTrue(space.LastDockingCorridorDangerAlert, "3D docking corridor must flag danger on over-speed closure");
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null, hideForOverlay: false);
+                string reticleStatus = brackets.DockingReticleStatusSnapshot;
+                StringAssert.Contains("OVER-SPEED! COLLAR SCRAPE RISK", reticleStatus);
+                int firstEta = reticleStatus.IndexOf("ETA 1.0s", System.StringComparison.Ordinal);
+                Assert.GreaterOrEqual(firstEta, 0, "Expected ETA 1.0s in docking reticle status");
+                Assert.AreEqual(-1, reticleStatus.IndexOf("ETA 1.0s", firstEta + 1, System.StringComparison.Ordinal),
+                    "Docking reticle status must not print duplicate ETA tokens");
+
+                palette.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                palette.SetOpen(true);
+                palette.SetQuery("");
+                var overSpeedTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.GreaterOrEqual(overSpeedTitles.Count, 3);
+                Assert.AreEqual("Emergency Closure Brake [F]", overSpeedTitles[0]);
+                Assert.IsTrue(overSpeedTitles.Contains("Toggle Docking Dampeners [X]"));
+                Assert.IsFalse(overSpeedTitles.Contains("Closure Brake Pulse [F]"));
+
+                // 2. Nominal docking approach clears corridor danger alert, keeps single ETA, and surfaces standard Closure Brake Pulse [F]
+                space.StopDockingSession();
+                Assert.IsFalse(space.LastDockingCorridorDangerAlert);
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.hy.2"", ""target_label"": ""Ceres Bay 4"",
+                    ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 400, ""dampeners"": false
+                }"));
+                Assert.IsFalse(space.IsDockingClosureDanger);
+                Assert.IsFalse(space.LastDockingCorridorDangerAlert);
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null, hideForOverlay: false);
+                string nominalStatus = brackets.DockingReticleStatusSnapshot;
+                int etaNom = nominalStatus.IndexOf("ETA 6.0s", System.StringComparison.Ordinal);
+                Assert.GreaterOrEqual(etaNom, 0);
+                Assert.AreEqual(-1, nominalStatus.IndexOf("ETA 6.0s", etaNom + 1, System.StringComparison.Ordinal),
+                    "Nominal docking reticle status must print ETA once");
+
+                palette.SetOpen(true);
+                palette.SetQuery("");
+                var nominalTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(nominalTitles.Contains("Emergency Closure Brake [F]"));
+                Assert.IsTrue(nominalTitles.Contains("Closure Brake Pulse [F]"));
+                Assert.IsTrue(nominalTitles.Contains("Toggle Docking Dampeners [X]"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
