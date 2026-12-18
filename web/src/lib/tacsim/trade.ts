@@ -5046,3 +5046,120 @@ export function evaluateSailingPlanPnl(
     summaryText,
   };
 }
+
+// ── Wave MN: Ground Chart Multi-Site Yield & Fuel-Efficiency Comparator ───────
+
+export interface GroundChartSiteInput {
+  letter: string;
+  site: string;
+  venue: string;
+  passage?: string | null;
+  here?: boolean;
+  best?: string | null;
+  best_line?: string | null;
+}
+
+export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = GroundChartSiteInput> {
+  site: T;
+  oreLabel: string;
+  bestBidMinor: number;
+  bestPortLabel: string;
+  yieldGrade: "rich" | "fair" | "lean" | "trace";
+  yieldScore: number;
+  estHoldTonnes: number;
+  estHoldGrossMinor: number;
+  burnTonnes: number;
+  roundTripFuelTonnes: number;
+  creditsPerFuelTonne: number;
+}
+
+function resolveGroundSiteOreFamily(
+  site: GroundChartSiteInput,
+  fallbackFamily: string | null | undefined,
+): string {
+  const hint = (site.best_line || site.best || "").toLowerCase();
+  if (hint.includes("strategic")) return "strategic";
+  if (hint.includes("metal")) return "metals";
+  if (hint.includes("carbon")) return "carbon";
+  if (hint.includes("ice") || hint.includes("volatile")) return "volatiles";
+  return fallbackFamily ?? "";
+}
+
+function classifyGroundYieldGrade(text: string | null | undefined): "rich" | "fair" | "lean" | "trace" {
+  const s = (text ?? "").trim().toLowerCase();
+  if (s === "*" || /\b(rich|high|dense|bonanza|grade\s*3)\b/.test(s)) return "rich";
+  if (s === "+" || /\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b/.test(s)) return "fair";
+  if (s === "-" || /\b(lean|low|weak|grade\s*1)\b/.test(s)) return "lean";
+  return "trace";
+}
+
+function parseGroundPassageBurnTonnes(passage: string | null | undefined): number {
+  if (!passage) return 0;
+  const m = /\bburn\s+(\d+(?:\.\d+)?)\s*t\b/i.exec(passage);
+  if (!m) return 0;
+  const val = Number.parseFloat(m[1]!);
+  return Number.isFinite(val) && val > 0 ? Math.ceil(val) : 0;
+}
+
+/**
+ * Wave MN: Scores planetary ground chart landing sites by live wash-ore market valuation,
+ * yield grade multiplier, and round-trip fuel efficiency (`cr/fuel t`), returning both per-site
+ * lookups and the ranked order + best hop recommendation.
+ */
+export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
+  sites: readonly T[],
+  activeFamily: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): {
+  byLetter: Map<string, GroundSiteYieldEvaluation<T>>;
+  ranked: GroundSiteYieldEvaluation<T>[];
+  bestOverall: GroundSiteYieldEvaluation<T> | null;
+  bestHop: GroundSiteYieldEvaluation<T> | null;
+} {
+  const byLetter = new Map<string, GroundSiteYieldEvaluation<T>>();
+  const ranked: GroundSiteYieldEvaluation<T>[] = [];
+  for (const s of sites) {
+    const fam = resolveGroundSiteOreFamily(s, activeFamily);
+    const mkt = resolveWashFamilyOreMarket(fam, trade, stowage);
+    if (!mkt || mkt.bestBidMinor <= 0) continue;
+    const grade = classifyGroundYieldGrade(s.best || s.best_line);
+    const mult = grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : grade === "lean" ? 0.6 : 0.5;
+    const estHoldTonnes = mkt.freeHoldTonnes > 0 ? mkt.freeHoldTonnes : 100;
+    const estHoldGrossMinor = mkt.bestBidMinor * estHoldTonnes;
+    const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
+    const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
+    const creditsPerFuelTonne =
+      roundTripFuelTonnes > 0
+        ? Math.round(estHoldGrossMinor / 100 / roundTripFuelTonnes)
+        : 0;
+    const ev: GroundSiteYieldEvaluation<T> = {
+      site: s,
+      oreLabel: mkt.oreLabel,
+      bestBidMinor: mkt.bestBidMinor,
+      bestPortLabel: mkt.bestPortLabel,
+      yieldGrade: grade,
+      yieldScore: mkt.bestBidMinor * mult,
+      estHoldTonnes,
+      estHoldGrossMinor,
+      burnTonnes,
+      roundTripFuelTonnes,
+      creditsPerFuelTonne,
+    };
+    byLetter.set(s.letter, ev);
+    ranked.push(ev);
+  }
+  ranked.sort((a, b) => {
+    if (b.yieldScore !== a.yieldScore) return b.yieldScore - a.yieldScore;
+    if (b.creditsPerFuelTonne !== a.creditsPerFuelTonne) {
+      return b.creditsPerFuelTonne - a.creditsPerFuelTonne;
+    }
+    const aBurn = a.burnTonnes > 0 ? a.burnTonnes : Number.MAX_SAFE_INTEGER;
+    const bBurn = b.burnTonnes > 0 ? b.burnTonnes : Number.MAX_SAFE_INTEGER;
+    if (aBurn !== bBurn) return aBurn - bBurn;
+    return a.site.letter.localeCompare(b.site.letter);
+  });
+  const bestOverall = ranked[0] ?? null;
+  const bestHop = ranked.find((r) => !r.site.here && Boolean(r.site.venue)) ?? bestOverall;
+  return { byLetter, ranked, bestOverall, bestHop };
+}
