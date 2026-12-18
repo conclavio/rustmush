@@ -4290,5 +4290,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMV_SailingDestinationMarketBriefAndGuardedBackhaulQueuer()
+        {
+            var rootGo = new GameObject("WaveMVRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var submitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => submitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5000.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 18000, ""best_ask_text"": ""180.00cr"", ""ask_qty"": 150, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 29000, ""best_bid_text"": ""290.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                            ],
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                            ],
+                            ""industrial_parts"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 120, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 32000, ""best_bid_text"": ""320.00cr"", ""bid_qty"": 120, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#992"", ""hull_name"": ""Ceres Hauler"", ""docked"": true,
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000, ""stores_days"": 60, ""stores_limit_days"": 120 }
+                    }
+                }"));
+
+                trade.SelectedDestinationPort = "stickney";
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+
+                // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
+                StringAssert.Contains("TOP BIDS (Stickney Yards):", hud.SailingBackhaulSummarySnapshot);
+                StringAssert.Contains("820cr", hud.SailingBackhaulSummarySnapshot);
+                StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t)", hud.SailingBackhaulSummarySnapshot);
+                Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
+                Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
+                Assert.AreEqual("Queue Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
+
+                // 2. Clicking Queue Backhaul emits buy, depart ceres, sell, +ship/orders
+                submitted.Clear();
+                Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
+                Assert.IsTrue(submitted.Exists(c => c.StartsWith("+ship/order buy industrial_parts 100")));
+                Assert.IsTrue(submitted.Exists(c => c == "+ship/order depart ceres"));
+                Assert.IsTrue(submitted.Exists(c => c.StartsWith("+ship/order sell industrial_parts all")));
+                Assert.IsTrue(submitted.Exists(c => c == "+ship/orders"));
+
+                // 3. Hull wrecked disables Queue Backhaul
+                var spaceGo = new GameObject("WaveMVSpace");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+                Assert.IsFalse(hud.IsSailingBackhaulButtonInteractable);
+                Assert.IsFalse(hud.TriggerQueueDestinationBackhaulForTests());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

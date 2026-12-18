@@ -2099,6 +2099,177 @@ namespace TacSim.World
             public long CombinedProfitMinor;
         }
 
+        public struct DestinationTopBidEntry
+        {
+            public string GoodSlug;
+            public string GoodLabel;
+            public long BestBidMinor;
+            public int BidQty;
+        }
+
+        public struct DestinationBackhaulBrief
+        {
+            public string DestPortId;
+            public string DestPortName;
+            public List<DestinationTopBidEntry> TopBids;
+            public string TopBidsSummary;
+            public bool HasBackhaul;
+            public string GoodSlug;
+            public string GoodLabel;
+            public long BuyAskMinor;
+            public string SellPortId;
+            public string SellPortName;
+            public long SellBidMinor;
+            public long UnitSpreadMinor;
+            public int RoiPct;
+            public int LoadableQty;
+            public long EstProfitMinor;
+            public bool IsReturnToOrigin;
+            public string BackhaulSummary;
+        }
+
+        /// <summary>
+        /// Wave MV: Evaluates the Daily Port Bulletin for a chosen Sailing Plan destination port,
+        /// returning its top standing buyer bids and the best profitable backhaul cargo (preferring
+        /// return to the player's current port so the ship doesn't deadhead empty).
+        /// </summary>
+        public bool TryEvaluateDestinationBackhaulBrief(string destPortId, out DestinationBackhaulBrief brief)
+        {
+            brief = default;
+            if (string.IsNullOrWhiteSpace(destPortId) || BulletinByGood.Count == 0)
+                return false;
+
+            string normDest = destPortId.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(normDest)) return false;
+
+            string curOriginRaw = !string.IsNullOrEmpty(ActiveVenue) ? ActiveVenue : ShipDockedPort;
+            string normOrigin = (curOriginRaw ?? string.Empty).Trim().ToLowerInvariant();
+            string destName = FormatArrivalPortDisplayName(normDest);
+            int maxHoldT = Mathf.Max(1, HoldMassLimitTonnes);
+
+            var topBids = new List<DestinationTopBidEntry>();
+            bool foundBack = false;
+            bool bestIsReturn = false;
+            long bestEstProfit = 0;
+            DestinationBackhaulBrief bestBrief = default;
+
+            foreach (var kv in BulletinByGood)
+            {
+                var quotes = kv.Value;
+                if (quotes == null || quotes.Count == 0) continue;
+                string slug = CanonicalCargoGoodSlug(kv.Key);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
+                    continue;
+                var goodDef = FindGoodByNameOrCode(slug);
+                string rawLabel = goodDef != null && !string.IsNullOrEmpty(goodDef.Label)
+                    ? goodDef.Label
+                    : slug.Replace('_', ' ');
+                string label = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(rawLabel);
+
+                PortBulletinQuote destQuote = null;
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null) continue;
+                    string qPort = (!string.IsNullOrEmpty(q.PortId) ? q.PortId : (q.Venue ?? string.Empty)).Trim().ToLowerInvariant();
+                    if (string.Equals(qPort, normDest, StringComparison.OrdinalIgnoreCase))
+                    {
+                        destQuote = q;
+                        if (!string.IsNullOrEmpty(q.PortName)) destName = q.PortName;
+                        break;
+                    }
+                }
+                if (destQuote == null) continue;
+
+                if (destQuote.BestBidMinor.HasValue && destQuote.BestBidMinor.Value > 0 && destQuote.BidQuantity > 0)
+                {
+                    topBids.Add(new DestinationTopBidEntry
+                    {
+                        GoodSlug = slug,
+                        GoodLabel = label,
+                        BestBidMinor = destQuote.BestBidMinor.Value,
+                        BidQty = destQuote.BidQuantity
+                    });
+                }
+
+                if (destQuote.BestAskMinor.HasValue && destQuote.BestAskMinor.Value > 0 && destQuote.AskQuantity > 0)
+                {
+                    long askMinor = destQuote.BestAskMinor.Value;
+                    for (int j = 0; j < quotes.Count; j++)
+                    {
+                        var sellQ = quotes[j];
+                        if (sellQ == null || !sellQ.BestBidMinor.HasValue || sellQ.BestBidMinor.Value <= askMinor || sellQ.BidQuantity <= 0)
+                            continue;
+                        string sellPort = (!string.IsNullOrEmpty(sellQ.PortId) ? sellQ.PortId : (sellQ.Venue ?? string.Empty)).Trim().ToLowerInvariant();
+                        if (string.IsNullOrEmpty(sellPort) || string.Equals(sellPort, normDest, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        long spread = sellQ.BestBidMinor.Value - askMinor;
+                        int qty = Mathf.Min(maxHoldT, Mathf.Min(destQuote.AskQuantity, sellQ.BidQuantity));
+                        if (qty <= 0) continue;
+                        long estProfit = spread * qty;
+                        bool isRet = !string.IsNullOrEmpty(normOrigin) && string.Equals(sellPort, normOrigin, StringComparison.OrdinalIgnoreCase);
+                        bool better = !foundBack ||
+                            (isRet && !bestIsReturn) ||
+                            (isRet == bestIsReturn && estProfit > bestEstProfit);
+                        if (better)
+                        {
+                            foundBack = true;
+                            bestIsReturn = isRet;
+                            bestEstProfit = estProfit;
+                            int roiPct = (int)Math.Round(spread * 100.0 / askMinor);
+                            string sellName = !string.IsNullOrEmpty(sellQ.PortName) ? sellQ.PortName : FormatArrivalPortDisplayName(sellPort);
+                            bestBrief = new DestinationBackhaulBrief
+                            {
+                                HasBackhaul = true,
+                                GoodSlug = slug,
+                                GoodLabel = label,
+                                BuyAskMinor = askMinor,
+                                SellPortId = sellPort,
+                                SellPortName = sellName,
+                                SellBidMinor = sellQ.BestBidMinor.Value,
+                                UnitSpreadMinor = spread,
+                                RoiPct = roiPct,
+                                LoadableQty = qty,
+                                EstProfitMinor = estProfit,
+                                IsReturnToOrigin = isRet
+                            };
+                        }
+                    }
+                }
+            }
+
+            if (topBids.Count == 0 && !foundBack)
+                return false;
+
+            topBids.Sort((a, b) =>
+            {
+                int cmp = b.BestBidMinor.CompareTo(a.BestBidMinor);
+                if (cmp != 0) return cmp;
+                return string.Compare(a.GoodLabel, b.GoodLabel, StringComparison.OrdinalIgnoreCase);
+            });
+            if (topBids.Count > 3)
+                topBids.RemoveRange(3, topBids.Count - 3);
+
+            var topSb = new System.Text.StringBuilder(128);
+            for (int i = 0; i < topBids.Count; i++)
+            {
+                if (i > 0) topSb.Append(" · ");
+                topSb.Append($"{topBids[i].GoodLabel} {topBids[i].BestBidMinor / 100}cr");
+            }
+
+            brief = bestBrief;
+            brief.DestPortId = normDest;
+            brief.DestPortName = destName;
+            brief.TopBids = topBids;
+            brief.TopBidsSummary = topSb.ToString();
+            if (brief.HasBackhaul)
+            {
+                brief.BackhaulSummary =
+                    $"Buy {brief.GoodLabel} @ {brief.BuyAskMinor / 100}cr → {brief.SellPortName} @ {brief.SellBidMinor / 100}cr (+{brief.UnitSpreadMinor / 100}cr/t · +{brief.RoiPct}% · Est. +{Math.Round(brief.EstProfitMinor / 100.0):0}cr for {brief.LoadableQty}t)";
+            }
+            return true;
+        }
+
         /// <summary>
         /// Wave MP: Pairs profitable outbound (`Port A -> Port B`) and return (`Port B -> Port A`)
         /// Daily Port Bulletin commodity spreads to find two-leg round-trip trade loops without deadheading.
