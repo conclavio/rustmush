@@ -41400,5 +41400,130 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKF_OrbitalOpsBarMiningRowNavalSlotsAndSurfaceReturnPortGuardWreckDockingAndDryDv()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKF_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var surface = coord.SurfaceStage;
+                var tradeState = coord.TradeState;
+
+                overlays.SetHelmSeatedVisible(true);
+                overlays.SetOpsDrawerExpanded(true);
+
+                // 1. Healthy unarmed mining hull (0 mounts, no lock): all Zero-G mining row & naval row buttons enabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpacePingRocksInteractable);
+                Assert.IsTrue(overlays.IsSpaceRockApproachInteractable);
+                Assert.IsTrue(overlays.IsSpaceMatchVelInteractable);
+                Assert.IsTrue(overlays.IsSpaceMiningLaserInteractable);
+                Assert.IsTrue(overlays.IsSpaceDroneSortieInteractable);
+                Assert.IsTrue(overlays.IsSpaceStakeClaimInteractable);
+                Assert.IsTrue(overlays.IsSpaceContestClaimInteractable);
+                Assert.IsTrue(overlays.IsSpaceScanSlotInteractable);
+                Assert.IsTrue(overlays.IsSpacePdcAutoSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable);
+
+                // 2. Dry propellant (0 dV): burn actions disable while ping/laser/drone/claim/scan/PDC stay enabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""standard"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "0 dV must disable ROCK A/B/C approach");
+                Assert.IsFalse(overlays.IsSpaceMatchVelInteractable, "0 dV must disable MATCH VEL");
+                Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable, "0 dV must disable RUN PICKET");
+                Assert.IsTrue(overlays.IsSpacePingRocksInteractable);
+                Assert.IsTrue(overlays.IsSpaceMiningLaserInteractable);
+                Assert.IsTrue(overlays.IsSpaceScanSlotInteractable);
+                Assert.IsTrue(overlays.IsSpacePdcAutoSlotInteractable);
+
+                // 3. Active 6-DOF docking: all Zero-G mining row buttons + Run Picket disable while defensive SCAN & PDC AUTO stay enabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kf.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpacePingRocksInteractable, "Docking must disable PING ROCKS");
+                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "Docking must disable ROCK A");
+                Assert.IsFalse(overlays.IsSpaceMatchVelInteractable, "Docking must disable MATCH VEL");
+                Assert.IsFalse(overlays.IsSpaceMiningLaserInteractable, "Docking must disable MINING LASER");
+                Assert.IsFalse(overlays.IsSpaceDroneSortieInteractable, "Docking must disable DRONE SORTIE");
+                Assert.IsFalse(overlays.IsSpaceStakeClaimInteractable, "Docking must disable STAKE CLAIM");
+                Assert.IsFalse(overlays.IsSpaceContestClaimInteractable, "Docking must disable CONTEST");
+                Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable, "Docking must disable RUN PICKET");
+                Assert.IsTrue(overlays.IsSpaceScanSlotInteractable, "Docking must keep SCAN active");
+                Assert.IsTrue(overlays.IsSpacePdcAutoSlotInteractable, "Docking must keep PDC AUTO active");
+
+                // 4. Wrecked hull on 0-mount/no-lock ship (not docking, fire card hidden): every ops bar & naval slot disables
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpacePingRocksInteractable);
+                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable);
+                Assert.IsFalse(overlays.IsSpaceMatchVelInteractable);
+                Assert.IsFalse(overlays.IsSpaceMiningLaserInteractable);
+                Assert.IsFalse(overlays.IsSpaceDroneSortieInteractable);
+                Assert.IsFalse(overlays.IsSpaceStakeClaimInteractable);
+                Assert.IsFalse(overlays.IsSpaceContestClaimInteractable);
+                Assert.IsFalse(overlays.IsSpaceScanSlotInteractable, "Wrecked hull must disable [1] SCAN");
+                Assert.IsFalse(overlays.IsSpacePdcAutoSlotInteractable, "Wrecked hull must disable [8] PDC AUTO");
+                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "Wrecked hull on 0-mount ship must disable [3] BEAM");
+                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable);
+                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable);
+                Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable);
+                Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable);
+
+                // 5. Surface Rover HUD return-port button disables on wrecked ship hull and re-enables when healthy
+                surface.EnterSurfaceMode();
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""commons"",
+                        ""stowage"": {
+                            ""cargo_kg"": 4000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 4 }]
+                        }
+                    }
+                }"));
+                overlays.RefreshSurfaceHud();
+                Assert.IsTrue(overlays.IsSurfaceReturnPortButtonVisible);
+                Assert.IsFalse(overlays.IsSurfaceReturnPortInteractable, "Wrecked ship hull must disable Surface Return Port CTA");
+                Assert.AreEqual("HULL WRECKED", overlays.SurfaceReturnPortButtonLabel);
+                Assert.IsFalse(overlays.TriggerSurfaceReturnPortForTests());
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 88, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard""
+                }"));
+                overlays.RefreshSurfaceHud();
+                Assert.IsTrue(overlays.IsSurfaceReturnPortInteractable);
+                Assert.IsTrue(overlays.TriggerSurfaceReturnPortForTests());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

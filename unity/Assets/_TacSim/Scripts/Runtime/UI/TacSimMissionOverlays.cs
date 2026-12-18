@@ -46,7 +46,7 @@ namespace TacSim.UI
         public string SurfaceReturnPortButtonLabel => _surfReturnPortBtnLbl != null ? _surfReturnPortBtnLbl.text : string.Empty;
         public bool TriggerSurfaceReturnPortForTests()
         {
-            if (!IsSurfaceReturnPortButtonVisible || string.IsNullOrEmpty(_surfReturnPortId)) return false;
+            if (!IsSurfaceReturnPortButtonVisible || !_surfReturnPortBtn.interactable || string.IsNullOrEmpty(_surfReturnPortId)) return false;
             OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
             return true;
         }
@@ -247,6 +247,16 @@ namespace TacSim.UI
         private Button _spacePdcAutoSlotBtn;
         private Image _spacePdcAutoSlotBg;
         private Text _spacePdcAutoSlotLabel;
+        private Button _spaceScanSlotBtn;
+        private Button _spacePingRocksBtn;
+        private Button _spaceRockABtn;
+        private Button _spaceRockBBtn;
+        private Button _spaceRockCBtn;
+        private Button _spaceMatchVelBtn;
+        private Button _spaceMiningLaserBtn;
+        private Button _spaceDroneSortieBtn;
+        private Button _spaceStakeClaimBtn;
+        private Button _spaceContestClaimBtn;
         private Button _spaceClearLockBtn;
         private Button _spaceNextHostileBtn;
         private Text _spaceNextHostileLabel;
@@ -324,6 +334,16 @@ namespace TacSim.UI
         public string SpaceLaserDefenseSlotLabelSnapshot => _spaceLaserDefSlotLabel != null ? _spaceLaserDefSlotLabel.text : string.Empty;
         public string SpacePdcAutoSlotLabelSnapshot => _spacePdcAutoSlotLabel != null ? _spacePdcAutoSlotLabel.text : string.Empty;
         public bool IsSpaceLaserModeSlotsInteractable => _spaceLaserOffSlotBtn != null && _spaceLaserOffSlotBtn.interactable;
+        public bool IsSpaceScanSlotInteractable => _spaceScanSlotBtn != null && _spaceScanSlotBtn.interactable;
+        public bool IsSpacePdcAutoSlotInteractable => _spacePdcAutoSlotBtn != null && _spacePdcAutoSlotBtn.interactable;
+        public bool IsSpacePingRocksInteractable => _spacePingRocksBtn != null && _spacePingRocksBtn.interactable;
+        public bool IsSpaceRockApproachInteractable => _spaceRockABtn != null && _spaceRockABtn.interactable;
+        public bool IsSpaceMatchVelInteractable => _spaceMatchVelBtn != null && _spaceMatchVelBtn.interactable;
+        public bool IsSpaceMiningLaserInteractable => _spaceMiningLaserBtn != null && _spaceMiningLaserBtn.interactable;
+        public bool IsSpaceDroneSortieInteractable => _spaceDroneSortieBtn != null && _spaceDroneSortieBtn.interactable;
+        public bool IsSpaceStakeClaimInteractable => _spaceStakeClaimBtn != null && _spaceStakeClaimBtn.interactable;
+        public bool IsSpaceContestClaimInteractable => _spaceContestClaimBtn != null && _spaceContestClaimBtn.interactable;
+        public bool IsSurfaceReturnPortInteractable => _surfReturnPortBtn != null && _surfReturnPortBtn.gameObject.activeSelf && _surfReturnPortBtn.interactable;
         public string ActiveSpaceLaserPostureSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceNearestFoeLockedSnapshot { get; private set; }
         public bool IsSpaceNearestHulkLockedSnapshot { get; private set; }
@@ -2284,6 +2304,29 @@ namespace TacSim.UI
                 _orbitalOpsBarRt.offsetMin = new Vector2(452f, 148f);
                 _orbitalOpsBarRt.offsetMax = new Vector2(-16f, topY);
             }
+            RefreshOrbitalOpsBarInteractivity();
+        }
+
+        private void RefreshOrbitalOpsBarInteractivity()
+        {
+            bool hullWrecked = _space != null && _space.IsHullWrecked;
+            bool dockingActive = _space != null && _space.IsDockingActive;
+            bool hasBurnDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
+            bool canMine = !hullWrecked && !dockingActive;
+            bool canMineBurn = canMine && hasBurnDv;
+
+            if (_spacePingRocksBtn != null) _spacePingRocksBtn.interactable = canMine;
+            if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn;
+            if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn;
+            if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn;
+            if (_spaceMatchVelBtn != null) _spaceMatchVelBtn.interactable = canMineBurn;
+            if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine;
+            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine;
+            if (_spaceStakeClaimBtn != null) _spaceStakeClaimBtn.interactable = canMine;
+            if (_spaceContestClaimBtn != null) _spaceContestClaimBtn.interactable = canMine;
+            if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked;
+            if (_spacePdcAutoSlotBtn != null) _spacePdcAutoSlotBtn.interactable = !hullWrecked;
+            if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActive;
         }
 
         public void UpdateOrbitalTargetReadout(
@@ -2487,15 +2530,15 @@ namespace TacSim.UI
             _orbitalTargetLabel = CreateTxt(rowMine.transform, "ROCK: <b>NONE</b> | LOCK: <b>NONE</b>", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.55f, 0.95f, 0.85f));
             _orbitalTargetLabel.supportRichText = true;
 
-            CreateBtn(rowMine.transform, "PING ROCKS", new Color(0.12f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_ping"));
-            CreateBtn(rowMine.transform, "ROCK A", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:A"));
-            CreateBtn(rowMine.transform, "ROCK B", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:B"));
-            CreateBtn(rowMine.transform, "ROCK C", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:C"));
-            CreateBtn(rowMine.transform, "MATCH VEL", new Color(0.18f, 0.46f, 0.56f), () => OnCommandRequested?.Invoke("space:helm_match"));
-            CreateBtn(rowMine.transform, "MINING LASER", new Color(0.12f, 0.50f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_laser"));
-            CreateBtn(rowMine.transform, "DRONE SORTIE", new Color(0.46f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("space:mine_drones"));
-            CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
-            CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () => OnCommandRequested?.Invoke("space:mine_contest"));
+            _spacePingRocksBtn = CreateBtn(rowMine.transform, "PING ROCKS", new Color(0.12f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_ping"));
+            _spaceRockABtn = CreateBtn(rowMine.transform, "ROCK A", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:A"));
+            _spaceRockBBtn = CreateBtn(rowMine.transform, "ROCK B", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:B"));
+            _spaceRockCBtn = CreateBtn(rowMine.transform, "ROCK C", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:C"));
+            _spaceMatchVelBtn = CreateBtn(rowMine.transform, "MATCH VEL", new Color(0.18f, 0.46f, 0.56f), () => OnCommandRequested?.Invoke("space:helm_match"));
+            _spaceMiningLaserBtn = CreateBtn(rowMine.transform, "MINING LASER", new Color(0.12f, 0.50f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_laser"));
+            _spaceDroneSortieBtn = CreateBtn(rowMine.transform, "DRONE SORTIE", new Color(0.46f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("space:mine_drones"));
+            _spaceStakeClaimBtn = CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
+            _spaceContestClaimBtn = CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () => OnCommandRequested?.Invoke("space:mine_contest"));
             var collapseOpsBtn = CreateBtn(rowMine.transform, "▾ HIDE OPS", new Color(0.60f, 0.22f, 0.20f), () =>
             {
                 SetOpsDrawerExpanded(false);
@@ -2510,7 +2553,7 @@ namespace TacSim.UI
             tHlg.spacing = 4f; tHlg.childControlWidth = true; tHlg.childControlHeight = true; tHlg.childForceExpandWidth = true;
 
             CreateStancePill(rowTac.transform, "Space Helm", new Color(0.18f, 0.42f, 0.72f, 0.96f), new Color(0.92f, 0.97f, 1f));
-            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
+            _spaceScanSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 2, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
             _spaceBeamSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
             _spaceBeamSlotLabel = _spaceBeamSlotBtn.GetComponentInChildren<Text>();
@@ -3379,6 +3422,7 @@ namespace TacSim.UI
         public void RefreshSpaceFireCard()
         {
             if (_spaceFireCard == null) return;
+            RefreshOrbitalOpsBarInteractivity();
             bool show = _seatedAtHelm &&
                         _space != null &&
                         !_space.IsDockingActive &&
@@ -3388,6 +3432,22 @@ namespace TacSim.UI
             _spaceFireCard.SetActive(show);
             if (!show)
             {
+                if (_space != null && !_space.IsDockingActive)
+                {
+                    bool hiddenHullWrecked = _space.IsHullWrecked;
+                    bool hiddenHasBurnDv = !_space.HasDeltaV || _space.DeltaVMps > 0;
+                    if (_spaceBeamSlotBtn != null) _spaceBeamSlotBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceRailgunSlotBtn != null) _spaceRailgunSlotBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceTorpedoSlotBtn != null) _spaceTorpedoSlotBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceLaserOffSlotBtn != null) _spaceLaserOffSlotBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceLaserDefSlotBtn != null) _spaceLaserDefSlotBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceTorpDefBtn != null) _spaceTorpDefBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceTorpAutoBtn != null) _spaceTorpAutoBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
+                    if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
+                    if (_spacePicketStopBtn != null) _spacePicketStopBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
+                    if (_spaceManeuverCutThrustBtn != null) _spaceManeuverCutThrustBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
+                }
                 if (_space != null && _space.IsDockingActive)
                 {
                     bool dockWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
@@ -4482,15 +4542,23 @@ namespace TacSim.UI
                     sb.AppendLine($"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMine.FormatPrepHintLine())}</color>");
                 if (!needsRigRecovery && TryResolvePostMineReturnPort(qMine, out string retPortId, out string retPortLabel))
                 {
+                    bool surfHullWrecked = _space != null && _space.IsHullWrecked;
+                    bool surfDocking = _space != null && _space.IsDockingActive;
+                    bool canReturnPlan = !surfHullWrecked && !surfDocking;
                     _surfReturnPortId = retPortId;
                     if (_surfReturnPortBtnLbl != null)
-                        _surfReturnPortBtnLbl.text = $"RETURN: {retPortId.ToUpperInvariant()}";
+                        _surfReturnPortBtnLbl.text = surfHullWrecked
+                            ? "HULL WRECKED"
+                            : (surfDocking ? "DOCKING" : $"RETURN: {retPortId.ToUpperInvariant()}");
                     if (_surfReturnPortBtn != null)
                     {
                         _surfReturnPortBtn.gameObject.SetActive(true);
+                        _surfReturnPortBtn.interactable = canReturnPlan;
                         var retImg = _surfReturnPortBtn.GetComponent<Image>();
                         if (retImg != null)
-                            retImg.color = oreStowedInHold ? questGold : new Color(0.18f, 0.56f, 0.34f);
+                            retImg.color = !canReturnPlan
+                                ? new Color(0.28f, 0.16f, 0.18f)
+                                : (oreStowedInHold ? questGold : new Color(0.18f, 0.56f, 0.34f));
                     }
                     sb.AppendLine($"<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>");
                     if (oreStowedInHold && hasStowage)
@@ -4539,15 +4607,23 @@ namespace TacSim.UI
                 }
                 else if (holdT > 0 || hasPayout)
                 {
+                    bool surfHullWrecked = _space != null && _space.IsHullWrecked;
+                    bool surfDocking = _space != null && _space.IsDockingActive;
+                    bool canReturnPlan = !surfHullWrecked && !surfDocking;
                     _surfReturnPortId = retPortId;
                     if (_surfReturnPortBtnLbl != null)
-                        _surfReturnPortBtnLbl.text = $"Return: {retPortId.ToUpperInvariant()}";
+                        _surfReturnPortBtnLbl.text = surfHullWrecked
+                            ? "HULL WRECKED"
+                            : (surfDocking ? "DOCKING" : $"Return: {retPortId.ToUpperInvariant()}");
                     if (_surfReturnPortBtn != null)
                     {
                         _surfReturnPortBtn.gameObject.SetActive(true);
+                        _surfReturnPortBtn.interactable = canReturnPlan;
                         var retImg = _surfReturnPortBtn.GetComponent<Image>();
                         if (retImg != null)
-                            retImg.color = new Color(0.18f, 0.56f, 0.34f);
+                            retImg.color = !canReturnPlan
+                                ? new Color(0.28f, 0.16f, 0.18f)
+                                : new Color(0.18f, 0.56f, 0.34f);
                     }
                     sb.AppendLine($"<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>");
                 }

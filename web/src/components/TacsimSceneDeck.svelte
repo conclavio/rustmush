@@ -2339,7 +2339,12 @@
             <button
               type="button"
               class="qbtn"
-              title="Contest Registry claim on this rock"
+              disabled={spaceHullWrecked || dockingActive}
+              title={spaceHullWrecked
+                ? "Hull wrecked — comms offline"
+                : dockingActive
+                  ? "6-DOF docking approach active — abort dock first"
+                  : "Contest Registry claim on this rock"}
               onclick={() => sendTacCmd(buildMineContestCommand(orbitalCollar.rockId))}
             >
               Contest Claim
@@ -2725,8 +2730,8 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={!spaceHullWrecked && spaceProgradeAlignment?.kind === "prograde"}
-                    aria-pressed={!spaceHullWrecked && spaceProgradeAlignment?.kind === "prograde"}
+                    class:active={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "prograde"}
+                    aria-pressed={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "prograde"}
                     disabled={spaceHullWrecked || dockingActive}
                     title={spaceHullWrecked
                       ? "Hull wrecked — attitude offline"
@@ -2740,8 +2745,8 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={!spaceHullWrecked && spaceProgradeAlignment?.kind === "retrograde"}
-                    aria-pressed={!spaceHullWrecked && spaceProgradeAlignment?.kind === "retrograde"}
+                    class:active={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "retrograde"}
+                    aria-pressed={!spaceHullWrecked && !dockingActive && spaceProgradeAlignment?.kind === "retrograde"}
                     disabled={spaceHullWrecked || dockingActive}
                     title={spaceHullWrecked
                       ? "Hull wrecked — attitude offline"
@@ -2932,8 +2937,8 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={!spaceHullWrecked && activeSpaceThrustPreset === tp}
-                    aria-pressed={!spaceHullWrecked && activeSpaceThrustPreset === tp}
+                    class:active={!spaceHullWrecked && !dockingActive && activeSpaceThrustPreset === tp}
+                    aria-pressed={!spaceHullWrecked && !dockingActive && activeSpaceThrustPreset === tp}
                     disabled={spaceHullWrecked || dockingActive || thrustDry}
                     data-dry-dv={!spaceHullWrecked && thrustDry ? "true" : undefined}
                     title={spaceHullWrecked
