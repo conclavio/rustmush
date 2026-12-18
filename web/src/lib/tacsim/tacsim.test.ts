@@ -13666,4 +13666,161 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JR: wrecked ship hull and active 6-DOF docking guard Bridge Visor collar, alerts, attitude, burns, salvage, contacts, mounts, and engagement log", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 802,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_jr",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jr", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "raider_jr2", label: "Raider Two", kind: "ship", relation: "hostile", x_km: 16, y_km: 4, z_km: 0 },
+        { id: "hulk_jr", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -12, y_km: 6, z_km: 0 },
+      ],
+      rocks: [{ id: "R1", spectral: "M-type", range_m: 400, rel_speed_mps: 0.2, x_km: 0.4, y_km: 0, z_km: 0 }],
+      torpedoes: [{ id: "torp_jr", hostile: true, x_km: 8, y_km: 0, z_km: 0, tti_s: 14 }],
+    };
+    app.tacsim.spaceTowTarget = "hulk_jr";
+    app.tacsim.spaceCombatEvents = [
+      {
+        seq: 1,
+        kind: "picket",
+        tone: "warn",
+        tag: "Picket",
+        summary: "Customs picket orders heave to",
+        targetId: null,
+        picketActive: true,
+      },
+      {
+        seq: 2,
+        kind: "beam",
+        tone: "hit",
+        tag: "Beam",
+        summary: "Laser hit raider_jr2 for 45",
+        targetId: "raider_jr2",
+        picketActive: false,
+      },
+    ];
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      roll_deg: 0,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      pdc_mode: "auto",
+      mining: {
+        matched_rock: "R1",
+      },
+      fire: {
+        lock_id: "raider_jr",
+        lock: { id: "raider_jr", label: "Corsair", range_m: 10_000, facet: "rear" },
+        mounts: [
+          { id: "laser_jr", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 80 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const tacStrip = screen.getByLabelText("space fire control and mounts");
+    for (const label of [
+      "Heave To (0%)",
+      "All Lasers Defense",
+      "Evade Burn",
+      "Lock Derelict",
+      "Approach Derelict",
+      "Match Derelict",
+      "Dock Derelict",
+      "Tow Salvage",
+      "Hail",
+      "Level 0°",
+      "Yaw -15°",
+      "Zero",
+      "Sprint +5",
+      "Evade Port",
+      "Approach Lock",
+      "Dock Lock",
+      "Release Tow",
+    ]) {
+      const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable when own ship hull is wrecked`).toBe(true);
+    }
+    for (const runBtn of within(tacStrip).getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[]) {
+      expect(runBtn.disabled).toBe(true);
+    }
+    for (const pdcBtn of within(tacStrip).getAllByRole("button", { name: "Auto Point Defense" }) as HTMLButtonElement[]) {
+      expect(pdcBtn.disabled).toBe(true);
+    }
+    expect((within(tacStrip).getByRole("button", { name: "match velocity with locked target" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: "Switch laser_jr laser mode" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByLabelText("space hail message") as HTMLInputElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: /Raider Two/i }) as HTMLButtonElement).disabled).toBe(true);
+    const collarBtn = document.querySelector(".orbital-collar-hud button.oc-cta") as HTMLButtonElement | null;
+    expect(collarBtn).not.toBeNull();
+    expect(collarBtn?.disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: /Lock raider_jr2 from/i }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Restored hull + active 6-DOF docking disables attitude roll/slew, contact lock pills, derelict lock/tow, and engagement log lock
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      roll_deg: 0,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      pdc_mode: "auto",
+      fire: {
+        lock_id: "raider_jr",
+        lock: { id: "raider_jr", label: "Corsair", range_m: 10_000, facet: "rear" },
+        mounts: [
+          { id: "laser_jr", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 80 },
+        ],
+      },
+    });
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.jr.web",
+      target_label: "Drifter",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+    expect((within(tacStrip).getByRole("button", { name: "Level 0°" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: "Yaw -15°" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: "Lock Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: /Raider Two/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: /Lock raider_jr2 from/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: "Switch laser_jr laser mode" }) as HTMLButtonElement).disabled).toBe(false);
+
+    deck.unmount();
+  });
 });

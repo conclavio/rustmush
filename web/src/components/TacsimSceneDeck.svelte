@@ -2285,15 +2285,17 @@
             <button
               type="button"
               class="oc-cta"
-              class:ready={orbitalCollar.inEnvelope || orbitalCollar.matched}
-              aria-pressed={orbitalCollar.matched}
-              disabled={(spaceBurnDry || dockingActive) && !orbitalCollar.matched}
-              data-dry-dv={spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
-              title={dockingActive && !orbitalCollar.matched
-                ? "6-DOF docking approach active — abort dock first"
-                : spaceBurnDry && !orbitalCollar.matched
-                  ? "Out of propellant (0 m/s dV)"
-                  : orbitalCollar.primaryActionCmd}
+              class:ready={!spaceHullWrecked && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+              aria-pressed={!spaceHullWrecked && orbitalCollar.matched}
+              disabled={spaceHullWrecked || ((spaceBurnDry || dockingActive) && !orbitalCollar.matched)}
+              data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
+              title={spaceHullWrecked
+                ? "Hull wrecked — systems offline"
+                : dockingActive && !orbitalCollar.matched
+                  ? "6-DOF docking approach active — abort dock first"
+                  : spaceBurnDry && !orbitalCollar.matched
+                    ? "Out of propellant (0 m/s dV)"
+                    : orbitalCollar.primaryActionCmd}
               data-collar-state={orbitalCollar.matched
                 ? "matched"
                 : orbitalCollar.inEnvelope
@@ -2323,9 +2325,11 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={app.tacsim.spaceFire.thrustPermille === 0}
-                    disabled={app.tacsim.spaceFire.thrustPermille !== null &&
-                      app.tacsim.spaceFire.thrustPermille <= 0}
+                    class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
+                    disabled={spaceHullWrecked ||
+                      (app.tacsim.spaceFire.thrustPermille !== null &&
+                        app.tacsim.spaceFire.thrustPermille <= 0)}
+                    title={spaceHullWrecked ? "Hull wrecked — drive offline" : "+helm/thrust 0"}
                     onclick={() => onCmd("+helm/thrust 0")}>Heave To (0%)</button
                   >
                   <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}
@@ -2334,13 +2338,15 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : "+helm/run"}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : "+helm/run"}
                     onclick={() => onCmd("+helm/run")}
                     >Run Picket</button
                   >
@@ -2376,33 +2382,40 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    class:active={spaceLaserPosture.allDefense}
-                    aria-pressed={spaceLaserPosture.allDefense}
-                    disabled={app.tacsim.spaceFire.mounts.length > 0 &&
-                      spaceLaserPosture.totalLasers === 0}
-                    title={app.tacsim.spaceFire.mounts.length > 0 &&
-                    spaceLaserPosture.totalLasers === 0
-                      ? "No laser mounts installed"
-                      : "+tac/pdc point"}
+                    class:active={!spaceHullWrecked && spaceLaserPosture.allDefense}
+                    aria-pressed={!spaceHullWrecked && spaceLaserPosture.allDefense}
+                    disabled={spaceHullWrecked ||
+                      (app.tacsim.spaceFire.mounts.length > 0 &&
+                        spaceLaserPosture.totalLasers === 0)}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — weapons offline"
+                      : app.tacsim.spaceFire.mounts.length > 0 &&
+                          spaceLaserPosture.totalLasers === 0
+                        ? "No laser mounts installed"
+                        : "+tac/pdc point"}
                     onclick={() => sendTacCmd("+tac/pdc point")}>All Lasers Defense</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
-                    aria-pressed={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                    class:active={!spaceHullWrecked && app.tacsim.spaceFire.pdcMode === "AUTO"}
+                    aria-pressed={!spaceHullWrecked && app.tacsim.spaceFire.pdcMode === "AUTO"}
+                    disabled={spaceHullWrecked}
+                    title={spaceHullWrecked ? "Hull wrecked — point defense offline" : "+tac/pdc auto"}
                     onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : buildCombatBurnCommand(0, 5, 0, 10)}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : buildCombatBurnCommand(0, 5, 0, 10)}
                     onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Burn</button
                   >
                 </div>
@@ -2445,52 +2458,62 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={derelictLocked}
-                    aria-pressed={derelictLocked}
-                    disabled={derelictLocked}
-                    title={derelictLocked
-                      ? "Already locked on nearest derelict"
-                      : `+tac/lock ${nearestDerelictOrbital.id}`}
+                    class:active={!spaceHullWrecked && derelictLocked}
+                    aria-pressed={!spaceHullWrecked && derelictLocked}
+                    disabled={spaceHullWrecked || dockingActive || derelictLocked}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — sensors offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : derelictLocked
+                          ? "Already locked on nearest derelict"
+                          : `+tac/lock ${nearestDerelictOrbital.id}`}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestDerelictOrbital.id}`)}
                     >Lock Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/approach ${nearestDerelictOrbital.id}`}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/approach ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/approach ${nearestDerelictOrbital.id}`)}
                     >Approach Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/match ${nearestDerelictOrbital.id}`}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/match ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/match ${nearestDerelictOrbital.id}`)}
                     >Match Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    class:danger={dockingActive}
-                    disabled={!dockingActive && spaceBurnDry}
-                    data-dry-dv={!dockingActive && spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "+helm/dock abort"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/dock ${nearestDerelictOrbital.id}`}
+                    class:danger={!spaceHullWrecked && dockingActive}
+                    disabled={spaceHullWrecked || (!dockingActive && spaceBurnDry)}
+                    data-dry-dv={!spaceHullWrecked && !dockingActive && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — docking collar offline"
+                      : dockingActive
+                        ? "+helm/dock abort"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/dock ${nearestDerelictOrbital.id}`}
                     onclick={() =>
                       onCmd(dockingActive ? "+helm/dock abort" : `+helm/dock ${nearestDerelictOrbital.id}`)}
                     >{dockingActive ? "Abort Dock" : "Dock Derelict"}</button
@@ -2498,12 +2521,16 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={derelictTowed}
-                    aria-pressed={derelictTowed}
-                    disabled={Boolean(app.tacsim.spaceTowTarget)}
-                    title={app.tacsim.spaceTowTarget
-                      ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
-                      : `+helm/tow ${nearestDerelictOrbital.id}`}
+                    class:active={!spaceHullWrecked && derelictTowed}
+                    aria-pressed={!spaceHullWrecked && derelictTowed}
+                    disabled={spaceHullWrecked || dockingActive || Boolean(app.tacsim.spaceTowTarget)}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — tow rig offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : app.tacsim.spaceTowTarget
+                          ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
+                          : `+helm/tow ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(buildSalvageTowCommand(nearestDerelictOrbital.id, false))}
                     >Tow Salvage</button
                   >
@@ -3343,15 +3370,22 @@
                     class="hail-input"
                     aria-label="space hail message"
                     placeholder="Hail message..."
+                    disabled={spaceHullWrecked}
                     bind:value={spaceHailDraft}
                     onkeydown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" && !spaceHullWrecked) {
                         e.preventDefault();
                         submitSpaceHail();
                       }
                     }}
                   />
-                  <button type="button" class="qbtn" onclick={submitSpaceHail}>Hail</button>
+                  <button
+                    type="button"
+                    class="qbtn"
+                    disabled={spaceHullWrecked}
+                    title={spaceHullWrecked ? "Hull wrecked — comms offline" : undefined}
+                    onclick={submitSpaceHail}>Hail</button
+                  >
                 </div>
               {/if}
             </div>
@@ -3368,23 +3402,75 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={activeSpaceRollPreset === rp.deg}
-                    aria-pressed={activeSpaceRollPreset === rp.deg}
+                    class:active={!spaceHullWrecked && !dockingActive && activeSpaceRollPreset === rp.deg}
+                    aria-pressed={!spaceHullWrecked && !dockingActive && activeSpaceRollPreset === rp.deg}
+                    disabled={spaceHullWrecked || dockingActive}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — attitude thrusters offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : buildRollManeuverCommand(rp.deg)}
                     onclick={() => onCmd(buildRollManeuverCommand(rp.deg))}>{rp.label}</button
                   >
                 {/each}
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Spinal Slew</span>
-                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(-15, 0)}>Yaw -15°</button>
-                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(15, 0)}>Yaw +15°</button>
-                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, -10)}>Pitch -10°</button>
-                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, 10)}>Pitch +10°</button>
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={isSpaceAttitudeZero}
-                  aria-pressed={isSpaceAttitudeZero}
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — attitude thrusters offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
+                  onclick={() => slewSpaceAttitude(-15, 0)}>Yaw -15°</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — attitude thrusters offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
+                  onclick={() => slewSpaceAttitude(15, 0)}>Yaw +15°</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — attitude thrusters offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
+                  onclick={() => slewSpaceAttitude(0, -10)}>Pitch -10°</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — attitude thrusters offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
+                  onclick={() => slewSpaceAttitude(0, 10)}>Pitch +10°</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={!spaceHullWrecked && !dockingActive && isSpaceAttitudeZero}
+                  aria-pressed={!spaceHullWrecked && !dockingActive && isSpaceAttitudeZero}
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — attitude thrusters offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
                   onclick={() => slewSpaceAttitude(0, 0, true)}>Zero</button
                 >
               </div>
@@ -3393,49 +3479,49 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(5, 0, 0, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(5, 0, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(5, 0, 0, 10))}>Sprint +5</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(-5, 0, 0, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(-5, 0, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 5, 0, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 5, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, -5, 0, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, -5, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, 5, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, 5, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 0, 5, 10))}>Evade Up</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry || dockingActive}
-                  data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, -5, 10)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, -5, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 0, -5, 10))}>Evade Down</button
                 >
               </div>
@@ -3454,39 +3540,45 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/approach ${lockTarget}`}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/approach ${lockTarget}`}
                     onclick={() => onCmd(`+helm/approach ${lockTarget}`)}>Approach Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="match velocity with locked target"
-                    disabled={spaceBurnDry || dockingActive}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/match ${lockTarget}`}
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/match ${lockTarget}`}
                     onclick={() => onCmd(`+helm/match ${lockTarget}`)}>Match Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    class:danger={dockingActive}
-                    disabled={!dockingActive && spaceBurnDry}
-                    data-dry-dv={!dockingActive && spaceBurnDry ? "true" : undefined}
-                    title={dockingActive
-                      ? "+helm/dock abort"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : `+helm/dock ${lockTarget}`}
+                    class:danger={!spaceHullWrecked && dockingActive}
+                    disabled={spaceHullWrecked || (!dockingActive && spaceBurnDry)}
+                    data-dry-dv={!spaceHullWrecked && !dockingActive && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — docking collar offline"
+                      : dockingActive
+                        ? "+helm/dock abort"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : `+helm/dock ${lockTarget}`}
                     onclick={() =>
                       onCmd(dockingActive ? "+helm/dock abort" : `+helm/dock ${lockTarget}`)}
                     >{dockingActive ? "Abort Dock" : "Dock Lock"}</button
@@ -3494,14 +3586,18 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={Boolean(app.tacsim.spaceTowTarget)}
-                    aria-pressed={Boolean(app.tacsim.spaceTowTarget)}
-                    disabled={Boolean(app.tacsim.spaceTowTarget) || !towTarget}
-                    title={app.tacsim.spaceTowTarget
-                      ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
-                      : towTarget
-                        ? `+helm/tow ${towTarget}`
-                        : "Locked contact is not a salvageable derelict"}
+                    class:active={!spaceHullWrecked && Boolean(app.tacsim.spaceTowTarget)}
+                    aria-pressed={!spaceHullWrecked && Boolean(app.tacsim.spaceTowTarget)}
+                    disabled={spaceHullWrecked || dockingActive || Boolean(app.tacsim.spaceTowTarget) || !towTarget}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — tow rig offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : app.tacsim.spaceTowTarget
+                          ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
+                          : towTarget
+                            ? `+helm/tow ${towTarget}`
+                            : "Locked contact is not a salvageable derelict"}
                     onclick={() => {
                       if (towTarget) onCmd(buildSalvageTowCommand(towTarget));
                     }}>{app.tacsim.spaceTowTarget ? `Tow ${app.tacsim.spaceTowTarget}` : "Attach Tow"}</button
@@ -3510,11 +3606,13 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:danger={Boolean(app.tacsim.spaceTowTarget)}
-                  disabled={!app.tacsim.spaceTowTarget}
-                  title={app.tacsim.spaceTowTarget
-                    ? "+helm/tow release"
-                    : "No active salvage tow line"}
+                  class:danger={!spaceHullWrecked && Boolean(app.tacsim.spaceTowTarget)}
+                  disabled={spaceHullWrecked || !app.tacsim.spaceTowTarget}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — tow rig offline"
+                    : app.tacsim.spaceTowTarget
+                      ? "+helm/tow release"
+                      : "No active salvage tow line"}
                   onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
                 >
               </div>
@@ -3568,12 +3666,16 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    class:active={nearestHostileLocked}
-                    aria-pressed={nearestHostileLocked}
-                    disabled={nearestHostileLocked}
-                    title={nearestHostileLocked
-                      ? "Already locked on nearest hostile"
-                      : `+tac/lock ${nearestHostileOrbital.id}`}
+                    class:active={!spaceHullWrecked && nearestHostileLocked}
+                    aria-pressed={!spaceHullWrecked && nearestHostileLocked}
+                    disabled={spaceHullWrecked || dockingActive || nearestHostileLocked}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — sensors offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : nearestHostileLocked
+                          ? "Already locked on nearest hostile"
+                          : `+tac/lock ${nearestHostileOrbital.id}`}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestHostileOrbital.id}`)}
                     >Lock Hostile ({nearestHostileOrbital.label})</button
                   >
@@ -3604,9 +3706,9 @@
                     class:hostile={ct.isHostile && !ct.isDerelict}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
-                    disabled={(ct.isRock && (spaceBurnDry || dockingActive)) || (!ct.isRock && isLocked)}
-                    data-dry-dv={ct.isRock && spaceBurnDry ? "true" : undefined}
-                    data-in-pdc={inPdc ? "true" : undefined}
+                    disabled={spaceHullWrecked || dockingActive || (ct.isRock && spaceBurnDry) || (!ct.isRock && isLocked)}
+                    data-dry-dv={!spaceHullWrecked && ct.isRock && spaceBurnDry ? "true" : undefined}
+                    data-in-pdc={!spaceHullWrecked && inPdc ? "true" : undefined}
                     data-lock-tone={isLocked
                       ? ct.isDerelict
                         ? "derelict"
@@ -3614,13 +3716,15 @@
                           ? "friendly"
                           : "hostile"
                       : undefined}
-                    title={ct.isRock && dockingActive
-                      ? "6-DOF docking approach active — abort dock first"
-                      : ct.isRock && spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : !ct.isRock && isLocked
-                          ? `Already locked onto ${ct.label}`
-                          : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — sensors offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : ct.isRock && spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : !ct.isRock && isLocked
+                            ? `Already locked onto ${ct.label}`
+                            : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
@@ -3681,6 +3785,7 @@
                   {@const isZeroMag = m.rounds !== null && m.rounds <= 0}
                   {@const mountNonThreatBlocked = isOffensiveFire && lockedOrbitalNonThreat}
                   {@const mountFireBlocked =
+                    spaceHullWrecked ||
                     m.state === "down" ||
                     m.state === "empty" ||
                     isZeroMag ||
@@ -3689,10 +3794,10 @@
                       (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"))}
                   <div
                     class="mount-chip"
-                    class:ready={m.state === "ready" && !isZeroMag && m.mode !== "defense"}
-                    class:best={bestReadyMountId !== null && m.id === bestReadyMountId}
-                    class:warn={!isZeroMag && (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach")}
-                    class:down={m.state === "empty" || m.state === "down" || isZeroMag}
+                    class:ready={!spaceHullWrecked && m.state === "ready" && !isZeroMag && m.mode !== "defense"}
+                    class:best={!spaceHullWrecked && bestReadyMountId !== null && m.id === bestReadyMountId}
+                    class:warn={!spaceHullWrecked && !isZeroMag && (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach")}
+                    class:down={spaceHullWrecked || m.state === "empty" || m.state === "down" || isZeroMag}
                   >
                     {#if cdPct !== null}
                       <div class="mount-cd-bar" aria-hidden="true">
@@ -3702,27 +3807,29 @@
                     <button
                       type="button"
                       class="mount-fire-btn"
-                      title={m.state === "down"
-                        ? `${m.id} is offline`
-                        : isZeroMag || m.state === "empty"
-                          ? `${m.id} magazine is empty`
-                          : mountNonThreatBlocked
-                            ? lockedOrbitalRole === "friendly"
-                              ? "Friendly target locked — offensive fire blocked"
-                              : "Salvage derelict locked — offensive fire blocked"
-                            : mountFireBlocked
-                              ? `${m.id}: ${formatMountStateLabel(m)}`
-                              : primaryCmd}
+                      title={spaceHullWrecked
+                        ? "Hull wrecked — weapons offline"
+                        : m.state === "down"
+                          ? `${m.id} is offline`
+                          : isZeroMag || m.state === "empty"
+                            ? `${m.id} magazine is empty`
+                            : mountNonThreatBlocked
+                              ? lockedOrbitalRole === "friendly"
+                                ? "Friendly target locked — offensive fire blocked"
+                                : "Salvage derelict locked — offensive fire blocked"
+                              : mountFireBlocked
+                                ? `${m.id}: ${formatMountStateLabel(m)}`
+                                : primaryCmd}
                       disabled={mountFireBlocked}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >
-                      {#if bestReadyMountId !== null && m.id === bestReadyMountId}
+                      {#if !spaceHullWrecked && bestReadyMountId !== null && m.id === bestReadyMountId}
                         <span class="m-best" aria-label="recommended best mount">Best</span>
                       {/if}
                       <span class="m-id">{m.id}</span>
                       <span class="m-meta">{formatMountMeta(m)}</span>
                       <span class="m-state">{formatMountStateLabel(m)}</span>
-                      {#if effect && !mountNonThreatBlocked}
+                      {#if !spaceHullWrecked && effect && !mountNonThreatBlocked}
                         <span class="m-effect">{effect}</span>
                       {/if}
                     </button>
@@ -3730,11 +3837,11 @@
                       <button
                         type="button"
                         class="mount-mode-btn"
-                        class:active={m.mode === "defense"}
-                        aria-pressed={m.mode === "defense"}
+                        class:active={!spaceHullWrecked && m.mode === "defense"}
+                        aria-pressed={!spaceHullWrecked && m.mode === "defense"}
                         aria-label={`Switch ${m.id} laser mode`}
-                        title={toggleCmd}
-                        disabled={m.state === "down"}
+                        title={spaceHullWrecked ? "Hull wrecked — weapons offline" : toggleCmd}
+                        disabled={spaceHullWrecked || m.state === "down"}
                         onclick={() => sendTacCmd(toggleCmd)}
                         >{m.mode === "defense" ? "To Offense" : "To Defense"}</button
                       >
@@ -3792,12 +3899,18 @@
                       <button
                         type="button"
                         class="space-ev-pill clickable"
-                        class:locked-ev={evLocked}
-                        aria-pressed={evLocked}
-                        disabled={evLocked}
+                        class:locked-ev={!spaceHullWrecked && evLocked}
+                        aria-pressed={!spaceHullWrecked && evLocked}
+                        disabled={spaceHullWrecked || dockingActive || evLocked}
                         data-tone={ev.tone}
                         data-target-id={ev.targetId}
-                        title={evLocked ? `Already locked onto ${ev.targetId}` : `+tac/lock ${ev.targetId}`}
+                        title={spaceHullWrecked
+                          ? "Hull wrecked — sensors offline"
+                          : dockingActive
+                            ? "6-DOF docking approach active — abort dock first"
+                            : evLocked
+                              ? `Already locked onto ${ev.targetId}`
+                              : `+tac/lock ${ev.targetId}`}
                         aria-label={`Lock ${ev.targetId} from ${ev.tag} event`}
                         onclick={() => sendTacCmd(`+tac/lock ${ev.targetId}`)}
                         ><strong>{ev.tag}</strong> {ev.summary}</button
