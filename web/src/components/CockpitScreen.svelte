@@ -329,7 +329,7 @@
   const activeTargetManeuverAspect = $derived.by<
     "face" | "flank_l" | "flank_r" | "break" | null
   >(() => {
-    if (frame === null || frame.wreck || lockedDossier === null) return null;
+    if (frame === null || frame.wreck || lockedDossier === null || lockedDossier.readsDead) return null;
     const normDelta = (targetDeg: number) =>
       ((((targetDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
     if (Math.abs(normDelta(lockedDossier.bearingDeg)) <= 15) return "face";
@@ -344,6 +344,7 @@
       frame === null ||
       frame.wreck ||
       lockedDossier === null ||
+      lockedDossier.readsDead ||
       ownArmorAdvisory?.angleOffsetDeg == null
     ) {
       return false;
@@ -1510,7 +1511,7 @@
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
               </div>
             {/if}
-            {#if lockedWeaponOdds.length > 0}
+            {#if !lockedDossier.readsDead && lockedWeaponOdds.length > 0}
               <div class="dossier-weapon-odds" aria-label="locked target weapon odds">
                 {#each lockedWeaponOdds as wo (wo.id)}
                   <button
@@ -1586,7 +1587,7 @@
                 class:active={isFacingLockedTarget}
                 aria-pressed={isFacingLockedTarget}
                 title={`HEADING ${lockedDossier.bearingDeg} QUIET`}
-                disabled={frame.wreck}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={faceLockedTarget}>Face Target</button
               >
               <button
@@ -1776,8 +1777,10 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "return"}
             aria-pressed={groundMotorStatus?.posture === "return"}
-            disabled={frame.wreck}
-            title="MIND POSTURE return"
+            disabled={frame.wreck || groundMotorStatus?.posture === "return"}
+            title={groundMotorStatus?.posture === "return"
+              ? "Already in return posture"
+              : "MIND POSTURE return"}
             onclick={() => setHullPosture("return")}>Return</button
           >
           <button
@@ -1785,8 +1788,10 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "guard"}
             aria-pressed={groundMotorStatus?.posture === "guard"}
-            disabled={frame.wreck}
-            title="MIND POSTURE guard"
+            disabled={frame.wreck || groundMotorStatus?.posture === "guard"}
+            title={groundMotorStatus?.posture === "guard"
+              ? "Already in guard posture"
+              : "MIND POSTURE guard"}
             onclick={() => setHullPosture("guard")}>Guard</button
           >
           <button
@@ -1794,8 +1799,10 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "hold"}
             aria-pressed={groundMotorStatus?.posture === "hold"}
-            disabled={frame.wreck}
-            title="MIND POSTURE hold"
+            disabled={frame.wreck || groundMotorStatus?.posture === "hold"}
+            title={groundMotorStatus?.posture === "hold"
+              ? "Already in hold posture"
+              : "MIND POSTURE hold"}
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
         </div>
@@ -2514,11 +2521,13 @@
                 class="inline-btn arm-btn"
                 class:active={weapon.armed !== null}
                 aria-pressed={weapon.armed !== null}
-                disabled={frame.wreck}
+                disabled={frame.wreck || (!weapon.armed && fit.outOfAmmo)}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
                 title={weapon.armed
                   ? `MIND RULE ${weapon.armed.slot} OFF`
-                  : `FIRE ${weapon.id} WHEN odds >= ${fireRuleOdds}`}
+                  : fit.outOfAmmo
+                    ? `${weapon.id} out of ammo`
+                    : `FIRE ${weapon.id} WHEN odds >= ${fireRuleOdds}`}
                 onclick={() => toggleWeaponArm(weapon)}
                 >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${fireRuleOdds}%`}</button
               >

@@ -1578,4 +1578,31 @@ describe("groundCombatTactics", () => {
     expect(wreckDossier?.stalePlot).toBe(false);
     expect(wreckDossier?.criticalVitals).toEqual([]);
   });
+
+  it("Wave HK: locked wreck dossier suppresses hitPercent, bestWeaponId, and rangeAdvice", () => {
+    const baseContact = makeFrame().contacts[0]!;
+    const cannon = makeWeapon({
+      id: "cannon",
+      ready: true,
+      percent: 78,
+      rounds: 10,
+      rounds_max: 20,
+      bands_cm: [15_000, 35_000, 60_000],
+    });
+    const wreckDossier = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "BA",
+        lock_range_m: 200,
+        lock_percent: 78,
+        weapons: [cannon],
+        contacts: [{ ...baseContact, designator: "BA", reads_dead: true, range_m: 200 }],
+      }),
+    );
+    expect(wreckDossier).not.toBeNull();
+    expect(wreckDossier?.readsDead).toBe(true);
+    expect(wreckDossier?.hitPercent).toBeNull();
+    expect(wreckDossier?.bestWeaponId).toBeNull();
+    expect(wreckDossier?.bestWeaponPercent).toBeNull();
+    expect(wreckDossier?.rangeAdvice).toBeNull();
+  });
 });

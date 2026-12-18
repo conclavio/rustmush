@@ -3454,5 +3454,46 @@ describe("interactive cockpit controls", () => {
     expect(mapLock.textContent).toContain("Lock BA [Wreck]");
     expect(mapLock.classList.contains("wreck")).toBe(true);
   });
+
+  it("Wave HK: disables active Hull Posture, blocks Arm on dry unarmed weapons (allows Disarm), and hides wreck odds/Face Target", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+
+    // 1. Active Hull Posture disables its own button while non-active postures remain enabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      posture: "guard",
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: false, rounds: 0, rounds_max: 20, armed: null },
+        { ...weapons[1]!, id: "machine_gun", ready: false, rounds: 0, rounds_max: 500, armed: { slot: 2, percent: 60 } },
+      ],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Return" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Hold Position" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Dry unarmed weapon disables Arm button; dry armed weapon keeps Disarm enabled
+    expect((screen.getByRole("button", { name: "Arm cannon" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Disarm machine_gun" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 3. Locked wreck suppresses weapon odds chips & disables Face Target
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      heading_deg: (contacts[0]!["bearing_deg"] as number) ?? 0,
+      lock_designator: "BA",
+      lock_percent: 74,
+      contacts: contacts.map((c) => (c["designator"] === "BA" ? { ...c, reads_dead: true } : c)),
+    });
+    await tick();
+    expect(screen.queryByLabelText("locked target weapon odds")).toBeNull();
+    const faceBtn = screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement;
+    expect(faceBtn.disabled).toBe(true);
+    expect(faceBtn.classList.contains("active")).toBe(false);
+  });
 });
 
