@@ -366,6 +366,16 @@ describe("groundCombatTactics", () => {
     ]);
     expect(alerts.find((a) => a.id === "overheat")?.actionCommands).toEqual([
       "FIRE HOLD",
+    ]);
+    const mobileHot = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        immobile: false,
+        heat: { heat: 95, max: 100, overheated: true },
+      }),
+    );
+    expect(mobileHot.find((a) => a.id === "overheat")?.actionCommands).toEqual([
+      "FIRE HOLD",
       "SPEED 0 QUIET",
     ]);
     expect(evaluateGroundCombatAlerts(makeFrame({ wreck: true }))).toEqual([]);

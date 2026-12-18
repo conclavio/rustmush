@@ -957,7 +957,12 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Break" }));
     expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
 
-    // Wave BC: 1-click Ambush & Assault ground stance presets
+    // Wave BC: 1-click Ambush & Assault ground stance presets (on ECM-equipped hull)
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      ecm: "on",
+    });
+    await tick();
     await fireEvent.click(screen.getByRole("button", { name: "Ambush" }));
     expect(app.helm).toHaveBeenCalledWith("EMCON off");
     expect(app.helm).toHaveBeenCalledWith("FIRE HOLD");
@@ -3931,6 +3936,49 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect((screen.getByRole("button", { name: "Squad Advance" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Wave IP: Ambush/Assault omit EMCON without ECM pod and Ambush/Vent omit SPEED 0 when immobile or power cold", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = vi.mocked(app.helm);
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+
+    // Non-ECM hull online & mobile -> Ambush omits EMCON off, Assault omits EMCON on
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: false,
+      ecm: null,
+      weapons_free: true,
+    });
+    await tick();
+    helmMock.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Ambush" }));
+    expect(helmMock.mock.calls.map((c) => c[0])).toEqual(["FIRE HOLD", "SPEED 0 QUIET"]);
+
+    helmMock.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Assault" }));
+    expect(helmMock.mock.calls.map((c) => c[0])).toEqual(["FIRE FREE"]);
+
+    // Immobile + overheated non-ECM hull -> Ambush and Vent omit SPEED 0 QUIET
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: true,
+      ecm: null,
+      weapons_free: true,
+      heat: { heat: 96, max: 100, overheated: true },
+    });
+    await tick();
+    helmMock.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Ambush" }));
+    expect(helmMock.mock.calls.map((c) => c[0])).toEqual(["FIRE HOLD"]);
+
+    helmMock.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Vent (Hold + Stop)" }));
+    expect(helmMock.mock.calls.map((c) => c[0])).toEqual(["FIRE HOLD"]);
   });
 });
 

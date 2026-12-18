@@ -802,7 +802,10 @@ namespace TacSim.UI
         }
         public bool TriggerGroundStancePreset(string preset)
         {
-            var cmds = TacSimGroundCombatTactics.BuildGroundStancePresetCommands(preset);
+            if (_arena?.State?.IsWreck == true) return false;
+            bool hasEcm = _arena?.State == null || !_arena.State.EcmExplicitlyAbsent;
+            bool canMove = _arena?.State == null || (!_arena.State.Immobile && !_arena.IsPowerNotOnline);
+            var cmds = TacSimGroundCombatTactics.BuildGroundStancePresetCommands(preset, hasEcm, canMove);
             if (cmds == null || cmds.Length == 0) return false;
             for (int i = 0; i < cmds.Length; i++)
                 OnArenaCockpitVerbRequested?.Invoke(cmds[i]);
@@ -2805,8 +2808,24 @@ namespace TacSim.UI
 
         private void CycleSpaceTorpedoSalvo()
         {
+            int maxRounds = int.MaxValue;
+            if (_space != null)
+            {
+                var inv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts);
+                if (inv.HasMagazineCount && inv.TotalRounds > 0)
+                    maxRounds = inv.TotalRounds;
+            }
             int idx = Array.IndexOf(SpaceTorpedoSalvoPresets, _spaceTorpedoSalvoCount);
-            _spaceTorpedoSalvoCount = SpaceTorpedoSalvoPresets[(idx + 1) % SpaceTorpedoSalvoPresets.Length];
+            if (idx < 0) idx = 0;
+            for (int step = 1; step <= SpaceTorpedoSalvoPresets.Length; step++)
+            {
+                int cand = SpaceTorpedoSalvoPresets[(idx + step) % SpaceTorpedoSalvoPresets.Length];
+                if (cand <= maxRounds)
+                {
+                    _spaceTorpedoSalvoCount = cand;
+                    break;
+                }
+            }
             RefreshSpaceFireCard();
         }
 
@@ -3733,7 +3752,7 @@ namespace TacSim.UI
                 _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
             if (_spaceSalvoToggleBtn != null)
             {
-                _spaceSalvoToggleBtn.interactable = !torpInv.IsDry;
+                _spaceSalvoToggleBtn.interactable = !torpInv.IsDry && (!torpInv.HasMagazineCount || torpInv.TotalRounds > 1);
                 var salvoImg = _spaceSalvoToggleBtn.GetComponent<Image>();
                 if (salvoImg != null)
                 {
@@ -6606,7 +6625,7 @@ namespace TacSim.UI
             bool allStopActive = !s.IsWreck && Mathf.Abs(s.SpeedKph) < 1f;
             IsArenaAllStopActiveSnapshot = allStopActive;
             if (_arenaAllStopBtn != null)
-                _arenaAllStopBtn.interactable = !s.IsWreck && !s.Immobile;
+                _arenaAllStopBtn.interactable = !s.IsWreck && !s.Immobile && !powerNotOnline;
             if (_arenaAllStopBg != null)
                 _arenaAllStopBg.color = allStopActive ? new Color(0.62f, 0.42f, 0.16f) : new Color(0.36f, 0.26f, 0.16f);
 
@@ -6834,8 +6853,10 @@ namespace TacSim.UI
 
         private void HandleArenaEmergencyVentClick()
         {
+            if (_arena?.State?.IsWreck == true) return;
             OnArenaCockpitVerbRequested?.Invoke("fire hold");
-            OnArenaCockpitVerbRequested?.Invoke("speed 0");
+            if (_arena?.State == null || (!_arena.State.Immobile && !_arena.IsPowerNotOnline))
+                OnArenaCockpitVerbRequested?.Invoke("speed 0");
         }
 
         private void UpdateCriticalAlertBar(ArenaCockpitState s)

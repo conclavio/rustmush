@@ -810,14 +810,20 @@ namespace TacSim.Arena
             return $"<color={col}>[{adv.Label}]</color>";
         }
 
-        public static string[] BuildGroundStancePresetCommands(string preset)
+        public static string[] BuildGroundStancePresetCommands(string preset, bool hasEcm = true, bool canMove = true)
         {
             string norm = (preset ?? string.Empty).Trim().ToLowerInvariant();
+            var cmds = new List<string>(3);
             if (norm == "ambush" || norm == "silent")
             {
-                return new[] { "emcon off", "fire hold", "speed 0" };
+                if (hasEcm) cmds.Add("emcon off");
+                cmds.Add("fire hold");
+                if (canMove) cmds.Add("speed 0");
+                return cmds.ToArray();
             }
-            return new[] { "emcon on", "fire free" };
+            if (hasEcm) cmds.Add("emcon on");
+            cmds.Add("fire free");
+            return cmds.ToArray();
         }
 
         public struct GroundVolleyPlanResult
