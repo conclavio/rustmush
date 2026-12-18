@@ -2851,8 +2851,28 @@ namespace TacSim.Core
 
             if (string.Equals(uiAction, "space:mine_laser", StringComparison.OrdinalIgnoreCase))
                 return $"+mine/laser {rock}";
+            if (uiAction != null && uiAction.StartsWith("space:mine_laser:", StringComparison.OrdinalIgnoreCase))
+            {
+                string rawFam = uiAction.Substring("space:mine_laser:".Length).Trim().ToLowerInvariant();
+                if (MushProtocol.TryValidateSafeCommandToken(rawFam, out string safeFam))
+                    return $"+mine/laser {rock} {safeFam}";
+                return $"+mine/laser {rock}";
+            }
             if (string.Equals(uiAction, "space:mine_drones", StringComparison.OrdinalIgnoreCase))
                 return $"+mine/drones {rock} 1";
+            if (string.Equals(uiAction, "space:mine_drones_full", StringComparison.OrdinalIgnoreCase))
+                return $"+mine/drones {rock} 4";
+            if (uiAction != null && uiAction.StartsWith("space:mine_drones:", StringComparison.OrdinalIgnoreCase))
+            {
+                string tail = uiAction.Substring("space:mine_drones:".Length).Trim();
+                string[] parts = tail.Split(':');
+                int count = 1;
+                if (parts.Length >= 1 && int.TryParse(parts[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsedCount))
+                    count = Mathf.Clamp(parsedCount, 1, 4);
+                if (parts.Length >= 2 && MushProtocol.TryValidateSafeCommandToken(parts[1].Trim().ToLowerInvariant(), out string safeFam))
+                    return $"+mine/drones {rock} {count} {safeFam}";
+                return $"+mine/drones {rock} {count}";
+            }
 
             refusalNotice = $"Unknown orbital mining action `{MushProtocol.EscapeUnityRichText(uiAction)}`.";
             return null;
@@ -4884,7 +4904,12 @@ namespace TacSim.Core
                     return;
                 }
             }
-            if (cmd == "space:helm_match" || cmd == "space:mine_laser" || cmd == "space:mine_drones")
+            if (cmd == "space:helm_match" ||
+                cmd == "space:mine_laser" ||
+                cmd == "space:mine_drones" ||
+                cmd == "space:mine_drones_full" ||
+                cmd.StartsWith("space:mine_laser:", StringComparison.OrdinalIgnoreCase) ||
+                cmd.StartsWith("space:mine_drones:", StringComparison.OrdinalIgnoreCase))
             {
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 string wireCmd = ResolveOrbitalMiningCommand(
@@ -4901,7 +4926,7 @@ namespace TacSim.Core
                 }
                 if (Audio != null)
                 {
-                    if (cmd == "space:mine_laser") Audio.PlayLaserPulse();
+                    if (cmd == "space:mine_laser" || cmd.StartsWith("space:mine_laser:", StringComparison.OrdinalIgnoreCase)) Audio.PlayLaserPulse();
                     else Audio.PlayUiClick();
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
@@ -4911,7 +4936,7 @@ namespace TacSim.Core
                     LogDisconnectedCommandNotice();
                 return;
             }
-            if (cmd == "space:mine_stake")
+            if (cmd == "space:mine_stake" || cmd.StartsWith("space:mine_stake:", StringComparison.OrdinalIgnoreCase))
             {
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayUiClick();
@@ -4920,8 +4945,15 @@ namespace TacSim.Core
                     Hud.AppendLogLine("<color=#FFAA55>[MINING]</color> Select an orbital rock (`A`, `B`, or `C`) before staking a claim.");
                     return;
                 }
+                string stakeCmd = $"+mine/stake {stakeRock.ToUpperInvariant()}";
+                if (cmd.StartsWith("space:mine_stake:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string rawFam = cmd.Substring("space:mine_stake:".Length).Trim().ToLowerInvariant();
+                    if (MushProtocol.TryValidateSafeCommandToken(rawFam, out string safeFam))
+                        stakeCmd = $"+mine/stake {stakeRock.ToUpperInvariant()} {safeFam}";
+                }
                 if (_ws != null && _ws.IsConnected)
-                    _ws.SendLine($"+mine/stake {stakeRock.ToUpperInvariant()}");
+                    _ws.SendLine(stakeCmd);
                 else
                     LogDisconnectedCommandNotice();
                 return;

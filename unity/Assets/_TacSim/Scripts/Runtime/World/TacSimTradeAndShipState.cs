@@ -2217,6 +2217,91 @@ namespace TacSim.World
             public bool IsLiveBulletin;
         }
 
+        public struct SpectralOreFamilyOption
+        {
+            public string FamilyToken;
+            public string OreSlug;
+            public string OreLabel;
+            public long BestBidMinor;
+            public string BestPortLabel;
+            public bool IsLiveBulletin;
+            public bool IsPrimaryDefault;
+            public bool IsTopValue;
+        }
+
+        /// <summary>
+        /// Wave MQ: Returns all legal server ore-family targets for a rock's spectral class
+        /// (mirroring `crates/tacsim/src/space/mining.rs` `families()` &amp; `primary_family()`)
+        /// priced against live Daily Port Bulletins (falling back to corridor reference bids).
+        /// </summary>
+        public List<SpectralOreFamilyOption> GetSpectralOreFamilyOptions(string spectralCode)
+        {
+            var opts = new List<SpectralOreFamilyOption>(2);
+            if (string.IsNullOrWhiteSpace(spectralCode))
+                return opts;
+            string s = spectralCode.Trim().ToUpperInvariant();
+            (string famTok, string washKey, bool isPrimary)[] defs;
+            if (s.StartsWith("M", StringComparison.Ordinal))
+            {
+                defs = new[]
+                {
+                    ("metals", "metals", true),
+                    ("strategic_elements", "strategic", false)
+                };
+            }
+            else if (s.StartsWith("C", StringComparison.Ordinal))
+            {
+                defs = new[]
+                {
+                    ("volatiles", "volatiles", true),
+                    ("carbon_feedstock", "carbon", false)
+                };
+            }
+            else if (s.StartsWith("S", StringComparison.Ordinal))
+            {
+                defs = new[]
+                {
+                    ("metals", "metals", true)
+                };
+            }
+            else
+            {
+                return opts;
+            }
+
+            long maxBid = -1;
+            int maxIdx = -1;
+            for (int i = 0; i < defs.Length; i++)
+            {
+                if (!TryResolveWashFamilyOreMarket(defs[i].washKey, out var q))
+                    continue;
+                var opt = new SpectralOreFamilyOption
+                {
+                    FamilyToken = defs[i].famTok,
+                    OreSlug = q.OreSlug,
+                    OreLabel = q.OreLabel,
+                    BestBidMinor = q.BestBidMinor,
+                    BestPortLabel = q.BestPortLabel,
+                    IsLiveBulletin = q.IsLiveBulletin,
+                    IsPrimaryDefault = defs[i].isPrimary,
+                    IsTopValue = false
+                };
+                opts.Add(opt);
+                if (opt.BestBidMinor > maxBid)
+                {
+                    maxBid = opt.BestBidMinor;
+                    maxIdx = opts.Count - 1;
+                }
+            }
+            if (maxIdx >= 0)
+            {
+                var top = opts[maxIdx];
+                top.IsTopValue = true;
+                opts[maxIdx] = top;
+            }
+            return opts;
+        }
+
         /// <summary>
         /// Wave MD: Maps an asteroid spectral class (<c>C-TYPE</c>, <c>S-TYPE</c>, <c>M-TYPE</c>) to
         /// its conserved ore families and highest public port market bid (preferring live Daily Port

@@ -2242,16 +2242,38 @@ export function buildMineContestCommand(rockId: string | null | undefined): stri
 }
 
 /** Wave LW: Builds a `+mine/stake <rock>` command to stake a Registry claim on an orbital rock. */
-export function buildMineStakeCommand(rockId: string | null | undefined): string {
+export function buildMineStakeCommand(
+  rockId: string | null | undefined,
+  family?: string | null,
+): string {
   const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
-  return clean ? `+mine/stake ${clean}` : "+mine/status";
+  const cleanFam = (family ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (!clean) return "+mine/status";
+  return cleanFam ? `+mine/stake ${clean} ${cleanFam}` : `+mine/stake ${clean}`;
 }
 
-/** Wave LW: Builds a `+mine/drones <rock> <count>` command to deploy collector drones on a matched rock. */
-export function buildMineDronesCommand(rockId: string | null | undefined, count = 1): string {
+/** Wave MQ: Builds a `+mine/laser <rock> [<family>]` command to start a 60s extraction cycle. */
+export function buildMineLaserCommand(
+  rockId: string | null | undefined,
+  family?: string | null,
+): string {
   const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
-  const qty = Math.max(1, Math.trunc(count || 1));
-  return clean ? `+mine/drones ${clean} ${qty}` : "+mine/status";
+  const cleanFam = (family ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (!clean) return "+mine/status";
+  return cleanFam ? `+mine/laser ${clean} ${cleanFam}` : `+mine/laser ${clean}`;
+}
+
+/** Wave LW + MQ: Builds a `+mine/drones <rock> <count> [<family>]` command to deploy collector drones on a matched rock. */
+export function buildMineDronesCommand(
+  rockId: string | null | undefined,
+  count = 1,
+  family?: string | null,
+): string {
+  const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
+  const qty = Math.max(1, Math.min(4, Math.trunc(count || 1)));
+  const cleanFam = (family ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (!clean) return "+mine/status";
+  return cleanFam ? `+mine/drones ${clean} ${qty} ${cleanFam}` : `+mine/drones ${clean} ${qty}`;
 }
 
 export interface NextOrbitalRockTarget {

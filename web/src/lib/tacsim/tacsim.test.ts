@@ -16126,4 +16126,124 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MQ: Orbital mining collar offers spectral ore-family target selector (strategic_elements vs metals) and guarded 4x Drones sortie", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 990,
+      name: "Belt Prospector — Bridge",
+      desc: "Bridge deck in asteroid cluster.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#990",
+        hull_name: "Belt Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 40,
+        published_ic_secs: 3_456_000,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+          ],
+          metal_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 300, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#990",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 10_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.990", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Multi-family M-TYPE rock shows Metal Ore (60cr/t) & Strategic Ore (820cr/t) ★ chips
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    const famGroup = within(collar).getByRole("group", { name: "orbital ore target family" });
+    const stratChip = within(famGroup).getByRole("button", { name: /Strategic Ore \(820cr\/t\)/i });
+    await fireEvent.click(stratChip);
+    await tick();
+
+    // 2. Selecting Strategic Ore updates primary CTA to Extract Strategic Ore (+mine/laser A strategic_elements), 4x Drones (+mine/drones A 4 strategic_elements), and Stake Claim (+mine/stake A strategic_elements)
+    const ctaBtn = collar.querySelector("button.oc-cta") as HTMLButtonElement;
+    expect(ctaBtn.textContent?.trim()).toBe("Extract Strategic Ore");
+    await fireEvent.click(ctaBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/laser A strategic_elements");
+
+    const fourDronesBtn = within(collar).getByRole("button", { name: "4x Drones" }) as HTMLButtonElement;
+    expect(fourDronesBtn.disabled).toBe(false);
+    await fireEvent.click(fourDronesBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/drones A 4 strategic_elements");
+
+    const stakeBtn = within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement;
+    await fireEvent.click(stakeBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/stake A strategic_elements");
+
+    // 3. Full hold disables 4x Drones
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#990",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 100_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [{ good: "tacsim:strategic_ore", label: "Strategic Ore", qty: 100 }],
+        },
+      },
+    });
+    await tick();
+    expect((within(screen.getByLabelText("orbital mining collar reticle")).getByRole("button", { name: "4x Drones" }) as HTMLButtonElement).disabled).toBe(true);
+
+    deck.unmount();
+  });
 });
