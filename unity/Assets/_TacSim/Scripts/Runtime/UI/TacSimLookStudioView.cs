@@ -35,10 +35,14 @@ namespace TacSim.UI
         private JsonNode _activeDoc;
         private ContentStudioCatalog _catalog;
         private StudioUnitLookModel _look;
+        private StudioSpriteSheetModel _sheet;
+        private int _spriteAnimStep;
 
         public char ActiveBrushGlyph { get; private set; } = 'F';
         public bool MirrorHorizontal { get; private set; } = true;
         public StudioUnitLookModel CurrentLook => _look;
+        public StudioSpriteSheetModel CurrentSheet => _sheet;
+        public int SpriteAnimationStep => _spriteAnimStep;
         public int RenderedCellCount => _cellNodes.Count;
         public string SummaryText => _summaryText != null ? _summaryText.text : string.Empty;
 
@@ -144,6 +148,7 @@ namespace TacSim.UI
             _activeDoc = doc;
             _catalog = catalog;
             _look = TacSimLookStudioModel.Parse(doc);
+            _sheet = TacSimSpriteSheetModel.Parse(doc);
             if (_look != null && _look.Doll != null && _look.Doll.Legend.Count > 0)
             {
                 bool found = ActiveBrushGlyph == '.';
@@ -200,6 +205,54 @@ namespace TacSim.UI
                 }
             }
             Commit($"Assigned baked model {_look.Model}.");
+        }
+
+        public void CreateStarterSpriteSheet(string kind = "vehicle", string weaponId = "cannon")
+        {
+            if (_look == null) return;
+            _sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, weaponId);
+            _look.HasSprites = true;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Created {kind} starter sprite sheet.");
+        }
+
+        public void PaintSpritePixel(string facing, string pose, int frameIndex, int x, int y, char glyph)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.PaintPixel(_sheet, facing, pose, frameIndex, x, y, glyph, MirrorHorizontal);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Painted sprite pixel ({x}, {y}) on {facing} {pose}.");
+        }
+
+        public void SetSpriteAnchor(int x, int y)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.SetAnchor(_sheet, x, y);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Updated sprite anchor to ({_sheet.Anchor.X}, {_sheet.Anchor.Y}).");
+        }
+
+        public void UpgradeSpritesToEightFacings()
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.UpgradeToEightFacings(_sheet);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, "Upgraded sprite sheet to 8-way facings.");
+        }
+
+        public StudioSpritePlaybackResult StepSpriteAnimation(string facing = "front", string mode = "moving")
+        {
+            _spriteAnimStep = (_spriteAnimStep + 1) % 120;
+            RenderSummary();
+            return TacSimSpriteSheetModel.ResolvePlaybackFrame(_sheet, facing, mode, _spriteAnimStep);
         }
 
         private void Commit(string message)
@@ -299,6 +352,11 @@ namespace TacSim.UI
             if (_look.Doll != null)
             {
                 sb.AppendLine($"Doll: {_look.Doll.View} {_look.Doll.Width}x{_look.Doll.Height} ({_look.Doll.Legend.Count} legend glyphs)");
+            }
+            if (_sheet != null)
+            {
+                var spIssues = TacSimSpriteSheetModel.Validate(_sheet);
+                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")}");
             }
             if (_catalog != null && _catalog.Models.Count > 0)
             {

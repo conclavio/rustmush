@@ -3,6 +3,7 @@
   // Catalog Picker, and Unit Coverage Inspector (Content Studio PR 13).
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData, ModelCatalogEntry } from "$lib/content/store";
+  import SpriteSheetEditor from "./SpriteSheetEditor.svelte";
   import {
     applyUnitLookToDoc,
     buildStarterDoll,
@@ -33,6 +34,7 @@
     onStatus?: (msg: string) => void;
   } = $props();
 
+  let activeSubMode = $state<"doll" | "sprites">("doll");
   let activeGlyph = $state<string>("F");
   let mirrorSymmetry = $state<boolean>(true);
   let damagePreviewPct = $state<number>(0);
@@ -251,7 +253,31 @@
         {#if look.model}
           <span class="pill-chip model-chip">Model: {look.model}</span>
         {/if}
+        <span class="pill-chip">Sprites: {look.hasSprites ? "Custom" : "Model"}</span>
       </div>
+    </div>
+
+    <div class="look-mode-tabs" role="tablist" aria-label="Look studio mode">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSubMode === "doll"}
+        class="mode-tab"
+        class:active={activeSubMode === "doll"}
+        onclick={() => (activeSubMode = "doll")}
+      >
+        Paper-Doll &amp; Models
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeSubMode === "sprites"}
+        class="mode-tab"
+        class:active={activeSubMode === "sprites"}
+        onclick={() => (activeSubMode = "sprites")}
+      >
+        Sprite Sheet &amp; Animation
+      </button>
     </div>
 
     {#if issues.length > 0}
@@ -265,6 +291,14 @@
       </div>
     {/if}
 
+    {#if activeSubMode === "sprites"}
+      <SpriteSheetEditor
+        {documentJson}
+        defaultWeaponId={Object.keys(look.weapons)[0] ?? "cannon"}
+        {onChange}
+        {onStatus}
+      />
+    {:else}
     <div class="look-grid">
       <section class="panel doll-panel">
         <header class="panel-head">
@@ -554,6 +588,7 @@
         </div>
       </section>
     </div>
+    {/if}
   </div>
 {/if}
 
@@ -978,5 +1013,27 @@
   .muted {
     color: var(--muted, #8b949e);
     margin: 0;
+  }
+
+  .look-mode-tabs {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .mode-tab {
+    background: #161b22;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 0.28rem 0.65rem;
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+
+  .mode-tab.active {
+    background: rgba(88, 166, 255, 0.2);
+    border-color: #58a6ff;
+    color: #ffffff;
   }
 </style>
