@@ -1666,8 +1666,12 @@
                     class:dry={wo.outOfAmmo === true}
                     data-tone={wo.tone}
                     data-dry={wo.outOfAmmo ? "true" : undefined}
-                    title={`FIRE ${wo.id}`}
-                    disabled={frame.wreck || lockedDossier.readsDead || wo.outOfAmmo === true}
+                    title={powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : `FIRE ${wo.id}`}
+                    disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || wo.outOfAmmo === true}
                     onclick={() => app.helm(`FIRE ${wo.id}`)}
                     >{wo.id} {wo.percent}%{#if wo.outOfAmmo}<span class="wpn-odds-meta" aria-hidden="true"> · Dry</span>{:else if wo.cooldownLabel}<span class="wpn-odds-meta" aria-hidden="true"> · {wo.cooldownLabel}</span>{/if}</button
                   >
@@ -1682,12 +1686,16 @@
                   class:overheat-risk={lockedDossier.bestWeaponWouldOverheat === true}
                   data-ready={lockedDossier.bestWeaponReady === false ? "false" : "true"}
                   data-overheat-risk={lockedDossier.bestWeaponWouldOverheat ? "true" : undefined}
-                  title={lockedDossier.bestWeaponReady === false
-                    ? `${lockedDossier.bestWeaponId} cycling${(lockedDossier.bestWeaponReadyInMs ?? 0) > 0 ? ` (${(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s)` : ""}`
-                    : lockedDossier.bestWeaponWouldOverheat
-                      ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
-                      : `FIRE ${lockedDossier.bestWeaponId}`}
-                  disabled={frame.wreck || lockedDossier.readsDead || lockedDossier.bestWeaponReady === false}
+                  title={powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedDossier.bestWeaponReady === false
+                      ? `${lockedDossier.bestWeaponId} cycling${(lockedDossier.bestWeaponReadyInMs ?? 0) > 0 ? ` (${(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s)` : ""}`
+                      : lockedDossier.bestWeaponWouldOverheat
+                        ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
+                        : `FIRE ${lockedDossier.bestWeaponId}`}
+                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedDossier.bestWeaponReady === false}
                   onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
                   >Fire {lockedDossier.bestWeaponId}</button
                 >
@@ -1696,8 +1704,12 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  title={groundVolleyPlan.safeCommands.join(" ; ")}
-                  disabled={frame.wreck || lockedDossier.readsDead}
+                  title={powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : groundVolleyPlan.safeCommands.join(" ; ")}
+                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead}
                   onclick={() => {
                     for (const cmd of groundVolleyPlan.safeCommands) {
                       app.helm(cmd);
@@ -2136,7 +2148,12 @@
           <button
             type="button"
             class="inline-btn face-threat-btn"
-            title={`HEADING ${closestThreat.bearingDeg} QUIET`}
+            disabled={steeringBlocked}
+            title={powerNotOnline
+              ? powerStarting
+                ? "Reactor starting"
+                : "Reactor offline — click Startup"
+              : `HEADING ${closestThreat.bearingDeg} QUIET`}
             aria-label="turn front armor toward closest threat"
             onclick={() => app.helm(`HEADING ${closestThreat.bearingDeg} QUIET`)}
             >Face {closestThreat.designator}</button

@@ -37868,5 +37868,72 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIQ_SpaceTowTargetResolutionAndNavalWeaponVfxFallback()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIQTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                overlays.SetHelmSeatedVisible(true);
+
+                var cmds = new System.Collections.Generic.List<string>();
+                overlays.OnCommandRequested += c => cmds.Add(c);
+
+                // 1. Hostile locked with NO derelicts in bubble -> TOW disabled and emits nothing
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_iq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_iq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
+                    ""fire"": { ""lock_id"": ""raider_iq"", ""lock"": { ""id"": ""raider_iq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "Hostile lock without derelict in bubble must disable TOW");
+                cmds.Clear();
+                Assert.IsFalse(overlays.ClickSpaceTowButtonForTests());
+                Assert.AreEqual(0, cmds.Count);
+
+                // 2. Hostile locked WITH a derelict in bubble -> TOW targets derelict, never the hostile
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_iq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_iq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_iq"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 9, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceTowInteractable, "Presence of derelict in bubble must enable TOW even while hostile is locked");
+                cmds.Clear();
+                Assert.IsTrue(overlays.ClickSpaceTowButtonForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/tow hulk_iq" }, cmds,
+                    "TOW must target nearest derelict instead of locked hostile");
+
+                // 3. Naval Beam, Railgun & Torpedo VFX still fire forward cleanly when target has no spawned 3D contact mesh
+                space.ResetSessionState();
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible);
+                Assert.IsFalse(space.IsActiveNavalTorpedoVfxVisible);
+                space.TriggerNavalWeaponVfx("beam", "unspawned_contact_iq");
+                Assert.IsTrue(space.IsActiveNavalBeamVfxVisible, "Beam VFX must fall back forward when target mesh is absent");
+                space.TriggerNavalWeaponVfx("torp", "unspawned_contact_iq");
+                Assert.IsTrue(space.IsActiveNavalTorpedoVfxVisible, "Torpedo launch VFX must fall back forward when target mesh is absent");
+                space.ResetSessionState();
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible);
+                Assert.IsFalse(space.IsActiveNavalTorpedoVfxVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

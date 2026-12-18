@@ -3980,5 +3980,99 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Vent (Hold + Stop)" }));
     expect(helmMock.mock.calls.map((c) => c[0])).toEqual(["FIRE HOLD"]);
   });
+
+  it("Wave IQ: Ground target dossier weapon odds, Fire Best, Volley, and closest-threat Face disable when reactor power is offline or starting", async () => {
+    const { cockpit } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+
+    const baseContacts = [
+      {
+        designator: "B1",
+        class: "line_tank",
+        relation: "hostile",
+        friendly: false,
+        reads_dead: false,
+        moving: false,
+        cell: [20, 20],
+        range_m: 150,
+        band: "close",
+        bearing_deg: 180,
+        relative_deg: 180,
+        aspect: "front",
+        age_ms: 100,
+        health: "intact",
+        odds: [
+          { weapon: "cannon", p_permille: 820, percent: 82 },
+          { weapon: "coax", p_permille: 740, percent: 74 },
+        ],
+      },
+    ];
+    const baseWeapons = [
+      { id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 12, heat: 12, range_m: 400, armed: null },
+      { id: "coax", ready: true, ready_in_ms: 0, rounds: 20, rounds_max: 24, heat: 5, range_m: 300, armed: null },
+    ];
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "off",
+      immobile: false,
+      heading_deg: 0,
+      lock_designator: "B1",
+      lock_percent: 82,
+      lock_range_m: 150,
+      contacts: baseContacts,
+      weapons: baseWeapons,
+    });
+    await tick();
+
+    const oddsWrap = screen.getByLabelText("locked target weapon odds");
+    const oddsBtns = Array.from(oddsWrap.querySelectorAll("button")) as HTMLButtonElement[];
+    expect(oddsBtns.length).toBeGreaterThan(0);
+    expect(oddsBtns.every((b) => b.disabled)).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Volley \(2\)/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "turn front armor toward closest threat" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Reactor starting keeps dossier fire & Face threat disabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "starting",
+      immobile: false,
+      heading_deg: 0,
+      lock_designator: "B1",
+      lock_percent: 82,
+      lock_range_m: 150,
+      contacts: baseContacts,
+      weapons: baseWeapons,
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Volley \(2\)/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "turn front armor toward closest threat" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Reactor online re-enables all of them cleanly
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: false,
+      heading_deg: 0,
+      lock_designator: "B1",
+      lock_percent: 82,
+      lock_range_m: 150,
+      contacts: baseContacts,
+      weapons: baseWeapons,
+    });
+    await tick();
+    const onlineOddsBtns = Array.from(
+      screen.getByLabelText("locked target weapon odds").querySelectorAll("button"),
+    ) as HTMLButtonElement[];
+    expect(onlineOddsBtns.every((b) => !b.disabled)).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /^Volley \(2\)/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "turn front armor toward closest threat" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 
