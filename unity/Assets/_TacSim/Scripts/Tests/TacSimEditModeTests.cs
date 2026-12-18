@@ -35972,5 +35972,137 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHV_CommandPaletteCombatNonThreatFriendlyEmconAndReplayParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHVTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var pal = coord.Hud.CommandPalette;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var cmds = new System.Collections.Generic.List<string>();
+                pal.OnCommandRequested += c => cmds.Add(c);
+                var arenaCmds = new System.Collections.Generic.List<string>();
+                pal.OnArenaActionRequested += c => arenaCmds.Add(c);
+
+                // 1. Space Command Palette: locked friendly ship omits offensive weapons and exposes Hail;
+                //    past_reach railgun/torpedo also omitted on hostile lock
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_hv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hv"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_hv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 60, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""ally_hv"",
+                        ""lock"": { ""id"": ""ally_hv"", ""label"": ""Escort"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hv"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_hv"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_hv"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(true);
+                pal.SetQuery("");
+                var allySpaceTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Fire Lasers")), "Friendly lock must omit Fire Lasers from Space Command Palette");
+                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "Friendly lock must omit Fire Spinal Railgun");
+                Assert.IsFalse(allySpaceTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "Friendly lock must omit Launch Torpedo Salvo");
+                Assert.IsTrue(allySpaceTitles.Contains("Hail Escort"), "Friendly lock must expose Hail Escort in Space Command Palette");
+                cmds.Clear();
+                pal.SetQuery("hail escort");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "+tac/hail ally_hv" }, cmds);
+
+                // Past-reach spinal & tubes omit Railgun & Torpedo from Space Command Palette even on hostile lock
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_hv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_hv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 60, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_hv"",
+                        ""lock"": { ""id"": ""raider_hv"", ""label"": ""Corsair"", ""range_m"": 60000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hv"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_hv"", ""family"": ""spinal"", ""state"": ""past_reach"", ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_hv"", ""family"": ""tubes"", ""state"": ""past_reach"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                pal.RebuildCatalog();
+                pal.SetQuery("");
+                var farTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(farTitles.Exists(t => t.StartsWith("Fire Lasers at Corsair")));
+                Assert.IsFalse(farTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "past_reach spinal must omit Fire Spinal Railgun");
+                Assert.IsFalse(farTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "past_reach tubes must omit Launch Torpedo Salvo");
+
+                // 2. Ground Combat Palette: skips relation:"own" in lock list, omits Fire/Volley on locked friendly,
+                //    omits EMCON Jammer when no ECM pod fitted, and exposes Power Up Reactor when power is offline
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 127, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""offline"", ""wreck"": false, ""weapons_free"": true, ""lock_designator"": ""R2"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 20 }],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 150, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [28, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 300, ""reads_dead"": false }
+                    ]
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.RebuildCatalog();
+                pal.SetQuery("");
+                var arenaTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(arenaTitles.Exists(t => t.StartsWith("Lock R2")), "relation:'own' ally must not appear as Lock target in Arena Command Palette");
+                Assert.IsTrue(arenaTitles.Exists(t => t.StartsWith("Lock B1")));
+                Assert.IsFalse(arenaTitles.Contains("Fire Main Weapon [Space]"), "Locked friendly must omit Fire Main from Arena Command Palette");
+                Assert.IsFalse(arenaTitles.Contains("Volley All Weapons [G]"), "Locked friendly must omit Volley from Arena Command Palette");
+                Assert.IsFalse(arenaTitles.Contains("Toggle EMCON Jammer [M]"), "Hull without ECM must omit Toggle EMCON Jammer from Arena Command Palette");
+                Assert.IsTrue(arenaTitles.Contains("Power Up Reactor [Z]"), "Offline reactor must surface Power Up Reactor [Z]");
+                arenaCmds.Clear();
+                pal.SetQuery("power up reactor");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "startup" }, arenaCmds);
+
+                // 3. Replay Palette: zero-duration replay omits Play/Pause, Restart, and empty Highlights
+                arena.ResetSessionState();
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 128, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                pal.RebuildCatalog();
+                pal.SetQuery("");
+                var replayTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(replayTitles.Exists(t => t.StartsWith("Follow Unit R1")));
+                Assert.IsFalse(replayTitles.Contains("Toggle Replay Play / Pause [Space]"));
+                Assert.IsFalse(replayTitles.Contains("Restart Replay from 0:00 [R]"));
+                Assert.IsFalse(replayTitles.Contains("Jump to Next Combat Highlight []]"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

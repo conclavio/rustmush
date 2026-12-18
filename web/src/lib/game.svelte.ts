@@ -59,6 +59,7 @@ import {
   sanitizeChatOfferProse,
   shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
+import { isFriendlyGroundContact } from "./tacsim/groundCombatTactics";
 import {
   paletteEntries,
   type PaletteCombatAction,
@@ -2896,8 +2897,25 @@ export class GameApp {
         groundFrame.weapons.length > 0 &&
         groundFrame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
       if (!wrecked) {
+        const pwrLow = (groundFrame.power ?? "").trim().toLowerCase();
+        if (pwrLow === "off" || pwrLow === "offline") {
+          combatItems.push({
+            command: "startup",
+            label: "Power Up Reactor",
+            detail: "startup",
+            keywords: "arena power cold reactor startup online",
+          });
+        }
+        const lockedGroundContact = groundFrame.lock_designator
+          ? groundFrame.contacts.find(
+              (c) => c.designator.toLowerCase() === groundFrame.lock_designator!.toLowerCase(),
+            ) ?? null
+          : null;
+        const lockedGroundNonFireable =
+          lockedGroundContact !== null &&
+          (lockedGroundContact.reads_dead === true || isFriendlyGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
-          if (ct.friendly || ct.reads_dead || !ct.designator) continue;
+          if (isFriendlyGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
             command: `lock ${ct.designator}`,
             label: `Lock ${ct.designator}`,
@@ -2911,7 +2929,7 @@ export class GameApp {
             keywords: `arena combat scan inspect ${ct.designator} ${ct.class}`,
           });
         }
-        if (!allWeaponsDry) {
+        if (!allWeaponsDry && !lockedGroundNonFireable) {
           combatItems.push({
             command: "fire all",
             label: "Volley All Weapons",
@@ -3053,8 +3071,8 @@ export class GameApp {
       const sf = this.tacsim.spaceFire;
       const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;
       const beamsBlocked = summarizeBeamReadiness(sf.mounts).isBlocked;
-      const torpsDry = summarizeTorpedoInventory(sf.mounts).isDry;
-      const spinalDry = summarizeSpinalInventory(sf.mounts).isDry;
+      const torpsBlocked = summarizeTorpedoInventory(sf.mounts).isBlocked;
+      const spinalBlocked = summarizeSpinalInventory(sf.mounts).isBlocked;
       const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
       for (const ct of holo.contacts.slice(0, 10)) {
         if (ct.isRock) {
@@ -3084,7 +3102,12 @@ export class GameApp {
       const lockId = sf.lock?.id ?? sf.lockId ?? null;
       const lockLabel = sf.lock?.label ?? lockId ?? "";
       if (lockId) {
-        if (!beamsBlocked) {
+        const lockedContact =
+          holo.contacts.find((c) => c.id.toLowerCase() === lockId.toLowerCase()) ?? null;
+        const lockIsDerelict = lockedContact?.isDerelict === true;
+        const lockIsFriendly = lockedContact?.isFriendly === true;
+        const lockNonThreat = lockIsDerelict || lockIsFriendly || lockedContact?.isRock === true;
+        if (!lockNonThreat && !beamsBlocked) {
           combatItems.push({
             command: `+tac/beam ${lockId}`,
             label: `Fire Lasers (${lockLabel})`,
@@ -3092,7 +3115,7 @@ export class GameApp {
             keywords: `space weapons beam laser fire ${lockLabel}`,
           });
         }
-        if (!spinalDry) {
+        if (!lockNonThreat && !spinalBlocked) {
           combatItems.push({
             command: `+tac/railgun ${lockId}`,
             label: `Fire Spinal Railgun (${lockLabel})`,
@@ -3100,12 +3123,20 @@ export class GameApp {
             keywords: `space weapons railgun spinal slug ${lockLabel}`,
           });
         }
-        if (!torpsDry) {
+        if (!lockNonThreat && !torpsBlocked) {
           combatItems.push({
             command: `+tac/torp ${lockId}`,
             label: `Launch Torpedo Salvo (${lockLabel})`,
             detail: `+tac/torp ${lockId}`,
             keywords: `space weapons torpedo salvo launch ${lockLabel}`,
+          });
+        }
+        if (lockIsFriendly) {
+          combatItems.push({
+            command: `+tac/hail ${lockId}`,
+            label: `Hail ${lockLabel}`,
+            detail: `+tac/hail ${lockId}`,
+            keywords: `space comms hail friendly ally radio ${lockLabel}`,
           });
         }
         if (!dryDv) {
@@ -3235,44 +3266,58 @@ export class GameApp {
           keywords: `replay camera follow ${unit.callsign} follow unit ${unit.callsign} ${unit.team}`,
         });
       }
-      replayItems.push(
-        {
-          kind: "togglePlay",
-          label: this.replay.playing ? "Pause Replay [Space]" : "Play Replay [Space]",
-          detail: "Toggle replay playback",
-          keywords: "replay play pause toggle space",
-        },
-        {
-          kind: "restart",
-          label: "Restart Replay (0:00) [R]",
-          detail: "Rewind replay cursor to start",
-          keywords: "replay restart rewind beginning",
-        },
-        {
-          kind: "nextHit",
-          label: "Next Combat Highlight []]",
-          detail: "Jump to next hit or wreck",
-          keywords: "replay highlight shot hit next",
-        },
-        {
-          kind: "prevHit",
-          label: "Previous Combat Highlight [[]",
-          detail: "Jump to previous hit or wreck",
-          keywords: "replay highlight shot hit previous",
-        },
-        {
-          kind: "nextWreck",
-          label: "Next Wreck [w]",
-          detail: "Jump to next destroyed unit",
-          keywords: "replay wreck kill destroyed next",
-        },
-        {
-          kind: "prevWreck",
-          label: "Previous Wreck [W]",
-          detail: "Jump to previous destroyed unit",
-          keywords: "replay wreck kill destroyed previous",
-        },
-      );
+      const replayEndMs = this.replay.doc.end_ms;
+      const hasReplayHighlights =
+        this.replay.doc.shots.length > 0 || this.replay.doc.destroyed.length > 0;
+      const hasReplayWrecks = this.replay.doc.destroyed.length > 0;
+      if (replayEndMs > 0) {
+        replayItems.push(
+          {
+            kind: "togglePlay",
+            label: this.replay.playing ? "Pause Replay [Space]" : "Play Replay [Space]",
+            detail: "Toggle replay playback",
+            keywords: "replay play pause toggle space",
+          },
+          {
+            kind: "restart",
+            label: "Restart Replay (0:00) [R]",
+            detail: "Rewind replay cursor to start",
+            keywords: "replay restart rewind beginning",
+          },
+        );
+      }
+      if (hasReplayHighlights) {
+        replayItems.push(
+          {
+            kind: "nextHit",
+            label: "Next Combat Highlight []]",
+            detail: "Jump to next hit or wreck",
+            keywords: "replay highlight shot hit next",
+          },
+          {
+            kind: "prevHit",
+            label: "Previous Combat Highlight [[]",
+            detail: "Jump to previous hit or wreck",
+            keywords: "replay highlight shot hit previous",
+          },
+        );
+      }
+      if (hasReplayWrecks) {
+        replayItems.push(
+          {
+            kind: "nextWreck",
+            label: "Next Wreck [w]",
+            detail: "Jump to next destroyed unit",
+            keywords: "replay wreck kill destroyed next",
+          },
+          {
+            kind: "prevWreck",
+            label: "Previous Wreck [W]",
+            detail: "Jump to previous destroyed unit",
+            keywords: "replay wreck kill destroyed previous",
+          },
+        );
+      }
     }
 
     this.paletteEntries = paletteEntries(q, {
@@ -3310,7 +3355,9 @@ export class GameApp {
           }
           break;
         case "togglePlay":
-          this.replay.playing = !this.replay.playing;
+          if (this.replay.endMs > 0) {
+            this.replay.playing = !this.replay.playing;
+          }
           break;
         case "restart":
           this.replay.seek(0);
