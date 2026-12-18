@@ -3998,5 +3998,107 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMS_GroundMiningFleetExtractionEstimatorDrillGuardAndClaimsWorkSummary()
+        {
+            var rootGo = new GameObject("WaveMSFleetEstimatorAndClaimsTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#998"", ""hull_name"": ""Ceres Prospector"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var surfaceGo = new GameObject("WaveMSSurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // 1. Multi-rig fleet: Rig 1 healthy (80%, 2/6t) addressed, Rig 2 full (18%, 6/6t) -> Fleet Hoppers 8/12t (~6400cr) · ~12 loads to fill 80t hold; Drill enabled
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                StringAssert.Contains("FLEET HOPPERS: 8/12t (~6400cr) · ~12 loads to fill 80t hold", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSurfaceDrillInteractable);
+
+                // 2. Switching to Rig 2 (hopper full + low battery) disables CORE / DRILL button
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 2,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
+
+                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~2500cr @ 100cr/t carbon)
+                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.DossierTextSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -447,6 +447,48 @@
     return best;
   });
 
+  const surfaceDrillBlockedReason = $derived(
+    surfacePipeline?.hopperFull
+      ? "Hopper full — unload or recover rig first"
+      : surfacePipeline?.lowBattery
+        ? `Low battery (${surfacePipeline.chargePct}%) — recover rig to recharge`
+        : null,
+  );
+  const fleetExtractionSummary = $derived.by(() => {
+    if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
+    let fleetLoadedT = 0;
+    let fleetCapT = 0;
+    for (const r of block.rigs) {
+      const h = parseHopperText(r.hopper);
+      fleetLoadedT += Math.max(0, h.loaded);
+      fleetCapT += Math.max(0, h.cap);
+    }
+    if (fleetCapT <= 0) return null;
+    const maxHoldT =
+      liveStowage && liveStowage.cargoMaxKg > 0
+        ? Math.round(liveStowage.cargoMaxKg / 1000)
+        : 0;
+    const usedHoldT = liveStowage ? Math.floor(Math.max(0, liveStowage.cargoKg) / 1000) : 0;
+    const freeHoldT = maxHoldT > 0 ? Math.max(0, maxHoldT - usedHoldT) : 0;
+    const unitCapT =
+      surfacePipeline && surfacePipeline.hopperCapT > 0
+        ? surfacePipeline.hopperCapT
+        : fleetCapT;
+    const remToFillT = Math.max(0, freeHoldT - fleetLoadedT);
+    const estLoadsToFill =
+      remToFillT > 0 && unitCapT > 0 ? Math.ceil(remToFillT / unitCapT) : 0;
+    const fleetValueCr =
+      siteOreMarket && siteOreMarket.bestBidMinor > 0 && fleetLoadedT > 0
+        ? Math.round((fleetLoadedT * siteOreMarket.bestBidMinor) / 100)
+        : 0;
+    return {
+      fleetLoadedT,
+      fleetCapT,
+      freeHoldT,
+      estLoadsToFill,
+      fleetValueCr,
+    };
+  });
   const groundShipPreflight = $derived.by(() => {
     if (q.mode !== "ground" || !groundBlock || !liveStowage) return null;
     const targetSite =
@@ -545,13 +587,23 @@
       {
         id: "rig.mine",
         label: "Core / Drill",
-        title: rigPrefill(rig, "mine go"),
-        tone:
-          questMining && questMining.scanDone && questMining.soundDone && !questMining.mineDone
+        title: surfaceDrillBlockedReason ?? rigPrefill(rig, "mine go"),
+        tone: surfaceDrillBlockedReason
+          ? "warn"
+          : questMining && questMining.scanDone && questMining.soundDone && !questMining.mineDone
             ? "quest"
             : "ready",
-        badge: questMining ? (questMining.mineDone ? "Done" : questMining.soundDone ? "Next" : undefined) : undefined,
-        onTrigger: () => prefill(rigPrefill(rig, "mine go")),
+        badge: surfacePipeline?.hopperFull
+          ? "Full"
+          : surfacePipeline?.lowBattery
+            ? "Low Bat"
+            : questMining
+              ? (questMining.mineDone ? "Done" : questMining.soundDone ? "Next" : undefined)
+              : undefined,
+        disabled: surfaceDrillBlockedReason !== null,
+        onTrigger: () => {
+          if (!surfaceDrillBlockedReason) prefill(rigPrefill(rig, "mine go"));
+        },
       },
       {
         id: "rig.claim",
@@ -653,6 +705,26 @@
     }),
   );
   const firstRenewableClaim = $derived(orderedClaims.find((c) => c.canRenew) ?? null);
+  const claimsWorkSummary = $derived.by(() => {
+    if (orderedClaims.length === 0) return null;
+    let renewableCount = 0;
+    let remainingFloorT = 0;
+    for (const c of orderedClaims) {
+      if (c.canRenew) renewableCount++;
+      else if (c.floorT > c.workedT) remainingFloorT += c.floorT - c.workedT;
+    }
+    const refMarket = siteOreMarket ?? washFamilyOreMarket;
+    const estFloorWorkCr =
+      remainingFloorT > 0 && refMarket && refMarket.bestBidMinor > 0
+        ? Math.round((remainingFloorT * refMarket.bestBidMinor) / 100)
+        : 0;
+    return {
+      claimCount: orderedClaims.length,
+      renewableCount,
+      remainingFloorT,
+      estFloorWorkCr,
+    };
+  });
   const rigFleetStatus = $derived(
     summarizeRigFleetStatus(block?.rigs, q.selectedRig ?? block?.addressed ?? 1),
   );
@@ -1074,6 +1146,11 @@
           <span class="sp-telemetry">
             Rig {surfacePipeline.rigSlot} · Hopper {surfacePipeline.hopperT}{#if surfacePipeline.hopperCapT > 0}/{surfacePipeline.hopperCapT}{/if}t · Battery {surfacePipeline.chargePct}%
           </span>
+          {#if fleetExtractionSummary}
+            <span class="sp-fleet-est" role="status" aria-label="fleet extraction estimator">
+              Fleet Hoppers: {fleetExtractionSummary.fleetLoadedT}/{fleetExtractionSummary.fleetCapT}t{#if fleetExtractionSummary.fleetValueCr > 0}{" "}(~{fleetExtractionSummary.fleetValueCr}cr){/if}{#if fleetExtractionSummary.freeHoldT > 0}{#if fleetExtractionSummary.estLoadsToFill > 0}{" "}· ~{fleetExtractionSummary.estLoadsToFill} {fleetExtractionSummary.estLoadsToFill === 1 ? "load" : "loads"} to fill {fleetExtractionSummary.freeHoldT}t hold{:else}{" "}· Hold fill ready ({fleetExtractionSummary.freeHoldT}t free){/if}{/if}
+            </span>
+          {/if}
           {#if surfacePipeline.hopperFull}
             <span class="sp-alert full" role="alert">Hopper Full — Unload/Recover</span>
           {/if}
@@ -1391,8 +1468,11 @@
                 <button
                   type="button"
                   class="mini-pin-btn mine"
-                  title={`Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
-                  onclick={() => prefill(rigPrefill(q.selectedRig, "mine go"))}
+                  disabled={surfaceDrillBlockedReason !== null}
+                  title={surfaceDrillBlockedReason ?? `Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
+                  onclick={() => {
+                    if (!surfaceDrillBlockedReason) prefill(rigPrefill(q.selectedRig, "mine go"));
+                  }}
                 >
                   Mine
                 </button>
@@ -1444,6 +1524,12 @@
           {/if}
         </div>
       </div>
+
+      {#if claimsWorkSummary}
+        <div class="claims-summary-bar" role="status" aria-label="mining claims work summary">
+          {claimsWorkSummary.claimCount} {claimsWorkSummary.claimCount === 1 ? "claim" : "claims"} · {claimsWorkSummary.renewableCount} renew ready · {claimsWorkSummary.remainingFloorT}t work floor left{#if claimsWorkSummary.estFloorWorkCr > 0}{" "}(~{claimsWorkSummary.estFloorWorkCr}cr){/if}
+        </div>
+      {/if}
 
       {#if orderedClaims.length > 0}
         <ul class="claims-list">
@@ -2283,5 +2369,29 @@
     border-color: rgba(250, 204, 21, 0.72);
     background: rgba(113, 63, 18, 0.85);
     color: #fef08a;
+  }
+  .mini-pin-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+  .sp-fleet-est {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(12, 46, 72, 0.65);
+    color: #bae6fd;
+  }
+  .claims-summary-bar {
+    padding: 0.24rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(14, 34, 54, 0.72);
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+    font-weight: 700;
   }
 </style>
