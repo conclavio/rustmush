@@ -258,6 +258,21 @@ namespace TacSim.UI
         Rich = 2
     }
 
+    public struct GroundSiteYieldEvaluation
+    {
+        public GroundChartSite Site;
+        public string OreLabel;
+        public long BestBidMinor;
+        public string BestPortLabel;
+        public string YieldGrade;
+        public double YieldScore;
+        public int EstHoldTonnes;
+        public long EstHoldGrossMinor;
+        public int BurnTonnes;
+        public int RoundTripFuelTonnes;
+        public long CreditsPerFuelTonne;
+    }
+
     /// <summary>
     /// Live `[G]` Planetary Ground Survey &amp; Landing Sites modal driven strictly by `mushd`'s `body.ground` feed.
     /// Renders the 56x28 equirectangular mineral survey wash map, port &amp; site beacons, ore-family wash switcher,
@@ -326,15 +341,39 @@ namespace TacSim.UI
         private readonly List<PooledFamilyBtn> _familyPool = new List<PooledFamilyBtn>(MaxFamilyButtons);
         private readonly List<Image> _siteFilterImages = new List<Image>(3);
         private GroundSiteFilter _siteFilter = GroundSiteFilter.All;
+        private bool _sortByBestYield;
+        private Button _sortBestYieldBtn;
+        private Image _sortBestYieldBg;
         private Text _washMarketBannerText;
+        private Button _bestSitePlanBtn;
+        private Text _bestSitePlanBtnLbl;
+        private string _bestSitePlanVenue = string.Empty;
+        private string _bestSitePlanLetter = string.Empty;
         private Button _renewClaimBtn;
         private Text _renewClaimBtnLbl;
         private string _renewClaimCmd = string.Empty;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
         public GroundSiteFilter ActiveSiteFilter => _siteFilter;
+        public bool SortByBestYield => _sortByBestYield;
         public int VisibleSiteRowCountForTests { get; private set; }
         public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
+        public string BestGroundSiteSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsBestSitePlanButtonVisible => _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf;
+        public bool IsBestSitePlanButtonInteractable => _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf && _bestSitePlanBtn.interactable;
+        public string BestSitePlanButtonLabelSnapshot => _bestSitePlanBtnLbl != null ? _bestSitePlanBtnLbl.text : string.Empty;
+        public bool TriggerPlanBestSiteForTests()
+        {
+            if (!IsBestSitePlanButtonVisible || !IsBestSitePlanButtonInteractable || string.IsNullOrEmpty(_bestSitePlanVenue))
+                return false;
+            if (IsPlanBlocked(out _))
+                return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(_bestSitePlanVenue, out string safeVenue, maxLen: 48))
+                return false;
+            SelectSite(_bestSitePlanVenue, _bestSitePlanLetter);
+            OnCommandRequested?.Invoke($"+ship/plan {safeVenue}");
+            return true;
+        }
         public bool IsSelectedSiteRoundTripShort { get; private set; }
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
         public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
@@ -469,9 +508,9 @@ namespace TacSim.UI
             var rightPane = CreatePanel(card.transform, "GroundSitesSidebar", new Vector2(0.58f, 0f), new Vector2(1f, 1f), new Vector2(8f, 14f), new Vector2(-16f, -52f), new Color(0.03f, 0.06f, 0.10f, 0.96f));
 
             var listHdr = CreateText(rightPane.transform, "PROSPECTING SITES", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
-            SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.46f, 1f), new Vector2(10f, -30f), new Vector2(0f, -4f));
+            SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.38f, 1f), new Vector2(10f, -30f), new Vector2(0f, -4f));
 
-            var filterBar = CreatePanel(rightPane.transform, "GroundSiteFilterBar", new Vector2(0.46f, 1f), new Vector2(1f, 1f), new Vector2(4f, -28f), new Vector2(-10f, -6f), Color.clear);
+            var filterBar = CreatePanel(rightPane.transform, "GroundSiteFilterBar", new Vector2(0.38f, 1f), new Vector2(1f, 1f), new Vector2(4f, -28f), new Vector2(-10f, -6f), Color.clear);
             var sfHlg = filterBar.AddComponent<HorizontalLayoutGroup>();
             sfHlg.spacing = 4f; sfHlg.childControlWidth = true; sfHlg.childControlHeight = true; sfHlg.childForceExpandWidth = true;
             _siteFilterImages.Clear();
@@ -484,12 +523,24 @@ namespace TacSim.UI
                 if (fl != null) fl.fontSize = 10;
                 _siteFilterImages.Add(fb.GetComponent<Image>());
             }
+            _sortBestYieldBtn = CreateButton(filterBar.transform, "BY YIELD", new Color(0.16f, 0.26f, 0.22f), ToggleBestYieldSort);
+            var syLbl = _sortBestYieldBtn.GetComponentInChildren<Text>();
+            if (syLbl != null) syLbl.fontSize = 10;
+            _sortBestYieldBg = _sortBestYieldBtn.GetComponent<Image>();
             RefreshSiteFilterVisuals();
 
             var washMarketBox = CreatePanel(rightPane.transform, "WashMarketSummaryBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -56f), new Vector2(-10f, -32f), new Color(0.05f, 0.12f, 0.16f, 0.95f));
             _washMarketBannerText = CreateText(washMarketBox.transform, "ORE MARKET: Select a mineral wash family to view live port bids", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.96f, 0.80f));
             _washMarketBannerText.supportRichText = true;
             SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+            _bestSitePlanBtn = CreateButton(washMarketBox.transform, "PLAN BEST", new Color(0.56f, 0.42f, 0.10f), () =>
+            {
+                TriggerPlanBestSiteForTests();
+            });
+            _bestSitePlanBtnLbl = _bestSitePlanBtn.GetComponentInChildren<Text>();
+            if (_bestSitePlanBtnLbl != null) _bestSitePlanBtnLbl.fontSize = 9;
+            SetRect(_bestSitePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 2f), new Vector2(-4f, -2f));
+            _bestSitePlanBtn.gameObject.SetActive(false);
 
             _questBanner = CreatePanel(rightPane.transform, "QuestMiningBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -88f), new Vector2(-10f, -58f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
             _questBannerText = CreateText(_questBanner.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
@@ -909,6 +960,7 @@ namespace TacSim.UI
             SelectedSiteLetter = string.Empty;
             ActiveFamily = "volatiles";
             _siteFilter = GroundSiteFilter.All;
+            _sortByBestYield = false;
             RefreshSiteFilterVisuals();
             _questNeedsRigRecovery = false;
             _questReturnPortId = string.Empty;
@@ -925,6 +977,15 @@ namespace TacSim.UI
             RefreshSiteRowsAndDossier();
         }
 
+        public void SetSortByBestYield(bool enabled)
+        {
+            _sortByBestYield = enabled;
+            RefreshSiteFilterVisuals();
+            RefreshSiteRowsAndDossier();
+        }
+
+        public void ToggleBestYieldSort() => SetSortByBestYield(!_sortByBestYield);
+
         private void RefreshSiteFilterVisuals()
         {
             for (int i = 0; i < _siteFilterImages.Count; i++)
@@ -935,6 +996,73 @@ namespace TacSim.UI
                     ? new Color(0.18f, 0.56f, 0.72f, 1f)
                     : new Color(0.11f, 0.21f, 0.31f, 0.92f);
             }
+            if (_sortBestYieldBg != null)
+            {
+                _sortBestYieldBg.color = _sortByBestYield
+                    ? new Color(0.58f, 0.44f, 0.10f, 1f)
+                    : new Color(0.16f, 0.26f, 0.22f, 0.92f);
+            }
+        }
+
+        private string ResolveSiteOreFamily(GroundChartSite site)
+        {
+            if (site == null) return ActiveFamily;
+            string hintText = !string.IsNullOrEmpty(site.BestLine) ? site.BestLine : (site.Best ?? string.Empty);
+            string lowHint = hintText.ToLowerInvariant();
+            if (lowHint.Contains("strategic")) return "strategic";
+            if (lowHint.Contains("metal")) return "metals";
+            if (lowHint.Contains("carbon")) return "carbon";
+            if (lowHint.Contains("ice") || lowHint.Contains("volatile")) return "volatiles";
+            return ActiveFamily;
+        }
+
+        private bool TryEvaluateSiteYield(GroundChartSite site, out GroundSiteYieldEvaluation eval)
+        {
+            eval = default;
+            if (site == null || _tradeState == null) return false;
+            string fam = ResolveSiteOreFamily(site);
+            if (!_tradeState.TryResolveWashFamilyOreMarket(fam, out var mkt) || mkt.BestBidMinor <= 0)
+                return false;
+            string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
+            double mult = string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase) ? 1.5
+                : string.Equals(grade, "fair", StringComparison.OrdinalIgnoreCase) ? 1.0
+                : string.Equals(grade, "lean", StringComparison.OrdinalIgnoreCase) ? 0.6
+                : 0.5;
+            int estHoldT = mkt.FreeHoldTonnes > 0 ? mkt.FreeHoldTonnes : 100;
+            long estHoldGrossMinor = mkt.BestBidMinor * estHoldT;
+            GroundChartFrame.TryParsePassageTelemetry(site.Passage, out int burnT, out _);
+            int rtFuelT = burnT > 0 ? burnT * 2 : 0;
+            long crPerFuelT = rtFuelT > 0
+                ? (long)Math.Round((estHoldGrossMinor / 100.0) / rtFuelT)
+                : 0L;
+            eval = new GroundSiteYieldEvaluation
+            {
+                Site = site,
+                OreLabel = mkt.OreLabel,
+                BestBidMinor = mkt.BestBidMinor,
+                BestPortLabel = mkt.BestPortLabel,
+                YieldGrade = grade,
+                YieldScore = mkt.BestBidMinor * mult,
+                EstHoldTonnes = estHoldT,
+                EstHoldGrossMinor = estHoldGrossMinor,
+                BurnTonnes = burnT,
+                RoundTripFuelTonnes = rtFuelT,
+                CreditsPerFuelTonne = crPerFuelT
+            };
+            return true;
+        }
+
+        private static int CompareSiteYield(GroundSiteYieldEvaluation a, GroundSiteYieldEvaluation b)
+        {
+            int scoreCmp = b.YieldScore.CompareTo(a.YieldScore);
+            if (scoreCmp != 0) return scoreCmp;
+            int effCmp = b.CreditsPerFuelTonne.CompareTo(a.CreditsPerFuelTonne);
+            if (effCmp != 0) return effCmp;
+            int aBurn = a.BurnTonnes > 0 ? a.BurnTonnes : int.MaxValue;
+            int bBurn = b.BurnTonnes > 0 ? b.BurnTonnes : int.MaxValue;
+            int burnCmp = aBurn.CompareTo(bBurn);
+            if (burnCmp != 0) return burnCmp;
+            return string.Compare(a.Site?.Letter ?? string.Empty, b.Site?.Letter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter)
@@ -1216,6 +1344,90 @@ namespace TacSim.UI
                     }
                 }
             }
+            // Wave MN: Evaluate live market value & fuel efficiency for every visible site
+            var evalBySite = new Dictionary<GroundChartSite, GroundSiteYieldEvaluation>();
+            var rankedEvals = new List<GroundSiteYieldEvaluation>();
+            if (filteredSites != null)
+            {
+                for (int i = 0; i < filteredSites.Count; i++)
+                {
+                    if (TryEvaluateSiteYield(filteredSites[i], out var ev))
+                    {
+                        evalBySite[filteredSites[i]] = ev;
+                        rankedEvals.Add(ev);
+                    }
+                }
+            }
+            rankedEvals.Sort(CompareSiteYield);
+            GroundSiteYieldEvaluation bestOverallEval = rankedEvals.Count > 0 ? rankedEvals[0] : default;
+            GroundSiteYieldEvaluation bestHopEval = default;
+            bool hasBestOverall = rankedEvals.Count > 0;
+            bool hasBestHop = false;
+            for (int i = 0; i < rankedEvals.Count; i++)
+            {
+                if (rankedEvals[i].Site != null && !rankedEvals[i].Site.Here && !string.IsNullOrEmpty(rankedEvals[i].Site.Venue))
+                {
+                    bestHopEval = rankedEvals[i];
+                    hasBestHop = true;
+                    break;
+                }
+            }
+            if (!hasBestHop && hasBestOverall && !string.IsNullOrEmpty(bestOverallEval.Site?.Venue))
+            {
+                bestHopEval = bestOverallEval;
+                hasBestHop = true;
+            }
+
+            if (_sortByBestYield && filteredSites != null && filteredSites.Count > 1 && evalBySite.Count > 0)
+            {
+                var sortedCopy = new List<GroundChartSite>(filteredSites);
+                sortedCopy.Sort((a, b) =>
+                {
+                    bool hasA = evalBySite.TryGetValue(a, out var ea);
+                    bool hasB = evalBySite.TryGetValue(b, out var eb);
+                    if (hasA && hasB) return CompareSiteYield(ea, eb);
+                    if (hasA != hasB) return hasA ? -1 : 1;
+                    return string.Compare(a.Letter ?? string.Empty, b.Letter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                });
+                filteredSites = sortedCopy;
+            }
+
+            BestGroundSiteSummarySnapshot = string.Empty;
+            _bestSitePlanVenue = string.Empty;
+            _bestSitePlanLetter = string.Empty;
+            bool planBlockedEarly = IsPlanBlocked(out string planBlockedEarlyLabel);
+            if (hasBestHop && bestHopEval.Site != null)
+            {
+                long bestCrPerT = (long)Math.Round(bestHopEval.BestBidMinor / 100.0);
+                long bestHoldCr = (long)Math.Round(bestHopEval.EstHoldGrossMinor / 100.0);
+                string effBit = bestHopEval.CreditsPerFuelTonne > 0
+                    ? $" · {bestHopEval.CreditsPerFuelTonne:0}cr/fuel t"
+                    : string.Empty;
+                BestGroundSiteSummarySnapshot =
+                    $"BEST SITE: [{bestHopEval.Site.Letter}] {bestHopEval.Site.Site} ({bestHopEval.OreLabel} · {bestCrPerT:0}cr/t · ~{bestHoldCr:0}cr hold{effBit})";
+                _bestSitePlanVenue = bestHopEval.Site.Venue;
+                _bestSitePlanLetter = bestHopEval.Site.Letter;
+            }
+            if (_bestSitePlanBtn != null)
+            {
+                bool showBestBtn = hasBestHop && bestHopEval.Site != null && !bestHopEval.Site.Here;
+                _bestSitePlanBtn.gameObject.SetActive(showBestBtn);
+                if (showBestBtn)
+                {
+                    _bestSitePlanBtn.interactable = !planBlockedEarly;
+                    if (_bestSitePlanBtnLbl != null)
+                    {
+                        _bestSitePlanBtnLbl.text = planBlockedEarly
+                            ? planBlockedEarlyLabel
+                            : $"PLAN BEST: {bestHopEval.Site.Site.ToUpperInvariant()}";
+                    }
+                }
+                if (_washMarketBannerText != null)
+                {
+                    SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(showBestBtn ? -174f : -8f, 0f));
+                }
+            }
+
             VisibleSiteRowCountForTests = filteredSites != null ? Math.Min(filteredSites.Count, _sitePool.Count) : 0;
             for (int i = 0; i < _sitePool.Count; i++)
             {
@@ -1230,16 +1442,29 @@ namespace TacSim.UI
                     bool isQuestSite = hasQuestMining && !qMineRow.MineDone &&
                                        (MatchesQuestSite(s, qMineRow) ||
                                         (!string.IsNullOrEmpty(recVenue) && string.Equals(s.Venue, recVenue, StringComparison.OrdinalIgnoreCase)));
+                    bool isBestYieldSite = hasBestOverall && filteredSites.Count >= 2 && ReferenceEquals(bestOverallEval.Site, s);
                     row.Bg.color = sel
                         ? new Color(0.16f, 0.44f, 0.58f, 0.98f)
                         : isQuestSite
                             ? new Color(0.20f, 0.16f, 0.05f, 0.94f)
-                            : new Color(0.06f, 0.12f, 0.18f, 0.90f);
+                            : isBestYieldSite
+                                ? new Color(0.14f, 0.22f, 0.14f, 0.94f)
+                                : new Color(0.06f, 0.12f, 0.18f, 0.90f);
                     string questTag = isQuestSite ? "<color=#FFDD44>[!]</color> " : string.Empty;
+                    string bestTag = isBestYieldSite ? "<color=#FFDD66>[BEST]</color> " : string.Empty;
                     string hereTag = s.Here ? " <color=#66FFAA>[HERE]</color>" : string.Empty;
                     string darkTag = s.Dark ? " <color=#FFAA55>[DARK]</color>" : string.Empty;
                     string pass = !string.IsNullOrEmpty(s.Passage) ? $" · <color=#99CCEE>{MushProtocol.EscapeUnityRichText(s.Passage)}</color>" : string.Empty;
-                    row.Label.text = $"{questTag}<color=#FFDD66>[{MushProtocol.EscapeUnityRichText(s.Letter)}]</color> {MushProtocol.EscapeUnityRichText(s.Site)}{hereTag}{darkTag}{pass}";
+                    string mktSuffix = string.Empty;
+                    if (evalBySite.TryGetValue(s, out var rowEv) && rowEv.BestBidMinor > 0)
+                    {
+                        long rowCrPerT = (long)Math.Round(rowEv.BestBidMinor / 100.0);
+                        string rowEff = rowEv.CreditsPerFuelTonne > 0
+                            ? $" <color=#FFE077>({rowEv.CreditsPerFuelTonne:0}cr/fuel t)</color>"
+                            : string.Empty;
+                        mktSuffix = $" · <color=#66EECC>{rowCrPerT:0}cr/t</color>{rowEff}";
+                    }
+                    row.Label.text = $"{questTag}{bestTag}<color=#FFDD66>[{MushProtocol.EscapeUnityRichText(s.Letter)}]</color> {MushProtocol.EscapeUnityRichText(s.Site)}{hereTag}{darkTag}{pass}{mktSuffix}";
                     row.Root.SetActive(true);
                 }
                 else
@@ -1309,7 +1534,15 @@ namespace TacSim.UI
                     string freeHoldBit = siteVal.EstFullHoldMinor > 0
                         ? $" · Free Hold ({siteVal.FreeHoldTonnes}t): ~{Math.Round(siteVal.EstFullHoldMinor / 100.0):0}cr"
                         : string.Empty;
-                    sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}</color>");
+                    string fuelEffBit = string.Empty;
+                    if (siteBurnT > 0 && siteVal.BestBidMinor > 0)
+                    {
+                        int rtFuel = siteBurnT * 2;
+                        int holdT = siteVal.FreeHoldTonnes > 0 ? siteVal.FreeHoldTonnes : 100;
+                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * holdT) / 100.0) / rtFuel);
+                        fuelEffBit = $" · ~{crPerFuel:0}cr/fuel t (RT {rtFuel}t)";
+                    }
+                    sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}{MushProtocol.EscapeUnityRichText(fuelEffBit)}</color>");
                 }
             }
 

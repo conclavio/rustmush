@@ -29,6 +29,7 @@
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
   import {
     estimateBestDestinationCargoPayout,
+    evaluateGroundChartSites,
     formatMinorCredits,
     resolveSurfaceReadingOreMarket,
     resolveWashFamilyOreMarket,
@@ -376,9 +377,28 @@
   });
 
   let groundSiteFilter = $state<GroundSiteFilter>("all");
+  let sortSitesByYield = $state(false);
   const filteredGroundSites = $derived(
     filterGroundSites(orderedGroundSites, groundSiteFilter),
   );
+  const groundSiteYieldAnalysis = $derived.by(() => {
+    if (q.mode !== "ground" || !groundBlock) return null;
+    return evaluateGroundChartSites(
+      filteredGroundSites,
+      groundBlock.family_word || groundBlock.family || q.family,
+      app.tacsim?.trade,
+      liveStowage,
+    );
+  });
+  const displayedGroundSites = $derived.by(() => {
+    if (!sortSitesByYield || !groundSiteYieldAnalysis || groundSiteYieldAnalysis.ranked.length === 0) {
+      return filteredGroundSites;
+    }
+    const rankedSites = groundSiteYieldAnalysis.ranked.map((r) => r.site);
+    const seen = new Set(rankedSites.map((s) => s.letter));
+    const tail = filteredGroundSites.filter((s) => !seen.has(s.letter));
+    return [...rankedSites, ...tail];
+  });
   const washFamilyOreMarket = $derived.by(() => {
     if (q.mode !== "ground" || !groundBlock) return null;
     return resolveWashFamilyOreMarket(
@@ -952,6 +972,27 @@
             {/if}
           </div>
         {/if}
+        {#if groundSiteYieldAnalysis?.bestHop}
+          {@const bestHop = groundSiteYieldAnalysis.bestHop}
+          <div class="best-ground-site-bar" role="status" aria-label="best ground yield site">
+            <span>
+              <strong>Best Yield Site:</strong> {bestHop.site.site} ({bestHop.oreLabel} · {Math.round(bestHop.bestBidMinor / 100)}cr/t · ~{Math.round(bestHop.estHoldGrossMinor / 100)}cr hold{#if bestHop.creditsPerFuelTonne > 0}{" "}· {bestHop.creditsPerFuelTonne}cr/fuel t{/if})
+            </span>
+            {#if !bestHop.site.here && bestHop.site.venue}
+              <button
+                type="button"
+                class="best-site-plan-btn"
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${bestHop.site.venue}`}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${bestHop.site.venue}`);
+                }}
+              >
+                {quarryPlanBlock ? quarryPlanBlock.label : `Plan Best: ${bestHop.site.site}`}
+              </button>
+            {/if}
+          </div>
+        {/if}
         <h2>{ground.grid.title}</h2>
         {#if flat}
           <pre class="flat" aria-label="the flat ground chart">{flatRows.join("\n")}</pre>
@@ -1222,11 +1263,20 @@
                 {opt.label}
               </button>
             {/each}
+            <button
+              type="button"
+              class="mini-pin-btn"
+              class:best-sort={sortSitesByYield}
+              aria-pressed={sortSitesByYield}
+              onclick={() => (sortSitesByYield = !sortSitesByYield)}
+            >
+              Best Yield
+            </button>
           </div>
         {/if}
       </div>
       {#if groundBlock}
-        {#if filteredGroundSites.length === 0 && orderedGroundSites.length > 0}
+        {#if displayedGroundSites.length === 0 && orderedGroundSites.length > 0}
           <p class="muted">
             No sites match this filter.
             <button type="button" class="mini-pin-btn" onclick={() => (groundSiteFilter = "all")}>
@@ -1235,9 +1285,14 @@
           </p>
         {:else}
         <ul>
-          {#each filteredGroundSites as s (s.letter)}
+          {#each displayedGroundSites as s (s.letter)}
             {@const isQuestSite = isHighlightedQuestSite(s)}
             {@const siteTel = parseGroundPassage(s.passage)}
+            {@const siteEval = groundSiteYieldAnalysis?.byLetter.get(s.letter) ?? null}
+            {@const isBestSite = Boolean(
+              displayedGroundSites.length >= 2 &&
+                groundSiteYieldAnalysis?.bestOverall?.site.letter === s.letter,
+            )}
             {@const siteLowFuel = Boolean(
               !s.here &&
                 liveStowage &&
@@ -1256,11 +1311,11 @@
                   if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
                 }}
               >
-                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
+                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>
               <div class="sub site-sub-row">
                 <span>
-                  {s.best_line}{#if siteTel?.realEta}{" "}· {siteTel.realEta}{/if}{#if siteLowFuel}{" "}· <span class="site-low-fuel">Low fuel ({Math.floor(Math.max(0, liveStowage?.propellantKg ?? 0) / 1000)}/{siteTel?.burnTonnes}t)</span>{/if}
+                  {s.best_line}{#if siteTel?.realEta}{" "}· {siteTel.realEta}{/if}{#if siteEval && siteEval.bestBidMinor > 0}{" "}· <span class="site-yield-pill">{Math.round(siteEval.bestBidMinor / 100)}cr/t{#if siteEval.creditsPerFuelTonne > 0}{" "}· {siteEval.creditsPerFuelTonne}cr/fuel t{/if}</span>{/if}{#if siteLowFuel}{" "}· <span class="site-low-fuel">Low fuel ({Math.floor(Math.max(0, liveStowage?.propellantKg ?? 0) / 1000)}/{siteTel?.burnTonnes}t)</span>{/if}
                 </span>
                 {#if !s.here && s.venue}
                   <button
@@ -2179,6 +2234,54 @@
   .sp-drive-btn.top-value {
     border-color: rgba(250, 204, 21, 0.72);
     background: rgba(113, 63, 18, 0.88);
+    color: #fef08a;
+  }
+  .best-ground-site-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.34rem 0.56rem;
+    margin-bottom: 0.42rem;
+    border-radius: 5px;
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    background: rgba(78, 52, 10, 0.52);
+    color: #fef3c7;
+    font-size: 0.75rem;
+  }
+  .best-site-plan-btn {
+    border-radius: 4px;
+    padding: 0.18rem 0.52rem;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid rgba(250, 204, 21, 0.75);
+    background: rgba(133, 77, 14, 0.9);
+    color: #fef9c3;
+  }
+  .best-site-plan-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+  .best-site-badge {
+    display: inline-block;
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    background: rgba(161, 98, 7, 0.78);
+    color: #fef08a;
+    font-size: 0.66rem;
+    font-weight: 800;
+  }
+  .site-yield-pill {
+    color: #6ee7b7;
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+  .mini-pin-btn.best-sort {
+    border-color: rgba(250, 204, 21, 0.72);
+    background: rgba(113, 63, 18, 0.85);
     color: #fef08a;
   }
 </style>

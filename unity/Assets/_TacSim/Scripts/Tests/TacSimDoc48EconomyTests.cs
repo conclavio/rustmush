@@ -3534,5 +3534,96 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMN_GroundChartSiteYieldRankingFuelEfficiencyAndBestSitePlan()
+        {
+            var rootGo = new GameObject("WaveMNGroundChartYieldTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#960"", ""hull_name"": ""Ceres Prospector"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Ground Survey"",
+                    ""width"": 10, ""height"": 5,
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""volatiles"", ""metals"", ""strategic"", ""carbon""],
+                        ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 10000, ""lon_mdeg"": 20000, ""tenure"": ""open"", ""passage"": ""12h, burn 4t"", ""here"": false, ""best"": ""*"", ""best_line"": ""carbon ore — rich"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""lat_mdeg"": 25000, ""lon_mdeg"": 40000, ""tenure"": ""open"", ""passage"": ""1d, burn 10t"", ""here"": false, ""best"": ""+"", ""best_line"": ""strategic ore — fair"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                // 1. Best Ground Site picks Occator Ridge (800cr/t * 80t free = ~64000cr hold / 20t RT = 3200cr/fuel t)
+                StringAssert.Contains("BEST SITE: [B] Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)", hud.GroundChart.BestGroundSiteSummarySnapshot);
+                Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonVisible);
+                Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonInteractable);
+                Assert.AreEqual("PLAN BEST: OCCATOR RIDGE", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
+
+                // 2. Default order starts with A (commons); enabling BY YIELD promotes B (occator) to first row with [BEST] & cr/fuel t
+                Assert.AreEqual("commons", hud.GroundChart.FirstListedSiteVenueSnapshot);
+                hud.GroundChart.SetSortByBestYield(true);
+                Assert.IsTrue(hud.GroundChart.SortByBestYield);
+                Assert.AreEqual("occator", hud.GroundChart.FirstListedSiteVenueSnapshot);
+                StringAssert.Contains("[BEST]", hud.GroundChart.FirstListedSiteLabelSnapshot);
+                StringAssert.Contains("800cr/t", hud.GroundChart.FirstListedSiteLabelSnapshot);
+                StringAssert.Contains("3200cr/fuel t", hud.GroundChart.FirstListedSiteLabelSnapshot);
+
+                // 3. Triggering PLAN BEST selects Occator Ridge, surfaces RT fuel efficiency in Dossier, and emits +ship/plan occator
+                Assert.IsTrue(hud.GroundChart.TriggerPlanBestSiteForTests());
+                CollectionAssert.Contains(emitted, "+ship/plan occator");
+                Assert.AreEqual("occator", hud.GroundChart.SelectedSiteVenue);
+                StringAssert.Contains("~3200cr/fuel t (RT 20t)", hud.GroundChart.DossierTextSnapshot);
+
+                // 4. Wrecked hull disables PLAN BEST button
+                var spaceGo = new GameObject("WaveMNSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.GroundChart.SelectSite("occator", "B");
+                Assert.IsFalse(hud.GroundChart.IsBestSitePlanButtonInteractable);
+                Assert.AreEqual("Hull Wrecked", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

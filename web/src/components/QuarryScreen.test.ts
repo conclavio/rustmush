@@ -1409,4 +1409,128 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive B");
     r.unmount();
   });
+
+  it("Wave MN: Ground Chart ranks sites by ore market yield & fuel efficiency, toggles Best Yield sort, and provides guarded 1-click Plan Best", async () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: Record<string, unknown>;
+    };
+    rawGround.ground.family = "carbon";
+    rawGround.ground.family_word = "carbon";
+    rawGround.ground.sites = [
+      {
+        letter: "A",
+        site: "Freeport Commons",
+        entry: "ceres:commons",
+        venue: "commons",
+        lat_mdeg: 10_000,
+        lon_mdeg: 20_000,
+        survey: "open",
+        tenure: "open",
+        passage: "12h, burn 4t",
+        here: false,
+        best: "*",
+        dark: false,
+        best_line: "carbon ore — rich",
+      },
+      {
+        letter: "B",
+        site: "Occator Ridge",
+        entry: "ceres:occator",
+        venue: "occator",
+        lat_mdeg: 25_000,
+        lon_mdeg: 40_000,
+        survey: "open",
+        tenure: "open",
+        passage: "1d, burn 10t",
+        here: false,
+        best: "+",
+        dark: false,
+        best_line: "strategic ore — fair",
+      },
+    ];
+
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      focusComposer,
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: true,
+        spaceFire: { hullPct: 96 },
+        ambient: {
+          docked: true,
+          settledPad: false,
+          ownStowage: {
+            cargoKg: 20_000,
+            cargoMaxKg: 100_000,
+            propellantKg: 40_000,
+            propellantMaxKg: 80_000,
+            provisionsCrewDays: 30,
+            cargoLines: [],
+          },
+        },
+        trade: {
+          venueId: "ceres",
+          voyage: null,
+          marketBulletins: {
+            publishedIcDay: 36,
+            publishedIcSecs: 3_110_400,
+            ageIcHours: 1,
+            cadence: "daily",
+            byGood: {
+              strategic_ore: [
+                { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+              ],
+              carbon_ore: [
+                { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 6_500, bestBidText: "65.00cr", bidQty: 300, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+              ],
+            },
+          },
+        },
+        miningClaimsLines: [],
+      },
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+
+    // 1. Best Ground Yield banner highlights Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)
+    const bestBar = screen.getByRole("status", { name: "best ground yield site" });
+    expect(bestBar.textContent).toContain("Best Yield Site: Occator Ridge");
+    expect(bestBar.textContent).toContain("Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t");
+    const planBestBtn = within(bestBar).getByRole("button", { name: "Plan Best: Occator Ridge" }) as HTMLButtonElement;
+    expect(planBestBtn.disabled).toBe(false);
+    await fireEvent.click(planBestBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/plan occator");
+
+    // 2. Default order starts with Freeport Commons; toggling Best Yield promotes Occator Ridge to row 0 with Best Yield & cr/fuel t badges
+    const initialRows = [...document.querySelectorAll(".side button.row")];
+    expect(initialRows[0]?.textContent).toContain("Freeport Commons");
+    const filterGroup = screen.getByRole("group", { name: "ground site filters" });
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "Best Yield" }));
+    const sortedRows = [...document.querySelectorAll(".side button.row")];
+    expect(sortedRows[0]?.textContent).toContain("Best Yield");
+    expect(sortedRows[0]?.textContent).toContain("Occator Ridge");
+    expect(document.querySelector(".side")?.textContent).toContain("800cr/t · 3200cr/fuel t");
+
+    r.unmount();
+
+    // 3. Wrecked hull disables Plan Best button
+    const wreckedApp = {
+      ...app,
+      tacsim: {
+        ...app.tacsim,
+        spaceFire: { hullPct: 0 },
+      },
+    } as unknown as GameApp;
+    const r2 = render(QuarryScreen, { props: { app: wreckedApp } });
+    const wreckedBar = screen.getByRole("status", { name: "best ground yield site" });
+    const wreckedBtn = wreckedBar.querySelector("button.best-site-plan-btn") as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    expect(wreckedBtn.textContent).toContain("Hull Wrecked");
+    r2.unmount();
+  });
 });
