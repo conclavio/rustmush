@@ -1436,6 +1436,8 @@ namespace TacSim.UI
             return true;
         }
         public bool IsTargetScanInteractable => _targetScanBtn != null && _targetScanBtn.interactable;
+        public bool IsTargetFaceInteractable => _targetFaceBtn != null && _targetFaceBtn.interactable;
+        public bool IsAutoFireRuleInteractable => _autoFireRuleBtn != null && _autoFireRuleBtn.interactable;
         public bool ClickSquadEngageLockedForTests()
         {
             if (_targetEngageBtn == null || !_targetEngageBtn.interactable) return false;
@@ -7228,16 +7230,24 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(vitalCrit))
                     sb.Append($"  |  {vitalCrit}");
             }
+            else if (ct.IsWreck)
+            {
+                sb.Append("STATUS: <color=#FF5555><b>DESTROYED WRECK</b></color>");
+            }
             else
             {
                 sb.Append($"HIT ODDS: <b>{s.LockHitPercent}%</b>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
             }
 
             float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
-            var bestMatch = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
-            _boundTargetBestWeaponId = bestMatch.Found ? bestMatch.WeaponId : string.Empty;
-            string rangeAdviceRich = TacSimGroundCombatTactics.FormatRangeAdviceRich(s.Weapons, targetRange);
-            if (bestMatch.Found)
+            var bestMatch = ct.IsWreck
+                ? default
+                : TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
+            _boundTargetBestWeaponId = !ct.IsWreck && bestMatch.Found ? bestMatch.WeaponId : string.Empty;
+            string rangeAdviceRich = ct.IsWreck
+                ? string.Empty
+                : TacSimGroundCombatTactics.FormatRangeAdviceRich(s.Weapons, targetRange);
+            if (!ct.IsWreck && bestMatch.Found)
             {
                 string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
                 string cycleTag = !bestMatch.Ready && bestMatch.ReadyInMs > 0
@@ -7247,7 +7257,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(rangeAdviceRich))
                     sb.Append($" {rangeAdviceRich}");
             }
-            else if (!string.IsNullOrEmpty(rangeAdviceRich))
+            else if (!ct.IsWreck && !string.IsNullOrEmpty(rangeAdviceRich))
             {
                 sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
             }
@@ -7256,7 +7266,9 @@ namespace TacSim.UI
             {
                 sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
             }
-            string wpnOddsLine = TacSimGroundCombatTactics.FormatLockedWeaponOddsRich(s.Weapons);
+            string wpnOddsLine = ct.IsWreck
+                ? string.Empty
+                : TacSimGroundCombatTactics.FormatLockedWeaponOddsRich(s.Weapons);
             if (!string.IsNullOrEmpty(wpnOddsLine))
             {
                 sb.Append($"\n{wpnOddsLine}");
@@ -7306,11 +7318,11 @@ namespace TacSim.UI
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !s.IsWreck && !ct.IsWreck;
             if (_targetFaceBtn != null)
-                _targetFaceBtn.interactable = !s.IsWreck;
-            bool facingLocked = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
-            bool flankLeft = !s.IsWreck && !facingLocked && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg - 45f)) <= 15f;
-            bool flankRight = !s.IsWreck && !facingLocked && !flankLeft && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 45f)) <= 15f;
-            bool breaking = !s.IsWreck && !facingLocked && !flankLeft && !flankRight && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 180f)) <= 15f;
+                _targetFaceBtn.interactable = !s.IsWreck && !ct.IsWreck;
+            bool facingLocked = !s.IsWreck && !ct.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
+            bool flankLeft = !s.IsWreck && !ct.IsWreck && !facingLocked && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg - 45f)) <= 15f;
+            bool flankRight = !s.IsWreck && !ct.IsWreck && !facingLocked && !flankLeft && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 45f)) <= 15f;
+            bool breaking = !s.IsWreck && !ct.IsWreck && !facingLocked && !flankLeft && !flankRight && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 180f)) <= 15f;
             IsArenaFacingLockedTarget = facingLocked;
             ActiveArenaManeuverAspectSnapshot = facingLocked ? "FACE" : (flankLeft ? "FLK_L" : (flankRight ? "FLK_R" : (breaking ? "BREAK" : string.Empty)));
             if (_targetFaceBg != null)
@@ -7323,7 +7335,7 @@ namespace TacSim.UI
                 _mobBreakBg.color = breaking ? new Color(0.72f, 0.30f, 0.16f) : new Color(0.42f, 0.24f, 0.24f);
             var angleAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             int angleOffset = angleAdv.AngleOffsetDeg != 0 ? angleAdv.AngleOffsetDeg : 60;
-            bool armorAngled = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + angleOffset)) <= 12f;
+            bool armorAngled = !s.IsWreck && !ct.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + angleOffset)) <= 12f;
             IsArenaArmorAngledSnapshot = armorAngled;
             if (_mobAngleBg != null)
                 _mobAngleBg.color = armorAngled ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.28f, 0.34f, 0.44f);
@@ -7459,9 +7471,29 @@ namespace TacSim.UI
             if (_autoLockRuleBg != null)
                 _autoLockRuleBg.color = autoLockOn ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.14f, 0.24f, 0.34f);
 
+            int wpnTotal = s.Weapons != null ? s.Weapons.Count : 0;
+            int wpnReady = 0;
+            int wpnNonDry = 0;
+            int readyVolleyHeat = 0;
+            if (s.Weapons != null)
+            {
+                for (int wi = 0; wi < s.Weapons.Count; wi++)
+                {
+                    var ww = s.Weapons[wi];
+                    if (ww == null) continue;
+                    bool dry = ww.RoundsMax > 0 && ww.Rounds <= 0;
+                    if (!dry) wpnNonDry++;
+                    if (ww.Ready && !dry)
+                    {
+                        wpnReady++;
+                        readyVolleyHeat += Mathf.Max(0, ww.HeatPerShot);
+                    }
+                }
+            }
+            bool allWeaponsDry = wpnTotal > 0 && wpnNonDry == 0;
             bool autoFireOn = _arena != null && _arena.HasAutoFireRule;
             if (_autoFireRuleBtn != null)
-                _autoFireRuleBtn.interactable = !s.IsWreck;
+                _autoFireRuleBtn.interactable = !s.IsWreck && (autoFireOn || !allWeaponsDry);
             if (_autoFireRuleLabel != null)
                 _autoFireRuleLabel.text = autoFireOn ? "AUTO-FIRE: ON" : "AUTO-FIRE: OFF";
             if (_autoFireRuleBg != null)
@@ -7487,25 +7519,6 @@ namespace TacSim.UI
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
 
-            int wpnTotal = s.Weapons != null ? s.Weapons.Count : 0;
-            int wpnReady = 0;
-            int wpnNonDry = 0;
-            int readyVolleyHeat = 0;
-            if (s.Weapons != null)
-            {
-                for (int wi = 0; wi < s.Weapons.Count; wi++)
-                {
-                    var ww = s.Weapons[wi];
-                    if (ww == null) continue;
-                    bool dry = ww.RoundsMax > 0 && ww.Rounds <= 0;
-                    if (!dry) wpnNonDry++;
-                    if (ww.Ready && !dry)
-                    {
-                        wpnReady++;
-                        readyVolleyHeat += Mathf.Max(0, ww.HeatPerShot);
-                    }
-                }
-            }
             bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
             bool lockedTargetIsWreck = !string.IsNullOrEmpty(s.LockedDesignator) &&
@@ -7531,15 +7544,16 @@ namespace TacSim.UI
             }
 
             bool hasLock = !string.IsNullOrEmpty(s.LockedDesignator);
+            bool hasLiveLock = hasLock && !lockedTargetIsWreck;
             float? lockRangeForSlot = null;
-            if (hasLock)
+            if (hasLiveLock)
             {
                 if (s.LockRangeM > 0.5f)
                     lockRangeForSlot = s.LockRangeM;
                 else if (_arena != null && _arena.TryGetLockedContact(out var lc) && lc != null)
                     lockRangeForSlot = lc.RangeM;
             }
-            var bestSlotWpn = hasLock
+            var bestSlotWpn = hasLiveLock
                 ? TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated)
                 : default;
             int shown = Mathf.Min(s.Weapons.Count, _weaponSlotPool.Count);
@@ -7548,7 +7562,7 @@ namespace TacSim.UI
                 var w = s.Weapons[i];
                 var slot = _weaponSlotPool[i];
                 var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated);
-                bool isBestSlot = bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
+                bool isBestSlot = hasLiveLock && bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                 string wKey = w.Id ?? $"W{i + 1}";
                 slot.BoundWeaponId = w.Id ?? string.Empty;
                 string shortName = wKey.ToUpperInvariant();
@@ -7581,10 +7595,10 @@ namespace TacSim.UI
                     statusTxt = "OUT";
                 else if (w.Ready)
                 {
-                    string oddsPart = (hasLock && w.HitPercent > 0 ? $"{w.HitPercent}%" : "RDY") + (lowAmmo ? "*" : string.Empty);
+                    string oddsPart = (hasLiveLock && w.HitPercent > 0 ? $"{w.HitPercent}%" : "RDY") + (lowAmmo ? "*" : string.Empty);
                     string fitPart = fit.Fit == WeaponRangeFitKind.OutOfRange
                         ? " OOR"
-                        : (fit.WouldOverheat ? " HOT!" : (hasLock && fit.Fit != WeaponRangeFitKind.Unknown && fit.Fit != WeaponRangeFitKind.NoLock ? $" {fit.ShortBadge}" : string.Empty));
+                        : (fit.WouldOverheat ? " HOT!" : (hasLiveLock && fit.Fit != WeaponRangeFitKind.Unknown && fit.Fit != WeaponRangeFitKind.NoLock ? $" {fit.ShortBadge}" : string.Empty));
                     statusTxt = oddsPart + fitPart;
                 }
                 else

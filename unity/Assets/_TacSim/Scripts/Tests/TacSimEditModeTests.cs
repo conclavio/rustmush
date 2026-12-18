@@ -35038,5 +35038,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHK_GroundWreckTargetOddsFaceTargetAndDryAutoFireRuleParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHK_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Locked wreck suppresses BEST WPN / RANGE / HIT ODDS / weapon ★ star and disables FACE target
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 118, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 45, ""heat"": 20, ""heat_max"": 100,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 200, ""lock_percent"": 74,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 12, ""rounds_max"": 20, ""percent"": 74, ""heat_per_shot"": 15, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 200, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                Assert.IsFalse(overlays.IsTargetFaceInteractable,
+                    "Target FACE button must disable when locked target is a destroyed wreck");
+                Assert.IsFalse(overlays.IsArenaFacingLockedTarget,
+                    "Facing highlight must not activate against a locked wreck");
+                StringAssert.Contains("DESTROYED WRECK", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("BEST WPN:", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("HIT ODDS:", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("★", overlays.GetWeaponSlotLabelForTests(0),
+                    "Weapon deck slot must not crown ★ best weapon on a locked wreck");
+                StringAssert.DoesNotContain("74%", overlays.GetWeaponSlotLabelForTests(0),
+                    "Weapon deck slot must not display hit odds against a locked wreck");
+
+                // 2. All weapons dry disables arming AUTO-FIRE, but keeps AUTO-FIRE clickable to disarm if already armed
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 118, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 45,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
+                    ],
+                    ""rules"": [],
+                    ""contacts"": [
+                        { ""designator"": ""B2"", ""cell"": [28, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsAutoFireRuleInteractable,
+                    "AUTO-FIRE button must disable when all weapons are dry and rule is unarmed");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 118, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 45,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
+                    ],
+                    ""rules"": [
+                        { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""min_percent"": 60 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B2"", ""cell"": [28, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsAutoFireRuleInteractable,
+                    "Already-armed AUTO-FIRE rule must stay interactable to disarm even if weapons run dry");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

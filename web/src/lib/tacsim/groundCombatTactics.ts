@@ -637,6 +637,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
 
   const rangeM = frame.lock_range_m ?? contact.range_m;
 
+  const isWreck = contact.reads_dead === true;
   let bestWeaponId: string | null = null;
   let bestWeaponPercent: number | null = null;
   let bestWeaponRangeLabel: string | null = null;
@@ -645,59 +646,60 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   let bestWeaponWouldOverheat = false;
   const knownWeaponIds = new Set<string>();
 
-  for (const w of frame.weapons) {
-    knownWeaponIds.add(w.id);
-    const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
-    if (outOfAmmo) continue;
-    const oddsEntry = contact.odds.find((o) => o.weapon === w.id);
-    const pct = w.percent ?? oddsEntry?.percent ?? null;
-    if (pct === null) continue;
-    const fit = evaluateWeaponFit(w, rangeM, frame.heat);
-    if (fit.rangeFit === "out_of_range") continue;
-    const isReady = w.ready;
-    const readyMs = Math.max(0, w.ready_in_ms);
-    let better = bestWeaponId === null;
-    if (!better) {
-      if (isReady !== bestWeaponReady) {
-        better = isReady;
-      } else if (bestWeaponPercent === null || pct !== bestWeaponPercent) {
-        better = bestWeaponPercent === null || pct > bestWeaponPercent;
-      } else if (!isReady && readyMs < bestWeaponReadyInMs) {
-        better = true;
+  if (!isWreck) {
+    for (const w of frame.weapons) {
+      knownWeaponIds.add(w.id);
+      const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
+      if (outOfAmmo) continue;
+      const oddsEntry = contact.odds.find((o) => o.weapon === w.id);
+      const pct = w.percent ?? oddsEntry?.percent ?? null;
+      if (pct === null) continue;
+      const fit = evaluateWeaponFit(w, rangeM, frame.heat);
+      if (fit.rangeFit === "out_of_range") continue;
+      const isReady = w.ready;
+      const readyMs = Math.max(0, w.ready_in_ms);
+      let better = bestWeaponId === null;
+      if (!better) {
+        if (isReady !== bestWeaponReady) {
+          better = isReady;
+        } else if (bestWeaponPercent === null || pct !== bestWeaponPercent) {
+          better = bestWeaponPercent === null || pct > bestWeaponPercent;
+        } else if (!isReady && readyMs < bestWeaponReadyInMs) {
+          better = true;
+        }
+      }
+      if (better) {
+        bestWeaponId = w.id;
+        bestWeaponPercent = pct;
+        bestWeaponRangeLabel = fit.rangeLabel;
+        bestWeaponReady = isReady;
+        bestWeaponReadyInMs = readyMs;
+        bestWeaponWouldOverheat = fit.wouldOverheat;
       }
     }
-    if (better) {
-      bestWeaponId = w.id;
-      bestWeaponPercent = pct;
-      bestWeaponRangeLabel = fit.rangeLabel;
-      bestWeaponReady = isReady;
-      bestWeaponReadyInMs = readyMs;
-      bestWeaponWouldOverheat = fit.wouldOverheat;
-    }
-  }
 
-  if (bestWeaponId === null && contact.odds.length > 0) {
-    const unknownOdds = contact.odds.filter((o) => !knownWeaponIds.has(o.weapon));
-    if (unknownOdds.length > 0) {
-      const sorted = [...unknownOdds].sort((a, b) => b.percent - a.percent);
-      bestWeaponId = sorted[0]!.weapon;
-      bestWeaponPercent = sorted[0]!.percent;
+    if (bestWeaponId === null && contact.odds.length > 0) {
+      const unknownOdds = contact.odds.filter((o) => !knownWeaponIds.has(o.weapon));
+      if (unknownOdds.length > 0) {
+        const sorted = [...unknownOdds].sort((a, b) => b.percent - a.percent);
+        bestWeaponId = sorted[0]!.weapon;
+        bestWeaponPercent = sorted[0]!.percent;
+      }
     }
   }
 
   const chips = scanChips(contact, frame.scan_tables);
-  const advice = evaluateRangeAdvice(frame.weapons, rangeM);
+  const advice = isWreck ? null : evaluateRangeAdvice(frame.weapons, rangeM);
   const fatalSet = new Set((contact.fatal ?? []).map((f) => f.trim().toLowerCase()));
-  const criticalVitals =
-    contact.reads_dead === true
-      ? []
-      : chips
-          .filter(
-            (c) =>
-              (c.band === "red" || c.band === "destroyed") &&
-              fatalSet.has((c.word ?? "").trim().toLowerCase()),
-          )
-          .map((c) => c.word);
+  const criticalVitals = isWreck
+    ? []
+    : chips
+        .filter(
+          (c) =>
+            (c.band === "red" || c.band === "destroyed") &&
+            fatalSet.has((c.word ?? "").trim().toLowerCase()),
+        )
+        .map((c) => c.word);
 
   return {
     designator: contact.designator,
@@ -712,11 +714,10 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     aspectLabel,
     aspectTone,
     moving: contact.moving,
-    readsDead: contact.reads_dead === true,
+    readsDead: isWreck,
     ageS: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)),
-    stalePlot:
-      contact.reads_dead !== true && Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
-    hitPercent: frame.lock_percent ?? bestWeaponPercent,
+    stalePlot: !isWreck && Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
+    hitPercent: isWreck ? null : (frame.lock_percent ?? bestWeaponPercent),
     bestWeaponId,
     bestWeaponPercent,
     bestWeaponRangeLabel,
