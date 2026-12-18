@@ -2279,7 +2279,7 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = "HOLD FIRE";
                     _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
                 }
-                else if (_arena.TryGetPrimaryWeaponGunnery(out var primary))
+                else if (TacSim.Arena.TacSimGroundCombatTactics.PickActiveDisplayWeapon(st.Weapons) is ArenaWeaponSlotState primary)
                 {
                     string wpn = (primary.Id ?? "MAIN").Replace("_", " ").ToUpperInvariant();
                     bool hasAmmoCap = primary.RoundsMax > 0;
@@ -2386,10 +2386,27 @@ namespace TacSim.UI
                     bool staleScan = locked != null && !string.IsNullOrEmpty(locked.ConditionBands) && locked.ConditionAgeMs >= 15000;
                     string staleScanTag = staleScan ? $" · SCAN {locked.ConditionAgeMs / 1000}s!" : string.Empty;
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = obstructed || stalePlot || staleScan
-                        ? new Color(1.0f, 0.74f, 0.24f)
-                        : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
+                    bool allWeaponsDry = false;
+                    if (st.Weapons != null && st.Weapons.Count > 0)
+                    {
+                        allWeaponsDry = true;
+                        for (int wi = 0; wi < st.Weapons.Count; wi++)
+                        {
+                            var wm = st.Weapons[wi];
+                            if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
+                            {
+                                allWeaponsDry = false;
+                                break;
+                            }
+                        }
+                    }
+                    string hitOrAmmoTag = allWeaponsDry ? "NO AMMO" : $"HIT {st.LockHitPercent}%";
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · {hitOrAmmoTag}{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
+                    _opticsRangefinderLabel.color = allWeaponsDry
+                        ? new Color(1.0f, 0.36f, 0.26f)
+                        : (obstructed || stalePlot || staleScan
+                            ? new Color(1.0f, 0.74f, 0.24f)
+                            : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f)));
                     }
                 }
                 else

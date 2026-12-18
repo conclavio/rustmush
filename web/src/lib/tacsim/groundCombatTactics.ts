@@ -2269,6 +2269,9 @@ export function evaluateGroundVisorRangefinder(
   let tone: GroundVisorRangefinder["tone"] = "standby";
 
   const pwrLow = (frame.power ?? "").trim().toLowerCase();
+  const allWeaponsDry =
+    frame.weapons.length > 0 &&
+    frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
   if (frame.wreck) {
     weaponLabel = "Hull Wrecked";
     tone = "danger";
@@ -2290,11 +2293,20 @@ export function evaluateGroundVisorRangefinder(
       const low = w.rounds > 0 && w.rounds <= Math.max(1, Math.floor(w.rounds_max / 5));
       return ` (${w.rounds}/${w.rounds_max}${low ? "!" : ""})`;
     };
-    const readyCount = frame.weapons.filter(
+    const readyList = frame.weapons.filter(
       (w) => w.ready && (w.rounds_max <= 0 || w.rounds > 0),
-    ).length;
+    );
+    const readyCount = readyList.length;
     const batteryPart = frame.weapons.length > 1 ? ` [${readyCount}/${frame.weapons.length}]` : "";
-    const readyWpn = frame.weapons.find((w) => w.ready && (w.rounds_max <= 0 || w.rounds > 0));
+    let readyWpn: CockpitWeapon | undefined;
+    for (const w of readyList) {
+      if (
+        !readyWpn ||
+        (w.percent !== null && (readyWpn.percent === null || w.percent > readyWpn.percent))
+      ) {
+        readyWpn = w;
+      }
+    }
     if (readyWpn) {
       weaponLabel = `Ready · ${readyWpn.id}${fmtAmmo(readyWpn)}${batteryPart}`;
       tone =
@@ -2302,15 +2314,22 @@ export function evaluateGroundVisorRangefinder(
           ? "warn"
           : "ready";
     } else {
-      let soonest = frame.weapons[0]!;
+      let soonestLoaded: CockpitWeapon | null = null;
       for (const w of frame.weapons) {
-        if (w.ready_in_ms < soonest.ready_in_ms) soonest = w;
+        const isDry = w.rounds_max > 0 && w.rounds <= 0;
+        if (isDry || w.ready_in_ms <= 0) continue;
+        if (soonestLoaded === null || w.ready_in_ms < soonestLoaded.ready_in_ms) {
+          soonestLoaded = w;
+        }
       }
-      weaponLabel =
-        soonest.ready_in_ms > 0
-          ? `Cycle ${(soonest.ready_in_ms / 1000).toFixed(1)}s · ${soonest.id}${fmtAmmo(soonest)}${batteryPart}`
-          : `Empty · ${soonest.id}${fmtAmmo(soonest)}${batteryPart}`;
-      tone = "warn";
+      if (soonestLoaded !== null) {
+        weaponLabel = `Cycle ${(soonestLoaded.ready_in_ms / 1000).toFixed(1)}s · ${soonestLoaded.id}${fmtAmmo(soonestLoaded)}${batteryPart}`;
+        tone = "warn";
+      } else {
+        const fallback = frame.weapons[0]!;
+        weaponLabel = `Empty · ${fallback.id}${fmtAmmo(fallback)}${batteryPart}`;
+        tone = "danger";
+      }
     }
   } else {
     weaponLabel = "Weapons Ready";
@@ -2323,22 +2342,33 @@ export function evaluateGroundVisorRangefinder(
     const rng = frame.lock_range_m ?? locked?.range_m ?? null;
     const parts = [`Lock ${frame.lock_designator}`];
     if (rng !== null && Number.isFinite(rng)) parts.push(`${Math.round(rng)}m`);
-    let bestOdds: number | null = null;
-    if (locked?.odds && locked.odds.length > 0) {
-      for (const o of locked.odds) {
-        if (bestOdds === null || o.percent > bestOdds) bestOdds = o.percent;
-      }
-    }
-    if (bestOdds === null) {
-      for (const w of frame.weapons) {
-        if (w.percent !== null && (bestOdds === null || w.percent > bestOdds)) bestOdds = w.percent;
-      }
-    }
-    if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
     if (locked?.reads_dead === true) {
-      parts.push("Wreck");
+      parts.push("Wreck · Tab Next");
       if (tone === "ready") tone = "warn";
     } else {
+      if (allWeaponsDry) {
+        parts.push("No Ammo");
+      } else {
+        const dryIds = new Set(
+          frame.weapons
+            .filter((w) => w.rounds_max > 0 && w.rounds <= 0)
+            .map((w) => w.id),
+        );
+        let bestOdds: number | null = null;
+        if (locked?.odds && locked.odds.length > 0) {
+          for (const o of locked.odds) {
+            if (dryIds.has(o.weapon)) continue;
+            if (bestOdds === null || o.percent > bestOdds) bestOdds = o.percent;
+          }
+        }
+        if (bestOdds === null) {
+          for (const w of frame.weapons) {
+            if (w.rounds_max > 0 && w.rounds <= 0) continue;
+            if (w.percent !== null && (bestOdds === null || w.percent > bestOdds)) bestOdds = w.percent;
+          }
+        }
+        if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
+      }
       if (locked?.aspect) parts.push(locked.aspect);
       if (locked?.condition) {
         const chips = scanChips(locked, frame.scan_tables);

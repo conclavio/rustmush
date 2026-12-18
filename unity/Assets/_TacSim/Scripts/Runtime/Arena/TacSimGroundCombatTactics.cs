@@ -279,6 +279,42 @@ namespace TacSim.Arena
             return best;
         }
 
+        /// <summary>
+        /// Selects the highest-priority weapon for Gunner Optics &amp; 3D weapon envelope display:
+        /// ready loaded weapon (highest hit odds) &gt; soonest cycling loaded weapon &gt; any loaded weapon &gt; first slot.
+        /// </summary>
+        public static ArenaWeaponSlotState PickActiveDisplayWeapon(IReadOnlyList<ArenaWeaponSlotState> weapons)
+        {
+            if (weapons == null || weapons.Count == 0) return null;
+
+            ArenaWeaponSlotState bestReady = null;
+            ArenaWeaponSlotState soonestCycling = null;
+            ArenaWeaponSlotState firstLoaded = null;
+            ArenaWeaponSlotState firstAny = null;
+
+            for (int i = 0; i < weapons.Count; i++)
+            {
+                var w = weapons[i];
+                if (w == null) continue;
+                if (firstAny == null) firstAny = w;
+                bool isDry = w.RoundsMax > 0 && w.Rounds <= 0;
+                if (isDry) continue;
+                if (firstLoaded == null) firstLoaded = w;
+                if (w.Ready)
+                {
+                    if (bestReady == null || w.HitPercent > bestReady.HitPercent)
+                        bestReady = w;
+                }
+                else if (w.ReadyInMs > 0)
+                {
+                    if (soonestCycling == null || w.ReadyInMs < soonestCycling.ReadyInMs)
+                        soonestCycling = w;
+                }
+            }
+
+            return bestReady ?? soonestCycling ?? firstLoaded ?? firstAny;
+        }
+
         public static void ComputeSpeedPresets(
             float maxSpeedKph,
             float reverseSpeedKph,
