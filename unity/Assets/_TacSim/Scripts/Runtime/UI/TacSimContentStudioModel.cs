@@ -53,11 +53,32 @@ namespace TacSim.UI
         public readonly List<string> Details = new List<string>();
     }
 
+    public sealed class StudioStationFloorEntry
+    {
+        public string Structure = string.Empty;
+        public int Index;
+        public string Name = "Deck";
+        public double ZOffsetM;
+        public double HeightM = 4.0;
+    }
+
+    public sealed class StudioStationItemEntry
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Room = string.Empty;
+    }
+
     public sealed class StudioStationEntry
     {
         public string PackId = string.Empty;
+        public string RepoPath = string.Empty;
         public int Version = 1;
         public int? LatchedVersion;
+        public int ExitCount;
+        public int FeatureCount;
+        public readonly List<StudioStationFloorEntry> Floors = new List<StudioStationFloorEntry>();
+        public readonly List<StudioStationItemEntry> Items = new List<StudioStationItemEntry>();
         public readonly List<StudioRoomEntry> Rooms = new List<StudioRoomEntry>();
     }
 
@@ -130,6 +151,7 @@ namespace TacSim.UI
         public bool IsShip;
         public int TotalArmor;
         public int TotalInternals;
+        public int SectionCount;
         public int WeaponCount;
         public int InteriorRoomCount;
         public double DryMassT;
@@ -200,11 +222,46 @@ namespace TacSim.UI
                     var st = new StudioStationEntry
                     {
                         PackId = s.Str("pack_id", string.Empty),
+                        RepoPath = s.Str("repo_path", string.Empty),
                         Version = s.Int("version", 1),
                         LatchedVersion = s.ContainsKey("latched_version") && !s["latched_version"].IsNull
                             ? (int?)s.Int("latched_version", 1)
                             : null,
+                        ExitCount = s.Int("exit_count", 0),
+                        FeatureCount = s.Int("feature_count", 0),
                     };
+                    var floorsArr = s["floors"].AsArray();
+                    if (floorsArr != null)
+                    {
+                        for (int f = 0; f < floorsArr.Count; f++)
+                        {
+                            var fl = floorsArr[f];
+                            if (!fl.IsObject) continue;
+                            st.Floors.Add(new StudioStationFloorEntry
+                            {
+                                Structure = fl.Str("structure", string.Empty),
+                                Index = fl.Int("index", 0),
+                                Name = fl.Str("name", "Deck"),
+                                ZOffsetM = fl.Double("z_offset_m", 0.0),
+                                HeightM = fl.Double("height_m", 4.0),
+                            });
+                        }
+                    }
+                    var itemsArr = s["items"].AsArray();
+                    if (itemsArr != null)
+                    {
+                        for (int it = 0; it < itemsArr.Count; it++)
+                        {
+                            var itemNode = itemsArr[it];
+                            if (!itemNode.IsObject) continue;
+                            st.Items.Add(new StudioStationItemEntry
+                            {
+                                Id = itemNode.Str("id", string.Empty),
+                                Name = itemNode.Str("name", string.Empty),
+                                Room = itemNode.Str("room", string.Empty),
+                            });
+                        }
+                    }
                     var roomsArr = s["rooms"].AsArray();
                     if (roomsArr != null)
                     {
@@ -374,6 +431,7 @@ namespace TacSim.UI
                         IsShip = u.Bool("is_ship", false),
                         TotalArmor = u.Int("total_armor", 0),
                         TotalInternals = u.Int("total_internals", 0),
+                        SectionCount = u.Int("section_count", 0),
                         WeaponCount = u.Int("weapon_count", 0),
                         InteriorRoomCount = u.Int("interior_room_count", 0),
                         DryMassT = u.Double("dry_mass_t", 0.0),

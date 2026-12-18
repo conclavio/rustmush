@@ -12,10 +12,12 @@
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
   import QuestStudio from "./QuestStudio.svelte";
+  import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import {
     type CatalogData,
     DocumentHistory,
     emptyCatalog,
+    filterPacksForTab,
     historicalSnapshotPath,
     newPackRegistrationSnippet,
     type PackSummary,
@@ -53,13 +55,7 @@
   let rpc = $state<ContentStudioRpc | null>(null);
 
   const filteredPacks = $derived<PackSummary[]>(
-    catalog.packs.filter((p) => {
-      if (subTab === "npcs") return p.family === "npc";
-      if (subTab === "quests") return p.family === "quest";
-      if (subTab === "components") return p.family === "component";
-      if (subTab === "corridor") return p.family === "corridor";
-      return true;
-    }),
+    filterPacksForTab(catalog.packs, subTab),
   );
 
   onMount(() => {
@@ -121,13 +117,7 @@
 
   function selectSubTab(next: StudioSubTab): void {
     subTab = next;
-    const first = catalog.packs.find((p) => {
-      if (next === "npcs") return p.family === "npc";
-      if (next === "quests") return p.family === "quest";
-      if (next === "components") return p.family === "component";
-      if (next === "corridor") return p.family === "corridor";
-      return false;
-    });
+    const first = filterPacksForTab(catalog.packs, next)[0];
     if (first && first.id !== selectedPackId) {
       void loadPack(first.id);
     }
@@ -260,6 +250,16 @@
 <div class="content-studio">
   <div class="studio-header">
     <div class="pill-bar" role="tablist" aria-label="Content Studio families">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subTab === "stations"}
+        class="pill"
+        class:active={subTab === "stations"}
+        onclick={() => selectSubTab("stations")}
+      >
+        Stations &amp; Storefronts ({catalog.stations.length})
+      </button>
       <button
         type="button"
         role="tab"
@@ -402,7 +402,16 @@
     </div>
 
     <div class="editor-pane">
-      {#if subTab === "npcs"}
+      {#if subTab === "stations"}
+        <StationLayoutStudio
+          {documentJson}
+          {catalog}
+          {rpc}
+          onChange={applyStructuredEdit}
+          onStatus={(msg) => (statusMessage = msg)}
+          onError={(msg) => (errorMessage = msg)}
+        />
+      {:else if subTab === "npcs"}
         <NpcStudio
           {documentJson}
           {catalog}

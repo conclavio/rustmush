@@ -2,7 +2,7 @@
 // the staff Content Studio (doc 34 cut CS.0a, D-34-1, D-34-2, D-34-5, D-34-6).
 import type { JsonValue } from "../proto";
 
-export type StudioSubTab = "npcs" | "quests" | "components" | "corridor";
+export type StudioSubTab = "stations" | "npcs" | "quests" | "units" | "components" | "corridor";
 
 export interface PortCatalogEntry {
   id: string;
@@ -18,15 +18,54 @@ export interface RoomCatalogEntry {
   id: string;
   name: string;
   zone: string;
+  kind?: string;
+  access?: string;
+  floor?: number;
+  rect?: [number, number, number, number];
   tags: string[];
+  markers?: string[];
   details: string[];
+}
+
+export interface StationFloorCatalogEntry {
+  structure: string;
+  index: number;
+  name: string;
+  z_offset_m: number;
+  height_m: number;
+}
+
+export interface StationItemCatalogEntry {
+  id: string;
+  name: string;
+  room: string;
 }
 
 export interface StationCatalogEntry {
   pack_id: string;
+  repo_path?: string;
   version: number;
   latched_version: number | null;
+  floors?: StationFloorCatalogEntry[];
+  items?: StationItemCatalogEntry[];
+  exit_count?: number;
+  feature_count?: number;
   rooms: RoomCatalogEntry[];
+}
+
+export interface UnitCatalogEntry {
+  pack_id: string;
+  repo_path: string;
+  unit_id: string;
+  label: string;
+  class: string;
+  is_ship: boolean;
+  total_armor: number;
+  total_internals: number;
+  section_count: number;
+  weapon_count: number;
+  interior_room_count: number;
+  dry_mass_t: number;
 }
 
 export interface NpcCatalogEntry {
@@ -89,6 +128,7 @@ export interface CatalogData {
   npcs: NpcCatalogEntry[];
   lore_pools: LorePoolCatalogEntry[];
   goods: GoodCatalogEntry[];
+  units: UnitCatalogEntry[];
   interfaces: string[];
   command_refs: string[];
   space_clusters: SpaceClusterCatalogEntry[];
@@ -103,6 +143,7 @@ export function emptyCatalog(): CatalogData {
     npcs: [],
     lore_pools: [],
     goods: [],
+    units: [],
     interfaces: ["hire", "passenger", "quest", "help"],
     command_refs: ["+crew", "+passage", "+ship", "+quest", "+market", "+coop"],
     space_clusters: [],
@@ -122,6 +163,7 @@ export function parseCatalog(raw: JsonValue): CatalogData {
     npcs: Array.isArray(obj.npcs) ? (obj.npcs as NpcCatalogEntry[]) : [],
     lore_pools: Array.isArray(obj.lore_pools) ? (obj.lore_pools as LorePoolCatalogEntry[]) : [],
     goods: Array.isArray(obj.goods) ? (obj.goods as GoodCatalogEntry[]) : [],
+    units: Array.isArray(obj.units) ? (obj.units as UnitCatalogEntry[]) : [],
     interfaces: Array.isArray(obj.interfaces) ? (obj.interfaces as string[]) : [],
     command_refs: Array.isArray(obj.command_refs) ? (obj.command_refs as string[]) : [],
     space_clusters: Array.isArray(obj.space_clusters)
@@ -130,6 +172,20 @@ export function parseCatalog(raw: JsonValue): CatalogData {
     outer_bodies: Array.isArray(obj.outer_bodies) ? (obj.outer_bodies as string[]) : [],
     packs: Array.isArray(obj.packs) ? (obj.packs as PackSummary[]) : [],
   };
+}
+
+export function filterPacksForTab(packs: PackSummary[], tab: StudioSubTab): PackSummary[] {
+  return packs.filter((p) => {
+    if (tab === "stations") {
+      return p.id.startsWith("neighborhood.") || p.repo_path.startsWith("atlas/neighborhood.");
+    }
+    if (tab === "npcs") return p.family === "npc";
+    if (tab === "quests") return p.family === "quest";
+    if (tab === "units") return p.family === "unit" || p.repo_path.startsWith("units/");
+    if (tab === "components") return p.family === "component";
+    if (tab === "corridor") return p.family === "corridor";
+    return true;
+  });
 }
 
 /** Bounded undo/redo stack for studio document edits. */

@@ -29,17 +29,33 @@ use serde_json::{Value, json};
 
 use crate::definitions::Catalog;
 use crate::definitions::content::{
-    AUTOCANNON_30_JSON, BALL_762_JSON, BATTERY_MK1_JSON, CANNON_105_JSON, CAST_SOURCES, CORES_JSON,
-    DRILL_CORE_MK1_JSON, ECCM_MK1_JSON, ECM_MK1_JSON, HE_105_JSON, LANE_JSON, LANE_PACK,
-    LASER_CHARGE_JSON, LASER_MK1_JSON, MG_COAX_JSON, MISSILE_LR_JSON, MISSILE_ROUND_JSON,
-    RESOLUTION_JSON, RESOURCES_JSON, SCANNER_MK1_JSON, SITE_SOURCES, STATION_SOURCES,
-    THERMAL_MK1_JSON, VISUAL_MK1_JSON, WIDE_SITE_SOURCES, fielded_sources,
+    AUTOCANNON_30_JSON, BALL_762_JSON, BATTERY_MK1_JSON, BIPED_MK1_JSON, BIPED_MK2_JSON,
+    CANNON_105_JSON, CAST_SOURCES, CORES_JSON, CORVETTE_JSON, DRAY_JSON, DRAY_P_JSON,
+    DRILL_CORE_MK1_JSON, DRONE_MK1_JSON, ECCM_MK1_JSON, ECM_MK1_JSON, HE_105_JSON, HEAVY_MK1_JSON,
+    INDUSTRY_HULLS_JSON, INDUSTRY_RECIPES_JSON, INDUSTRY_RECIPES_PACK, LANE_JSON, LANE_PACK,
+    LASER_CHARGE_JSON, LASER_MK1_JSON, LINE_TANK_ECCM_JSON, LINE_TANK_ECM_JSON, LINE_TANK_JSON,
+    LINE_TANK_LASER_JSON, LINE_TANK_THERMAL_JSON, MG_COAX_JSON, MISSILE_LR_JSON,
+    MISSILE_ROUND_JSON, RAIDER_HEAVY_JSON, RESOLUTION_JSON, RESOURCES_JSON, SCANNER_MK1_JSON,
+    SCOUT_MK1_JSON, SITE_SOURCES, SPACE_FITS_JSON, SPACE_FITS_PACK, SPACE_MOUNTS_JSON,
+    SPACE_MOUNTS_PACK, STATION_SOURCES, TARGET_MK1_JSON, THERMAL_MK1_JSON, TV_ESCORT_JSON,
+    TV_PROSPECTOR_JSON, TV_TENDER_JSON, TV_WRECKER_JSON, TYCHO_CRAWLER_JSON, TYCHO_LIFTER_JSON,
+    VISUAL_MK1_JSON, WIDE_SITE_SOURCES, fielded_sources,
 };
 use crate::definitions::goods::{GOODS_JSON, GoodsTable, goods_digest, goods_table};
 use crate::definitions::resources::ResourceTable;
+use crate::definitions::templates::{CAB_TEMPLATES_JSON, cab_templates_digest, parse_templates};
 use crate::definitions::tools::{ToolDef, tool_digest};
+use crate::definitions::workshop::{
+    WORKSHOP_TARIFF_JSON, WorkshopTariffDoc, workshop_tariff_digest,
+};
 use crate::pack::PackKind;
 use crate::{LoadedPack, TacsimStore};
+
+/// Compiled-in unit packs not re-exported as named constants in `definitions::content`.
+const CONDUCT_CARRIER_JSON: &str = include_str!("../content/units/conduct_carrier.json");
+const HALCYON_JSON: &str = include_str!("../content/units/halcyon.json");
+const RELAY_STATION_JSON: &str = include_str!("../content/units/relay_station.json");
+const INDUSTRY_HULLS_PACK: &str = "tacsim.industry.hulls";
 
 /// The invoke service name in [`mush_core::module::MODULE_INVOKE_FAMILIES`].
 pub const SERVICE: &str = "content_studio";
@@ -354,6 +370,188 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "component",
             bytes: BATTERY_MK1_JSON,
         },
+        // Space mounts/fits and industry/workshop tables
+        DocSpec {
+            id: SPACE_MOUNTS_PACK,
+            repo_path: "space/mounts.json",
+            family: "component",
+            bytes: SPACE_MOUNTS_JSON,
+        },
+        DocSpec {
+            id: SPACE_FITS_PACK,
+            repo_path: "space/fits.json",
+            family: "component",
+            bytes: SPACE_FITS_JSON,
+        },
+        DocSpec {
+            id: INDUSTRY_RECIPES_PACK,
+            repo_path: "industry/recipes-v2.json",
+            family: "component",
+            bytes: INDUSTRY_RECIPES_JSON,
+        },
+        DocSpec {
+            id: INDUSTRY_HULLS_PACK,
+            repo_path: "industry/hulls-v2.json",
+            family: "component",
+            bytes: INDUSTRY_HULLS_JSON,
+        },
+        DocSpec {
+            id: "industry/cab_templates.json",
+            repo_path: "industry/cab_templates.json",
+            family: "component",
+            bytes: CAB_TEMPLATES_JSON,
+        },
+        DocSpec {
+            id: "market/workshop_tariff.json",
+            repo_path: "market/workshop_tariff.json",
+            family: "component",
+            bytes: WORKSHOP_TARIFF_JSON,
+        },
+        // Ship & Combat Unit Designs (all 24 shipped chassis, vehicles, and spacecraft)
+        DocSpec {
+            id: "tacsim.pack.line_tank",
+            repo_path: "units/line_tank.json",
+            family: "unit",
+            bytes: LINE_TANK_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.line_tank_laser",
+            repo_path: "units/line_tank_laser.json",
+            family: "unit",
+            bytes: LINE_TANK_LASER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.line_tank_thermal",
+            repo_path: "units/line_tank_thermal.json",
+            family: "unit",
+            bytes: LINE_TANK_THERMAL_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.line_tank_ecm",
+            repo_path: "units/line_tank_ecm.json",
+            family: "unit",
+            bytes: LINE_TANK_ECM_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.line_tank_eccm",
+            repo_path: "units/line_tank_eccm.json",
+            family: "unit",
+            bytes: LINE_TANK_ECCM_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.heavy_mk1",
+            repo_path: "units/heavy_mk1.json",
+            family: "unit",
+            bytes: HEAVY_MK1_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.scout_mk1",
+            repo_path: "units/scout_mk1.json",
+            family: "unit",
+            bytes: SCOUT_MK1_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.biped_mk1",
+            repo_path: "units/biped_mk1.json",
+            family: "unit",
+            bytes: BIPED_MK1_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.biped_mk2",
+            repo_path: "units/biped_mk2.json",
+            family: "unit",
+            bytes: BIPED_MK2_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.drone_mk1",
+            repo_path: "units/drone_mk1.json",
+            family: "unit",
+            bytes: DRONE_MK1_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.target_mk1",
+            repo_path: "units/target_mk1.json",
+            family: "unit",
+            bytes: TARGET_MK1_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tv_prospector",
+            repo_path: "units/tv_prospector.json",
+            family: "unit",
+            bytes: TV_PROSPECTOR_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tv_escort",
+            repo_path: "units/tv_escort.json",
+            family: "unit",
+            bytes: TV_ESCORT_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tv_tender",
+            repo_path: "units/tv_tender.json",
+            family: "unit",
+            bytes: TV_TENDER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tv_wrecker",
+            repo_path: "units/tv_wrecker.json",
+            family: "unit",
+            bytes: TV_WRECKER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tycho_crawler",
+            repo_path: "units/tycho_crawler.json",
+            family: "unit",
+            bytes: TYCHO_CRAWLER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.dray",
+            repo_path: "units/dray.json",
+            family: "unit",
+            bytes: DRAY_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.dray_p",
+            repo_path: "units/dray_p.json",
+            family: "unit",
+            bytes: DRAY_P_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.tycho_lifter",
+            repo_path: "units/tycho_lifter.json",
+            family: "unit",
+            bytes: TYCHO_LIFTER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.corvette",
+            repo_path: "units/corvette.json",
+            family: "unit",
+            bytes: CORVETTE_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.raider_heavy",
+            repo_path: "units/raider_heavy.json",
+            family: "unit",
+            bytes: RAIDER_HEAVY_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.halcyon",
+            repo_path: "units/halcyon.json",
+            family: "unit",
+            bytes: HALCYON_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.conduct_carrier",
+            repo_path: "units/conduct_carrier.json",
+            family: "unit",
+            bytes: CONDUCT_CARRIER_JSON,
+        },
+        DocSpec {
+            id: "tacsim.pack.relay_station",
+            repo_path: "units/relay_station.json",
+            family: "unit",
+            bytes: RELAY_STATION_JSON,
+        },
         // Corridor & Relays
         DocSpec {
             id: LANE_PACK,
@@ -459,18 +657,29 @@ fn shipped_docs() -> Vec<DocSpec> {
             bytes,
         });
     }
-    // Station neighborhood packs (`atlas/neighborhood.*.json`, cut CS.5d: room details & features).
-    for (pack_id, bytes) in STATION_SOURCES {
+    // Station & surface-site neighborhood packs (`atlas/neighborhood.*.json`).
+    for (pack_id, bytes) in STATION_SOURCES
+        .iter()
+        .chain(SITE_SOURCES.iter())
+        .chain(WIDE_SITE_SOURCES.iter())
+    {
         if !pack_id.starts_with("neighborhood.") {
             continue;
         }
-        let repo_path = match pack_id {
+        let repo_path = match *pack_id {
             "neighborhood.ceres_freeport" => "atlas/neighborhood.ceres_freeport.json",
             "neighborhood.stickney_yards" => "atlas/neighborhood.stickney_yards.json",
             "neighborhood.aitken_highport" => "atlas/neighborhood.aitken_highport.json",
             "neighborhood.voltaire_anchorage" => "atlas/neighborhood.voltaire_anchorage.json",
             "neighborhood.ligeia_terminal" => "atlas/neighborhood.ligeia_terminal.json",
             "neighborhood.isidis_concession" => "atlas/neighborhood.isidis_concession.json",
+            "neighborhood.freeport_commons" => "atlas/neighborhood.freeport_commons.json",
+            "neighborhood.kerwan_floor" => "atlas/neighborhood.kerwan_floor.json",
+            "neighborhood.ahuna_flank" => "atlas/neighborhood.ahuna_flank.json",
+            "neighborhood.juling_shadow" => "atlas/neighborhood.juling_shadow.json",
+            "neighborhood.occator_rim" => "atlas/neighborhood.occator_rim.json",
+            "neighborhood.rheasilvia_commons" => "atlas/neighborhood.rheasilvia_commons.json",
+            "neighborhood.urvara_reach" => "atlas/neighborhood.urvara_reach.json",
             _ => "atlas/neighborhood.json",
         };
         docs.push(DocSpec {
@@ -504,6 +713,12 @@ fn infer_repo_path(id: &str) -> String {
     }
     if let Some(slug) = id.strip_prefix("tacsim.quests.") {
         return format!("quests/{slug}.json");
+    }
+    if let Some(slug) = id.strip_prefix("tacsim.unit.") {
+        return format!("units/{slug}.json");
+    }
+    if let Some(slug) = id.strip_prefix("tacsim.industry.") {
+        return format!("industry/{slug}.json");
     }
     if let Some(slug) = id.strip_prefix("tacsim.pack.") {
         return format!("packs/{slug}.json");
@@ -681,62 +896,145 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             .ok()
             .and_then(|cid| content_state.and_then(|cs| cs.latches.applied(&cid)));
         let mut rooms = Vec::new();
+        let mut floors = Vec::new();
+        let mut items = Vec::new();
+        let mut exit_count = 0_usize;
+        let mut feature_count = 0_usize;
         if let Some(entries) = doc.get("entries").and_then(Value::as_object) {
             for (entry_id, entry) in entries {
-                if entry.get("kind").and_then(Value::as_str) != Some("room") {
-                    continue;
-                }
-                let Some(def) = entry.get("def") else {
-                    continue;
-                };
-                let mut detail_keys: BTreeSet<String> = def
-                    .get("details")
-                    .and_then(Value::as_object)
-                    .map(|m| m.keys().cloned().collect())
-                    .unwrap_or_default();
-                // Also inspect live room object if latched
-                if let Some(latch) = latched_latch
-                    && let Ok(room_cid) = CanonicalId::new(entry_id)
-                    && let Some(room_obj) = latch
-                        .entries()
-                        .get(&room_cid)
-                        .and_then(mush_content::AppliedEntry::object)
-                    && let Some(obj) = w.get(room_obj)
-                {
-                    detail_keys.clear();
-                    for (attr_name, attr) in obj.attrs.iter() {
-                        if let Some(kw) = attr_name.as_str().strip_prefix("atlas:detail:")
-                            && attr.owner == GOD
-                            && !attr.flags.intersects(
-                                AttrFlags::WIZARD_ONLY | AttrFlags::SELF_ONLY | AttrFlags::HIDDEN,
-                            )
-                            && attr.as_text().is_some_and(|t| !t.trim().is_empty())
+                match entry.get("kind").and_then(Value::as_str) {
+                    Some("structure") => {
+                        if let Some(floor_arr) = entry
+                            .get("def")
+                            .and_then(|d| d.get("floors"))
+                            .and_then(Value::as_array)
                         {
-                            detail_keys.insert(kw.to_string());
+                            for fl in floor_arr {
+                                floors.push(json!({
+                                    "structure": entry_id,
+                                    "index": fl.get("index").and_then(Value::as_i64).unwrap_or(0),
+                                    "name": fl.get("name").and_then(Value::as_str).unwrap_or("Deck"),
+                                    "z_offset_m": fl.get("z_offset_m").and_then(Value::as_f64).unwrap_or(0.0),
+                                    "height_m": fl.get("height_m").and_then(Value::as_f64).unwrap_or(4.0),
+                                }));
+                            }
                         }
                     }
+                    Some("item") => {
+                        if let Some(def) = entry.get("def") {
+                            items.push(json!({
+                                "id": entry_id,
+                                "name": def.get("name").and_then(Value::as_str).unwrap_or(entry_id),
+                                "room": def.get("room").and_then(Value::as_str).unwrap_or(""),
+                            }));
+                        }
+                    }
+                    Some("exit") => {
+                        exit_count = exit_count.saturating_add(1);
+                    }
+                    Some("feature") => {
+                        feature_count = feature_count.saturating_add(1);
+                    }
+                    Some("room") => {
+                        let Some(def) = entry.get("def") else {
+                            continue;
+                        };
+                        let mut detail_keys: BTreeSet<String> = def
+                            .get("details")
+                            .and_then(Value::as_object)
+                            .map(|m| m.keys().cloned().collect())
+                            .unwrap_or_default();
+                        // Also inspect live room object if latched
+                        if let Some(latch) = latched_latch
+                            && let Ok(room_cid) = CanonicalId::new(entry_id)
+                            && let Some(room_obj) = latch
+                                .entries()
+                                .get(&room_cid)
+                                .and_then(mush_content::AppliedEntry::object)
+                            && let Some(obj) = w.get(room_obj)
+                        {
+                            detail_keys.clear();
+                            for (attr_name, attr) in obj.attrs.iter() {
+                                if let Some(kw) = attr_name.as_str().strip_prefix("atlas:detail:")
+                                    && attr.owner == GOD
+                                    && !attr.flags.intersects(
+                                        AttrFlags::WIZARD_ONLY
+                                            | AttrFlags::SELF_ONLY
+                                            | AttrFlags::HIDDEN,
+                                    )
+                                    && attr.as_text().is_some_and(|t| !t.trim().is_empty())
+                                {
+                                    detail_keys.insert(kw.to_string());
+                                }
+                            }
+                        }
+                        let floor_idx = def
+                            .get("surface")
+                            .and_then(|s| s.get("floor"))
+                            .and_then(Value::as_array)
+                            .and_then(|arr| arr.get(1))
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0);
+                        let rect_val = extract_room_rect(def);
+                        let mut room_obj = serde_json::Map::new();
+                        room_obj.insert("id".to_string(), json!(entry_id));
+                        room_obj.insert(
+                            "name".to_string(),
+                            json!(def.get("name").and_then(Value::as_str).unwrap_or(entry_id)),
+                        );
+                        room_obj.insert(
+                            "zone".to_string(),
+                            json!(def.get("zone").and_then(Value::as_str).unwrap_or("")),
+                        );
+                        room_obj.insert(
+                            "kind".to_string(),
+                            json!(def.get("kind").and_then(Value::as_str).unwrap_or("indoor")),
+                        );
+                        if let Some(access) = def.get("access").and_then(Value::as_str) {
+                            room_obj.insert("access".to_string(), json!(access));
+                        }
+                        room_obj.insert("floor".to_string(), json!(floor_idx));
+                        if let Some(rect) = rect_val {
+                            room_obj.insert("rect".to_string(), rect);
+                        }
+                        room_obj.insert(
+                            "tags".to_string(),
+                            def.get("tags").cloned().unwrap_or_else(|| json!([])),
+                        );
+                        if let Some(markers) = def
+                            .get("markers")
+                            .filter(|m| m.as_array().is_some_and(|a| !a.is_empty()))
+                        {
+                            room_obj.insert("markers".to_string(), markers.clone());
+                        }
+                        room_obj.insert(
+                            "details".to_string(),
+                            json!(detail_keys.into_iter().collect::<Vec<_>>()),
+                        );
+                        rooms.push(Value::Object(room_obj));
+                    }
+                    _ => {}
                 }
-                rooms.push(json!({
-                    "id": entry_id,
-                    "name": def.get("name").and_then(Value::as_str).unwrap_or(entry_id),
-                    "zone": def.get("zone").and_then(Value::as_str).unwrap_or(""),
-                    "tags": def.get("tags").cloned().unwrap_or_else(|| json!([])),
-                    "details": detail_keys.into_iter().collect::<Vec<_>>(),
-                }));
             }
         }
         stations.push(json!({
             "pack_id": pack_id,
+            "repo_path": format!("atlas/{pack_id}.json"),
             "version": version,
             "latched_version": latched_latch.map(mush_content::Applied::version),
+            "floors": floors,
+            "items": items,
+            "exit_count": exit_count,
+            "feature_count": feature_count,
             "rooms": rooms,
         }));
     }
 
-    // 3. Collect all packs (shipped + shelf overrides) to index NPCs, lore pools, quests
+    // 3. Collect all packs (shipped + shelf overrides) to index NPCs, lore pools, quests, units
     let code_bounds = code_bound_npcs();
     let mut npcs = Vec::new();
     let mut lore_pools = Vec::new();
+    let mut units = Vec::new();
     let mut quest_counts: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut pack_summaries = Vec::new();
 
@@ -893,6 +1191,11 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                         }));
                     }
                 }
+                Some("unit") => {
+                    if let Some(def) = entry.get("def") {
+                        units.push(summarize_unit_entry(spec.id, spec.repo_path, entry_id, def));
+                    }
+                }
                 _ => {}
             }
         }
@@ -962,11 +1265,89 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         "npcs": npcs,
         "lore_pools": lore_pools,
         "goods": goods,
+        "units": units,
         "interfaces": interfaces,
         "command_refs": command_refs,
         "space_clusters": space_clusters,
         "outer_bodies": outer_bodies,
         "packs": pack_summaries,
+    })
+}
+
+/// Extract a flat `[x0, y0, x1, y1]` footprint rectangle from a room `def` if authored.
+fn extract_room_rect(def: &Value) -> Option<Value> {
+    let rect = def
+        .get("footprint")
+        .and_then(|fp| fp.get("rect"))
+        .and_then(Value::as_array)?;
+    let p0 = rect.first().and_then(Value::as_array)?;
+    let p1 = rect.get(1).and_then(Value::as_array)?;
+    let x0 = p0.first().and_then(Value::as_f64)?;
+    let y0 = p0.get(1).and_then(Value::as_f64)?;
+    let x1 = p1.first().and_then(Value::as_f64)?;
+    let y1 = p1.get(1).and_then(Value::as_f64)?;
+    Some(json!([x0, y0, x1, y1]))
+}
+
+/// Build a compact catalog summary row for one unit or spacecraft entry.
+fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Value) -> Value {
+    let label = def.get("label").and_then(Value::as_str).unwrap_or(unit_id);
+    let unit_class = def.get("class").and_then(Value::as_str).unwrap_or("armour");
+    let mut total_armor = 0_u64;
+    let mut total_internals = 0_u64;
+    let mut section_count = 0_usize;
+    let mut weapon_count = 0_usize;
+
+    if let Some(sections) = def.get("sections").and_then(Value::as_array) {
+        section_count = sections.len();
+        for sec in sections {
+            total_internals = total_internals
+                .saturating_add(sec.get("internals").and_then(Value::as_u64).unwrap_or(0));
+            if let Some(facets) = sec.get("facets").and_then(Value::as_array) {
+                for facet in facets {
+                    total_armor = total_armor
+                        .saturating_add(facet.get("armor").and_then(Value::as_u64).unwrap_or(0));
+                }
+            }
+        }
+    }
+    if let Some(comps) = def.get("components").and_then(Value::as_array) {
+        for comp in comps {
+            let role_kind = comp
+                .get("role")
+                .and_then(|r| r.get("kind").and_then(Value::as_str).or_else(|| r.as_str()));
+            if role_kind == Some("weapon") {
+                weapon_count = weapon_count.saturating_add(1);
+            }
+        }
+    }
+
+    let logistics = def.get("logistics");
+    let has_drive = logistics.and_then(|l| l.get("drive")).is_some();
+    let dry_mass_t = logistics
+        .and_then(|l| l.get("dry_mass_t"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let interior_room_count = def
+        .get("interior")
+        .and_then(|i| i.get("rooms"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let is_ship = has_drive || matches!(unit_class, "hauler" | "capital");
+
+    json!({
+        "pack_id": pack_id,
+        "repo_path": repo_path,
+        "unit_id": unit_id,
+        "label": label,
+        "class": unit_class,
+        "is_ship": is_ship,
+        "total_armor": total_armor,
+        "total_internals": total_internals,
+        "section_count": section_count,
+        "weapon_count": weapon_count,
+        "interior_room_count": interior_room_count,
+        "dry_mass_t": dry_mass_t,
     })
 }
 
@@ -1109,6 +1490,31 @@ fn validate_and_sign(
                 store.validate_goods_table(&table).map_err(|e| vec![e])?;
             }
             let digest = goods_digest(&encoded)
+                .map_err(|e| vec![e.to_string()])?
+                .to_hex();
+            return Ok(CheckedDocument {
+                pack: None,
+                signed_doc: content,
+                digest: Some(digest),
+                cascade: Vec::new(),
+            });
+        }
+        if id == "market/workshop_tariff.json" || repo_path == "market/workshop_tariff.json" {
+            WorkshopTariffDoc::load("workshop_tariff.json", &encoded)
+                .map_err(|e| vec![e.to_string()])?;
+            let digest = workshop_tariff_digest(&encoded)
+                .map_err(|e| vec![e.to_string()])?
+                .to_hex();
+            return Ok(CheckedDocument {
+                pack: None,
+                signed_doc: content,
+                digest: Some(digest),
+                cascade: Vec::new(),
+            });
+        }
+        if id == "industry/cab_templates.json" || repo_path == "industry/cab_templates.json" {
+            parse_templates(&encoded).map_err(|e| vec![e.to_string()])?;
+            let digest = cab_templates_digest(&encoded)
                 .map_err(|e| vec![e.to_string()])?
                 .to_hex();
             return Ok(CheckedDocument {
@@ -1346,6 +1752,16 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
                         && np != self_id
                     {
                         needed.insert(np.to_string());
+                    }
+                }
+            }
+            if matches!(
+                entry.get("kind").and_then(Value::as_str),
+                Some("unit" | "weapon" | "space_fit")
+            ) {
+                for (dep_pack, _) in crate::design::requires_of(def) {
+                    if !dep_pack.is_empty() && dep_pack != self_id {
+                        needed.insert(dep_pack);
                     }
                 }
             }
@@ -3282,6 +3698,210 @@ mod tests {
                     .insert_studio_table("tools/overflow.json".to_owned(), json!({}))
                     .is_err()
             );
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn expanded_catalog_exposes_all_units_station_geometry_and_industry_docs_under_wire_cap()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let cat_res = build_catalog(ctx).bounded();
+            let InvokeResult::ContentStudio(ContentStudioResponse::Catalog { catalog }) = cat_res
+            else {
+                return Err("expected Catalog response".into());
+            };
+            let encoded_len = serde_json::to_vec(&catalog)?.len();
+            check!(
+                encoded_len < 240_000,
+                "catalog JSON ({encoded_len} bytes) should stay well under 272 KiB invoke limit"
+            );
+
+            // All 24 shipped units & spacecraft appear with accurate armor/internals/weapon/ship flags
+            let units = catalog
+                .get("units")
+                .and_then(Value::as_array)
+                .ok_or("missing units array")?;
+            check_eq!(units.len(), 24);
+            let line_tank = units
+                .iter()
+                .find(|u| u.get("unit_id").and_then(Value::as_str) == Some("tacsim.unit.line_tank"))
+                .ok_or("missing line_tank in catalog.units")?;
+            check_eq!(
+                line_tank.get("total_armor").and_then(Value::as_u64),
+                Some(2320)
+            );
+            check_eq!(
+                line_tank.get("total_internals").and_then(Value::as_u64),
+                Some(670)
+            );
+            check_eq!(
+                line_tank.get("section_count").and_then(Value::as_u64),
+                Some(5)
+            );
+            check_eq!(
+                line_tank.get("weapon_count").and_then(Value::as_u64),
+                Some(2)
+            );
+            check_eq!(
+                line_tank.get("is_ship").and_then(Value::as_bool),
+                Some(false)
+            );
+
+            let dray = units
+                .iter()
+                .find(|u| u.get("unit_id").and_then(Value::as_str) == Some("tacsim.unit.dray"))
+                .ok_or("missing dray in catalog.units")?;
+            check_eq!(dray.get("is_ship").and_then(Value::as_bool), Some(true));
+            check_eq!(
+                dray.get("interior_room_count").and_then(Value::as_u64),
+                Some(7)
+            );
+            check_eq!(dray.get("dry_mass_t").and_then(Value::as_f64), Some(240.0));
+
+            // Enriched station geometry, floors, and storefront items
+            let stations = catalog
+                .get("stations")
+                .and_then(Value::as_array)
+                .ok_or("missing stations array")?;
+            check_eq!(stations.len(), 13);
+            let ceres = stations
+                .iter()
+                .find(|s| {
+                    s.get("pack_id").and_then(Value::as_str) == Some("neighborhood.ceres_freeport")
+                })
+                .ok_or("missing ceres_freeport station")?;
+            check_eq!(
+                ceres.get("floors").and_then(Value::as_array).map(Vec::len),
+                Some(3)
+            );
+            check_eq!(
+                ceres.get("items").and_then(Value::as_array).map(Vec::len),
+                Some(3)
+            );
+            let berth_room = ceres
+                .get("rooms")
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter().find(|r| {
+                        r.get("id").and_then(Value::as_str) == Some("room.c01_berth_gallery")
+                    })
+                })
+                .ok_or("missing room.c01_berth_gallery")?;
+            check_eq!(berth_room.get("floor").and_then(Value::as_i64), Some(1));
+            check_eq!(
+                berth_room.get("rect"),
+                Some(&json!([110.0, 110.0, 210.0, 125.0]))
+            );
+
+            // Round-trip Read + Check across every newly exposed document family
+            for doc_id in [
+                "tacsim.pack.line_tank",
+                "tacsim.pack.dray",
+                "tacsim.pack.dray_p",
+                "tacsim.pack.corvette",
+                "tacsim.pack.halcyon",
+                "tacsim.pack.conduct_carrier",
+                "tacsim.pack.space_mounts",
+                "tacsim.pack.space_fits",
+                "tacsim.industry.recipes",
+                "tacsim.industry.hulls",
+                "industry/cab_templates.json",
+                "market/workshop_tariff.json",
+                "neighborhood.occator_rim",
+                "neighborhood.urvara_reach",
+            ] {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    content, ..
+                }) = read_document(ctx, doc_id)
+                else {
+                    return Err(format!("expected Document for {doc_id}").into());
+                };
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    pack,
+                    digest,
+                    ..
+                }) = check_document(ctx, doc_id, content, false)
+                else {
+                    return Err(format!("expected Checked for {doc_id}").into());
+                };
+                check!(refusals.is_empty(), "{doc_id} refusals: {refusals:?}");
+                check!(pack.is_some(), "{doc_id} signed pack missing");
+                check!(digest.is_some(), "{doc_id} digest missing");
+            }
+
+            // Editing line_tank to mount laser_mk1 (with thermal sink) reconciles manifest.requires automatically
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: mut tank_doc,
+                ..
+            }) = read_document(ctx, "tacsim.pack.line_tank")
+            else {
+                return Err("expected line_tank Document".into());
+            };
+            if let Some(def) = tank_doc
+                .get_mut("entries")
+                .and_then(|e| e.get_mut("tacsim.unit.line_tank"))
+                .and_then(|e| e.get_mut("def"))
+                .and_then(Value::as_object_mut)
+            {
+                def.insert("heat_max".to_string(), json!(100));
+                def.insert("heat_dissipation_per_s".to_string(), json!(10));
+                if let Some(comps) = def.get_mut("components").and_then(Value::as_array_mut) {
+                    for comp in comps {
+                        if comp.get("id").and_then(Value::as_str) == Some("cannon")
+                            && let Some(role) = comp.get_mut("role").and_then(Value::as_object_mut)
+                        {
+                            role.insert("weapon".to_string(), json!("tacsim.weapon.laser_mk1"));
+                        }
+                    }
+                }
+            }
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, pack, ..
+            }) = check_document(ctx, "tacsim.pack.line_tank", tank_doc, false)
+            else {
+                return Err("expected Checked response for modified line_tank".into());
+            };
+            check!(
+                refusals.is_empty(),
+                "modified line_tank refusals: {refusals:?}"
+            );
+            let signed_tank = pack.ok_or("expected signed pack for modified line_tank")?;
+            let has_laser_req = signed_tank
+                .get("manifest")
+                .and_then(|m| m.get("requires"))
+                .and_then(Value::as_array)
+                .is_some_and(|arr| {
+                    arr.iter().any(|r| {
+                        r.get("id").and_then(Value::as_str) == Some("tacsim.pack.laser_mk1")
+                    })
+                });
+            check!(
+                has_laser_req,
+                "expected reconciled requires to include tacsim.pack.laser_mk1"
+            );
+
+            // Standalone publish for workshop_tariff and cab_templates
+            for table_id in ["market/workshop_tariff.json", "industry/cab_templates.json"] {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    content, ..
+                }) = read_document(ctx, table_id)
+                else {
+                    return Err(format!("expected Document for {table_id}").into());
+                };
+                let InvokeResult::ContentStudio(ContentStudioResponse::Published {
+                    refusals, ..
+                }) = publish_document(ctx, table_id, content, &[])
+                else {
+                    return Err(format!("expected Published for {table_id}").into());
+                };
+                check!(
+                    refusals.is_empty(),
+                    "{table_id} publish refusals: {refusals:?}"
+                );
+            }
 
             Ok(())
         })
