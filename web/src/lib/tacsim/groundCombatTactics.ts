@@ -1785,7 +1785,7 @@ export function classifyContactRowMeta(
     return { relationTone: "wreck", isRearExposed: false, isCrippled: false, isMoving: false };
   }
   const relationTone: ContactRowMeta["relationTone"] =
-    contact.friendly || contact.relation === "friend" || contact.relation === "own"
+    isFriendlyGroundContact(contact)
       ? "friendly"
       : contact.relation === "hostile"
         ? "hostile"

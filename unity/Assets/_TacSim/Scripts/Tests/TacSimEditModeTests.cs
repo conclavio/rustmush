@@ -36211,5 +36211,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHX_GroundContactRowsFeedDossierAndMinimapNonThreatParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHX_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var minimap = coord.Hud.Minimap;
+
+                // 1. Arena pooled contact rows, combat feed lock, target inspection card & arena minimap
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 130, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": true,
+                    ""lock_designator"": ""R2"", ""lock_range_m"": 160, ""lock_percent"": 88,
+                    ""scan_tables"": { ""tank"": [""front"", ""core""] },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 88 }],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""aspect"": ""rear"", ""range_m"": 160, ""bearing_deg"": 10, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 95 }], ""fatal"": [""core""], ""condition"": { ""table"": ""tank"", ""bands"": ""gr"", ""age_ms"": 1000 } },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""aspect"": ""front"", ""range_m"": 320, ""bearing_deg"": 90, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 72 }] }
+                    ],
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""R2"", ""weapon"": ""cannon"", ""section"": ""core"" }
+                    ]
+                }"));
+                coord.SyncStageDirectorForTests(isAboardShip: false);
+                overlays.RefreshArenaHud();
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+
+                // Contact rows: hostile B1 sorted first & lockable, relation:"own" R2 sorted second & non-lockable without REAR/odds
+                StringAssert.Contains("B1", overlays.GetArenaContactRowLabelForTests(0));
+                Assert.IsTrue(overlays.IsArenaContactRowLockableForTests(0));
+                StringAssert.Contains("R2", overlays.GetArenaContactRowLabelForTests(1));
+                Assert.IsFalse(overlays.IsArenaContactRowLockableForTests(1), "Friendly relation:'own' contact row must not be lockable");
+                StringAssert.DoesNotContain("REAR", overlays.GetArenaContactRowLabelForTests(1));
+                StringAssert.DoesNotContain("95%", overlays.GetArenaContactRowLabelForTests(1));
+                StringAssert.Contains("BEST: B1", overlays.LockBestHostileButtonSnapshot);
+
+                // Combat feed lock button skips friendly R2 notice
+                Assert.IsFalse(overlays.IsCombatFeedLockVisible, "Combat feed lock button must skip friendly R2 notices");
+                Assert.AreEqual(string.Empty, overlays.CombatFeedLockTargetSnapshot);
+
+                // Target inspection card shows [ALLY] header and suppresses KILL SHOT critical vital callout
+                string inspectRich = overlays.TargetInspectSummarySnapshot;
+                StringAssert.Contains("LOCK R2 [ALLY]", inspectRich);
+                StringAssert.DoesNotContain("KILL SHOT", inspectRich);
+
+                // Arena minimap header shows [ALLY] and sky-cyan lock ring
+                StringAssert.Contains("LOCK R2 [ALLY]", minimap.HeaderText);
+                Assert.Greater(minimap.LastArenaMinimapLockRingColor.b, minimap.LastArenaMinimapLockRingColor.r,
+                    "Locked friendly arena minimap ring must be sky-cyan, not gold");
+
+                // 2. Space Orbital Radar minimap non-threat lock line color (emerald derelict, sky-cyan friendly, gold hostile)
+                arena.ResetSessionState();
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_hx"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hx"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasLockLine);
+                Assert.Greater(minimap.LastSpaceMinimapLockLineColor.g, minimap.LastSpaceMinimapLockLineColor.r,
+                    "Locked derelict orbital radar sightline must be emerald, not gold");
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_hx"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hx"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasLockLine);
+                Assert.Greater(minimap.LastSpaceMinimapLockLineColor.b, minimap.LastSpaceMinimapLockLineColor.r,
+                    "Locked friendly orbital radar sightline must be sky-cyan, not gold");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

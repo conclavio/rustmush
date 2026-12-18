@@ -49,9 +49,11 @@ namespace TacSim.UI
         public bool LastArenaMinimapHasObjective { get; private set; }
         public bool LastArenaMinimapHasWaypoint { get; private set; }
         public bool LastArenaMinimapHasLockLine { get; private set; }
+        public Color32 LastArenaMinimapLockRingColor { get; private set; }
         public bool LastSpaceMinimapHasPdcRing { get; private set; }
         public bool LastSpaceMinimapPdcAlert { get; private set; }
         public bool LastSpaceMinimapHasLockLine { get; private set; }
+        public Color32 LastSpaceMinimapLockLineColor { get; private set; }
         public int LastSpaceMinimapDerelictCount { get; private set; }
         public int LastSpaceMinimapHostileCount { get; private set; }
         public int LastSpaceMinimapInboundTorpedoCount { get; private set; }
@@ -1169,6 +1171,7 @@ namespace TacSim.UI
             LastSpaceMinimapHasPdcRing = false;
             LastSpaceMinimapPdcAlert = false;
             LastSpaceMinimapHasLockLine = false;
+            LastSpaceMinimapLockLineColor = default;
             LastSpaceMinimapDerelictCount = 0;
             LastSpaceMinimapHostileCount = 0;
             LastSpaceMinimapInboundTorpedoCount = 0;
@@ -1383,10 +1386,14 @@ namespace TacSim.UI
                                 ? new Color32(255, 82, 76, 255)
                                 : (b.IsFriendly ? new Color32(86, 232, 148, 255) : new Color32(102, 198, 248, 255)))));
 
+                Color32 lockAccentCol = b.IsDerelict
+                    ? new Color32(52, 211, 153, 255)
+                    : (b.IsFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
                 if (b.IsLocked)
                 {
-                    DrawLine(center, px, new Color32(255, 224, 96, 255));
+                    DrawLine(center, px, lockAccentCol);
                     LastSpaceMinimapHasLockLine = true;
+                    LastSpaceMinimapLockLineColor = lockAccentCol;
                     int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
                     if (!b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
                         TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
@@ -1428,7 +1435,7 @@ namespace TacSim.UI
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
                 if (b.IsLocked)
-                    DrawCircleOutline(px, 6.5f, new Color32(255, 224, 96, 255));
+                    DrawCircleOutline(px, 6.5f, lockAccentCol);
 
                 if (!b.IsTorpedo && !string.IsNullOrEmpty(b.Id))
                     _orbitalBlipHits.Add((uv, b.Id, b.IsRock));
@@ -1553,6 +1560,7 @@ namespace TacSim.UI
             LastArenaMinimapHasObjective = false;
             LastArenaMinimapHasWaypoint = false;
             LastArenaMinimapHasLockLine = false;
+            LastArenaMinimapLockRingColor = default;
             LastArenaMinimapHoldOwner = "NEUTRAL";
             LastReplayMinimapShotLineCount = 0;
 
@@ -1592,10 +1600,16 @@ namespace TacSim.UI
                         ? $" · {liveFoes} {(liveFoes == 1 ? "FOE" : "FOES")}"
                         : " · CLEAR";
                     string unidTag = unidCount > 0 ? $" · {unidCount} UNID" : string.Empty;
-                    bool lockedTargetWrecked = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                        _arena.TryGetLockedContact(out var hdrLockCt) && hdrLockCt != null && hdrLockCt.IsWreck;
+                    ArenaContactState hdrLockCt = null;
+                    bool hasHdrLockCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                        _arena.TryGetLockedContact(out hdrLockCt) && hdrLockCt != null;
+                    bool lockedTargetWrecked = hasHdrLockCt && hdrLockCt.IsWreck;
+                    bool lockedTargetFriendly = hasHdrLockCt && !hdrLockCt.IsWreck &&
+                        TacSimGroundCombatTactics.IsFriendlyContact(hdrLockCt);
                     string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
-                        ? (lockedTargetWrecked ? $" · LOCK {st.LockedDesignator} [WRECK]" : $" · LOCK {st.LockedDesignator}")
+                        ? (lockedTargetWrecked
+                            ? $" · LOCK {st.LockedDesignator} [WRECK]"
+                            : (lockedTargetFriendly ? $" · LOCK {st.LockedDesignator} [ALLY]" : $" · LOCK {st.LockedDesignator}"))
                         : string.Empty;
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
@@ -1856,7 +1870,13 @@ namespace TacSim.UI
                     }
                     DrawFilledCircle(p, 3.5f, col);
                     if (!st.IsWreck && string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
-                        DrawCircleOutline(p, 6.5f, new Color32(255, 224, 96, 255));
+                    {
+                        Color32 ringCol = ct.IsWreck
+                            ? new Color32(156, 162, 174, 255)
+                            : (isFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
+                        DrawCircleOutline(p, 6.5f, ringCol);
+                        LastArenaMinimapLockRingColor = ringCol;
+                    }
                     if (!string.IsNullOrEmpty(ct.Designator))
                         _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !isFriendly && !ct.IsWreck));
                 }

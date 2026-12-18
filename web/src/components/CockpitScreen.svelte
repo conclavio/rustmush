@@ -1438,10 +1438,10 @@
                 type="button"
                 class="desig"
                 aria-pressed={row.designator === frame.lock_designator}
-                disabled={frame.wreck || ctObj?.reads_dead === true || ctObj?.friendly === true}
+                disabled={frame.wreck || ctObj?.reads_dead === true || isFriendlyGroundContact(ctObj)}
                 title={ctObj?.reads_dead === true
                   ? "Target destroyed"
-                  : ctObj?.friendly === true
+                  : isFriendlyGroundContact(ctObj)
                     ? "Friendly unit"
                     : contactText(row)}
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
@@ -1495,13 +1495,24 @@
         </section>
 
         {#if lockedDossier}
-          <div class="target-dossier" aria-label="locked target dossier">
+          <div
+            class="target-dossier"
+            data-relation={lockedDossier.readsDead
+              ? "wreck"
+              : lockedTargetFriendly
+                ? "friendly"
+                : "hostile"}
+            aria-label="locked target dossier"
+          >
             <div class="dossier-head">
               <strong class="dossier-desig">Target {lockedDossier.designator}</strong>
               <span class="dossier-class">{lockedDossier.className}</span>
               <span class="aspect-badge" data-tone={lockedDossier.aspectTone}
                 >{lockedDossier.aspectLabel}</span
               >
+              {#if !lockedDossier.readsDead && lockedTargetFriendly}
+                <span class="dossier-state friendly">Friendly</span>
+              {/if}
               {#if lockedDossier.readsDead}
                 <span class="dossier-state dead">Wreck</span>
               {:else if lockedDossier.moving}
@@ -1536,7 +1547,7 @@
                   >{lockedDossier.rangeAdvice}</span
                 >
               {/if}
-              {#if terrainTactics.targetTerrain && terrainTactics.targetTerrain.coverTone !== "open"}
+              {#if !lockedDossier.readsDead && !lockedTargetFriendly && terrainTactics.targetTerrain && terrainTactics.targetTerrain.coverTone !== "open"}
                 <span
                   class="dossier-cover"
                   data-tone={terrainTactics.targetTerrain.coverTone}
@@ -2148,7 +2159,7 @@
         {#each view.status as line, i (i)}
           <div class="status-row">
             <p class="line">{line}</p>
-            {#if i === 1 && frame.power === "off" && !frame.wreck}
+            {#if i === 1 && (frame.power === "off" || (frame.power as string).trim().toLowerCase() === "offline") && !frame.wreck}
               <button
                 type="button"
                 class="inline-btn"
@@ -2656,12 +2667,14 @@
               {#each combatEvents as ev, idx (idx)}
                 {@const evDesig =
                   ev.designator && /^[A-Za-z0-9._-]{1,32}$/.test(ev.designator) ? ev.designator : null}
-                {@const evKnownWreck =
+                {@const evNonLockable =
                   evDesig !== null &&
                   frame.contacts.some(
-                    (c) => c.designator.toLowerCase() === evDesig.toLowerCase() && c.reads_dead,
+                    (c) =>
+                      c.designator.toLowerCase() === evDesig.toLowerCase() &&
+                      (c.reads_dead || isFriendlyGroundContact(c)),
                   )}
-                {#if evDesig !== null && !evKnownWreck}
+                {#if evDesig !== null && !evNonLockable}
                   {@const evLocked =
                     (frame.lock_designator ?? "").toLowerCase() === evDesig.toLowerCase()}
                   <button
@@ -3538,6 +3551,16 @@
   .dossier-state.moving {
     color: #38bdf8;
     border-color: rgba(56, 189, 248, 0.5);
+  }
+
+  .dossier-state.friendly {
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(14, 116, 144, 0.25);
+  }
+
+  .target-dossier[data-relation="friendly"] .dossier-desig {
+    color: #7dd3fc;
   }
 
   .dossier-odds {

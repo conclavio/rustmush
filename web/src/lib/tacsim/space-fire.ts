@@ -2892,7 +2892,7 @@ export interface OrbitalRadarPlot {
   ownVelTip: { x: number; y: number } | null;
   ownAccelTip: { x: number; y: number } | null;
   ownBurnG: number | null;
-  lockedBlip: { x: number; y: number } | null;
+  lockedBlip: { x: number; y: number; kind: OrbitalRadarBlipKind } | null;
   lockedInPdc: boolean;
   leadPip: OrbitalBallisticLeadPip | null;
   spinalConePoints: string;
@@ -2997,7 +2997,7 @@ export function computeOrbitalRadarPlot(
   };
 
   const blips: OrbitalRadarBlipPlot[] = [];
-  let lockedBlip: { x: number; y: number } | null = null;
+  let lockedBlip: { x: number; y: number; kind: OrbitalRadarBlipKind } | null = null;
   let lockedIsNonThreat = false;
   let lockedInPdc = false;
   let leadPip: OrbitalBallisticLeadPip | null = null;
@@ -3079,7 +3079,7 @@ export function computeOrbitalRadarPlot(
     }
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
     if (locked) {
-      lockedBlip = { x, y };
+      lockedBlip = { x, y, kind };
       lockedIsNonThreat = isRock || kind === "friendly" || kind === "derelict";
       if (!lockedIsNonThreat && pdcRangeKm > 0) {
         const distKm = Math.hypot(dx, dy, dz);

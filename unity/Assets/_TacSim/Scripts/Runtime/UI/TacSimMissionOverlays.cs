@@ -6854,7 +6854,7 @@ namespace TacSim.UI
                 if (mn == null || string.Equals(mn.Kind, "kill", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!MushProtocol.TryValidateSafeCommandToken(mn.Designator, out string safeFeedDesig, maxLen: 32))
                     continue;
-                bool knownWreck = false;
+                bool skipFeedTarget = false;
                 if (s?.Contacts != null)
                 {
                     for (int ci = 0; ci < s.Contacts.Count; ci++)
@@ -6862,12 +6862,12 @@ namespace TacSim.UI
                         var ct = s.Contacts[ci];
                         if (ct != null && string.Equals(ct.Designator, safeFeedDesig, StringComparison.OrdinalIgnoreCase))
                         {
-                            knownWreck = ct.IsWreck;
+                            skipFeedTarget = ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct);
                             break;
                         }
                     }
                 }
-                if (knownWreck) continue;
+                if (skipFeedTarget) continue;
                 latestLockDesig = safeFeedDesig;
                 break;
             }
@@ -7250,6 +7250,8 @@ namespace TacSim.UI
 
             if (!_targetInspectCard.activeSelf) _targetInspectCard.SetActive(true);
 
+            bool targetIsFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
+            bool suppressOffensive = ct.IsWreck || targetIsFriendly;
             string safeDesig = MushProtocol.EscapeUnityRichText(ct.Designator ?? string.Empty);
             string safeClass = MushProtocol.EscapeUnityRichText((ct.ClassLabel ?? "unit").ToUpperInvariant());
             string aspectUpper = (ct.Aspect ?? "front").ToUpperInvariant();
@@ -7269,7 +7271,7 @@ namespace TacSim.UI
             string clockBadge = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, s.HeadingDeg);
             var ti = _arena.CurrentTerrainIntel;
             string coverAndLosTag = string.Empty;
-            if (ti.HasTargetSample)
+            if (!suppressOffensive && ti.HasTargetSample)
             {
                 if (ti.TargetHasCover && !string.IsNullOrEmpty(ti.TargetCoverLabel))
                     coverAndLosTag += $"  |  COVER: <color=#FBBF24><b>{MushProtocol.EscapeUnityRichText(ti.TargetCoverLabel)}</b></color>";
@@ -7277,7 +7279,10 @@ namespace TacSim.UI
                     coverAndLosTag += $"  |  LOS: <color=#FF7755><b>{MushProtocol.EscapeUnityRichText(ti.LineOfSightStatus)}</b></color>";
             }
             var sb = new StringBuilder(240);
-            sb.Append($"<color=#FFEE66><b>LOCK {safeDesig}</b></color> [{safeClass}] {moveTag}\n");
+            string lockHeader = targetIsFriendly && !ct.IsWreck
+                ? $"<color=#66CCFF><b>LOCK {safeDesig} [ALLY]</b></color>"
+                : $"<color=#FFEE66><b>LOCK {safeDesig}</b></color>";
+            sb.Append($"{lockHeader} [{safeClass}] {moveTag}\n");
             sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge} ({clockBadge})</b></color>  |  ASPECT: {aspectBadge}{coverAndLosTag}  <color=#88A0B8>({ageTag})</color>\n");
 
             var scanSections = _arena.TryGetContactScanSections(ct);
@@ -7316,7 +7321,7 @@ namespace TacSim.UI
                     if (i > 0) sb.Append(", ");
                     sb.Append(MushProtocol.EscapeUnityRichText(ct.FatalSections[i].ToUpperInvariant()));
                 }
-                string vitalCrit = ct.IsWreck
+                string vitalCrit = suppressOffensive
                     ? string.Empty
                     : TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanSections);
                 if (!string.IsNullOrEmpty(vitalCrit))
@@ -7326,14 +7331,16 @@ namespace TacSim.UI
             {
                 sb.Append("STATUS: <color=#FF5555><b>DESTROYED WRECK</b></color>");
             }
+            else if (targetIsFriendly)
+            {
+                sb.Append($"STATUS: <color=#66CCFF><b>FRIENDLY UNIT</b></color>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
+            }
             else
             {
                 sb.Append($"HIT ODDS: <b>{s.LockHitPercent}%</b>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
             }
 
             float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
-            bool targetIsFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-            bool suppressOffensive = ct.IsWreck || targetIsFriendly;
             var bestMatch = suppressOffensive
                 ? default
                 : TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
@@ -7983,8 +7990,8 @@ namespace TacSim.UI
 
             _sortedContactsScratch.Sort((a, b) =>
             {
-                int ba = a.IsWreck ? 2 : (a.Friendly ? 1 : 0);
-                int bb = b.IsWreck ? 2 : (b.Friendly ? 1 : 0);
+                int ba = a.IsWreck ? 2 : (TacSimGroundCombatTactics.IsFriendlyContact(a) ? 1 : 0);
+                int bb = b.IsWreck ? 2 : (TacSimGroundCombatTactics.IsFriendlyContact(b) ? 1 : 0);
                 int cmp = ba.CompareTo(bb);
                 if (cmp != 0) return cmp;
                 if (ba == 0)
@@ -8000,7 +8007,7 @@ namespace TacSim.UI
             int allyContactsCount = 0;
             for (int ci = 0; ci < totalContactsCount; ci++)
             {
-                if (_sortedContactsScratch[ci].Friendly) allyContactsCount++;
+                if (TacSimGroundCombatTactics.IsFriendlyContact(_sortedContactsScratch[ci])) allyContactsCount++;
                 else hostileContactsCount++;
             }
             if (_arenaContactFilterLabel != null)
@@ -8014,7 +8021,7 @@ namespace TacSim.UI
             for (int i = 0; i < _sortedContactsScratch.Count; i++)
             {
                 var c = _sortedContactsScratch[i];
-                if (!c.Friendly && !c.IsWreck)
+                if (!TacSimGroundCombatTactics.IsFriendlyContact(c) && !c.IsWreck)
                 {
                     bestHostile = c;
                     break;
@@ -8042,14 +8049,15 @@ namespace TacSim.UI
             for (int idx = 0; idx < _sortedContactsScratch.Count && shown < _contactRowPool.Count; idx++)
             {
                 var c = _sortedContactsScratch[idx];
-                if (_arenaContactFilterMode == 1 && c.Friendly) continue;
-                if (_arenaContactFilterMode == 2 && !c.Friendly) continue;
+                bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(c);
+                if (_arenaContactFilterMode == 1 && isFriendly) continue;
+                if (_arenaContactFilterMode == 2 && !isFriendly) continue;
                 int i = shown;
                 shown++;
                 bool isLocked = string.Equals(s.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
                 Color rowBg = c.IsWreck ? new Color(0.18f, 0.16f, 0.16f, 0.85f)
-                            : isLocked ? new Color(0.62f, 0.38f, 0.10f, 0.96f)
-                            : c.Friendly ? new Color(0.10f, 0.24f, 0.36f, 0.90f)
+                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f))
+                            : isFriendly ? new Color(0.10f, 0.24f, 0.36f, 0.90f)
                             : new Color(0.42f, 0.14f, 0.16f, 0.92f);
 
                 string safeDesig = MushProtocol.EscapeUnityRichText(c.Designator ?? string.Empty);
@@ -8058,7 +8066,7 @@ namespace TacSim.UI
                 string moveMark = (!c.IsWreck && c.Moving) ? " ▶" : string.Empty;
 
                 string aspectBadge = string.Empty;
-                if (!c.Friendly && !c.IsWreck && !string.IsNullOrEmpty(c.Aspect))
+                if (!isFriendly && !c.IsWreck && !string.IsNullOrEmpty(c.Aspect))
                 {
                     string aspUp = c.Aspect.Trim().ToUpperInvariant();
                     if (aspUp == "REAR")
@@ -8075,7 +8083,7 @@ namespace TacSim.UI
                     bandBadge = $" <color=#88CCEE>{MushProtocol.EscapeUnityRichText(bShort)}</color>";
                 }
 
-                string odds = (!c.Friendly && !c.IsWreck) ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
+                string odds = (!isFriendly && !c.IsWreck) ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
                 int brgDeg = ((Mathf.RoundToInt(c.BearingDeg) % 360) + 360) % 360;
                 string clockTag = !c.IsWreck
                     ? $" ({TacSimGroundCombatTactics.FormatClockPosition(c.BearingDeg, s.HeadingDeg)})"
@@ -8087,7 +8095,7 @@ namespace TacSim.UI
 
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;
-                slot.CanLock = !s.IsWreck && !c.Friendly && !c.IsWreck;
+                slot.CanLock = !s.IsWreck && !isFriendly && !c.IsWreck;
                 if (slot.Button != null) slot.Button.interactable = slot.CanLock;
                 if (slot.Background != null) slot.Background.color = rowBg;
                 if (slot.Label != null) slot.Label.text = label;

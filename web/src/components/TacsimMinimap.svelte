@@ -219,7 +219,10 @@
                   : orbitalRadarPlot.lockedInPdc
                     ? " [In PDC]"
                     : ""}
-            <span class="mm-lock-hdr" aria-label="orbital radar locked target"
+            <span
+              class="mm-lock-hdr"
+              data-lock-kind={lockedBlipMeta.kind}
+              aria-label="orbital radar locked target"
               >· Lock {lockedBlipMeta.label}{lockSuffix}</span
             >
           {/if}
@@ -348,6 +351,7 @@
               x2={orbitalRadarPlot.lockedBlip.x}
               y2={orbitalRadarPlot.lockedBlip.y}
               class="mm-lock-line"
+              data-kind={orbitalRadarPlot.lockedBlip.kind}
             />
           {/if}
           {#if orbitalRadarPlot.lockedBlip && orbitalRadarPlot.leadPip}
@@ -457,7 +461,7 @@
                   >{blip.deltaZKm > 0 ? "▲" : "▼"}</text>
                 {/if}
                 {#if blip.locked}
-                  <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" />
+                  <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" data-kind={blip.kind} />
                 {/if}
                 {#if blip.locked || blip.kind === "hostile" || blip.kind === "derelict"}
                   <text
@@ -976,6 +980,14 @@
     pointer-events: none;
   }
 
+  .mm-lock-line[data-kind="friendly"] {
+    stroke: #38bdf8;
+  }
+
+  .mm-lock-line[data-kind="derelict"] {
+    stroke: #34d399;
+  }
+
   .mm-self-chevron {
     fill: #52ffb2;
     pointer-events: none;
@@ -1018,6 +1030,14 @@
     stroke: #fde047;
     stroke-width: 1.3;
     pointer-events: none;
+  }
+
+  .mm-blip-lock[data-kind="friendly"] {
+    stroke: #38bdf8;
+  }
+
+  .mm-blip-lock[data-kind="derelict"] {
+    stroke: #34d399;
   }
 
   .mm-blip-vel {
@@ -1068,6 +1088,14 @@
     color: #fbbf24;
     font-weight: 700;
     margin-left: 0.2rem;
+  }
+
+  .mm-lock-hdr[data-lock-kind="friendly"] {
+    color: #38bdf8;
+  }
+
+  .mm-lock-hdr[data-lock-kind="derelict"] {
+    color: #34d399;
   }
 
   .mm-cardinal {
