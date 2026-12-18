@@ -2450,7 +2450,9 @@ namespace TacSim.UI
             bool arenaWreck = st.IsWreck;
             bool arenaPowerCold = !arenaWreck && _arena != null && _arena.IsPowerNotOnline;
             bool arenaPowerStarting = arenaPowerCold && string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-            bool suppressOdds = arenaWreck || arenaPowerCold;
+            bool arenaUnarmed = !arenaWreck && _arena != null && _arena.IsUnarmedHull;
+            bool arenaAllDry = !arenaWreck && !arenaUnarmed && _arena != null && _arena.AreAllArenaWeaponsDry();
+            bool suppressOdds = arenaWreck || arenaPowerCold || arenaUnarmed || arenaAllDry;
 
             if (_arenaMindCardBtn != null && !_arenaMindCardBtn.gameObject.activeSelf)
                 _arenaMindCardBtn.gameObject.SetActive(true);
@@ -2464,7 +2466,11 @@ namespace TacSim.UI
                 string scopeTag = string.IsNullOrEmpty(st.Scope) ? "CLEAR" : st.Scope.ToUpperInvariant();
                 string rigStateTag = arenaWreck
                     ? " [WRECKED]"
-                    : (arenaPowerCold ? (arenaPowerStarting ? " [BOOT]" : " [COLD]") : string.Empty);
+                    : (arenaPowerCold
+                        ? (arenaPowerStarting ? " [BOOT]" : " [COLD]")
+                        : (arenaUnarmed
+                            ? " [UNARMED]"
+                            : (arenaAllDry ? " [ALL DRY]" : string.Empty)));
                 _contactsHeaderText.text = $"ARENA #{st.MatchId}{rigStateTag} SIGNAL & DETACHMENT INTEL  |  SCOPE: {scopeTag}  |  SIGHT: {st.SightMeters:0}m  |  CONTACTS: {st.Contacts.Count}";
             }
 

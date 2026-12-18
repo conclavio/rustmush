@@ -1127,7 +1127,9 @@ namespace TacSim.UI
                 bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                 bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
-                bool arenaWeaponsOffline = st.IsWreck || _arena.IsPowerNotOnline;
+                bool arenaUnarmed = !st.IsWreck && _arena.IsUnarmedHull;
+                bool arenaAllDry = !st.IsWreck && !arenaUnarmed && _arena.AreAllArenaWeaponsDry();
+                bool arenaWeaponsOffline = st.IsWreck || _arena.IsPowerNotOnline || arenaUnarmed || arenaAllDry;
                 string lockDesc = !string.IsNullOrEmpty(st.LockedDesignator)
                     ? (arenaWeaponsOffline
                         ? $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m"
@@ -1140,7 +1142,13 @@ namespace TacSim.UI
 
                 string arenaHdrTag = st.IsWreck
                     ? " [WRECKED]"
-                    : (arenaPowerOff ? " [COLD]" : (arenaPowerStarting ? " [BOOT]" : string.Empty));
+                    : (arenaPowerOff
+                        ? " [COLD]"
+                        : (arenaPowerStarting
+                            ? " [BOOT]"
+                            : (arenaUnarmed
+                                ? " [UNARMED]"
+                                : (arenaAllDry ? " [ALL DRY]" : string.Empty))));
                 sb.AppendLine(st.IsWreck
                     ? $"<color=#FF6655><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>"
                     : $"<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>");
@@ -1203,12 +1211,15 @@ namespace TacSim.UI
                     string lkName = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label);
                     double rangeKm = lk.RangeM / 1000.0;
                     bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
-                    bool inPdc = !_space.IsHullWrecked && !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool spaceLockBlocked = _space.IsHullWrecked || _space.IsDockingActive;
+                    bool inPdc = !spaceLockBlocked && !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     string pdcTag = inPdc ? " [IN PDC]" : string.Empty;
                     string rolePart = lockNonThreat
                         ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
-                        : (lk.Facet ?? "front").ToUpperInvariant();
-                    lockDesc = $"LOCK {lkName} · {rangeKm:0.0} km · {rolePart}{pdcTag}";
+                        : (spaceLockBlocked ? string.Empty : (lk.Facet ?? "front").ToUpperInvariant());
+                    lockDesc = string.IsNullOrEmpty(rolePart)
+                        ? $"LOCK {lkName} · {rangeKm:0.0} km{pdcTag}"
+                        : $"LOCK {lkName} · {rangeKm:0.0} km · {rolePart}{pdcTag}";
                 }
 
                 string torpDesc = _space.IncomingTorpedoCount > 0
@@ -1328,7 +1339,8 @@ namespace TacSim.UI
                             : (!string.IsNullOrEmpty(_lastRoomView?.TacSim?.Port)
                                 ? _lastRoomView.TacSim.Port
                                 : TacSimQuestJournal.InferStationPortFromRoomEntry(_lastRoomView?.Atlas?.Entry)));
-                    if (!string.IsNullOrEmpty(curPort) &&
+                    bool opsSailBlocked = _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
+                    if (!opsSailBlocked && !string.IsNullOrEmpty(curPort) &&
                         _questJournal.TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                     {
                         sb.AppendFormat("• <color=#77DDFF>Sail:</color> <b>+ship/plan {0}</b> ({1})\n",
@@ -1344,8 +1356,16 @@ namespace TacSim.UI
                 }
                 else if (_questJournal.TryGetGuidedTourProgress(out _, out _, out _, out bool allTourDone) && allTourDone)
                 {
+                    bool aboardOps = _activeStage == TacSimActiveStage.ShipInteriorWalk ||
+                        _activeStage == TacSimActiveStage.ShipHelmSeated ||
+                        !string.IsNullOrEmpty(_trade?.AboardDockedPortHint);
+                    bool ashoreBlocked = aboardOps &&
+                        ((_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) ||
+                         (_trade != null && _trade.HasActiveVoyage));
                     sb.AppendLine("<color=#66FFAA><b>★ CORRIDOR CAPTAIN (7/7)</b></color>");
-                    sb.AppendLine("• Guided Corridor Tour Complete — open Jobs Board (<b>+market/jobs</b>) or press <b>[J]</b>.\n");
+                    sb.AppendLine(ashoreBlocked
+                        ? "• Guided Corridor Tour Complete — press <b>[J]</b> to review Journal.\n"
+                        : "• Guided Corridor Tour Complete — open Jobs Board (<b>+market/jobs</b>) or press <b>[J]</b>.\n");
                 }
             }
 
@@ -1389,7 +1409,11 @@ namespace TacSim.UI
                             : (!string.IsNullOrEmpty(_lastRoomView?.TacSim?.Port)
                                 ? _lastRoomView.TacSim.Port
                                 : TacSimQuestJournal.InferStationPortFromRoomEntry(_lastRoomView?.Atlas?.Entry)));
-                    if (!string.IsNullOrEmpty(curPort) &&
+                    bool aboardPaydayBlocked = (_activeStage == TacSimActiveStage.ShipInteriorWalk ||
+                        _activeStage == TacSimActiveStage.ShipHelmSeated ||
+                        !string.IsNullOrEmpty(_trade.AboardDockedPortHint)) &&
+                        _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
+                    if (!aboardPaydayBlocked && !string.IsNullOrEmpty(curPort) &&
                         _trade.TryEstimateDestinationCargoPayout(curPort, out var localSell) &&
                         localSell.EstimatedGrossMinor > 0)
                     {
