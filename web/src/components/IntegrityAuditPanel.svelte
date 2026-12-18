@@ -1,0 +1,274 @@
+<script lang="ts">
+  // Whole-Project Content Integrity Auditor & Live-World vs. Source Drift Inspector.
+  import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import { evaluateProjectAudit } from "$lib/content/integrity-audit";
+
+  let {
+    catalog,
+    stagedFiles,
+    onOpenPack,
+  }: {
+    catalog: CatalogData | null;
+    stagedFiles: readonly StagedWorkspaceFile[];
+    onOpenPack: (packId: string) => void;
+  } = $props();
+
+  let filter = $state<"all" | "error" | "warning" | "drift">("all");
+
+  const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
+
+  const visibleFindings = $derived(
+    filter === "drift"
+      ? []
+      : report.findings.filter((f) => filter === "all" || f.severity === filter),
+  );
+  const showDrift = $derived(filter === "all" || filter === "drift");
+</script>
+
+<div class="audit-panel" aria-label="Project integrity and live drift auditor">
+  <div class="audit-head">
+    <div>
+      <strong>Project Integrity &amp; Live-Drift Auditor</strong>
+      <span class="audit-sub">
+        {report.checkedPacks} packs audited · {report.errorCount} errors · {report.warningCount} warnings · {report.driftCount} live drift
+      </span>
+    </div>
+    <span
+      class="score-pill"
+      class:ready={report.releaseReady && report.readinessScore >= 90}
+      class:warn={!report.releaseReady || report.readinessScore < 90}
+    >
+      Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
+    </span>
+  </div>
+
+  <div class="audit-filters">
+    <button
+      type="button"
+      class="pill"
+      class:active={filter === "all"}
+      onclick={() => (filter = "all")}
+    >
+      All ({report.findings.length + report.drift.length})
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={filter === "error"}
+      onclick={() => (filter = "error")}
+    >
+      Errors ({report.errorCount})
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={filter === "warning"}
+      onclick={() => (filter = "warning")}
+    >
+      Warnings ({report.warningCount})
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={filter === "drift"}
+      onclick={() => (filter = "drift")}
+    >
+      Live Drift ({report.driftCount})
+    </button>
+  </div>
+
+  {#if visibleFindings.length === 0 && (!showDrift || report.drift.length === 0)}
+    <div class="audit-clean">
+      All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean.
+    </div>
+  {:else}
+    <div class="audit-list">
+      {#each visibleFindings as item, idx (idx)}
+        <div class="audit-row" class:is-error={item.severity === "error"}>
+          <div class="row-body">
+            <div class="row-meta">
+              <span class="sev-badge" class:err={item.severity === "error"}>
+                {item.severity}
+              </span>
+              <span class="cat-badge">{item.category}</span>
+              <code>{item.pack_id}</code>
+            </div>
+            <div class="row-msg">{item.message}</div>
+            {#if item.suggestion}
+              <div class="row-hint">{item.suggestion}</div>
+            {/if}
+          </div>
+          <button
+            type="button"
+            class="jump-btn"
+            onclick={() => onOpenPack(item.pack_id)}
+          >
+            Open Pack
+          </button>
+        </div>
+      {/each}
+
+      {#if showDrift}
+        {#each report.drift as d (d.pack_id + d.status)}
+          <div class="audit-row is-drift">
+            <div class="row-body">
+              <div class="row-meta">
+                <span class="sev-badge drift">{d.status}</span>
+                <code>{d.repo_path || d.pack_id}</code>
+              </div>
+              <div class="row-msg">{d.detail}</div>
+            </div>
+            <button
+              type="button"
+              class="jump-btn"
+              onclick={() => onOpenPack(d.pack_id)}
+            >
+              Inspect Pack
+            </button>
+          </div>
+        {/each}
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .audit-panel {
+    background: #121720;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .audit-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .audit-sub {
+    display: block;
+    font-size: 11px;
+    color: #8b949e;
+  }
+  .score-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #21262d;
+  }
+  .score-pill.ready {
+    background: rgba(63, 185, 80, 0.2);
+    color: #56d364;
+  }
+  .score-pill.warn {
+    background: rgba(210, 153, 34, 0.22);
+    color: #e3b341;
+  }
+  .audit-filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    background: #161b22;
+    border: 1px solid #30363d;
+    color: #8b949e;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .pill.active {
+    color: #79c0ff;
+    border-color: #58a6ff;
+    background: rgba(56, 139, 253, 0.14);
+  }
+  .audit-clean {
+    font-size: 11px;
+    color: #56d364;
+    padding: 6px 8px;
+    background: rgba(63, 185, 80, 0.1);
+    border: 1px solid rgba(63, 185, 80, 0.3);
+    border-radius: 4px;
+  }
+  .audit-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 210px;
+    overflow-y: auto;
+  }
+  .audit-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 6px 8px;
+  }
+  .audit-row.is-error {
+    border-color: rgba(248, 81, 73, 0.55);
+  }
+  .audit-row.is-drift {
+    border-color: rgba(210, 153, 34, 0.55);
+  }
+  .row-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .row-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+  }
+  .sev-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(210, 153, 34, 0.22);
+    color: #e3b341;
+    font-weight: 600;
+  }
+  .sev-badge.err {
+    background: rgba(248, 81, 73, 0.22);
+    color: #ff7b72;
+  }
+  .sev-badge.drift {
+    background: rgba(163, 113, 247, 0.22);
+    color: #d2a8ff;
+  }
+  .cat-badge {
+    color: #79c0ff;
+  }
+  .row-msg {
+    font-size: 11.5px;
+    color: #e6edf3;
+  }
+  .row-hint {
+    font-size: 10.5px;
+    color: #8b949e;
+  }
+  .jump-btn {
+    background: #21262d;
+    border: 1px solid #30363d;
+    color: #c9d1d9;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .jump-btn:hover {
+    border-color: #58a6ff;
+  }
+</style>

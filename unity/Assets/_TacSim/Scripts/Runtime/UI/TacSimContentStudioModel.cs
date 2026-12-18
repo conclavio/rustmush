@@ -172,6 +172,7 @@ namespace TacSim.UI
         public readonly List<string> OuterBodies = new List<string>();
         public readonly List<StudioPackSummary> Packs = new List<StudioPackSummary>();
         public readonly List<StudioUnitCatalogEntry> Units = new List<StudioUnitCatalogEntry>();
+        public StudioAuditSummary Audit;
 
         public static ContentStudioCatalog Empty()
         {
@@ -440,6 +441,9 @@ namespace TacSim.UI
                     });
                 }
             }
+
+            if (raw["audit"].IsObject)
+                cat.Audit = StudioAuditSummary.Parse(raw["audit"]);
 
             return cat;
         }

@@ -129,6 +129,33 @@ export interface SpaceClusterCatalogEntry {
   rock_count: number;
 }
 
+export interface AuditFindingEntry {
+  severity: "error" | "warning" | string;
+  category: string;
+  pack_id: string;
+  entry_id: string;
+  message: string;
+  suggestion: string;
+}
+
+export interface AuditDriftEntry {
+  pack_id: string;
+  repo_path: string;
+  status: string;
+  shipped_version: number;
+  live_version: number | null;
+  detail: string;
+}
+
+export interface ProjectAuditSummary {
+  checked_packs: number;
+  error_count: number;
+  warning_count: number;
+  drift_count: number;
+  findings: AuditFindingEntry[];
+  drift: AuditDriftEntry[];
+}
+
 export interface CatalogData {
   ports: PortCatalogEntry[];
   stations: StationCatalogEntry[];
@@ -141,6 +168,7 @@ export interface CatalogData {
   space_clusters: SpaceClusterCatalogEntry[];
   outer_bodies: string[];
   packs: PackSummary[];
+  audit?: ProjectAuditSummary;
 }
 
 export function emptyCatalog(): CatalogData {
@@ -178,6 +206,10 @@ export function parseCatalog(raw: JsonValue): CatalogData {
       : [],
     outer_bodies: Array.isArray(obj.outer_bodies) ? (obj.outer_bodies as string[]) : [],
     packs: Array.isArray(obj.packs) ? (obj.packs as PackSummary[]) : [],
+    audit:
+      obj.audit && typeof obj.audit === "object" && !Array.isArray(obj.audit)
+        ? (obj.audit as ProjectAuditSummary)
+        : undefined,
   };
 }
 
