@@ -3402,8 +3402,16 @@ export function evaluateSpaceCenterReticle(
       ? Math.max(0, Math.min(100, Math.round(snap.heatPermille / 10)))
       : 0;
   const heatStr = heatPct >= 85 ? ` · Heat ${heatPct}%!` : "";
-  const lowDv = snap.deltaVMps !== null && Number.isFinite(snap.deltaVMps) && snap.deltaVMps < 100;
-  const dvStr = lowDv ? " · Low dV!" : "";
+  const zeroDv = snap.deltaVMps !== null && Number.isFinite(snap.deltaVMps) && snap.deltaVMps <= 0;
+  const lowDv =
+    snap.deltaVMps !== null && Number.isFinite(snap.deltaVMps) && snap.deltaVMps > 0 && snap.deltaVMps < 100;
+  const dvStr = zeroDv ? " · 0 dV!" : lowDv ? " · Low dV!" : "";
+  const longRangeTorpCount =
+    typeof torpThreat.count === "number" && Number.isFinite(torpThreat.count) ? torpThreat.count : 0;
+  const inboundTorpCue =
+    longRangeTorpCount > 0
+      ? ` · ${longRangeTorpCount} In${torpThreat.minTtiS !== null ? ` T-${torpThreat.minTtiS}s` : ""}`
+      : "";
   const emconLow = (snap.emcon ?? "").trim().toLowerCase();
   const emconStr =
     emconLow === "ghost"
@@ -3444,8 +3452,9 @@ export function evaluateSpaceCenterReticle(
         ? ` · ${lockedBurnBadge.trim()}`
         : "";
     const rawFacet = (snap.lock?.facet ?? "").trim().toLowerCase();
-    const exposedStr =
-      rawFacet === "rear" || rawFacet === "aft"
+    const exposedStr = lockedIsNonThreat
+      ? ""
+      : rawFacet === "rear" || rawFacet === "aft"
         ? " · [Aft]"
         : rawFacet === "top" || rawFacet === "dorsal"
           ? " · [Top]"
@@ -3498,32 +3507,32 @@ export function evaluateSpaceCenterReticle(
           cycleStr = ` · Cycle ${(minCycleMs / 1000).toFixed(1)}s`;
         } else if (anyHot) {
           cycleStr = " · Wpn Hot";
-        } else if (anyFar) {
+        } else if (anyFar && !lockedIsNonThreat) {
           cycleStr = " · Past Reach";
         } else if (allDry) {
           cycleStr = " · Wpn Dry";
         } else if (anyDown) {
           cycleStr = " · Wpn Down";
         }
-      } else if (!hasOffensive && hasDefLaser) {
+      } else if (!hasOffensive && hasDefLaser && !lockedIsNonThreat) {
         cycleStr = " · Def Screen";
       }
     }
     const baseTone: SpaceCenterReticleState["tone"] =
       offDeg <= 5 ? "aligned" : offDeg <= 20 ? "caution" : "nominal";
     const tone: SpaceCenterReticleState["tone"] =
-      heatPct >= 95
+      heatPct >= 95 || zeroDv || longRangeTorpCount > 0
         ? "danger"
         : (heatPct >= 85 || lowDv) && baseTone === "nominal"
           ? "caution"
           : baseTone;
     if (offDeg <= 5) {
-      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${inboundTorpCue}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
     if (offDeg <= 20) {
-      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${inboundTorpCue}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
-    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
+    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${inboundTorpCue}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
@@ -3532,12 +3541,7 @@ export function evaluateSpaceCenterReticle(
       typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
         ? ` · ${ownBurnG.toFixed(1)}G`
         : "";
-    const longRangeTorpCount =
-      typeof torpThreat.count === "number" && Number.isFinite(torpThreat.count) ? torpThreat.count : 0;
-    const torpCue =
-      longRangeTorpCount > 0
-        ? ` · ${longRangeTorpCount} In${torpThreat.minTtiS !== null ? ` T-${torpThreat.minTtiS}s` : ""}`
-        : "";
+    const torpCue = inboundTorpCue;
     let foeCue = "";
     if (!torpCue && nearestHostile && nearestHostile.label.trim().length > 0) {
       const distTxt =
@@ -3549,7 +3553,7 @@ export function evaluateSpaceCenterReticle(
       foeCue = ` · Foe ${nearestHostile.label.trim()}${distTxt} [Tab]`;
     }
     const tone: SpaceCenterReticleState["tone"] =
-      heatPct >= 95 || longRangeTorpCount > 0
+      heatPct >= 95 || zeroDv || longRangeTorpCount > 0
         ? "danger"
         : heatPct >= 85 || lowDv || foeCue.length > 0
           ? "caution"

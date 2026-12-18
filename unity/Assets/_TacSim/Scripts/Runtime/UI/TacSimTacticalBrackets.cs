@@ -794,14 +794,14 @@ namespace TacSim.UI
                 string burnStr = _space.TryGetLockedContactBurnAccelMps2(out float lkBurn)
                     ? $" · {TacSim.Space.TacSimSpaceCombatTactics.FormatContactBurnCompact(lkBurn)}"
                     : string.Empty;
+                bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
                 string exposedTag = string.Empty;
-                if (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
+                if (!lockedNonThreat && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
                 {
                     string lf = _space.ActiveLock.Facet.Trim().ToLowerInvariant();
                     if (lf == "rear" || lf == "aft") exposedTag = " · [AFT]";
                     else if (lf == "top" || lf == "dorsal") exposedTag = " · [TOP]";
                 }
-                bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
                 string pdcInTag = (!lockedNonThreat && _space.ActiveLock != null && _space.PdcRangeKm > 0.0 && _space.ActiveLock.RangeM > 0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0)
                     ? " · [IN PDC]"
                     : string.Empty;
@@ -851,11 +851,11 @@ namespace TacSim.UI
                     {
                         if (minCycleMs < int.MaxValue) cycleTag = $" · CYCLE {minCycleMs / 1000f:0.0}s";
                         else if (anyHot) cycleTag = " · WPN HOT";
-                        else if (anyFar) cycleTag = " · PAST REACH";
+                        else if (anyFar && !lockedNonThreat) cycleTag = " · PAST REACH";
                         else if (allDry) cycleTag = " · WPN DRY";
                         else if (anyDown) cycleTag = " · WPN DOWN";
                     }
-                    else if (!hasOffensive && hasDefLaser)
+                    else if (!hasOffensive && hasDefLaser && !lockedNonThreat)
                     {
                         cycleTag = " · DEF SCREEN";
                     }
@@ -866,28 +866,33 @@ namespace TacSim.UI
                     : (emconUp == "PASSIVE"
                         ? " · PASSIVE"
                         : ((emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty));
+                string inboundCue = _space.IncomingTorpedoCount > 0
+                    ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
+                    : string.Empty;
                 string salvoTag = _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} {(_space.OutboundTorpedoCount == 1 ? "SALVO" : "SALVOS")}{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
-                bool lowDv = _space.HasDeltaV && _space.DeltaVMps < 100;
-                string dvTag = lowDv ? " · LOW dV!" : string.Empty;
+                bool zeroDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+                bool lowDv = _space.HasDeltaV && _space.DeltaVMps > 0 && _space.DeltaVMps < 100;
+                string dvTag = zeroDv ? " · 0 dV!" : (lowDv ? " · LOW dV!" : string.Empty);
+                bool lockedDanger = heatPct >= 95 || zeroDv || _space.IncomingTorpedoCount > 0;
                 if (offDeg <= 5)
                 {
-                    pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
-                    txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    pipCol = lockedDanger ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
+                    txtCol = lockedDanger ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{inboundCue}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else if (offDeg <= 20)
                 {
-                    pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
-                    txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    pipCol = lockedDanger ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
+                    txtCol = lockedDanger ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{inboundCue}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else
                 {
-                    if (heatPct >= 95)
+                    if (lockedDanger)
                     {
                         pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
                         txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
@@ -897,7 +902,7 @@ namespace TacSim.UI
                         pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                         txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                     }
-                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{pdcInTag}{inboundCue}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
             }
             else
@@ -906,8 +911,9 @@ namespace TacSim.UI
                 string burnTag = _space.OwnBurnGLoad >= 0.05f ? $" · {_space.OwnBurnGLoad:0.0}G" : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
-                bool lowDv = _space.HasDeltaV && _space.DeltaVMps < 100;
-                string dvTag = lowDv ? " · LOW dV!" : string.Empty;
+                bool zeroDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+                bool lowDv = _space.HasDeltaV && _space.DeltaVMps > 0 && _space.DeltaVMps < 100;
+                string dvTag = zeroDv ? " · 0 dV!" : (lowDv ? " · LOW dV!" : string.Empty);
                 string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
                 string emconTag = emconUp == "GHOST"
                     ? " · GHOST"
@@ -938,7 +944,7 @@ namespace TacSim.UI
                         nearestFoeCue = $" · FOE {bestLbl.Trim().ToUpperInvariant()} {distTxt} [TAB]";
                     }
                 }
-                if (heatPct >= 95 || _space.IncomingTorpedoCount > 0)
+                if (heatPct >= 95 || zeroDv || _space.IncomingTorpedoCount > 0)
                 {
                     pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
                     txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
