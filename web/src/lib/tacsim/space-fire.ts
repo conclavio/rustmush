@@ -3413,6 +3413,7 @@ export function evaluateSpaceCenterReticle(
   pdcRangeKm?: number | null,
   nearestHostile?: { label: string; rangeKm: number | null } | null,
   lockedIsNonThreat = false,
+  lockedNonThreatRole?: "derelict" | "friendly" | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     const pdcStr =
@@ -3489,8 +3490,12 @@ export function evaluateSpaceCenterReticle(
       typeof lockedBurnBadge === "string" && lockedBurnBadge.trim().length > 0
         ? ` · ${lockedBurnBadge.trim()}`
         : "";
+    const nonThreatActive =
+      lockedIsNonThreat ||
+      lockedNonThreatRole === "derelict" ||
+      lockedNonThreatRole === "friendly";
     const rawFacet = (snap.lock?.facet ?? "").trim().toLowerCase();
-    const exposedStr = lockedIsNonThreat
+    const exposedStr = nonThreatActive
       ? ""
       : rawFacet === "rear" || rawFacet === "aft"
         ? " · [Aft]"
@@ -3498,7 +3503,7 @@ export function evaluateSpaceCenterReticle(
           ? " · [Top]"
           : "";
     const pdcInStr =
-      !lockedIsNonThreat &&
+      !nonThreatActive &&
       rngM > 0 &&
       typeof pdcRangeKm === "number" &&
       Number.isFinite(pdcRangeKm) &&
@@ -3545,25 +3550,38 @@ export function evaluateSpaceCenterReticle(
           cycleStr = ` · Cycle ${(minCycleMs / 1000).toFixed(1)}s`;
         } else if (anyHot) {
           cycleStr = " · Wpn Hot";
-        } else if (anyFar && !lockedIsNonThreat) {
+        } else if (anyFar && !nonThreatActive) {
           cycleStr = " · Past Reach";
         } else if (allDry) {
           cycleStr = " · Wpn Dry";
         } else if (anyDown) {
           cycleStr = " · Wpn Down";
         }
-      } else if (!hasOffensive && hasDefLaser && !lockedIsNonThreat) {
+      } else if (!hasOffensive && hasDefLaser && !nonThreatActive) {
         cycleStr = " · Def Screen";
       }
     }
     const baseTone: SpaceCenterReticleState["tone"] =
-      offDeg <= 5 ? "aligned" : offDeg <= 20 ? "caution" : "nominal";
+      offDeg <= 5 ? "aligned" : offDeg <= 20 ? (nonThreatActive ? "nominal" : "caution") : "nominal";
     const tone: SpaceCenterReticleState["tone"] =
       heatPct >= 95 || zeroDv || longRangeTorpCount > 0
         ? "danger"
         : (heatPct >= 85 || lowDv) && baseTone === "nominal"
           ? "caution"
           : baseTone;
+    if (nonThreatActive) {
+      const roleWord =
+        lockedNonThreatRole === "friendly"
+          ? "Ally"
+          : lockedNonThreatRole === "derelict"
+            ? "Hulk"
+            : "Safe";
+      const leadPrefix = offDeg <= 5 ? `Aligned ${roleWord}` : `${roleWord} ${offDeg}°`;
+      return {
+        tone,
+        label: `${leadPrefix}${rngStr}${closeStr}${altStr}${burnStr}${inboundTorpCue}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}`,
+      };
+    }
     if (offDeg <= 5) {
       return { tone, label: `Spinal On Bore${rngStr}${closeStr}${altStr}${burnStr}${exposedStr}${pdcInStr}${inboundTorpCue}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }

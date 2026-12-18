@@ -802,7 +802,7 @@ namespace TacSim.UI
                 string burnStr = _space.TryGetLockedContactBurnAccelMps2(out float lkBurn)
                     ? $" · {TacSim.Space.TacSimSpaceCombatTactics.FormatContactBurnCompact(lkBurn)}"
                     : string.Empty;
-                bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
+                bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
                 string exposedTag = string.Empty;
                 if (!lockedNonThreat && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
                 {
@@ -886,7 +886,34 @@ namespace TacSim.UI
                 bool lowDv = _space.HasDeltaV && _space.DeltaVMps > 0 && _space.DeltaVMps < 100;
                 string dvTag = zeroDv ? " · 0 dV!" : (lowDv ? " · LOW dV!" : string.Empty);
                 bool lockedDanger = heatPct >= 95 || zeroDv || _space.IncomingTorpedoCount > 0;
-                if (offDeg <= 5)
+                if (lockedNonThreat)
+                {
+                    string roleWord = lockedIsDerelict ? "HULK" : "ALLY";
+                    Color safePip = lockedIsDerelict
+                        ? new Color(0.28f, 0.90f, 0.68f, 0.88f)
+                        : new Color(0.38f, 0.80f, 1.0f, 0.88f);
+                    Color safeTxt = lockedIsDerelict
+                        ? new Color(0.45f, 0.98f, 0.78f, 0.98f)
+                        : new Color(0.56f, 0.88f, 1.0f, 0.98f);
+                    if (lockedDanger)
+                    {
+                        pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
+                        txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
+                    }
+                    else if (heatPct >= 85 || lowDv)
+                    {
+                        pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
+                        txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
+                    }
+                    else
+                    {
+                        pipCol = safePip;
+                        txtCol = safeTxt;
+                    }
+                    string leadPrefix = offDeg <= 5 ? $"ALIGNED {roleWord}" : $"{roleWord} {offDeg}°";
+                    status = $"{leadPrefix}{rngStr}{closeStr}{altStr}{burnStr}{inboundCue}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                }
+                else if (offDeg <= 5)
                 {
                     pipCol = lockedDanger ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = lockedDanger ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
@@ -1133,10 +1160,17 @@ namespace TacSim.UI
             {
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
                 string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
-                bool lockedDriveWreck = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                    _arena.TryGetLockedContact(out var driveLkCt) && driveLkCt != null && driveLkCt.IsWreck;
+                ArenaContactState driveLkCt = null;
+                bool hasDriveLkCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                    _arena.TryGetLockedContact(out driveLkCt) && driveLkCt != null;
+                bool lockedDriveWreck = hasDriveLkCt && driveLkCt.IsWreck;
+                bool lockedDriveFriendly = hasDriveLkCt && !lockedDriveWreck && TacSimGroundCombatTactics.IsFriendlyContact(driveLkCt);
                 string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
-                    ? (lockedDriveWreck ? $" | LOCK {st.LockedDesignator} [WRECK]" : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")
+                    ? (lockedDriveWreck
+                        ? $" | LOCK {st.LockedDesignator} [WRECK]"
+                        : (lockedDriveFriendly
+                            ? $" | LOCK {st.LockedDesignator} [ALLY]"
+                            : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)"))
                     : " | TAB: LOCK";
                 var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
                 string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
@@ -2363,7 +2397,20 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = $"{_opticsWeaponStatusLabel.text} · {impactOpticsTag}";
             }
 
-            bool obstructed = ti.HasTargetSample && ti.IsLineOfSightObstructed;
+            bool lockedOpticsNonThreat = false;
+            if (!string.IsNullOrEmpty(st.LockedDesignator) && st.Contacts != null)
+            {
+                for (int li = 0; li < st.Contacts.Count; li++)
+                {
+                    var lc = st.Contacts[li];
+                    if (lc != null && string.Equals(lc.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
+                    {
+                        lockedOpticsNonThreat = lc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lc);
+                        break;
+                    }
+                }
+            }
+            bool obstructed = !lockedOpticsNonThreat && ti.HasTargetSample && ti.IsLineOfSightObstructed;
             if (_opticsRangefinderLabel != null)
             {
                 string objOpticsTag = _arena.TryGetActiveObjectiveBearingDeg(out float objBrg, out float objDistM, out string objLbl)
