@@ -1,0 +1,956 @@
+<script lang="ts">
+  // Visual Ship & Combat Unit Designer inside Content Studio (PR 5):
+  // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
+  // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
+  import type { JsonValue } from "$lib/proto";
+  import {
+    KNOWN_CORES,
+    KNOWN_PLANTS,
+    KNOWN_SENSORS,
+    KNOWN_WEAPONS,
+    UNIT_CLASSES,
+    type ShipPerformanceMetrics,
+    type UnitSectionModel,
+    type UnitShipModel,
+    type UnitShipValidationIssue,
+    addShipInteriorRoom,
+    addUnitComponent,
+    computeShipPerformance,
+    extractUnitShipModel,
+    removeShipInteriorRoom,
+    removeUnitComponent,
+    updateSectionArmor,
+    updateSectionInternals,
+    updateShipLogistics,
+    updateShipStowageBay,
+    updateUnitIdentity,
+    updateUnitMobility,
+    validateUnitShipModel,
+  } from "$lib/content/unit-ship-editor";
+
+  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior";
+
+  let {
+    documentJson,
+    onChange,
+    onStatus,
+  }: {
+    documentJson: JsonValue | null;
+    onChange: (nextDoc: JsonValue) => void;
+    onStatus?: (msg: string) => void;
+  } = $props();
+
+  let activeSectionTab = $state<EditorSection>("armor");
+  let selectedSectionId = $state<string>("");
+
+  // Add component form state
+  let newCompRole = $state<"weapon" | "sensor" | "core" | "power">("weapon");
+  let newCompRef = $state<string>(KNOWN_WEAPONS[0]);
+  let newCompId = $state<string>("");
+  let newCompSection = $state<string>("");
+  let newCompCoaxial = $state<boolean>(false);
+
+  // Add ship interior room form state
+  let newRoomName = $state<string>("");
+  let newRoomConnectFrom = $state<string>("");
+
+  const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
+  const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
+  const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
+
+  $effect(() => {
+    if (!model) return;
+    if (!model.sections.some((s) => s.id === selectedSectionId)) {
+      selectedSectionId = model.sections[0]?.id ?? "";
+    }
+    if (!model.sections.some((s) => s.id === newCompSection)) {
+      newCompSection = model.sections[0]?.id ?? "hull";
+    }
+    if (model.interiorRooms.length > 0 && !model.interiorRooms.some((r) => r.id === newRoomConnectFrom)) {
+      newRoomConnectFrom = model.interiorRooms[0]!.id;
+    }
+  });
+
+  const selectedSection = $derived<UnitSectionModel | null>(
+    model?.sections.find((s) => s.id === selectedSectionId) ?? model?.sections[0] ?? null,
+  );
+
+  function armorHeatColor(armor: number, maxArmor: number): string {
+    const ratio = maxArmor > 0 ? Math.min(1, armor / maxArmor) : 0;
+    if (ratio >= 0.75) return "rgba(16, 185, 129, 0.34)";
+    if (ratio >= 0.45) return "rgba(245, 158, 11, 0.30)";
+    if (ratio > 0) return "rgba(56, 189, 248, 0.24)";
+    return "rgba(148, 163, 184, 0.14)";
+  }
+
+  function armorStrokeColor(secId: string): string {
+    return secId === selectedSection?.id ? "#fbbf24" : "#38bdf8";
+  }
+
+  function refOptionsForRole(role: "weapon" | "sensor" | "core" | "power"): readonly string[] {
+    if (role === "weapon") return KNOWN_WEAPONS;
+    if (role === "sensor") return KNOWN_SENSORS;
+    if (role === "core") return KNOWN_CORES;
+    return KNOWN_PLANTS;
+  }
+
+  function handleRoleSelect(role: "weapon" | "sensor" | "core" | "power"): void {
+    newCompRole = role;
+    const opts = refOptionsForRole(role);
+    newCompRef = opts[0] ?? "";
+  }
+
+  function handleAddComponent(): void {
+    if (!documentJson || !model) return;
+    const next = addUnitComponent(documentJson, {
+      id: newCompId || `${newCompRole}_${model.components.length + 1}`,
+      section: newCompSection || model.sections[0]?.id || "hull",
+      roleKind: newCompRole,
+      refId: newCompRef,
+      coaxial: newCompCoaxial,
+    });
+    onChange(next);
+    onStatus?.(`Mounted ${newCompRef} on ${newCompSection}.`);
+    newCompId = "";
+  }
+
+  function handleAddInteriorRoom(): void {
+    if (!documentJson || !newRoomName.trim()) return;
+    const res = addShipInteriorRoom(documentJson, {
+      name: newRoomName,
+      connectFrom: newRoomConnectFrom || undefined,
+    });
+    onChange(res.doc);
+    onStatus?.(`Added ship compartment ${res.roomId}.`);
+    newRoomName = "";
+  }
+
+  // Deterministic circular/grid node layout for interior compartment SVG graph
+  const interiorGraphNodes = $derived.by(() => {
+    if (!model || model.interiorRooms.length === 0) return [];
+    const n = model.interiorRooms.length;
+    return model.interiorRooms.map((room, i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      return {
+        room,
+        x: 56 + col * 104,
+        y: 36 + row * 68,
+      };
+    });
+  });
+
+  const interiorNodeById = $derived(
+    new Map(interiorGraphNodes.map((n) => [n.room.id, n])),
+  );
+
+  const frontSil = $derived(model?.silhouettes.find((s) => s.band === "front") ?? null);
+  const sideSil = $derived(model?.silhouettes.find((s) => s.band === "left") ?? null);
+  const topSil = $derived(model?.silhouettes.find((s) => s.band === "top") ?? null);
+</script>
+
+{#if !model}
+  <div class="empty-state">
+    Select a ship or combat unit pack (<code>units/*.json</code>) to open the visual unit designer.
+  </div>
+{:else}
+  <div class="ship-studio">
+    <!-- Top Identity & Telemetry Strip -->
+    <div class="identity-bar">
+      <div class="id-fields">
+        <label class="field">
+          <span>Unit / Ship Label</span>
+          <input
+            type="text"
+            value={model.label}
+            oninput={(e) =>
+              documentJson &&
+              onChange(
+                updateUnitIdentity(documentJson, {
+                  label: (e.currentTarget as HTMLInputElement).value,
+                }),
+              )}
+          />
+        </label>
+        <label class="field compact">
+          <span>Class</span>
+          <select
+            value={model.unitClass}
+            onchange={(e) =>
+              documentJson &&
+              onChange(
+                updateUnitIdentity(documentJson, {
+                  unitClass: (e.currentTarget as HTMLSelectElement).value,
+                }),
+              )}
+          >
+            {#each UNIT_CLASSES as cls (cls)}
+              <option value={cls}>{cls}</option>
+            {/each}
+          </select>
+        </label>
+        <span class="role-badge" class:ship={model.isShip}>
+          {model.isShip ? "Spacecraft" : "Combat Unit"}
+        </span>
+      </div>
+      <div class="metric-chips">
+        <span class="chip">Armor: <strong>{model.totalArmor}</strong></span>
+        <span class="chip">Internals: <strong>{model.totalInternals}</strong></span>
+        <span class="chip">Sections: <strong>{model.sections.length}</strong></span>
+        <span class="chip">Hardpoints: <strong>{model.components.length}</strong></span>
+        {#if perf?.hasDrive}
+          <span class="chip accent">
+            Delta-V: <strong>{Math.round(perf.loadedDeltaVKms)} km/s</strong>
+          </span>
+          {#if perf.ceresStickneyDays !== null}
+            <span class="chip accent">
+              Ceres-Phobos: <strong>{perf.ceresStickneyDays.toFixed(1)}d</strong>
+            </span>
+          {/if}
+        {/if}
+      </div>
+    </div>
+
+    {#if issues.length > 0}
+      <div class="diag-bar" role="status">
+        <strong>Unit Checks ({issues.length}):</strong>
+        {#each issues as iss, i (i)}
+          <span class="diag-tag" class:err={iss.severity === "error"}>
+            [{iss.code}] {iss.message}
+          </span>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="studio-grid">
+      <!-- Left Visual Pane: Armor Heatmap Paper-Doll + Orthographic Silhouettes -->
+      <div class="visual-pane">
+        <h4>Section Armor Heatmap (Click section to edit)</h4>
+        <svg class="paperdoll-svg" viewBox="0 0 320 200" role="img" aria-label="Armor heatmap for {model.label}">
+          {#each model.sections as sec, idx (sec.id)}
+            {@const col = idx % 3}
+            {@const row = Math.floor(idx / 3)}
+            {@const x = 14 + col * 100}
+            {@const y = 14 + row * 84}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <g class="sec-node" onclick={() => (selectedSectionId = sec.id)}>
+              <rect
+                {x}
+                {y}
+                width="90"
+                height="72"
+                rx="6"
+                fill={armorHeatColor(sec.totalArmor, model.maxSectionArmor)}
+                stroke={armorStrokeColor(sec.id)}
+                stroke-width={sec.id === selectedSection?.id ? 2.2 : 1.1}
+              />
+              <text x={x + 8} y={y + 18} class="svg-title">{sec.id}</text>
+              <text x={x + 8} y={y + 34} class="svg-sub">Armor: {sec.totalArmor}</text>
+              <text x={x + 8} y={y + 48} class="svg-sub">Int: {sec.internals}</text>
+              <text x={x + 8} y={y + 62} class="svg-dim">
+                {sec.struckThrough ? `Thru ${sec.struckThrough.section}` : `${sec.facets.length} facets`}
+              </text>
+            </g>
+          {/each}
+        </svg>
+
+        <h4>Orthographic Silhouettes</h4>
+        <div class="sil-row">
+          {#each [
+            { label: "Front", band: frontSil },
+            { label: "Side", band: sideSil },
+            { label: "Top", band: topSil },
+          ] as view (view.label)}
+            {#if view.band}
+              {@const maxDim = Math.max(view.band.widthCm, view.band.heightCm, 100)}
+              {@const bw = Math.max(18, (view.band.widthCm / maxDim) * 76)}
+              {@const bh = Math.max(14, (view.band.heightCm / maxDim) * 44)}
+              <div class="sil-card">
+                <svg width="90" height="54" viewBox="0 0 90 54">
+                  <rect
+                    x={(90 - bw) / 2}
+                    y={(54 - bh) / 2}
+                    width={bw}
+                    height={bh}
+                    rx="3"
+                    fill="rgba(56,189,248,0.2)"
+                    stroke="#38bdf8"
+                    stroke-width="1.2"
+                  />
+                </svg>
+                <span class="muted">
+                  {view.label}: {(view.band.widthCm / 100).toFixed(1)}m x {(view.band.heightCm / 100).toFixed(1)}m
+                </span>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      </div>
+
+      <!-- Right Contextual Sub-Editor -->
+      <div class="editor-col">
+        <div class="sub-tabs" role="tablist">
+          <button
+            type="button"
+            class:active={activeSectionTab === "armor"}
+            onclick={() => (activeSectionTab = "armor")}
+          >
+            Armor &amp; Sections
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "hardpoints"}
+            onclick={() => (activeSectionTab = "hardpoints")}
+          >
+            Hardpoints &amp; Mobility ({model.components.length})
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "logistics"}
+            onclick={() => (activeSectionTab = "logistics")}
+          >
+            Drive &amp; Stowage
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "interior"}
+            onclick={() => (activeSectionTab = "interior")}
+          >
+            Ship Interior ({model.interiorRooms.length})
+          </button>
+        </div>
+
+        {#if activeSectionTab === "armor"}
+          {#if selectedSection}
+            <div class="sub-card">
+              <div class="card-head">
+                <strong>Section: {selectedSection.id}</strong>
+                <span class="muted">Consequences: {selectedSection.consequences.join(", ") || "none"}</span>
+              </div>
+              <label class="field">
+                <span>Internal Structure Points</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={selectedSection.internals}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateSectionInternals(
+                        documentJson,
+                        selectedSection.id,
+                        Number((e.currentTarget as HTMLInputElement).value) || 1,
+                      ),
+                    )}
+                />
+              </label>
+
+              {#if selectedSection.facets.length > 0}
+                <div class="facet-grid">
+                  {#each selectedSection.facets as facet (facet.id)}
+                    <label class="field">
+                      <span>{facet.id} armor</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={facet.armor}
+                        onchange={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateSectionArmor(
+                              documentJson,
+                              selectedSection.id,
+                              facet.id,
+                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                            ),
+                          )}
+                      />
+                    </label>
+                  {/each}
+                </div>
+              {:else}
+                <p class="muted">
+                  Internal-only section (struck through {selectedSection.struckThrough?.section ?? "hull"} / {selectedSection.struckThrough?.facet ?? "rear"}).
+                </p>
+              {/if}
+
+              <h4>Hit-Attribution Table</h4>
+              {#each model.facetBands as fb (fb.band)}
+                <div class="list-row">
+                  <span><strong>{fb.band}</strong> ({fb.totalWeight}%)</span>
+                  <span class="muted">
+                    {fb.weights.map((w) => `${w.section}:${w.weight}%`).join(", ")}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        {:else if activeSectionTab === "hardpoints"}
+          <div class="sub-card">
+            <h4>Mounted Components</h4>
+            {#each model.components as comp (comp.index)}
+              <div class="list-row">
+                <span>
+                  <strong>{comp.id}</strong> [{comp.roleKind}] on <code>{comp.section}</code> -> <code>{comp.refId}</code>
+                  {comp.coaxial ? " (coax)" : ""}
+                </span>
+                <button
+                  type="button"
+                  class="danger-btn"
+                  onclick={() => documentJson && onChange(removeUnitComponent(documentJson, comp.index))}
+                >
+                  Remove
+                </button>
+              </div>
+            {/each}
+
+            <h4>Mount Hardpoint</h4>
+            <div class="field-row">
+              <label class="field">
+                <span>Role</span>
+                <select
+                  value={newCompRole}
+                  onchange={(e) =>
+                    handleRoleSelect(
+                      (e.currentTarget as HTMLSelectElement).value as "weapon" | "sensor" | "core" | "power",
+                    )}
+                >
+                  <option value="weapon">weapon</option>
+                  <option value="sensor">sensor / ECM / ECCM</option>
+                  <option value="core">core</option>
+                  <option value="power">power plant</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Component Ref</span>
+                <select bind:value={newCompRef}>
+                  {#each refOptionsForRole(newCompRole) as opt (opt)}
+                    <option value={opt}>{opt}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>Section</span>
+                <select bind:value={newCompSection}>
+                  {#each model.sections as sec (sec.id)}
+                    <option value={sec.id}>{sec.id}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                <span>Slot ID</span>
+                <input type="text" placeholder="e.g. main_gun" bind:value={newCompId} />
+              </label>
+              <button type="button" class="primary-btn align-end" onclick={handleAddComponent}>
+                Mount Component
+              </button>
+            </div>
+
+            <h4>Mobility &amp; Thermal Sink</h4>
+            <div class="field-row">
+              <label class="field">
+                <span>Max Speed (cm/s)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.maxSpeedCms}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateUnitMobility(documentJson, {
+                        maxSpeedCms: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Heat Max</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.heatMax ?? 0}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateUnitIdentity(documentJson, {
+                        heatMax: Number((e.currentTarget as HTMLInputElement).value) || null,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Heat Diss/s</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.heatDissipationPerS ?? 0}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateUnitIdentity(documentJson, {
+                        heatDissipationPerS: Number((e.currentTarget as HTMLInputElement).value) || null,
+                      }),
+                    )}
+                />
+              </label>
+            </div>
+          </div>
+        {:else if activeSectionTab === "logistics"}
+          <div class="sub-card">
+            <h4>Ship Mass, Berths &amp; Flip-Burn Drive</h4>
+            <div class="field-row">
+              <label class="field">
+                <span>Dry Mass (t)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={model.dryMassT}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        dryMassT: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Berths</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.berths}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        berths: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Payload Ceiling (kg)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.payloadCeilingKg}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        payloadCeilingKg: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                      }),
+                    )}
+                />
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>Flip Accel (mg)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.accelMg}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        accelMg: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Exhaust Vel (km/s)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.exhaustKms}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        exhaustKms: Number((e.currentTarget as HTMLInputElement).value) || 100,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Landing Accel (mg)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={model.landingAccelMg}
+                  onchange={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateShipLogistics(documentJson, {
+                        landingAccelMg: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                      }),
+                    )}
+                />
+              </label>
+            </div>
+
+            {#if perf?.hasDrive}
+              <div class="perf-box">
+                <div>
+                  Wet Mass: <strong>{perf.wetMassT.toFixed(1)} t</strong> (Wet/Dry {perf.wetDryRatio.toFixed(2)}x) |
+                  Propellant: <strong>{perf.propellantMassT.toFixed(1)} t</strong>
+                </div>
+                <div>
+                  Loaded Delta-V: <strong>{Math.round(perf.loadedDeltaVKms)} km/s</strong> |
+                  Empty Delta-V: <strong>{Math.round(perf.emptyDeltaVKms)} km/s</strong> |
+                  Accel: <strong>{perf.effectiveAccelG.toFixed(2)} g</strong>
+                </div>
+              </div>
+            {/if}
+
+            <h4>Stowage Bays ({model.stowage.length})</h4>
+            {#each model.stowage as bay (bay.id)}
+              <div class="list-row">
+                <span><strong>{bay.id}</strong> ({bay.accepts.join(", ")})</span>
+                <div class="inline-nums">
+                  {#if bay.maxMassKg !== null}
+                    <input
+                      type="number"
+                      aria-label="{bay.id} mass kg"
+                      value={bay.maxMassKg}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateShipStowageBay(documentJson, bay.id, {
+                            maxMassKg: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          }),
+                        )}
+                    />
+                    <span class="muted">kg</span>
+                  {/if}
+                  {#if bay.maxVolumeL !== null}
+                    <input
+                      type="number"
+                      aria-label="{bay.id} volume L"
+                      value={bay.maxVolumeL}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateShipStowageBay(documentJson, bay.id, {
+                            maxVolumeL: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          }),
+                        )}
+                    />
+                    <span class="muted">L</span>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <div class="sub-card">
+            <h4>Ship Interior Compartment Graph</h4>
+            {#if interiorGraphNodes.length > 0}
+              <svg class="interior-svg" viewBox="0 0 340 210" role="img" aria-label="Ship interior graph">
+                {#each model.interiorExits as ex (ex.index)}
+                  {@const a = interiorNodeById.get(ex.from)}
+                  {@const b = interiorNodeById.get(ex.to)}
+                  {#if a && b}
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#38bdf8" stroke-width="1.4" />
+                  {/if}
+                {/each}
+                {#each interiorGraphNodes as node (node.room.id)}
+                  <g>
+                    <rect
+                      x={node.x - 42}
+                      y={node.y - 18}
+                      width="84"
+                      height="36"
+                      rx="5"
+                      fill={node.room.kind === "store" ? "rgba(245,158,11,0.22)" : "rgba(14,165,233,0.24)"}
+                      stroke={node.room.id === model.interiorSpace ? "#2dd4bf" : "#94a3b8"}
+                      stroke-width="1.2"
+                    />
+                    <text x={node.x} y={node.y - 2} text-anchor="middle" class="svg-room-name">{node.room.name}</text>
+                    <text x={node.x} y={node.y + 11} text-anchor="middle" class="svg-dim">{node.room.id}</text>
+                  </g>
+                {/each}
+              </svg>
+            {:else}
+              <p class="muted">No ship interior compartments authored on this chassis yet.</p>
+            {/if}
+
+            <div class="field-row">
+              <label class="field">
+                <span>New Compartment Name</span>
+                <input type="text" placeholder="e.g. Medbay" bind:value={newRoomName} />
+              </label>
+              <label class="field">
+                <span>Connect From</span>
+                <select bind:value={newRoomConnectFrom}>
+                  <option value="">(standalone)</option>
+                  {#each model.interiorRooms as rm (rm.id)}
+                    <option value={rm.id}>{rm.name} ({rm.id})</option>
+                  {/each}
+                </select>
+              </label>
+              <button type="button" class="primary-btn align-end" onclick={handleAddInteriorRoom}>
+                Add Compartment
+              </button>
+            </div>
+
+            {#each model.interiorRooms as rm (rm.id)}
+              <div class="list-row">
+                <span><strong>{rm.name}</strong> (<code>{rm.id}</code>, {rm.kind})</span>
+                <button
+                  type="button"
+                  class="danger-btn"
+                  onclick={() => documentJson && onChange(removeShipInteriorRoom(documentJson, rm.id))}
+                >
+                  Remove
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .ship-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .identity-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px;
+  }
+  .id-fields,
+  .metric-chips,
+  .field-row,
+  .inline-nums,
+  .sub-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .role-badge {
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+  }
+  .role-badge.ship {
+    background: rgba(14, 165, 233, 0.24);
+    color: #7dd3fc;
+  }
+  .chip {
+    background: rgba(30, 41, 59, 0.8);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 4px;
+    padding: 3px 7px;
+    font-size: 12px;
+    color: #e2e8f0;
+  }
+  .chip.accent {
+    border-color: rgba(45, 212, 191, 0.45);
+    color: #99f6e4;
+  }
+  .diag-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    background: rgba(120, 53, 15, 0.35);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .diag-tag {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fde68a;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .diag-tag.err {
+    background: rgba(244, 63, 94, 0.25);
+    color: #fecdd3;
+  }
+  .studio-grid {
+    display: grid;
+    grid-template-columns: minmax(290px, 1fr) minmax(320px, 1.35fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .visual-pane,
+  .sub-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .editor-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .paperdoll-svg,
+  .interior-svg {
+    width: 100%;
+    background: #070d18;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.2);
+  }
+  .sec-node {
+    cursor: pointer;
+  }
+  .svg-title {
+    fill: #f8fafc;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .svg-sub {
+    fill: #cbd5e1;
+    font-size: 10px;
+  }
+  .svg-dim {
+    fill: #94a3b8;
+    font-size: 9px;
+  }
+  .svg-room-name {
+    fill: #f8fafc;
+    font-size: 9.5px;
+    font-weight: 600;
+  }
+  .sil-row {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .sil-card {
+    flex: 1;
+    background: #070d18;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 5px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .sub-tabs button {
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .sub-tabs button.active {
+    background: rgba(14, 165, 233, 0.28);
+    border-color: #38bdf8;
+    color: #f8fafc;
+  }
+  .facet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 6px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    flex: 1;
+  }
+  .field.compact {
+    max-width: 130px;
+  }
+  .field input,
+  .field select,
+  .inline-nums input {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .inline-nums input {
+    width: 84px;
+  }
+  .card-head,
+  .list-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .list-row {
+    padding: 4px 6px;
+    background: rgba(30, 41, 59, 0.55);
+    border-radius: 4px;
+  }
+  .perf-box {
+    padding: 6px 8px;
+    background: rgba(13, 148, 136, 0.16);
+    border: 1px solid rgba(45, 212, 191, 0.35);
+    border-radius: 5px;
+    font-size: 12px;
+    color: #ccfbf1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .primary-btn {
+    background: #0284c7;
+    color: #f8fafc;
+    border: 1px solid #38bdf8;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .align-end {
+    align-self: flex-end;
+  }
+  .danger-btn {
+    background: rgba(225, 29, 72, 0.22);
+    color: #fecdd3;
+    border: 1px solid rgba(244, 63, 94, 0.45);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .muted {
+    color: #94a3b8;
+    font-size: 11px;
+  }
+  .empty-state {
+    padding: 16px;
+    color: #94a3b8;
+    font-size: 13px;
+  }
+</style>

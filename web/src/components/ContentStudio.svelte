@@ -12,6 +12,7 @@
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
   import QuestStudio from "./QuestStudio.svelte";
+  import ShipUnitStudio from "./ShipUnitStudio.svelte";
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
   import {
@@ -382,6 +383,16 @@
       <button
         type="button"
         role="tab"
+        aria-selected={subTab === "units"}
+        class="pill"
+        class:active={subTab === "units"}
+        onclick={() => selectSubTab("units")}
+      >
+        Ships &amp; Units ({catalog.units.length})
+      </button>
+      <button
+        type="button"
+        role="tab"
         aria-selected={subTab === "components"}
         class="pill"
         class:active={subTab === "components"}
@@ -555,6 +566,12 @@
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
+        />
+      {:else if subTab === "units"}
+        <ShipUnitStudio
+          {documentJson}
+          onChange={applyStructuredEdit}
+          onStatus={(msg) => (statusMessage = msg)}
         />
       {:else if subTab === "components"}
         <CatalogStudio {documentJson} onChange={applyStructuredEdit} />

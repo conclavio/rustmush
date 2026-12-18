@@ -94,6 +94,7 @@ namespace TacSim.UI
         public string InspectorSummaryText => _inspectorSummaryText != null ? _inspectorSummaryText.text : string.Empty;
         public string BannerText => _bannerText != null ? _bannerText.text : string.Empty;
         public TacSimStationLayoutView StationLayoutView => _stationLayoutView;
+        public TacSimUnitDesignerView UnitDesignerView => _unitDesignerView;
 
         public event Action<ContentStudioCatalog> OnCatalogUpdated;
         public event Action<string, JsonNode> OnDocumentLoaded;
@@ -153,6 +154,7 @@ namespace TacSim.UI
         private GameObject _rawJsonPanel;
         private GameObject _structuredPanel;
         private TacSimStationLayoutView _stationLayoutView;
+        private TacSimUnitDesignerView _unitDesignerView;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -336,9 +338,11 @@ namespace TacSim.UI
         private void UpdateRightPaneVisibility()
         {
             bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
+            bool showUnitDesigner = !ShowRawJson && ActiveTab == ContentStudioTab.Units && ActiveDocument != null;
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint);
+            if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner);
         }
 
         // ---- Server RPC Requests ----
@@ -1267,6 +1271,17 @@ namespace TacSim.UI
                     RefreshEntryList();
                 });
 
+            // Visual Ship & Combat Unit Designer View (mounted inside rightPane when Units tab is active)
+            _unitDesignerView = new TacSimUnitDesignerView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                });
+
             _windowRoot.SetActive(false);
             RefreshAllViews();
         }
@@ -1549,6 +1564,10 @@ namespace TacSim.UI
             if (ActiveTab == ContentStudioTab.Stations && ActiveDocument != null && _stationLayoutView != null)
             {
                 _stationLayoutView.Refresh(ActiveDocument, Catalog, SelectedEntryId);
+            }
+            else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null && _unitDesignerView != null)
+            {
+                _unitDesignerView.Refresh(ActiveDocument);
             }
 
             switch (ActiveTab)

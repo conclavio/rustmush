@@ -1,0 +1,304 @@
+// Procedural UGUI Visual Ship & Combat Unit Designer view mounted inside
+// TacSimContentStudioModal's Units tab (Content Studio PR 5).
+using System;
+using System.Collections.Generic;
+using System.Text;
+using TacSim.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    public sealed class TacSimUnitDesignerView
+    {
+        private const int MaxSectionTiles = 12;
+
+        private readonly GameObject _root;
+        private readonly Font _font;
+        private readonly Action<JsonNode, string> _onCommitDoc;
+
+        private Text _headerText;
+        private Text _telemetryText;
+        private Text _detailText;
+        private Transform _paperDollArea;
+        private readonly List<Button> _sectionTiles = new List<Button>();
+        private readonly List<Image> _sectionImages = new List<Image>();
+        private readonly List<Text> _sectionLabels = new List<Text>();
+        private readonly List<string> _sectionIds = new List<string>();
+
+        private JsonNode _doc;
+        private UnitShipModel _model;
+
+        public GameObject Root => _root;
+        public UnitShipModel CurrentModel => _model;
+        public string SelectedSectionId { get; private set; } = string.Empty;
+
+        public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
+        {
+            _font = font;
+            _onCommitDoc = onCommitDoc;
+            _root = CreatePanel(parent, "UnitShipDesignerView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
+            BuildUi();
+            _root.SetActive(false);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        public void Refresh(JsonNode doc)
+        {
+            _doc = doc;
+            _model = TacSimUnitDesignerModel.Parse(doc);
+            if (_model == null)
+            {
+                if (_headerText != null) _headerText.text = "Select a ship or combat unit pack (units/*.json) to visualize.";
+                if (_telemetryText != null) _telemetryText.text = string.Empty;
+                for (int i = 0; i < _sectionTiles.Count; i++) _sectionTiles[i].gameObject.SetActive(false);
+                return;
+            }
+
+            bool foundSel = false;
+            for (int i = 0; i < _model.Sections.Count; i++)
+            {
+                if (string.Equals(_model.Sections[i].Id, SelectedSectionId, StringComparison.Ordinal))
+                {
+                    foundSel = true;
+                    break;
+                }
+            }
+            if (!foundSel && _model.Sections.Count > 0)
+                SelectedSectionId = _model.Sections[0].Id;
+
+            RenderPaperDoll();
+            RenderTelemetry();
+        }
+
+        public void AdjustSelectedSectionArmor(int delta)
+        {
+            if (_doc == null || string.IsNullOrEmpty(SelectedSectionId)) return;
+            var updated = TacSimUnitDesignerModel.AdjustSectionArmor(_doc, SelectedSectionId, delta);
+            _onCommitDoc?.Invoke(updated, $"Adjusted {SelectedSectionId} facet armor by {delta:+#;-#;0}.");
+        }
+
+        public void MountWeaponOnSelected(string weaponId)
+        {
+            if (_doc == null || _model == null) return;
+            string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, "mount_" + (_model.Components.Count + 1), sec, "weapon", weaponId);
+            _onCommitDoc?.Invoke(updated, $"Mounted {weaponId} on {sec}.");
+        }
+
+        public void MountSensorOnSelected(string sensorId)
+        {
+            if (_doc == null || _model == null) return;
+            string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, "sensor_" + (_model.Components.Count + 1), sec, "sensor", sensorId);
+            _onCommitDoc?.Invoke(updated, $"Mounted {sensorId} on {sec}.");
+        }
+
+        public void BoostShipDrive(double accelDeltaMg)
+        {
+            if (_doc == null || _model == null) return;
+            double nextAccel = Math.Max(50.0, _model.AccelMg + accelDeltaMg);
+            var updated = TacSimUnitDesignerModel.UpdateShipDrive(_doc, null, nextAccel, null);
+            _onCommitDoc?.Invoke(updated, $"Adjusted flip-burn drive acceleration to {nextAccel:0} mg.");
+        }
+
+        public void TriggerAddInteriorCompartment()
+        {
+            if (_doc == null || _model == null) return;
+            string connectFrom = _model.InteriorRooms.Count > 0 ? _model.InteriorRooms[0].Id : string.Empty;
+            var updated = TacSimUnitDesignerModel.AddInteriorRoom(_doc, "Compartment " + (_model.InteriorRooms.Count + 1), connectFrom, out string roomId);
+            _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
+        }
+
+        private void BuildUi()
+        {
+            _headerText = CreateText(_root.transform, "Ship & Combat Unit Designer", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            var telBg = CreatePanel(_root.transform, "TelemetryBox", new Vector2(0f, 0.72f), new Vector2(1f, 1f), new Vector2(0f, 2f), new Vector2(0f, -28f), new Color(0.03f, 0.06f, 0.11f, 0.96f), TacSimUiTheme.ChromeKind.Input);
+            _telemetryText = CreateText(telBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.92f, 0.96f));
+            SetRect(_telemetryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+
+            // Interactive armor heatmap paper-doll area
+            var dollBg = CreatePanel(_root.transform, "ArmorPaperDoll", new Vector2(0f, 0.30f), new Vector2(1f, 0.71f), Vector2.zero, Vector2.zero, new Color(0.02f, 0.05f, 0.09f, 0.98f), TacSimUiTheme.ChromeKind.Card);
+            _paperDollArea = CreatePanel(dollBg.transform, "PaperDollGrid", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear).transform;
+
+            // Selected section & quick actions pane
+            var ctrlBg = CreatePanel(_root.transform, "UnitControls", new Vector2(0f, 0f), new Vector2(1f, 0.29f), Vector2.zero, Vector2.zero, new Color(0.04f, 0.07f, 0.12f, 0.95f), TacSimUiTheme.ChromeKind.Input);
+            _detailText = CreateText(ctrlBg.transform, "Click any armor section tile above.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.82f, 0.88f, 0.96f));
+            SetRect(_detailText.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 2f), new Vector2(-8f, -4f));
+
+            AddChip(ctrlBg.transform, "Armor +20", 0.01f, 0.14f, () => AdjustSelectedSectionArmor(20));
+            AddChip(ctrlBg.transform, "Armor -20", 0.145f, 0.275f, () => AdjustSelectedSectionArmor(-20));
+            AddChip(ctrlBg.transform, "Add Laser", 0.285f, 0.425f, () => MountWeaponOnSelected("tacsim.weapon.laser_mk1"));
+            AddChip(ctrlBg.transform, "Add ECM", 0.43f, 0.56f, () => MountSensorOnSelected("tacsim.sensor.ecm_mk1"));
+            AddChip(ctrlBg.transform, "Drive +250mg", 0.57f, 0.74f, () => BoostShipDrive(250.0));
+            AddChip(ctrlBg.transform, "Add Ship Room", 0.75f, 0.99f, TriggerAddInteriorCompartment, new Color(0.14f, 0.32f, 0.26f));
+        }
+
+        private void RenderPaperDoll()
+        {
+            int count = Math.Min(_model.Sections.Count, MaxSectionTiles);
+            while (_sectionTiles.Count < count)
+            {
+                int captured = _sectionTiles.Count;
+                var btn = CreateButton(_paperDollArea, string.Empty, new Color(0.12f, 0.24f, 0.36f), () => OnSectionClicked(captured));
+                var lbl = btn.GetComponentInChildren<Text>();
+                lbl.fontSize = 10;
+                _sectionTiles.Add(btn);
+                _sectionImages.Add(btn.GetComponent<Image>());
+                _sectionLabels.Add(lbl);
+                _sectionIds.Add(string.Empty);
+            }
+
+            int cols = Math.Max(1, Math.Min(3, count));
+            int rows = Math.Max(1, (count + cols - 1) / cols);
+            float w = 1f / cols;
+            float h = 1f / rows;
+
+            for (int i = 0; i < _sectionTiles.Count; i++)
+            {
+                bool active = i < count;
+                _sectionTiles[i].gameObject.SetActive(active);
+                if (!active) continue;
+
+                var sec = _model.Sections[i];
+                _sectionIds[i] = sec.Id;
+                int c = i % cols;
+                int r = i / cols;
+                float yMax = 1f - r * h;
+                float yMin = 1f - (r + 1) * h;
+                SetRect(_sectionTiles[i].GetComponent<RectTransform>(), new Vector2(c * w, yMin), new Vector2((c + 1) * w, yMax), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+                float ratio = _model.MaxSectionArmor > 0 ? Mathf.Clamp01((float)sec.TotalArmor / _model.MaxSectionArmor) : 0f;
+                Color fill = ratio >= 0.75f
+                    ? new Color(0.10f, 0.42f, 0.32f, 0.92f)
+                    : ratio >= 0.45f
+                        ? new Color(0.45f, 0.32f, 0.10f, 0.92f)
+                        : new Color(0.14f, 0.26f, 0.40f, 0.90f);
+                if (string.Equals(sec.Id, SelectedSectionId, StringComparison.Ordinal))
+                    fill = Color.Lerp(fill, new Color(0.96f, 0.74f, 0.20f, 1f), 0.35f);
+
+                _sectionImages[i].color = fill;
+                _sectionLabels[i].text = $"{sec.Id}\nArmor: {sec.TotalArmor}  |  Int: {sec.Internals}";
+            }
+        }
+
+        private void RenderTelemetry()
+        {
+            if (_headerText != null)
+                _headerText.text = $"{_model.Label} ({_model.UnitId}) [{_model.UnitClass} / {(_model.IsShip ? "Spacecraft" : "Combat Unit")}]";
+
+            var perf = TacSimUnitDesignerModel.ComputeShipPerformance(_model);
+            var issues = TacSimUnitDesignerModel.Validate(_model);
+            var sb = new StringBuilder();
+            sb.AppendLine($"Total Armor: {_model.TotalArmor}  |  Internals: {_model.TotalInternals}  |  Hardpoints: {_model.Components.Count}  |  Speed: {_model.MaxSpeedCms} cm/s");
+            if (perf.HasDrive)
+            {
+                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.1}d" : "n/a";
+                sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
+            }
+            sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
+            if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
+
+            UnitSectionInfo sel = null;
+            for (int i = 0; i < _model.Sections.Count; i++)
+            {
+                if (string.Equals(_model.Sections[i].Id, SelectedSectionId, StringComparison.Ordinal))
+                {
+                    sel = _model.Sections[i];
+                    break;
+                }
+            }
+            if (sel != null && _detailText != null)
+            {
+                var d = new StringBuilder();
+                d.Append($"Section {sel.Id} (Int {sel.Internals}): ");
+                for (int i = 0; i < sel.Facets.Count; i++)
+                    d.Append($"{sel.Facets[i].Id}={sel.Facets[i].Armor} ");
+                if (sel.Facets.Count == 0 && !string.IsNullOrEmpty(sel.StruckThroughSection))
+                    d.Append($"internal via {sel.StruckThroughSection}/{sel.StruckThroughFacet}");
+                d.AppendLine();
+                d.Append("Mounted: ");
+                int mounted = 0;
+                for (int i = 0; i < _model.Components.Count; i++)
+                {
+                    if (string.Equals(_model.Components[i].Section, sel.Id, StringComparison.Ordinal))
+                    {
+                        d.Append($"{_model.Components[i].Id}[{_model.Components[i].RefId}]  ");
+                        mounted++;
+                    }
+                }
+                if (mounted == 0) d.Append("(none)");
+                _detailText.text = d.ToString().TrimEnd();
+            }
+        }
+
+        private void OnSectionClicked(int idx)
+        {
+            if (idx < 0 || idx >= _sectionIds.Count) return;
+            SelectedSectionId = _sectionIds[idx];
+            RenderPaperDoll();
+            RenderTelemetry();
+        }
+
+        private void AddChip(Transform parent, string label, float x0, float x1, Action onClick, Color? bg = null)
+        {
+            var btn = CreateButton(parent, label, bg ?? new Color(0.14f, 0.24f, 0.36f), onClick);
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(x0, 0.06f), new Vector2(x1, 0.32f), Vector2.zero, Vector2.zero);
+        }
+
+        private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color color, TacSimUiTheme.ChromeKind chrome = TacSimUiTheme.ChromeKind.Panel)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
+            if (color.a > 0f)
+            {
+                var img = go.AddComponent<Image>();
+                TacSimUiTheme.ApplyPanelChrome(img, color, chrome);
+            }
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string content, int fontSize, FontStyle style, TextAnchor align, Color color)
+        {
+            var go = new GameObject("Text", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.fontSize = fontSize;
+            t.fontStyle = style;
+            t.alignment = align;
+            t.color = color;
+            t.text = content;
+            return t;
+        }
+
+        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
+        {
+            var go = new GameObject("Btn_" + label, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg, TacSimUiTheme.ChromeKind.Button);
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = img;
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var txt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(3f, 0f), new Vector2(-3f, 0f));
+            return btn;
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = oMin;
+            rt.offsetMax = oMax;
+        }
+    }
+}

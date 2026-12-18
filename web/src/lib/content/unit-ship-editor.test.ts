@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import {
+  addShipInteriorRoom,
+  addUnitComponent,
+  computeShipPerformance,
+  extractUnitShipModel,
+  removeShipInteriorRoom,
+  removeUnitComponent,
+  updateSectionArmor,
+  updateSectionInternals,
+  updateShipLogistics,
+  updateShipStowageBay,
+  updateUnitIdentity,
+  updateUnitMobility,
+  validateUnitShipModel,
+} from "./unit-ship-editor";
+
+function sampleDrayDoc(): JsonValue {
+  return {
+    manifest: { id: "tacsim.pack.dray", version: 5, kind: "rules_definition", requires: [], digest: "0".repeat(64) },
+    entries: {
+      "tacsim.unit.dray": {
+        kind: "unit",
+        def: {
+          label: "Dray-class bulk hauler",
+          class: "hauler",
+          sections: [
+            {
+              id: "hull",
+              facets: [
+                { id: "front", armor: 120 },
+                { id: "left", armor: 80 },
+                { id: "right", armor: 80 },
+                { id: "rear", armor: 60 },
+                { id: "top", armor: 60 },
+              ],
+              internals: 600,
+              consequences: [{ kind: "destroy_unit" }],
+            },
+            {
+              id: "hold",
+              facets: [{ id: "left", armor: 60 }, { id: "right", armor: 60 }],
+              internals: 400,
+              consequences: [{ kind: "slow", percent: 75 }],
+            },
+          ],
+          components: [
+            {
+              id: "power",
+              section: "hull",
+              role: { kind: "power", plant: "tacsim.plant.hauler_mk1", capability: "tacsim.power" },
+            },
+          ],
+          mobility: { tracked: { max_speed_cms: 0, accel_cms2: 100, brake_cms2: 200, turn_rate_mdeg_s: 1000 } },
+          facets: [
+            { band: "front", sections: [{ section: "hull", weight: 100 }] },
+            { band: "left", sections: [{ section: "hull", weight: 50 }, { section: "hold", weight: 50 }] },
+          ],
+          silhouettes: [
+            { band: "front", width_cm: 1800, height_cm: 1600 },
+            { band: "left", width_cm: 6000, height_cm: 1600 },
+            { band: "top", width_cm: 6000, height_cm: 1800 },
+          ],
+          sensor_height_cm: 1500,
+          heat_max: 1000,
+          heat_dissipation_per_s: 30,
+          logistics: {
+            dry_mass_t: 240,
+            berths: 2,
+            occupant_allowance_kg: 100,
+            payload_ceiling_kg: 181000,
+            stowage: {
+              cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 120000 } },
+              propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 80000 } },
+            },
+            drive: {
+              class: "coast_hauler",
+              law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } },
+            },
+          },
+          interior: {
+            space: "airlock",
+            store: "stowage",
+            rooms: [
+              { id: "airlock", name: "Airlock", kind: "walkable", short_desc: "Lock.", desc: "Airlock.", details: {} },
+              { id: "bridge", name: "Bridge", kind: "walkable", short_desc: "Bridge.", desc: "Couches.", details: {} },
+            ],
+            exits: [{ from: "airlock", to: "bridge", names: ["Bridge <U>;u", "Airlock <D>;d"] }],
+          },
+        },
+      },
+    },
+  };
+}
+
+describe("Ship & Combat Unit Designer model", () => {
+  it("extracts ship sections, computes Tsiolkovsky delta-v & flip-burn transit, and validates cleanly", () => {
+    const model = extractUnitShipModel(sampleDrayDoc())!;
+    expect(model).not.toBeNull();
+    expect(model.isShip).toBe(true);
+    expect(model.totalArmor).toBe(520);
+    expect(model.totalInternals).toBe(1000);
+    expect(model.interiorRooms).toHaveLength(2);
+    expect(validateUnitShipModel(model)).toEqual([]);
+
+    const perf = computeShipPerformance(model);
+    expect(perf.hasDrive).toBe(true);
+    expect(perf.propellantMassT).toBe(80);
+    expect(perf.wetMassT).toBeCloseTo(421, 1);
+    expect(perf.loadedDeltaVKms).toBeGreaterThan(5000);
+    expect(perf.ceresStickneyDays).not.toBeNull();
+    expect(perf.ceresStickneyDays!).toBeGreaterThan(4);
+    expect(perf.ceresStickneyDays!).toBeLessThan(6);
+  });
+
+  it("mutates armor, internals, hardpoints, mobility, logistics, stowage, and interior compartments", () => {
+    let doc = updateUnitIdentity(sampleDrayDoc(), { label: "Dray Mk2", heatMax: 1200 });
+    doc = updateSectionArmor(doc, "hull", "front", 200);
+    doc = updateSectionInternals(doc, "hull", 700);
+    doc = addUnitComponent(doc, {
+      id: "dorsal_laser",
+      section: "hull",
+      roleKind: "weapon",
+      refId: "tacsim.weapon.laser_mk1",
+    });
+    doc = updateUnitMobility(doc, { maxSpeedCms: 800 });
+    doc = updateShipLogistics(doc, { dryMassT: 260, accelMg: 2000, berths: 4 });
+    doc = updateShipStowageBay(doc, "propellant", { maxMassKg: 100000 });
+
+    const addedRoom = addShipInteriorRoom(doc, {
+      name: "Medbay",
+      connectFrom: "bridge",
+    });
+    doc = addedRoom.doc;
+    expect(addedRoom.roomId).toBe("medbay");
+
+    let model = extractUnitShipModel(doc)!;
+    expect(model.label).toBe("Dray Mk2");
+    expect(model.totalArmor).toBe(600);
+    expect(model.totalInternals).toBe(1100);
+    expect(model.components).toHaveLength(2);
+    expect(model.accelMg).toBe(2000);
+    expect(model.berths).toBe(4);
+    expect(model.interiorRooms).toHaveLength(3);
+    expect(validateUnitShipModel(model)).toEqual([]);
+
+    // Removing a component and room cleanly updates counts
+    doc = removeUnitComponent(doc, 1);
+    doc = removeShipInteriorRoom(doc, "medbay");
+    model = extractUnitShipModel(doc)!;
+    expect(model.components).toHaveLength(1);
+    expect(model.interiorRooms).toHaveLength(2);
+  });
+});
