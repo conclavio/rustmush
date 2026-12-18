@@ -2907,5 +2907,89 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMF_OrbitalOreHoldReturnBannerBestPortAndGuards()
+        {
+            var rootGo = new GameObject("WaveMFOreReturnTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 31, ""published_ic_secs"": 2678400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""metal_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#940"", ""hull_name"": ""Ore Hauler"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 80000, ""cargo_limit_kg"": 86000,
+                            ""tank_kg"": 45000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:strategic_ore"", ""label"": ""Strategic Ore"", ""quantity"": 20, ""unit"": ""t"", ""mass_kg"": 20000, ""cost_source"": ""mined"" },
+                                { ""good_id"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""quantity"": 60, ""unit"": ""t"", ""mass_kg"": 60000, ""cost_source"": ""mined"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                var spaceGo = new GameObject("WaveMFSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
+
+                // 1. Stickney wins: 20*850 + 60*60 = 17,000 + 3,600 = 20,600cr (vs Ceres 20*600 + 60*70 = 16,200cr)
+                Assert.IsTrue(hud.Overlays.IsOrbitalOreReturnBarVisible);
+                StringAssert.Contains("80/86t (93%)", hud.Overlays.OrbitalOreReturnSnapshot);
+                StringAssert.Contains("20t Strategic Ore, 60t Metal Ore", hud.Overlays.OrbitalOreReturnSnapshot);
+                StringAssert.Contains("Best Return: Stickney Yards (~20600cr)", hud.Overlays.OrbitalOreReturnSnapshot);
+                Assert.IsTrue(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
+                StringAssert.Contains("PLAN RETURN -> STICKNEY YARDS", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.ClickOrbitalOreReturnPlanForTests());
+                CollectionAssert.Contains(emitted, "+ship/plan stickney");
+
+                // 2. 0 dV disables Plan Return
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0 }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
+                Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
+                Assert.AreEqual("0 dV", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
+
+                // 3. Wrecked hull disables Plan Return
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400 }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.2);
+                Assert.IsFalse(hud.Overlays.IsOrbitalOreReturnPlanInteractable);
+                Assert.AreEqual("HULL WRECKED", hud.Overlays.OrbitalOreReturnPlanLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

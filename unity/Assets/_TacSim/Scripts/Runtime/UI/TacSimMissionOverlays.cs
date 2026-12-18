@@ -83,6 +83,17 @@ namespace TacSim.UI
         }
         public string SpaceNextRockLabelForTests => _spaceNextRockBtnLbl != null ? _spaceNextRockBtnLbl.text : string.Empty;
         public string SpaceRockButtonsSnapshot { get; private set; } = string.Empty;
+        public bool IsOrbitalOreReturnBarVisible => _orbitalOreReturnBar != null && _orbitalOreReturnBar.activeSelf;
+        public string OrbitalOreReturnSnapshot => _orbitalOreReturnText != null ? _orbitalOreReturnText.text : string.Empty;
+        public bool IsOrbitalOreReturnPlanInteractable => _orbitalOreReturnPlanBtn != null && _orbitalOreReturnPlanBtn.interactable;
+        public string OrbitalOreReturnPlanLabelSnapshot => _orbitalOreReturnPlanLbl != null ? _orbitalOreReturnPlanLbl.text : string.Empty;
+        public bool ClickOrbitalOreReturnPlanForTests()
+        {
+            if (!IsOrbitalOreReturnBarVisible || !IsOrbitalOreReturnPlanInteractable || string.IsNullOrEmpty(_orbitalOreReturnPlanCmd))
+                return false;
+            OnCommandRequested?.Invoke(_orbitalOreReturnPlanCmd);
+            return true;
+        }
         public bool IsSpaceNextRockInteractable => _spaceNextRockBtn != null && _spaceNextRockBtn.interactable;
         public bool TriggerSpaceNextRockForTests()
         {
@@ -167,6 +178,14 @@ namespace TacSim.UI
         private Text _orbitalCollarDronesBtnLbl;
         private RectTransform _orbitalCollarTrackRt;
         private string _orbitalCollarPrimaryCmd = string.Empty;
+        private GameObject _orbitalOreReturnBar;
+        private RectTransform _orbitalOreReturnBarRt;
+        private Image _orbitalOreReturnAccentImg;
+        private Text _orbitalOreReturnText;
+        private Button _orbitalOreReturnPlanBtn;
+        private Image _orbitalOreReturnPlanBtnImg;
+        private Text _orbitalOreReturnPlanLbl;
+        private string _orbitalOreReturnPlanCmd = string.Empty;
         private GameObject _spaceFireCard;
         private Text _spaceFireHeaderText;
         private GameObject _spaceVitalsBar;
@@ -2443,6 +2462,87 @@ namespace TacSim.UI
             if (_spacePdcAutoSlotBtn != null) _spacePdcAutoSlotBtn.interactable = !hullWrecked;
             if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActive;
             if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActive;
+            RefreshOrbitalOreReturnBar();
+        }
+
+        private void RefreshOrbitalOreReturnBar()
+        {
+            if (_orbitalOreReturnBar == null) return;
+            if (_tradeState == null ||
+                !string.IsNullOrEmpty(_tradeState.ShipDockedPort) ||
+                !_tradeState.TryEvaluateOrbitalOreHoldReturn(out var ret))
+            {
+                _orbitalOreReturnBar.SetActive(false);
+                _orbitalOreReturnPlanCmd = string.Empty;
+                return;
+            }
+
+            bool hullWrecked = _space != null && _space.IsHullWrecked;
+            bool dockingActive = _space != null && _space.IsDockingActive;
+            bool isUnderWay = _tradeState.IsVoyageUnderWay;
+            bool hasBurnDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
+            bool canPlan = !hullWrecked && !dockingActive && !isUnderWay && hasBurnDv && !string.IsNullOrEmpty(ret.PlanCommand);
+
+            string holdPrefix = ret.HoldMaxTonnes > 0
+                ? (ret.IsHoldFull
+                    ? $"[HOLD FULL] {ret.HoldUsedTonnes}/{ret.HoldMaxTonnes}t ({ret.HoldFillPercent}%)"
+                    : $"ORE HOLD: {ret.HoldUsedTonnes}/{ret.HoldMaxTonnes}t ({ret.HoldFillPercent}%)")
+                : $"ORE HOLD: {ret.OreTonnes}t";
+            long grossCr = (long)Math.Round(ret.EstGrossMinor / 100.0);
+            if (_orbitalOreReturnText != null)
+            {
+                _orbitalOreReturnText.text = $"{holdPrefix} · {ret.OreSummary} · Best Return: {ret.BestPortLabel} (~{grossCr:0}cr)";
+            }
+
+            Color accent = ret.IsHoldNearlyFull
+                ? new Color(0.28f, 0.96f, 0.62f, 0.98f)
+                : new Color(0.32f, 0.80f, 0.98f, 0.95f);
+            if (_orbitalOreReturnAccentImg != null) _orbitalOreReturnAccentImg.color = accent;
+
+            string btnLbl;
+            Color btnCol;
+            if (hullWrecked)
+            {
+                btnLbl = "HULL WRECKED";
+                btnCol = new Color(0.28f, 0.14f, 0.14f, 0.88f);
+            }
+            else if (dockingActive)
+            {
+                btnLbl = "DOCKING";
+                btnCol = new Color(0.22f, 0.24f, 0.28f, 0.85f);
+            }
+            else if (isUnderWay)
+            {
+                btnLbl = "UNDER WAY";
+                btnCol = new Color(0.20f, 0.28f, 0.36f, 0.88f);
+            }
+            else if (!hasBurnDv)
+            {
+                btnLbl = "0 dV";
+                btnCol = new Color(0.26f, 0.22f, 0.20f, 0.88f);
+            }
+            else
+            {
+                btnLbl = $"PLAN RETURN -> {ret.BestPortLabel.ToUpperInvariant()}";
+                btnCol = ret.IsHoldNearlyFull
+                    ? new Color(0.12f, 0.56f, 0.36f, 0.96f)
+                    : new Color(0.14f, 0.44f, 0.58f, 0.96f);
+            }
+
+            _orbitalOreReturnPlanCmd = canPlan ? ret.PlanCommand : string.Empty;
+            if (_orbitalOreReturnPlanBtn != null) _orbitalOreReturnPlanBtn.interactable = canPlan;
+            if (_orbitalOreReturnPlanLbl != null) _orbitalOreReturnPlanLbl.text = btnLbl;
+            if (_orbitalOreReturnPlanBtnImg != null) _orbitalOreReturnPlanBtnImg.color = btnCol;
+
+            if (_orbitalOreReturnBarRt != null)
+            {
+                float yMin = 4f;
+                if (_orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf) yMin += 32f;
+                if (_orbitalCollarBar != null && _orbitalCollarBar.activeSelf) yMin += 36f;
+                _orbitalOreReturnBarRt.offsetMin = new Vector2(0f, yMin);
+                _orbitalOreReturnBarRt.offsetMax = new Vector2(0f, yMin + 30f);
+            }
+            _orbitalOreReturnBar.SetActive(true);
         }
 
         public void UpdateOrbitalTargetReadout(
@@ -2475,6 +2575,7 @@ namespace TacSim.UI
             }
             RefreshOrbitalOpsVisibility();
             RefreshOrbitalCollarHud(rockId, matchedRockId, approachingRockId, rockRangeMeters, rockRelSpeedMps);
+            RefreshOrbitalOreReturnBar();
             RefreshSpaceFireCard();
         }
 
@@ -2864,6 +2965,48 @@ namespace TacSim.UI
             if (_orbitalCollarPrimaryBtnLbl != null) _orbitalCollarPrimaryBtnLbl.fontSize = 11;
             SetRect(_orbitalCollarPrimaryBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 3f), new Vector2(-6f, -3f));
             _orbitalCollarBar.SetActive(false);
+
+            // Wave MF: Live Orbital Ore Hold Fill & Best Return-Port Banner (stacks cleanly above Collar & Quest Strip)
+            _orbitalOreReturnBar = CreatePanel(
+                _orbitalOpsBar.transform,
+                "OrbitalOreReturnBar",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 72f),
+                new Vector2(0f, 102f),
+                new Color(0.04f, 0.11f, 0.18f, 0.95f));
+            _orbitalOreReturnBarRt = _orbitalOreReturnBar.GetComponent<RectTransform>();
+            _orbitalOreReturnAccentImg = CreatePanel(
+                _orbitalOreReturnBar.transform,
+                "OreReturnAccent",
+                new Vector2(0f, 0f),
+                new Vector2(0f, 1f),
+                Vector2.zero,
+                new Vector2(3f, 0f),
+                new Color(0.32f, 0.80f, 0.98f, 0.95f)).GetComponent<Image>();
+            _orbitalOreReturnText = CreateTxt(
+                _orbitalOreReturnBar.transform,
+                string.Empty,
+                11,
+                FontStyle.Bold,
+                TextAnchor.MiddleLeft,
+                new Color(0.86f, 0.97f, 0.96f));
+            _orbitalOreReturnText.supportRichText = false;
+            SetRect(_orbitalOreReturnText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-230f, -2f));
+            _orbitalOreReturnPlanBtn = CreateBtn(
+                _orbitalOreReturnBar.transform,
+                "PLAN RETURN",
+                new Color(0.14f, 0.44f, 0.58f),
+                () =>
+                {
+                    if (_orbitalOreReturnPlanBtn != null && _orbitalOreReturnPlanBtn.interactable && !string.IsNullOrEmpty(_orbitalOreReturnPlanCmd))
+                        OnCommandRequested?.Invoke(_orbitalOreReturnPlanCmd);
+                });
+            _orbitalOreReturnPlanBtnImg = _orbitalOreReturnPlanBtn.GetComponent<Image>();
+            _orbitalOreReturnPlanLbl = _orbitalOreReturnPlanBtn.GetComponentInChildren<Text>();
+            if (_orbitalOreReturnPlanLbl != null) _orbitalOreReturnPlanLbl.fontSize = 10;
+            SetRect(_orbitalOreReturnPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-222f, 3f), new Vector2(-6f, -3f));
+            _orbitalOreReturnBar.SetActive(false);
 
             _orbitalOpsBar.SetActive(false);
         }
