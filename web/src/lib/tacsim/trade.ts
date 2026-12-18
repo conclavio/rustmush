@@ -3962,3 +3962,99 @@ export function computeBulletinSpreadMatrix(params: {
   });
   return results;
 }
+
+// ── Wave MB: Sailing Plan Fuel-Adjusted Trip Margin & Round-Trip Reserve ─────
+
+export interface SailingTripEconomics {
+  needFuelTonnes: number;
+  needStoresDays: number;
+  roundTripFuelTonnes: number;
+  roundTripFuelReady: boolean;
+  roundTripFuelDeficit: number;
+  fuelBurnCostMinor: number;
+  storesBurnCostMinor: number;
+  totalBurnCostMinor: number;
+  cargoNetPnl: DestinationCargoNetPnl | null;
+  netTripProfitMinor: number;
+}
+
+function resolveBestConsumableAskUnitMinor(
+  slug: string,
+  asks: readonly PortListingRow[] | null | undefined,
+  marketBulletins: MarketBulletinSnapshot | null | undefined,
+  fallbackMinor: number,
+): number {
+  let best = 0;
+  for (const row of asks ?? []) {
+    if (!row || row.side !== "ask" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && (best === 0 || row.unitPriceMinor < best)) {
+      best = row.unitPriceMinor;
+    }
+  }
+  if (best > 0) return best;
+
+  const quotes = marketBulletins?.byGood?.[slug] ?? marketBulletins?.byGood?.[`tacsim:${slug}`];
+  for (const q of quotes ?? []) {
+    if (!q || q.bestAskMinor === null || q.bestAskMinor <= 0 || q.askQty <= 0) continue;
+    if (best === 0 || q.bestAskMinor < best) {
+      best = q.bestAskMinor;
+    }
+  }
+  return best > 0 ? best : fallbackMinor;
+}
+
+/**
+ * Wave MB: Evaluates fuel & provisions trip burn cost, round-trip fuel reserve check,
+ * and burn-adjusted net trip profit for a planned passage to `destPort`.
+ */
+export function evaluateSailingTripEconomics(params: {
+  destPort: string | null | undefined;
+  needFuelTonnes: number;
+  needStoresDays: number;
+  stowage: StowageSnapshot | null | undefined;
+  asks?: readonly PortListingRow[] | null;
+  marketBulletins?: MarketBulletinSnapshot | null;
+}): SailingTripEconomics {
+  const safeFuel = Math.max(0, Math.ceil(params.needFuelTonnes || 0));
+  const safeStores = Math.max(0, Math.ceil(params.needStoresDays || 0));
+  const rtFuel = safeFuel * 2;
+  const haveFuel = params.stowage
+    ? Math.floor(Math.max(0, params.stowage.propellantKg ?? 0) / 1000)
+    : 0;
+  const fuelUnitMinor =
+    safeFuel > 0
+      ? resolveBestConsumableAskUnitMinor("propellant", params.asks, params.marketBulletins, 1200)
+      : 0;
+  const storesUnitMinor =
+    safeStores > 0
+      ? resolveBestConsumableAskUnitMinor("provisions", params.asks, params.marketBulletins, 1500)
+      : 0;
+  const fuelBurnCostMinor = safeFuel * fuelUnitMinor;
+  const storesBurnCostMinor = safeStores * storesUnitMinor;
+  const totalBurnCostMinor = fuelBurnCostMinor + storesBurnCostMinor;
+
+  const cargoNetPnl = estimateDestinationCargoNetPnl(
+    params.destPort,
+    params.stowage,
+    params.marketBulletins,
+  );
+  const baseReturn = cargoNetPnl
+    ? cargoNetPnl.hasBasis
+      ? cargoNetPnl.netPnlMinor
+      : cargoNetPnl.payout.estGrossMinor
+    : 0;
+
+  return {
+    needFuelTonnes: safeFuel,
+    needStoresDays: safeStores,
+    roundTripFuelTonnes: rtFuel,
+    roundTripFuelReady: safeFuel <= 0 || haveFuel >= rtFuel,
+    roundTripFuelDeficit: Math.max(0, rtFuel - haveFuel),
+    fuelBurnCostMinor,
+    storesBurnCostMinor,
+    totalBurnCostMinor,
+    cargoNetPnl,
+    netTripProfitMinor: baseReturn - totalBurnCostMinor,
+  };
+}

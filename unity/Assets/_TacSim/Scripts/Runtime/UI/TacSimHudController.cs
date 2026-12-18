@@ -9146,20 +9146,78 @@ namespace TacSim.UI
             }
             if (_sailingQuickTopUpBtn != null)
                 _sailingQuickTopUpBtn.gameObject.SetActive(showQuickTopUp);
-            if (_boundTradeState.TryEstimateDestinationCargoPayout(destCode, out var destCargoPayout))
+
+            // Wave MB: Round-trip fuel reserve check, fuel/stores burn-adjusted trip margin, and empty-hold outbound trade tip
+            var tripEcon = _boundTradeState.EvaluateSailingTripEconomics(destCode, sailingNeedFuel, sailingNeedStores);
+            if (sailingNeedFuel > 0 && !sailingLowFuel)
             {
-                sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr at {2}\n",
+                if (tripEcon.RoundTripFuelReady)
+                {
+                    sb.AppendFormat("<color=#66EEAA><b>ROUND-TRIP RESERVE:</b></color> Round-Trip Fuel OK ({0}/{1}t)\n",
+                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes);
+                }
+                else
+                {
+                    sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> One-Way Only ({0}/{1}t — refuel +{2}t at destination)\n",
+                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
+                }
+            }
+
+            if (tripEcon.HasCargoPayout)
+            {
+                var destCargoPayout = tripEcon.CargoNetPnl.Payout;
+                string netTag = string.Empty;
+                if (tripEcon.CargoNetPnl.HasCostBasis)
+                {
+                    long netCr = tripEcon.CargoNetPnl.NetPnlMinor / 100;
+                    string nCol = netCr > 0 ? "#66EEAA" : (netCr < 0 ? "#FF8877" : "#AABBCC");
+                    string nLabel = netCr == 0 ? "break-even" : $"{(netCr > 0 ? "+" : string.Empty)}{netCr}cr net";
+                    netTag = $" <color={nCol}>({nLabel})</color>";
+                }
+                sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr{2} at {3}\n",
                     MushProtocol.EscapeUnityRichText(destCargoPayout.ItemSummary),
                     destCargoPayout.EstimatedGrossMinor / 100,
+                    netTag,
                     MushProtocol.EscapeUnityRichText(destCargoPayout.DestinationLabel));
+                if (tripEcon.TotalBurnCostMinor > 0)
+                {
+                    long burnCr = tripEcon.TotalBurnCostMinor / 100;
+                    long tripNetCr = tripEcon.NetTripProfitMinor / 100;
+                    string marginCol = tripNetCr > 0 ? "#66EEAA" : (tripNetCr < 0 ? "#FF8877" : "#FFCC66");
+                    string marginLabel = tripEcon.CargoNetPnl.HasCostBasis ? "Net Trip" : "Gross − Burn";
+                    sb.AppendFormat("<color=#FFEE88><b>TRIP MARGIN:</b></color> Burn ~{0}cr ({1}t fuel + {2}d stores) → <color={3}><b>{4} {5}{6}cr</b></color>\n",
+                        burnCr,
+                        tripEcon.NeedFuelTonnes,
+                        tripEcon.NeedStoresDays,
+                        marginCol,
+                        marginLabel,
+                        tripNetCr > 0 ? "+" : string.Empty,
+                        tripNetCr);
+                }
             }
-            else if (allowsKirkwood &&
-                     _boundTradeState.HoldMassTonnes <= 0 &&
+            else if (_boundTradeState.HoldMassTonnes <= 0 &&
                      (_boundTradeState.CargoLots == null || _boundTradeState.CargoLots.Count == 0) &&
                      !(QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out _)))
             {
-                sb.AppendFormat("<color=#AABBCC><b>CARGO HOLD:</b></color> Empty (0/{0}t) — consider loading corridor cargo at Exchange before departing.\n",
-                    _boundTradeState.HoldMassLimitTonnes);
+                bool blockedForLoad = sailingUndockBlocked || !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+                if (!blockedForLoad && _boundTradeState.TryFindBestOutboundArbitrageForPort(destCode, out var emptyArb))
+                {
+                    string qtyHint = emptyArb.LoadableQty > 0
+                        ? $", est. +{emptyArb.EstTotalProfitMinor / 100}cr for {emptyArb.LoadableQty}t"
+                        : string.Empty;
+                    sb.AppendFormat("<color=#66EEAA><b>EMPTY HOLD TIP:</b></color> Load {0} @ {1}cr → Sell {2} @ {3}cr (+{4}cr/t{5}) before departing.\n",
+                        MushProtocol.EscapeUnityRichText(emptyArb.ItemLabel),
+                        emptyArb.AskUnitMinor / 100,
+                        MushProtocol.EscapeUnityRichText(emptyArb.DestLabel),
+                        emptyArb.DestBidMinor / 100,
+                        emptyArb.UnitSpreadMinor / 100,
+                        qtyHint);
+                }
+                else if (allowsKirkwood)
+                {
+                    sb.AppendFormat("<color=#AABBCC><b>CARGO HOLD:</b></color> Empty (0/{0}t) — consider loading corridor cargo at Exchange before departing.\n",
+                        _boundTradeState.HoldMassLimitTonnes);
+                }
             }
             if (_boundTradeState.SailingOrderLines.Count > 0)
             {

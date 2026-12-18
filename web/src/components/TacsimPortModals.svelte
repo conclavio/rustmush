@@ -92,8 +92,11 @@
     computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
     estimateBestDestinationCargoPayout,
+    estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
+    evaluateSailingTripEconomics,
     filterAndSortInventoryItems,
+    findBestOutboundArbitrageForPort,
     filterTournamentRows,
     formatBulletinAgeSummary,
     formatBulletinResaleHint,
@@ -886,14 +889,43 @@
       app.tacsim.selectedDestination,
     );
   });
-  const selectedDestCargoPayout = $derived(
-    estimateDestinationCargoPayout(app.tacsim.selectedDestination, st),
+  const selectedDestCargoNetPnl = $derived(
+    estimateDestinationCargoNetPnl(app.tacsim.selectedDestination, st, trade.marketBulletins),
   );
-  const isHoldEmptyForCorridor = $derived(
+  const selectedDestCargoPayout = $derived(selectedDestCargoNetPnl?.payout ?? null);
+  const selectedRouteTripEcon = $derived(
+    selectedRouteTelemetry
+      ? evaluateSailingTripEconomics({
+          destPort: app.tacsim.selectedDestination,
+          needFuelTonnes: selectedRouteTelemetry.burnT,
+          needStoresDays: selectedRouteTelemetry.crewDays,
+          stowage: st,
+          asks: trade.asks,
+          marketBulletins: trade.marketBulletins,
+        })
+      : null,
+  );
+  const isHoldEmptyForRoute = $derived(
     st.cargoKg <= 0 &&
       (st.cargoLines ?? []).every((l) => l.qty <= 0) &&
-      selectedRouteAllowsKirkwood &&
       !(refitHoldReadiness && questCoopAction?.kind === "refit"),
+  );
+  const isHoldEmptyForCorridor = $derived(isHoldEmptyForRoute && selectedRouteAllowsKirkwood);
+  const selectedRouteEmptyHoldArb = $derived(
+    isHoldEmptyForRoute &&
+      !portAshoreBlocked &&
+      !app.tacsim.ambient?.settledPad &&
+      trade.asks.length > 0
+      ? findBestOutboundArbitrageForPort({
+          destPort: app.tacsim.selectedDestination,
+          asks: trade.asks,
+          marketBulletins: trade.marketBulletins,
+          goodsById: app.tacsim.goodsById,
+          stowage: st,
+          creditsMinor: trade.creditsMinor,
+          hasActiveHull: Boolean(trade.hullId),
+        })
+      : null,
   );
   const selectedPlanCmd = $derived(
     formatCorridorPlanCommand(
@@ -4402,9 +4434,56 @@
                 <span class:ok={!selectedRouteTelemetry.lowStores}>
                   Stores {Math.max(0, Math.floor(st.provisionsCrewDays))}/{selectedRouteTelemetry.crewDays}d
                 </span>
+                {#if selectedRouteTripEcon && selectedRouteTelemetry.burnT > 0 && !selectedRouteTelemetry.lowFuel}
+                  <span
+                    class="trip-rt-badge"
+                    class:ok={selectedRouteTripEcon.roundTripFuelReady}
+                    class:warn={!selectedRouteTripEcon.roundTripFuelReady}
+                  >
+                    {#if selectedRouteTripEcon.roundTripFuelReady}
+                      Round-Trip Fuel OK ({selectedRouteTripEcon.roundTripFuelTonnes}t)
+                    {:else}
+                      One-Way Only (+{selectedRouteTripEcon.roundTripFuelDeficit}t RT)
+                    {/if}
+                  </span>
+                {/if}
                 {#if selectedDestCargoPayout}
                   <span class="ok">
-                    Cargo: {selectedDestCargoPayout.itemSummary} → Est. ~{Math.floor(selectedDestCargoPayout.estGrossMinor / 100)}cr at {selectedDestCargoPayout.destLabel}
+                    Cargo: {selectedDestCargoPayout.itemSummary} → Est. ~{Math.floor(selectedDestCargoPayout.estGrossMinor / 100)}cr{#if selectedDestCargoNetPnl?.hasBasis}{" "}({selectedDestCargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(selectedDestCargoNetPnl.netPnlMinor / 100)}cr net` : selectedDestCargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(selectedDestCargoNetPnl.netPnlMinor) / 100)}cr net` : "break-even"}){/if} at {selectedDestCargoPayout.destLabel}
+                  </span>
+                  {#if selectedRouteTripEcon && selectedRouteTripEcon.totalBurnCostMinor > 0}
+                    <span
+                      class="trip-margin-badge"
+                      class:profit={selectedRouteTripEcon.netTripProfitMinor > 0}
+                      class:loss={selectedRouteTripEcon.netTripProfitMinor < 0}
+                    >
+                      Burn ~{Math.floor(selectedRouteTripEcon.totalBurnCostMinor / 100)}cr → {selectedDestCargoNetPnl?.hasBasis ? "Net Trip" : "Gross − Burn"} {selectedRouteTripEcon.netTripProfitMinor > 0 ? "+" : selectedRouteTripEcon.netTripProfitMinor < 0 ? "-" : ""}{Math.floor(Math.abs(selectedRouteTripEcon.netTripProfitMinor) / 100)}cr
+                    </span>
+                  {/if}
+                {:else if selectedRouteEmptyHoldArb}
+                  {@const arb = selectedRouteEmptyHoldArb}
+                  <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
+                    Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                    {#if !app.tacsim.isAboardShip && arb.buyCommand && arb.loadableQty > 0}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd(arb.buyCommand!)}
+                      >
+                        Load {arb.loadableQty}t {arb.itemLabel}
+                      </button>
+                    {:else if !app.tacsim.isAboardShip}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          app.tacsim.activeModal = "trade";
+                          onCmd("+market/list");
+                        }}
+                      >
+                        Open Exchange
+                      </button>
+                    {/if}
                   </span>
                 {:else if isHoldEmptyForCorridor}
                   <span class="muted">
@@ -7908,6 +7987,41 @@
 
   .refit-check-strip.recover .qtag {
     color: #fca5a5;
+  }
+
+  .trip-rt-badge,
+  .trip-margin-badge {
+    display: inline-block;
+    padding: 0.04rem 0.36rem;
+    border-radius: 4px;
+    font-weight: 700;
+  }
+
+  .trip-rt-badge.ok,
+  .trip-margin-badge.profit {
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.56);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+  }
+
+  .trip-rt-badge.warn {
+    color: #fde68a;
+    background: rgba(113, 63, 18, 0.52);
+    border: 1px solid rgba(250, 204, 21, 0.58);
+  }
+
+  .trip-margin-badge.loss {
+    color: #fca5a5;
+    background: rgba(127, 29, 29, 0.55);
+    border: 1px solid rgba(248, 113, 113, 0.65);
+  }
+
+  .trip-empty-arb {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    color: #a7f3d0;
   }
 
   .corridor-margin-badge {

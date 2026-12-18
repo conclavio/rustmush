@@ -5520,4 +5520,96 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect((within(matrixW).getByRole("button", { name: "Plot Sell (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
     rW.unmount();
   });
+
+  it("Wave MB: Sailing Plan shows burn-adjusted net trip margin, round-trip fuel check, and empty-hold outbound load prompt with underway/wrecked guards", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 10_000,
+      cargoMaxKg: 100_000,
+      cargoL: 4_000,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 120_000,
+      provisionsCrewDays: 20,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 100_000;
+    app.tacsim.trade.stowage.cargoLines = [
+      {
+        good: "metals",
+        label: "Metal Concentrate",
+        qty: 10,
+        unit: "t",
+        massKg: 10_000,
+        avgCostMinor: 20_000,
+        totalCostMinor: 200_000,
+        costSource: "purchased",
+      },
+    ];
+    app.tacsim.trade.asks = [
+      { listingId: 901, side: "ask", goodId: "propellant", itemName: "Reaction Mass", vendorName: "Occator Tank", venue: "ceres", quantity: 200, unit: "t", unitPriceMinor: 1_000, unitPriceText: "10.00cr", funded: true },
+      { listingId: 902, side: "ask", goodId: "provisions", itemName: "Crew Provisions", vendorName: "Freeport Stores", venue: "ceres", quantity: 100, unit: "d", unitPriceMinor: 2_000, unitPriceText: "20.00cr", funded: true },
+      { listingId: 903, side: "ask", goodId: "metals", itemName: "Metal Concentrate", vendorName: "Occator Foundry", venue: "ceres", quantity: 20, unit: "t", unitPriceMinor: 20_000, unitPriceText: "200.00cr", funded: true },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 28,
+      publishedIcSecs: 2_419_200,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 30_000, bestBidText: "300.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+      },
+    };
+    (app as unknown as { chart: unknown }).chart = {
+      frame: {
+        chart: {
+          vantage: { body: "ceres", port: "Ceres Freeport" },
+          routes: [
+            {
+              to: "stickney",
+              venue: "stickney",
+              body: "phobos",
+              legs: [{ from: "ceres", to: "stickney" }],
+              loaded: { total_s: 356_451, burn_t: 50, crew_days: 5 },
+              empty: { total_s: 356_451, burn_t: 45, crew_days: 5 },
+            },
+          ],
+        },
+      },
+    };
+
+    // 1. Loaded ship: One-Way Only (+40t RT), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const summary = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(summary.textContent).toContain("One-Way Only (+40t RT)");
+    expect(summary.textContent).toContain("Est. ~3000cr (+1000cr net)");
+    expect(summary.textContent).toContain("Burn ~600cr → Net Trip +400cr");
+    r1.unmount();
+
+    // 2. Empty hold with 100t fuel: Round-Trip Fuel OK (100t) + 1-click Load 5t Metal Concentrate CTA
+    app.tacsim.trade.stowage.cargoKg = 0;
+    app.tacsim.trade.stowage.cargoLines = [];
+    app.tacsim.trade.stowage.propellantKg = 100_000;
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const summary2 = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(summary2.textContent).toContain("Round-Trip Fuel OK (100t)");
+    const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
+    expect(emptyPrompt.textContent).toContain("Metal Concentrate");
+    expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Load 5t Metal Concentrate" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/buy #903=5 go max=100000");
+    r2.unmount();
+
+    // 3. Wrecked hull hides empty-hold outbound load prompt
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const r3 = render(TacsimPortModals, { props: { app, onCmd } });
+    expect(screen.queryByLabelText("empty hold outbound trade prompt")).toBeNull();
+    r3.unmount();
+  });
 });
