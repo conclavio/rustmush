@@ -2519,7 +2519,18 @@ namespace TacSim.Core
                             bool focusWrecked = frame != null && fIdx < frame.IsWrecked.Length && frame.IsWrecked[fIdx];
                             string focusSub = focusWrecked ? "HULL WRECKED" : (isLive ? "ACTIVE COMBATANT (LIVE)" : "ACTIVE COMBATANT");
                             string focusBar = focusWrecked ? "WRECKED" : "OPERATIONAL";
-                            if (!isLive)
+                            var liveObs = isLive ? ArenaStage.ActiveObserverPicture : null;
+                            if (liveObs != null && fIdx < liveObs.Units.Count)
+                            {
+                                var ou = liveObs.Units[fIdx];
+                                focusWrecked = ou.IsWreck;
+                                bool isPowerOnline = !string.IsNullOrEmpty(ou.Flags) && ou.Flags.IndexOf('p') >= 0;
+                                focusBar = ou.IsWreck
+                                    ? "WRECKED"
+                                    : (ou.IsStarting ? "STARTING" : (ou.IsHeld ? "HELD" : (isPowerOnline ? "ONLINE" : "COLD")));
+                                focusSub = $"#{ou.ObjectId} {(ou.IsMachine ? "AI" : "PILOT")} · {focusBar}";
+                            }
+                            else if (!isLive)
                             {
                                 int fShots = 0, fHits = 0, fKills = 0;
                                 float curMs = ArenaStage.ReplayCursorMs;

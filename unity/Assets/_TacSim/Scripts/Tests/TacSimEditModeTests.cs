@@ -42439,5 +42439,53 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKQ_LiveObserverSurfacesFocusedUnitStatusAndReactorStateInRosterAndFeed()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKQ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var hud = coord.Hud.ReplayHud;
+
+                arena.HandleObserverPanelFrame(JsonNode.Parse(@"{
+                    ""watching"": true, ""match"": 91, ""arena"": ""proving_ground"", ""now_ms"": 18000, ""tempo"": ""live"", ""in_flight"": 1,
+                    ""units"": [
+                        [""R1"", ""R"", 12, 12, 90, 301, ""p""],
+                        [""R2"", ""R"", 14, 12, 90, 302, ""sm""],
+                        [""B1"", ""B"", 24, 12, 270, 303, ""m""],
+                        [""B2"", ""B"", 26, 12, 270, 304, ""wm""]
+                    ]
+                }"));
+                arena.SelectReplayFocusUnit(0);
+                hud.RefreshView();
+
+                StringAssert.Contains("#302 AI BOOT", hud.GetRosterRowSnapshotForTests(1));
+                StringAssert.Contains("#303 AI COLD", hud.GetRosterRowSnapshotForTests(2));
+                Assert.AreEqual("FOCUS: R1 (#301 PILOT · ONLINE)", hud.FocusUnitSummarySnapshot);
+                StringAssert.Contains("Focus: <b>R1</b> (#301 PILOT · <b>ONLINE</b>)", hud.ReplayEventFeedEmptyTextSnapshot);
+
+                arena.SelectReplayFocusUnit(1);
+                hud.RefreshView();
+                Assert.AreEqual("FOCUS: R2 (#302 AI · STARTING)", hud.FocusUnitSummarySnapshot);
+
+                arena.SelectReplayFocusUnit(2);
+                hud.RefreshView();
+                Assert.AreEqual("FOCUS: B1 (#303 AI · COLD)", hud.FocusUnitSummarySnapshot);
+
+                arena.SelectReplayFocusUnit(3);
+                hud.RefreshView();
+                Assert.AreEqual("FOCUS: B2 (#304 AI · WRECKED)", hud.FocusUnitSummarySnapshot);
+                StringAssert.Contains("<b>WRECKED</b>", hud.ReplayEventFeedEmptyTextSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
