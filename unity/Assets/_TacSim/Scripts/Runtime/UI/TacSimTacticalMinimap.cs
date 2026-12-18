@@ -1579,7 +1579,11 @@ namespace TacSim.UI
                         ? $" · {liveFoes} {(liveFoes == 1 ? "FOE" : "FOES")}"
                         : " · CLEAR";
                     string unidTag = unidCount > 0 ? $" · {unidCount} UNID" : string.Empty;
-                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" · LOCK {st.LockedDesignator}" : string.Empty;
+                    bool lockedTargetWrecked = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                        _arena.TryGetLockedContact(out var hdrLockCt) && hdrLockCt != null && hdrLockCt.IsWreck;
+                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
+                        ? (lockedTargetWrecked ? $" · LOCK {st.LockedDesignator} [WRECK]" : $" · LOCK {st.LockedDesignator}")
+                        : string.Empty;
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
                         : $"{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";

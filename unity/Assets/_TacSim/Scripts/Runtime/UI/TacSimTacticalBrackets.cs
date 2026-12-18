@@ -721,7 +721,7 @@ namespace TacSim.UI
                     string altTag = TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
                     if (!string.IsNullOrEmpty(altTag))
                         sub = $"{sub} · {altTag}";
-                    if (b.IsLocked && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                    if (b.IsLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                         string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                     {
                         var band = TacSim.Space.TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -1119,7 +1119,11 @@ namespace TacSim.UI
             {
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
                 string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
-                string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)" : " | TAB: LOCK";
+                bool lockedDriveWreck = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                    _arena.TryGetLockedContact(out var driveLkCt) && driveLkCt != null && driveLkCt.IsWreck;
+                string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
+                    ? (lockedDriveWreck ? $" | LOCK {st.LockedDesignator} [WRECK]" : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")
+                    : " | TAB: LOCK";
                 var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
                 string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
                     ? $" | WEAK {ownAdv.WeakestFacet.ToUpperInvariant()} {ownAdv.WeakestPct}%"
@@ -1921,7 +1925,9 @@ namespace TacSim.UI
             // Locked Hostile Contact Pip
             if (_compassLockPip != null)
             {
-                bool hasLock = _arena.TryGetLockedContactBearingDeg(out float lockBearing);
+                float lockBearing = 0f;
+                bool lockWrecked = _arena.TryGetLockedContact(out var compassLk) && compassLk != null && compassLk.IsWreck;
+                bool hasLock = !lockWrecked && _arena.TryGetLockedContactBearingDeg(out lockBearing);
                 if (_compassLockPip.gameObject.activeSelf != hasLock)
                     _compassLockPip.gameObject.SetActive(hasLock);
                 if (hasLock)
