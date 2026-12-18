@@ -6026,4 +6026,88 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(bar2.textContent).toContain("~2 runs to buyout on Metals (Ceres Freeport → Stickney Yards) (~1700cr/run net after 15% lay)");
     r2.unmount();
   });
+
+  it("Wave ML: Filed Sailing Plan shows multi-leg P/L forecast and guarded 1-click Queue Top Loop from Daily Bulletins", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.hullId = "#995";
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 35,
+      publishedIcSecs: 3_024_000,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "ceres",
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            bestAskMinor: 20_000,
+            bestAskText: "200.00cr",
+            askQty: 25,
+            bestBidMinor: null,
+            bestBidText: null,
+            bidQty: 0,
+            isCurrentPort: true,
+          },
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 30_000,
+            bestBidText: "300.00cr",
+            bidQty: 25,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    app.tacsim.sailingOrderLines = [
+      "Sailing plan for Loop Freighter (rev 2, active):",
+      "  1. buy metals 20 — next",
+      "  2. depart stickney — pending",
+      "  3. sell metals 20 — pending",
+    ];
+
+    // 1. Shows Plan Forecast + clickable Queue Top Loop CTA emitting 3 legs + +ship/orders
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const pnlBar = screen.getByRole("status", { name: "filed sailing plan profit forecast" });
+    expect(pnlBar.textContent).toContain("Plan Forecast: Buy ~4000cr → Sell ~6000cr (Est. +2000cr net across 3 legs)");
+
+    const legBuilder = screen.getByLabelText("sailing order leg builder");
+    const loopBtn = within(legBuilder).getByRole("button", {
+      name: /Queue Top Loop: 25t Metals → Stickney Yards \(\+2500cr\)/i,
+    }) as HTMLButtonElement;
+    expect(loopBtn.disabled).toBe(false);
+    await fireEvent.click(loopBtn);
+    const cmds = onCmd.mock.calls.map((c) => String(c[0]));
+    expect(cmds.some((c) => c.startsWith("+ship/order buy metals 25"))).toBe(true);
+    expect(cmds).toContain("+ship/order depart stickney");
+    expect(cmds.some((c) => c.startsWith("+ship/order sell metals all"))).toBe(true);
+    expect(cmds).toContain("+ship/orders");
+    r1.unmount();
+
+    // 2. Wrecked hull disables Queue Top Loop button
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const legBuilder2 = screen.getByLabelText("sailing order leg builder");
+    const wreckedBtn = within(legBuilder2).getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    r2.unmount();
+  });
 });

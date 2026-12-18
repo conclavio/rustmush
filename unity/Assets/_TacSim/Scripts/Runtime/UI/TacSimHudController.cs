@@ -637,6 +637,10 @@ namespace TacSim.UI
         private Text _sailingPlanHeaderText;
         private Button _sailingPlanPauseBtn;
         private Text _sailingPlanPauseBtnLbl;
+        private Button _sailingTopLoopBtn;
+        private Text _sailingTopLoopBtnLbl;
+        private TacSimTradeAndShipState.BulletinCommoditySpreadRow _cachedTopSailingLoop;
+        private bool _hasTopSailingLoop;
         private Transform _sailingOrderCardsContent;
         private ParsedSailingPlan _lastParsedSailingPlan;
 
@@ -655,6 +659,10 @@ namespace TacSim.UI
 
         public int ParsedSailingOrderCount => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.Orders.Count : 0;
         public string SailingPlanStateSnapshot => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.PlanState : string.Empty;
+        public string SailingPlanPnlSnapshot { get; private set; } = string.Empty;
+        public string TopBulletinLoopLabelSnapshot => _sailingTopLoopBtnLbl != null ? _sailingTopLoopBtnLbl.text : string.Empty;
+        public bool IsTopBulletinLoopInteractable => _sailingTopLoopBtn != null && _sailingTopLoopBtn.gameObject.activeSelf && _sailingTopLoopBtn.interactable;
+        public bool TriggerQueueTopBulletinLoopForTests() => TriggerQueueTopBulletinLoop();
         public bool TriggerExchangeProfitLoadPlotForTests() => TriggerExchangeProfitLoadPlot();
         public bool TriggerExchangeProfitLoadQueueLoopForTests(bool includeConsumableFill = false) =>
             TriggerExchangeProfitLoadQueueLoop(includeConsumableFill);
@@ -2620,6 +2628,10 @@ namespace TacSim.UI
             _sailingDepartBtn = CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
                 InvokeSailingCorridorCommand("+ship/order depart"));
             _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
+            _sailingTopLoopBtn = CreateButton(row2.transform, "Queue Top Loop", new Color(0.14f, 0.54f, 0.36f), () => TriggerQueueTopBulletinLoop());
+            _sailingTopLoopBtnLbl = _sailingTopLoopBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_sailingTopLoopBtn);
+            _sailingTopLoopBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
                 OnCommandSubmitted?.Invoke("+ship/orders"));
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
@@ -9264,9 +9276,59 @@ namespace TacSim.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_sailingPlanOutputText.rectTransform);
         }
 
+        private bool TriggerQueueTopBulletinLoop()
+        {
+            if (!_hasTopSailingLoop || _boundTradeState == null || IsSailingUndockBlocked(out _))
+                return false;
+            var s = _cachedTopSailingLoop;
+            if (s.HoldLoadQty <= 0 || string.IsNullOrEmpty(s.GoodSlug) || string.IsNullOrEmpty(s.SellPortId))
+                return false;
+            var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                s.GoodSlug,
+                s.HoldLoadQty,
+                s.BuyAskMinor,
+                s.SellPortId,
+                s.SellBidMinor,
+                includeConsumableFill: false,
+                viaKirkwood: false);
+            if (cmds.Count == 0) return false;
+            for (int i = 0; i < cmds.Count; i++)
+                OnCommandSubmitted?.Invoke(cmds[i]);
+            OnCommandSubmitted?.Invoke("+ship/orders");
+            return true;
+        }
+
         private void RefreshSailingOrderCards()
         {
             if (_sailingOrdersCardsPanel == null || _boundTradeState == null) return;
+            SailingPlanPnlSnapshot = string.Empty;
+            _hasTopSailingLoop = false;
+            if (_sailingTopLoopBtn != null)
+            {
+                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true);
+                for (int i = 0; i < spreads.Count; i++)
+                {
+                    if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0)
+                    {
+                        _cachedTopSailingLoop = spreads[i];
+                        _hasTopSailingLoop = true;
+                        break;
+                    }
+                }
+                _sailingTopLoopBtn.gameObject.SetActive(_hasTopSailingLoop);
+                if (_hasTopSailingLoop)
+                {
+                    bool blocked = IsSailingUndockBlocked(out string blockedLbl);
+                    _sailingTopLoopBtn.interactable = !blocked;
+                    if (_sailingTopLoopBtnLbl != null)
+                    {
+                        _sailingTopLoopBtnLbl.text = blocked
+                            ? blockedLbl
+                            : $"Queue Top Loop: {_cachedTopSailingLoop.HoldLoadQty}t {_cachedTopSailingLoop.GoodLabel} -> {_cachedTopSailingLoop.SellPortName} (+{Math.Round(_cachedTopSailingLoop.EstLoadProfitMinor / 100.0):0}cr)";
+                    }
+                }
+            }
+
             var combined = new List<string>(
                 _boundTradeState.SailingPlanMetaLines.Count +
                 _boundTradeState.SailingOrderLines.Count +
@@ -9285,6 +9347,20 @@ namespace TacSim.UI
                 return;
             }
 
+            var legInputs = new List<TacSimTradeAndShipState.SailingOrderLegInput>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var o = _lastParsedSailingPlan.Orders[i];
+                legInputs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                {
+                    Summary = o.Summary,
+                    PortLabel = o.PortLabel,
+                    IsTerminal = o.IsTerminal
+                });
+            }
+            if (_boundTradeState.TryEvaluateSailingPlanPnl(legInputs, out var planPnl))
+                SailingPlanPnlSnapshot = planPnl.SummaryText;
+
             bool pausedOrHeld = string.Equals(_lastParsedSailingPlan.PlanState, "paused", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(_lastParsedSailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
             string stBadge = !string.IsNullOrEmpty(_lastParsedSailingPlan.PlanState)
@@ -9293,8 +9369,11 @@ namespace TacSim.UI
             string duePart = !string.IsNullOrEmpty(_lastParsedSailingPlan.NextDue)
                 ? $" · Next: {MushProtocol.EscapeUnityRichText(_lastParsedSailingPlan.NextDue)}"
                 : string.Empty;
+            string pnlPart = !string.IsNullOrEmpty(SailingPlanPnlSnapshot)
+                ? $"  ·  <color=#66EECC>{MushProtocol.EscapeUnityRichText(SailingPlanPnlSnapshot)}</color>"
+                : string.Empty;
             if (_sailingPlanHeaderText != null)
-                _sailingPlanHeaderText.text = $"<color=#66EEAA><b>SAILING PLAN [{stBadge}]</b></color> ({count} {(count == 1 ? "leg" : "legs")}){duePart}";
+                _sailingPlanHeaderText.text = $"<color=#66EEAA><b>SAILING PLAN [{stBadge}]</b></color> ({count} {(count == 1 ? "leg" : "legs")}){duePart}{pnlPart}";
             if (_sailingPlanPauseBtnLbl != null)
                 _sailingPlanPauseBtnLbl.text = pausedOrHeld ? "RESUME PLAN" : "PAUSE PLAN";
 

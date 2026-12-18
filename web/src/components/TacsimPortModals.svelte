@@ -98,6 +98,7 @@
     evaluateCoopBuyoutForecast,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
+    evaluateSailingPlanPnl,
     evaluateSailingTripEconomics,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
@@ -848,6 +849,24 @@
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const parsedSailingPlan = $derived(parseSailingPlanLines(app.tacsim.sailingOrderLines ?? []));
+  const sailingPlanPnl = $derived(
+    evaluateSailingPlanPnl(
+      parsedSailingPlan.orders,
+      app.tacsim.trade,
+      app.tacsim.trade.stowage,
+    ),
+  );
+  const topSailingBulletinLoop = $derived.by(() => {
+    const spreads = computeBulletinSpreadMatrix({
+      marketBulletins: app.tacsim.trade.marketBulletins,
+      goodsById: app.tacsim.goodsById,
+      stowage: app.tacsim.trade.stowage,
+      hasActiveHull: Boolean(app.tacsim.trade.hullId),
+      currentVenue: app.tacsim.trade.venueId,
+      onlyFromCurrentPort: true,
+    });
+    return spreads.find((s) => s.holdLoadQty > 0 && s.estLoadProfitMinor > 0) ?? null;
+  });
 
   const routeTelemetryByPort = $derived.by(() => {
     const routes = app.chart?.frame?.chart?.routes ?? [];
@@ -4826,6 +4845,16 @@
                   </button>
                 </div>
               </div>
+              {#if sailingPlanPnl}
+                <div
+                  class="sailing-pnl-bar"
+                  class:neg={sailingPlanPnl.buyLegs > 0 && sailingPlanPnl.sellLegs > 0 && sailingPlanPnl.estNetMarginMinor < 0}
+                  role="status"
+                  aria-label="filed sailing plan profit forecast"
+                >
+                  <span>{sailingPlanPnl.summaryText}</span>
+                </div>
+              {/if}
               {#if parsedSailingPlan.nextDue || parsedSailingPlan.holdReason}
                 <div class="sailing-itinerary-notice">
                   {#if parsedSailingPlan.nextDue}
@@ -4885,6 +4914,31 @@
                 <div class="leg-builder-top">
                   <strong>+ Add Standing Order Leg</strong>
                   <div class="act-row">
+                    {#if topSailingBulletinLoop}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        disabled={sailingPlanBlock !== null}
+                        title={sailingPlanBlock?.reason ?? `Queue full buy -> depart -> sell loop for ${topSailingBulletinLoop.goodLabel}`}
+                        onclick={() => {
+                          if (!sailingPlanBlock && topSailingBulletinLoop) {
+                            const cmds = buildArbitrageLoopCommands({
+                              goodSlug: topSailingBulletinLoop.goodSlug,
+                              quantity: topSailingBulletinLoop.holdLoadQty,
+                              askUnitPriceMinor: topSailingBulletinLoop.buyAskMinor,
+                              destPortId: topSailingBulletinLoop.sellPortId,
+                              remoteUnitBidMinor: topSailingBulletinLoop.sellBidMinor,
+                            });
+                            for (const cmd of cmds) onCmd(cmd);
+                            runQuery("+ship/orders");
+                          }
+                        }}
+                      >
+                        {sailingPlanBlock
+                          ? sailingPlanBlock.label
+                          : `Queue Top Loop: ${topSailingBulletinLoop.holdLoadQty}t ${topSailingBulletinLoop.goodLabel} → ${topSailingBulletinLoop.sellPortName} (+${Math.round(topSailingBulletinLoop.estLoadProfitMinor / 100)}cr)`}
+                      </button>
+                    {/if}
                     {#each [
                       { id: "buy", label: "Buy" },
                       { id: "sell", label: "Sell" },
@@ -9937,6 +9991,23 @@
 
   .sailing-itinerary-notice .warn-txt {
     color: #fca5a5;
+  }
+
+  .sailing-pnl-bar {
+    padding: 0.34rem 0.56rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.52);
+    background: rgba(6, 78, 59, 0.45);
+    color: #a7f3d0;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+
+  .sailing-pnl-bar.neg {
+    border-color: rgba(248, 113, 113, 0.6);
+    background: rgba(127, 29, 29, 0.48);
+    color: #fecaca;
   }
 
   .sailing-order-list {

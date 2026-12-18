@@ -4879,3 +4879,170 @@ export function evaluateCoopBuyoutForecast(
     summaryText,
   };
 }
+
+// ── Wave ML: Filed Sailing Plan Multi-Leg P/L Forecast ───────────────────────
+
+export interface SailingPlanPnlSummary {
+  remainingLegs: number;
+  buyLegs: number;
+  sellLegs: number;
+  departLegs: number;
+  estBuyOutlayMinor: number;
+  estSellRevenueMinor: number;
+  estNetMarginMinor: number;
+  summaryText: string;
+}
+
+const ORDER_BUY_SELL_QTY_FIRST_RE = /^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)/i;
+const ORDER_BUY_SELL_GOOD_FIRST_RE = /^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)/i;
+const ORDER_DEPART_PORT_RE = /^\s*depart\s+([a-z0-9_-]+)/i;
+
+function resolveOrderPortAskUnitMinor(
+  portId: string,
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
+): number {
+  if (portId) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    for (const q of quotes ?? []) {
+      if (!q || q.bestAskMinor === null || q.bestAskMinor <= 0 || q.askQty <= 0) continue;
+      const qp = (q.portId || q.venue || "").trim().toLowerCase();
+      if (qp === portId) return q.bestAskMinor;
+    }
+  }
+  return resolveWorksInputUnitMinor(slug, trade);
+}
+
+function resolveOrderPortBidUnitMinor(
+  portId: string,
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
+): number {
+  if (portId) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    for (const q of quotes ?? []) {
+      if (!q || q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
+      const qp = (q.portId || q.venue || "").trim().toLowerCase();
+      if (qp === portId) return q.bestBidMinor;
+    }
+  }
+  const sell = resolveWorksOutputBestSell(slug, trade);
+  return sell?.minor ?? 0;
+}
+
+/**
+ * Wave ML: Simulates remaining non-terminal legs in a filed `+ship/orders` plan across ports
+ * (tracking `depart <port>` transitions) and estimates buy outlay, sell revenue, and net automated
+ * loop margin from Daily Port Bulletins and local quotes.
+ */
+export function evaluateSailingPlanPnl(
+  orders: ReadonlyArray<{ summary: string; portLabel?: string | null; isTerminal?: boolean }> | null | undefined,
+  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId" | "hullPort"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): SailingPlanPnlSummary | null {
+  if (!orders || orders.length === 0) return null;
+
+  let simPort = (trade?.venueId || trade?.hullPort || "").trim().toLowerCase();
+  const heldBySlug = new Map<string, number>();
+  for (const line of stowage?.cargoLines ?? []) {
+    if (!line || line.qty <= 0) continue;
+    const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + line.qty);
+  }
+  const plannedBought = new Map<string, number>();
+
+  let remainingLegs = 0;
+  let buyLegs = 0;
+  let sellLegs = 0;
+  let departLegs = 0;
+  let estBuyOutlayMinor = 0;
+  let estSellRevenueMinor = 0;
+
+  for (const leg of orders) {
+    if (!leg || leg.isTerminal || !leg.summary) continue;
+    remainingLegs++;
+
+    if (leg.portLabel && leg.portLabel.trim()) {
+      simPort = leg.portLabel.trim().toLowerCase();
+    }
+
+    const dm = ORDER_DEPART_PORT_RE.exec(leg.summary);
+    if (dm && dm[1]) {
+      departLegs++;
+      simPort = dm[1].trim().toLowerCase();
+      continue;
+    }
+
+    let action = "";
+    let goodTok = "";
+    let qtyTok = "";
+    const m1 = ORDER_BUY_SELL_QTY_FIRST_RE.exec(leg.summary);
+    if (m1 && m1[1] && m1[2] && m1[3]) {
+      action = m1[1].toLowerCase();
+      qtyTok = m1[2].toLowerCase();
+      goodTok = m1[3];
+    } else {
+      const m2 = ORDER_BUY_SELL_GOOD_FIRST_RE.exec(leg.summary);
+      if (m2 && m2[1] && m2[2] && m2[3]) {
+        action = m2[1].toLowerCase();
+        goodTok = m2[2];
+        qtyTok = m2[3].toLowerCase();
+      }
+    }
+    if (!action) continue;
+
+    const slug = canonicalCargoGoodSlug(goodTok);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+
+    let qty = 0;
+    if (/^\d+$/.test(qtyTok)) {
+      qty = Number(qtyTok);
+    } else if (qtyTok === "all") {
+      qty = (heldBySlug.get(slug) ?? 0) + (plannedBought.get(slug) ?? 0);
+    }
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+
+    if (action === "buy") {
+      const unitAsk = resolveOrderPortAskUnitMinor(simPort, slug, trade);
+      if (unitAsk > 0) {
+        buyLegs++;
+        estBuyOutlayMinor += unitAsk * qty;
+        plannedBought.set(slug, (plannedBought.get(slug) ?? 0) + qty);
+      }
+    } else if (action === "sell") {
+      const unitBid = resolveOrderPortBidUnitMinor(simPort, slug, trade);
+      if (unitBid > 0) {
+        sellLegs++;
+        estSellRevenueMinor += unitBid * qty;
+        const cur = plannedBought.get(slug) ?? 0;
+        if (cur > 0) plannedBought.set(slug, Math.max(0, cur - qty));
+      }
+    }
+  }
+
+  if (buyLegs === 0 && sellLegs === 0) return null;
+  const estNetMarginMinor = estSellRevenueMinor - estBuyOutlayMinor;
+  const legWord = remainingLegs === 1 ? "leg" : "legs";
+  let summaryText: string;
+  if (buyLegs > 0 && sellLegs > 0) {
+    const sign = estNetMarginMinor >= 0 ? "+" : "-";
+    summaryText = `Plan Forecast: Buy ~${Math.round(estBuyOutlayMinor / 100)}cr → Sell ~${Math.round(estSellRevenueMinor / 100)}cr (Est. ${sign}${Math.round(Math.abs(estNetMarginMinor) / 100)}cr net across ${remainingLegs} ${legWord})`;
+  } else if (sellLegs > 0) {
+    summaryText = `Plan Forecast: Est. Sell Revenue ~${Math.round(estSellRevenueMinor / 100)}cr (${remainingLegs} ${legWord})`;
+  } else {
+    summaryText = `Plan Forecast: Est. Buy Outlay ~${Math.round(estBuyOutlayMinor / 100)}cr (${remainingLegs} ${legWord})`;
+  }
+
+  return {
+    remainingLegs,
+    buyLegs,
+    sellLegs,
+    departLegs,
+    estBuyOutlayMinor,
+    estSellRevenueMinor,
+    estNetMarginMinor,
+    summaryText,
+  };
+}

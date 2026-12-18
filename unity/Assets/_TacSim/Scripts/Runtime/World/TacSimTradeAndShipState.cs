@@ -2799,6 +2799,199 @@ namespace TacSim.World
             return true;
         }
 
+        public struct SailingOrderLegInput
+        {
+            public string Summary;
+            public string PortLabel;
+            public bool IsTerminal;
+        }
+
+        public struct SailingPlanPnlSummary
+        {
+            public int RemainingLegs;
+            public int BuyLegs;
+            public int SellLegs;
+            public int DepartLegs;
+            public long EstBuyOutlayMinor;
+            public long EstSellRevenueMinor;
+            public long EstNetMarginMinor;
+            public string SummaryText;
+        }
+
+        private static readonly Regex RxOrderBuySellQtyFirst = new Regex(
+            @"^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOrderBuySellGoodFirst = new Regex(
+            @"^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOrderDepartPort = new Regex(
+            @"^\s*depart\s+([a-z0-9_-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private long ResolveOrderPortAskUnitMinor(string portId, string slug)
+        {
+            if (!string.IsNullOrWhiteSpace(portId))
+            {
+                var quotes = GetBulletinQuotesForGood(slug);
+                string p = portId.Trim().ToLowerInvariant();
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null || !q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0 || q.AskQuantity <= 0) continue;
+                        if (string.Equals(q.PortId, p, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(q.Venue, p, StringComparison.OrdinalIgnoreCase))
+                            return q.BestAskMinor.Value;
+                    }
+                }
+            }
+            return ResolveWorksInputUnitPriceMinor(slug);
+        }
+
+        private long ResolveOrderPortBidUnitMinor(string portId, string slug)
+        {
+            if (!string.IsNullOrWhiteSpace(portId))
+            {
+                string p = portId.Trim().ToLowerInvariant();
+                bool isStickney = p == "stickney" || p.Contains("stickney") || p == "phobos";
+                bool isCeres = p == "ceres" || p.Contains("ceres") || p.Contains("freeport");
+                long bid = ResolveDestinationBidMinor(p, slug, isStickney, isCeres, out _);
+                if (bid > 0L) return bid;
+            }
+            return ResolveWorksOutputBestSellMinor(slug, out _);
+        }
+
+        /// <summary>
+        /// Wave ML: Simulates remaining non-terminal legs in a filed `+ship/orders` plan across
+        /// ports (tracking `depart <port>` transitions) and estimates buy outlay, sell revenue,
+        /// and net automated loop margin from Daily Port Bulletins and local market quotes.
+        /// </summary>
+        public bool TryEvaluateSailingPlanPnl(
+            IReadOnlyList<SailingOrderLegInput> orders,
+            out SailingPlanPnlSummary summary)
+        {
+            summary = default;
+            if (orders == null || orders.Count == 0) return false;
+
+            string simPort = !string.IsNullOrWhiteSpace(ActiveVenue)
+                ? ActiveVenue.Trim().ToLowerInvariant()
+                : (!string.IsNullOrWhiteSpace(ShipDockedPort) ? ShipDockedPort.Trim().ToLowerInvariant() : string.Empty);
+
+            var plannedBoughtQty = new Dictionary<string, int>(StringComparer.Ordinal);
+            int remainingLegs = 0;
+            int buyLegs = 0;
+            int sellLegs = 0;
+            int departLegs = 0;
+            long totalBuyMinor = 0L;
+            long totalSellMinor = 0L;
+
+            for (int i = 0; i < orders.Count; i++)
+            {
+                var leg = orders[i];
+                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
+                remainingLegs++;
+
+                if (!string.IsNullOrWhiteSpace(leg.PortLabel))
+                    simPort = leg.PortLabel.Trim().ToLowerInvariant();
+
+                var dm = RxOrderDepartPort.Match(leg.Summary);
+                if (dm.Success)
+                {
+                    departLegs++;
+                    simPort = dm.Groups[1].Value.Trim().ToLowerInvariant();
+                    continue;
+                }
+
+                string action = string.Empty;
+                string goodTok = string.Empty;
+                string qtyTok = string.Empty;
+                var m1 = RxOrderBuySellQtyFirst.Match(leg.Summary);
+                if (m1.Success)
+                {
+                    action = m1.Groups[1].Value.ToLowerInvariant();
+                    qtyTok = m1.Groups[2].Value.ToLowerInvariant();
+                    goodTok = m1.Groups[3].Value;
+                }
+                else
+                {
+                    var m2 = RxOrderBuySellGoodFirst.Match(leg.Summary);
+                    if (m2.Success)
+                    {
+                        action = m2.Groups[1].Value.ToLowerInvariant();
+                        goodTok = m2.Groups[2].Value;
+                        qtyTok = m2.Groups[3].Value.ToLowerInvariant();
+                    }
+                }
+                if (string.IsNullOrEmpty(action)) continue;
+
+                string slug = CanonicalCargoGoodSlug(goodTok);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+
+                int qty = 0;
+                if (int.TryParse(qtyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
+                    qty = parsedQty;
+                else if (qtyTok == "all")
+                {
+                    qty = GetHoldQuantityForSlug(slug) + (plannedBoughtQty.TryGetValue(slug, out int pq) ? pq : 0);
+                }
+                if (qty <= 0) continue;
+
+                if (action == "buy")
+                {
+                    long unitAsk = ResolveOrderPortAskUnitMinor(simPort, slug);
+                    if (unitAsk > 0L)
+                    {
+                        buyLegs++;
+                        totalBuyMinor += unitAsk * qty;
+                        plannedBoughtQty[slug] = (plannedBoughtQty.TryGetValue(slug, out int cur) ? cur : 0) + qty;
+                    }
+                }
+                else if (action == "sell")
+                {
+                    long unitBid = ResolveOrderPortBidUnitMinor(simPort, slug);
+                    if (unitBid > 0L)
+                    {
+                        sellLegs++;
+                        totalSellMinor += unitBid * qty;
+                        if (plannedBoughtQty.TryGetValue(slug, out int cur))
+                            plannedBoughtQty[slug] = Math.Max(0, cur - qty);
+                    }
+                }
+            }
+
+            if (buyLegs == 0 && sellLegs == 0) return false;
+            long netMinor = totalSellMinor - totalBuyMinor;
+            string legWord = remainingLegs == 1 ? "leg" : "legs";
+            string txt;
+            if (buyLegs > 0 && sellLegs > 0)
+            {
+                string sign = netMinor >= 0L ? "+" : "-";
+                txt = $"Plan Forecast: Buy ~{Math.Round(totalBuyMinor / 100.0):0}cr -> Sell ~{Math.Round(totalSellMinor / 100.0):0}cr (Est. {sign}{Math.Round(Math.Abs(netMinor) / 100.0):0}cr net across {remainingLegs} {legWord})";
+            }
+            else if (sellLegs > 0)
+            {
+                txt = $"Plan Forecast: Est. Sell Revenue ~{Math.Round(totalSellMinor / 100.0):0}cr ({remainingLegs} {legWord})";
+            }
+            else
+            {
+                txt = $"Plan Forecast: Est. Buy Outlay ~{Math.Round(totalBuyMinor / 100.0):0}cr ({remainingLegs} {legWord})";
+            }
+
+            summary = new SailingPlanPnlSummary
+            {
+                RemainingLegs = remainingLegs,
+                BuyLegs = buyLegs,
+                SellLegs = sellLegs,
+                DepartLegs = departLegs,
+                EstBuyOutlayMinor = totalBuyMinor,
+                EstSellRevenueMinor = totalSellMinor,
+                EstNetMarginMinor = netMinor,
+                SummaryText = txt
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
