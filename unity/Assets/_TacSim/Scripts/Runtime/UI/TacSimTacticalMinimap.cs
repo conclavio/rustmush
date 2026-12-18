@@ -1270,9 +1270,10 @@ namespace TacSim.UI
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 string dvPart = spaceDryDv ? " [0 dV]" : string.Empty;
+                string dockPart = (_space != null && _space.IsDockingActive) ? " [DOCKING]" : string.Empty;
                 string pdcPart = pdcAlert ? " [PDC ALERT]" : string.Empty;
                 _headerText.text =
-                    $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}{dvPart}{pdcPart}";
+                    $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}{dvPart}{dockPart}{pdcPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1590,7 +1591,9 @@ namespace TacSim.UI
                         for (int ci = 0; ci < st.Contacts.Count; ci++)
                         {
                             var ct = st.Contacts[ci];
-                            if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)) continue;
+                            if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
+                                TacSimGroundCombatTactics.IsNeutralContact(ct))
+                                continue;
                             string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
                             if (rel == "unknown")
                                 unidCount++;
@@ -1607,15 +1610,25 @@ namespace TacSim.UI
                     bool lockedTargetWrecked = hasHdrLockCt && hdrLockCt.IsWreck;
                     bool lockedTargetFriendly = hasHdrLockCt && !hdrLockCt.IsWreck &&
                         TacSimGroundCombatTactics.IsFriendlyContact(hdrLockCt);
+                    bool lockedTargetNeutral = hasHdrLockCt && !hdrLockCt.IsWreck && !lockedTargetFriendly &&
+                        TacSimGroundCombatTactics.IsNeutralContact(hdrLockCt);
                     string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
                         ? (lockedTargetWrecked
                             ? $" · LOCK {st.LockedDesignator} [WRECK]"
-                            : (lockedTargetFriendly ? $" · LOCK {st.LockedDesignator} [ALLY]" : $" · LOCK {st.LockedDesignator}"))
+                            : (lockedTargetFriendly
+                                ? $" · LOCK {st.LockedDesignator} [ALLY]"
+                                : (lockedTargetNeutral
+                                    ? $" · LOCK {st.LockedDesignator} [NEUT]"
+                                    : $" · LOCK {st.LockedDesignator}")))
                         : string.Empty;
+                    string pwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
+                    string pwrTag = (pwrLow == "off" || pwrLow == "offline")
+                        ? " [COLD]"
+                        : (pwrLow == "starting" ? " [BOOT]" : string.Empty);
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
-                        : $"{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
-                    if (st.IsWreck || st.Overheated || st.Immobile)
+                        : $"{pwrTag}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
+                    if (st.IsWreck || st.Overheated || st.Immobile || !string.IsNullOrEmpty(pwrTag))
                         _headerText.color = RecoverHeaderColor;
                     _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
                 }
@@ -1826,8 +1839,8 @@ namespace TacSim.UI
                     LastArenaMinimapHasWeaponRangeRing = true;
                 }
 
-                // Active ECM Jammer Bubble Ring (violet-magenta outline; suppressed when wrecked)
-                if (!st.IsWreck && st.IsEcmJammingActive && siteCellM > 0.01f)
+                // Active ECM Jammer Bubble Ring (violet-magenta outline; suppressed when wrecked or reactor offline)
+                if (!st.IsWreck && !(_arena != null && _arena.IsPowerNotOnline) && st.IsEcmJammingActive && siteCellM > 0.01f)
                 {
                     float ecmCells = Mathf.Max(20f, st.EcmRadiusMeters) / siteCellM;
                     float ecmPx = Mathf.Clamp((ecmCells / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.46f);
@@ -1855,14 +1868,18 @@ namespace TacSim.UI
                     if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
                     string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
                     bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-                    bool isUnknown = !isFriendly && cRel == "unknown";
+                    bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
+                    bool isNonHostile = isFriendly || isNeutral;
+                    bool isUnknown = !isNonHostile && cRel == "unknown";
                     Color32 col = ct.IsWreck
                         ? new Color32(110, 110, 115, 255)
                         : (isFriendly
                             ? new Color32(82, 184, 255, 255)
-                            : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255)));
+                            : (isNeutral
+                                ? new Color32(168, 206, 228, 255)
+                                : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255))));
                     Vector2 p = UvToPx(uv);
-                    if (!st.IsWreck && !ct.IsWreck && !isFriendly &&
+                    if (!st.IsWreck && !ct.IsWreck && !isNonHostile &&
                         !string.IsNullOrEmpty(st.LockedDesignator) &&
                         string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
@@ -1874,12 +1891,14 @@ namespace TacSim.UI
                     {
                         Color32 ringCol = ct.IsWreck
                             ? new Color32(156, 162, 174, 255)
-                            : (isFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
+                            : (isFriendly
+                                ? new Color32(82, 184, 255, 255)
+                                : (isNeutral ? new Color32(168, 206, 228, 255) : new Color32(255, 224, 96, 255)));
                         DrawCircleOutline(p, 6.5f, ringCol);
                         LastArenaMinimapLockRingColor = ringCol;
                     }
                     if (!string.IsNullOrEmpty(ct.Designator))
-                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !isFriendly && !ct.IsWreck));
+                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !isNonHostile && !ct.IsWreck));
                 }
 
                 DrawHeadingArrowUv(ownUv, shownHeading, new Color32(110, 255, 180, 255));

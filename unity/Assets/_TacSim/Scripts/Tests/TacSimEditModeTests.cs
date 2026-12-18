@@ -38711,5 +38711,60 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJA_UnityMinimapNeutralIffColdPowerEcmSuppressionAndSpaceDockingHeaderCue()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJAMinimapTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var mm = coord.Hud.Minimap;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+
+                // 1. Space Orbital Radar surfaces [DOCKING] header cue during active 6-DOF approach
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ja.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 450 }
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("[DOCKING]", mm.HeaderText);
+                space.StopDockingSession();
+
+                // 2. Ground Arena Minimap excludes neutral contacts from FOE count, fire-control sightline, and click-to-lock,
+                //    surfaces [NEUT] + [COLD] header cues, and suppresses ECM ring while reactor is offline
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 311, ""unit_type"": ""tacsim.unit.line_tank"", ""callsign"": ""R1"", ""seated"": true, ""wreck"": false,
+                    ""mode"": ""skirmish"", ""power"": ""off"", ""ecm"": ""on"", ""ecm_radius_m"": 80,
+                    ""cell"": [10, 10], ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60,
+                    ""lock_designator"": ""N1"", ""lock_range_m"": 60,
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [16, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 60, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, false, forceRedraw: true);
+                StringAssert.Contains("CLEAR", mm.HeaderText, "Neutral contact must not increment FOE count");
+                StringAssert.Contains("LOCK N1 [NEUT]", mm.HeaderText);
+                StringAssert.Contains("[COLD]", mm.HeaderText);
+                Assert.IsFalse(mm.LastArenaMinimapHasLockLine, "Neutral lock must not draw crimson fire-control sightline");
+                Assert.IsFalse(mm.LastArenaMinimapHasEcmRing, "ECM ring must be suppressed while reactor is cold");
+                Assert.AreEqual(168, mm.LastArenaMinimapLockRingColor.r);
+                Assert.AreEqual(206, mm.LastArenaMinimapLockRingColor.g);
+
+                string clickedDesig = null;
+                mm.OnArenaMinimapContactClicked += d => clickedDesig = d;
+                // Click directly over N1 cell (16.5 / 64, 10.5 / 64)
+                bool handled = mm.HandleClickAtUv(new UnityEngine.Vector2(16.5f / 64f, 10.5f / 64f));
+                Assert.IsFalse(handled, "Neutral contact click must not lock and cold reactor must block drive click");
+                Assert.IsNull(clickedDesig, "Neutral contact must never trigger OnArenaMinimapContactClicked");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

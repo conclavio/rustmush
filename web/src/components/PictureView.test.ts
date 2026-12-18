@@ -1697,4 +1697,46 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     sp.unmount();
   });
+
+  it("Wave JA: Ground PictureView blocks fire slots, g/Shift+1 hotkeys, and tints canopy LCK neutral on locked neutral contact", async () => {
+    const raw = fixtureFrame();
+    raw.lock_designator = "N1";
+    raw.contacts = [
+      {
+        ...raw.contacts[0]!,
+        designator: "N1",
+        friendly: false,
+        relation: "neutral",
+        party: "N",
+        reads_dead: false,
+      },
+      ...raw.contacts,
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    // Quick-fire slots must disable with neutral lock tooltip
+    const wpnBtns = [...document.querySelectorAll("button.wpn-slot-btn")] as HTMLButtonElement[];
+    expect(wpnBtns.length).toBeGreaterThan(0);
+    for (const btn of wpnBtns) {
+      expect(btn.disabled).toBe(true);
+      expect(btn.title).toContain("Neutral target locked");
+    }
+
+    // Canopy glass LCK LED must report neutral state (not crimson hostile)
+    const lckLed = document.querySelector("circle[data-lock-state]");
+    expect(lckLed?.getAttribute("data-lock-state")).toBe("neutral");
+    expect(lckLed?.getAttribute("fill")).toBe("#94b8d0");
+
+    // Volley (`g`) and quick-fire (`Shift+1` / `!`) hotkeys must be blocked, while scan (`n`) remains allowed
+    mounted.helm.mockClear();
+    await fireEvent.keyDown(mounted.frame, { key: "g" });
+    await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    expect(mounted.helm).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(mounted.frame, { key: "n" });
+    expect(mounted.helm).toHaveBeenCalledWith("SCAN N1");
+
+    mounted.unmount();
+  });
 });
