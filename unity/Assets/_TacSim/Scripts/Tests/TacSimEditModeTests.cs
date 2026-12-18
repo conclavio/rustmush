@@ -29272,6 +29272,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Heat 82/100", hud.Overlays.LastCopiedDebriefSummary);
 
                 // Wave CL: Orbital Radar ±6° Spinal Boresight Aim Cone & On-Bore Glow
+                space.StopDockingSession();
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_cl"",
                     ""contacts"": [
@@ -42886,6 +42887,105 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("78%", b1Tag);
                 Assert.IsFalse(string.IsNullOrEmpty(b2Tag), "Expected unlocked hostile B2 bracket");
                 StringAssert.DoesNotContain("62%", b2Tag);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveKV_TacticalMinimapGuardsDockingSpinalLeadInPdcDeckQuestWreckedBurnAndColdOrDryArenaRanges()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKV_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var mm = coord.Hud.Minimap;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Orbital Radar: healthy baseline shows own burn vector, spinal on-bore, lead pip, and [IN PDC]
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 18, ""lock"": ""corsair_kv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0, ""ax_mps2"": 14.7, ""ay_mps2"": 0, ""az_mps2"": 0 },
+                        { ""id"": ""corsair_kv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""hostile"": true, ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 400,
+                    ""fire"": {
+                        ""lock_id"": ""corsair_kv"",
+                        ""lock"": { ""id"": ""corsair_kv"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 8, ""rounds_max"": 8, ""flight_ms"": 4000 }]
+                    }
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(mm.LastSpaceMinimapHasOwnBurnVector);
+                Assert.IsTrue(mm.LastSpaceMinimapSpinalOnBore);
+                Assert.IsTrue(mm.LastSpaceMinimapHasLeadPip);
+                StringAssert.Contains("[IN PDC]", mm.HeaderText);
+                StringAssert.Contains("1.5G", mm.HeaderText);
+
+                // 2. Active 6-DOF docking suppresses [IN PDC], spinal on-bore, lead pip, and Ship Interior quest compartment beacon
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kv.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(mm.LastSpaceMinimapSpinalOnBore, "Active 6-DOF docking must suppress spinal on-bore highlight");
+                Assert.IsFalse(mm.LastSpaceMinimapHasLeadPip, "Active 6-DOF docking must suppress ballistic lead pip");
+                StringAssert.DoesNotContain("[IN PDC]", mm.HeaderText);
+
+                mm.SetQuestShipCompartment("airlock", "Step 4");
+                mm.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(mm.LastShipMinimapHasQuestBeacon, "Active 6-DOF docking must suppress ship deckplan quest compartment beacon");
+                StringAssert.DoesNotContain("AIRLOCK!", mm.HeaderText);
+
+                // 3. Wrecked ship hull suppresses own torch burn vector and G-load header readout
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 400,
+                    ""fire"": { ""lock_id"": ""corsair_kv"", ""lock"": { ""id"": ""corsair_kv"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" } }
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(mm.LastSpaceMinimapHasOwnBurnVector, "Wrecked ship must suppress own torch burn vector");
+                StringAssert.DoesNotContain("1.5G", mm.HeaderText);
+
+                // 4. Arena Minimap: cold reactor and all-dry battery suppress weapon range ring and crimson lock sightline
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 291, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 74,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 40000] }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 200 }]
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(mm.LastArenaMinimapHasWeaponRangeRing);
+                Assert.IsTrue(mm.LastArenaMinimapHasLockLine);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 291, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 74,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 40000] }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 200 }]
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(mm.LastArenaMinimapHasWeaponRangeRing, "Cold reactor must suppress weapon range ring");
+                Assert.IsFalse(mm.LastArenaMinimapHasLockLine, "Cold reactor must suppress fire-control lock sightline");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 291, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 74,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 40000] }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 200 }]
+                }"));
+                mm.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(mm.LastArenaMinimapHasWeaponRangeRing, "All-dry weapons must suppress weapon range ring");
+                Assert.IsFalse(mm.LastArenaMinimapHasLockLine, "All-dry weapons must suppress fire-control lock sightline");
+                StringAssert.Contains("[DRY]", mm.HeaderText);
             }
             finally
             {

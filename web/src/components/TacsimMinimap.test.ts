@@ -774,4 +774,97 @@ describe("TacsimMinimap Orbital Radar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Move to Engineering" }));
     expect(onCmd).toHaveBeenCalledWith("goto aft");
   });
+
+  it("Wave KV: suppresses Orbital Radar strike-band/In PDC/on-bore during docking, own burn G-load/vector on wreck, and deckplan quest beacon while docking", async () => {
+    const shipTwo = makeShip();
+    shipTwo.compartments.set("airlock", {
+      id: "airlock",
+      name: "Airlock",
+      shortDesc: "Lock",
+      desc: "Lock",
+      localCenter: { x: 4, y: 0, z: 0 },
+      localSize: { x: 3, y: 3, z: 3 },
+      details: {},
+    });
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: shipTwo,
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      questShipCompartment: "airlock",
+      orbitalRadarActive: true,
+      orbitalYawDeg: 0,
+      orbitalLockId: "raider_kv",
+      orbitalLockFacet: "rear",
+      orbitalHolotank: {
+        range_km: 100,
+        pdc_range_km: 18,
+        lock: "raider_kv",
+        contacts: [
+          {
+            id: "self",
+            you: true,
+            x_km: 0,
+            y_km: 0,
+            z_km: 0,
+            ax_mps2: 14.7,
+            ay_mps2: 0,
+            az_mps2: 0,
+          },
+          {
+            id: "raider_kv",
+            label: "Corsair",
+            kind: "ship",
+            relation: "hostile",
+            locked: true,
+            x_km: 10,
+            y_km: 0,
+            z_km: 0,
+          },
+        ],
+      },
+      onCmd: vi.fn(),
+    };
+
+    // 1. Healthy baseline shows [In PDC], spinal on-bore, strike-band [Aft], burn G-load & accel vector
+    const view = render(TacsimMinimap, {
+      props: { ...baseProps, orbitalDockingActive: false, orbitalHullWrecked: false },
+    });
+    await tick();
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("[In PDC]");
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("true");
+    expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).toContain("[Aft]");
+    expect(document.querySelector(".mm-burn-hdr")).not.toBeNull();
+    expect(document.querySelector(".mm-own-accel")).not.toBeNull();
+
+    // 2. Active 6-DOF docking suppresses [In PDC], spinal on-bore, and strike-band [Aft]
+    await view.rerender({ ...baseProps, orbitalDockingActive: true, orbitalHullWrecked: false });
+    await tick();
+    expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
+    expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).not.toContain("[Aft]");
+
+    // 3. Ship Deckplan suppresses walkable quest compartment beacon during active 6-DOF docking
+    await view.rerender({
+      ...baseProps,
+      orbitalRadarActive: false,
+      orbitalDockingActive: true,
+      orbitalHullWrecked: false,
+    });
+    await tick();
+    expect(document.querySelector(".mm-quest-dot")).toBeNull();
+
+    // 4. Wrecked ship suppresses own burn G-load, burn vector, and strike-band [Aft] on Orbital Radar
+    await view.rerender({
+      ...baseProps,
+      orbitalRadarActive: true,
+      orbitalDockingActive: false,
+      orbitalHullWrecked: true,
+    });
+    await tick();
+    expect(document.querySelector(".mm-burn-hdr")).toBeNull();
+    expect(document.querySelector(".mm-own-accel")).toBeNull();
+    expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).not.toContain("[Aft]");
+  });
 });

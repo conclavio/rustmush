@@ -222,7 +222,7 @@
                   ? " [Ally]"
                   : lockedBlipMeta.kind === "rock"
                     ? " [Rock]"
-                    : !orbitalHullWrecked && orbitalRadarPlot.lockedInPdc
+                    : !orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.lockedInPdc
                       ? " [In PDC]"
                       : ""}
             <span
@@ -242,7 +242,7 @@
             >· {orbitalRadarPlot.incomingTorpedoCount} In{#if orbitalRadarPlot.minIncomingTorpedoTtiS !== null}
               {" "}T-{orbitalRadarPlot.minIncomingTorpedoTtiS}s{/if}</span
           >
-        {/if}{#if orbitalRadarPlot.ownBurnG !== null}
+        {/if}{#if !orbitalHullWrecked && orbitalRadarPlot.ownBurnG !== null}
           <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
         {/if}{#if orbitalHullWrecked}
           <span class="mm-wreck-alert">[Wreck]</span>
@@ -419,7 +419,7 @@
               class="mm-own-vel-tip"
             />
           {/if}
-          {#if orbitalRadarPlot.ownAccelTip}
+          {#if !orbitalHullWrecked && orbitalRadarPlot.ownAccelTip}
             <line
               x1="90"
               y1="90"
@@ -437,8 +437,8 @@
           <polygon
             points={orbitalRadarPlot.spinalConePoints}
             class="mm-spinal-cone"
-            class:on-bore={!orbitalHullWrecked && orbitalRadarPlot.spinalOnBore}
-            data-on-bore={!orbitalHullWrecked && orbitalRadarPlot.spinalOnBore ? "true" : "false"}
+            class:on-bore={!orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.spinalOnBore}
+            data-on-bore={!orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.spinalOnBore ? "true" : "false"}
           />
           <g transform={`translate(90, 90) rotate(${orbitalRadarPlot.shipYawDeg})`}>
             <polygon points="0,-7 4.5,5 0,2.5 -4.5,5" class="mm-self-chevron" />
@@ -500,7 +500,7 @@
                     y={blip.y + 3}
                     class="mm-blip-lbl"
                     class:locked={blip.locked}
-                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag && blip.kind !== "derelict" && blip.kind !== "friendly" && blip.kind !== "rock"}{" "}[{lockedStrikeBandTag}]{/if}</text>
+                  >{blip.label.slice(0, 10)}{#if !orbitalHullWrecked && !orbitalDockingActive && blip.locked && lockedStrikeBandTag && blip.kind !== "derelict" && blip.kind !== "friendly" && blip.kind !== "rock"}{" "}[{lockedStrikeBandTag}]{/if}</text>
                 {/if}
               </g>
             {:else}
@@ -522,6 +522,7 @@
         <svg class="mm-svg" viewBox="0 0 180 180" role="img" aria-label="ship interior deckplan">
           {#each shipBoxes as comp (comp.id)}
             {@const isQuestComp =
+              !orbitalDockingActive &&
               Boolean(questShipCompartment) &&
               comp.id.toLowerCase() === (questShipCompartment ?? "").toLowerCase()}
             {@const isSimBay = comp.id.toLowerCase() === "engineering"}
