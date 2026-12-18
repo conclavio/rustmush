@@ -43965,5 +43965,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLF_SpaceFireCardSuppressesStrikeBandPdcAndSolutionsOnWreckOrDockingAndKeepsWreckedAbortDockLive()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLF_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                var sent = new System.Collections.Generic.List<string>();
+                coord.Hud.OnCommandSubmitted += sent.Add;
+                overlays.OnCommandRequested += sent.Add;
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""raider_lf"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_lf"",
+                        ""lock"": { ""id"": ""raider_lf"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 60 } ]
+                    }
+                }"));
+                overlays.SetHelmSeatedVisible(true);
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceLockInPdcRangeSnapshot);
+                StringAssert.Contains("[IN PDC]", overlays.SpaceLockSummaryText);
+                StringAssert.Contains("BAND:", overlays.SpaceLockSummaryText);
+                StringAssert.Contains("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
+
+                // 1. Wrecked hull suppresses [IN PDC], BAND:, SPINAL, firing solution & 5-band strike callout
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_lf"",
+                        ""lock"": { ""id"": ""raider_lf"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 60 } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceLockInPdcRangeSnapshot, "Wrecked hull must clear IsSpaceLockInPdcRangeSnapshot");
+                StringAssert.Contains("[HULL WRECKED]", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("[IN PDC]", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("SPINAL", overlays.SpaceLockSummaryText);
+                StringAssert.Contains("HULL WRECKED", overlays.SpaceBandDiagramSnapshot);
+                StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
+
+                // 2. Active 6-DOF docking while wrecked still keeps ABORT DOCK interactable and suppresses PDC/strike-band
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lf.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceLockInPdcRangeSnapshot);
+                Assert.IsTrue(overlays.IsSpaceDockInteractable, "ABORT DOCK must stay interactable even if hull wrecked mid-dock");
+                Assert.AreEqual("ABORT DOCK", overlays.SpaceDockButtonLabelSnapshot);
+                StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
+                sent.Clear();
+                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, sent);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

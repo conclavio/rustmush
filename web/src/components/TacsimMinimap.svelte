@@ -250,7 +250,7 @@
           <span class="mm-dv-alert">[0 dV]</span>
         {/if}{#if orbitalDockingActive}
           <span class="mm-dock-hdr">[Docking]</span>
-        {/if}{#if !orbitalHullWrecked && orbitalRadarPlot.pdcAlert}
+        {/if}{#if !orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
       {:else if isAboardShip}
@@ -357,8 +357,8 @@
               cy="90"
               r={orbitalRadarPlot.pdcRadiusPx}
               class="mm-pdc-ring"
-              class:alert={!orbitalHullWrecked && orbitalRadarPlot.pdcAlert}
-              data-pdc-alert={!orbitalHullWrecked && orbitalRadarPlot.pdcAlert ? "true" : "false"}
+              class:alert={!orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.pdcAlert}
+              data-pdc-alert={!orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.pdcAlert ? "true" : "false"}
             />
           {/if}
           {#if !orbitalHullWrecked && orbitalRadarPlot.lockedBlip}

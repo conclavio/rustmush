@@ -867,4 +867,37 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-own-accel")).toBeNull();
     expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).not.toContain("[Aft]");
   });
+
+  it("Wave LF: suppresses [PDC Alert] badge and red PDC ring during active 6-DOF docking", async () => {
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "raider_lf",
+      orbitalLockFacet: "rear",
+      orbitalHolotank: {
+        range_km: 40,
+        pdc_range_km: 15,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_lf", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+          { id: "torp_lf", label: "Torp-1", kind: "torpedo", relation: "hostile", incoming: true, x_km: 6, y_km: 0, z_km: 0, tti_s: 5 },
+        ],
+      },
+      onCmd: vi.fn(),
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: false, orbitalHullWrecked: false } });
+    await tick();
+    expect(document.querySelector(".mm-pdc-alert")?.textContent).toContain("[PDC Alert]");
+    expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("true");
+
+    await view.rerender({ ...baseProps, orbitalDockingActive: true, orbitalHullWrecked: false });
+    await tick();
+    expect(document.querySelector(".mm-pdc-alert")).toBeNull();
+    expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("false");
+  });
 });
