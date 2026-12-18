@@ -406,6 +406,7 @@ namespace TacSim.UI
         public bool TriggerSpaceAlphaStrike()
         {
             if (_spaceAlphaStrikeBtn == null || !_spaceAlphaStrikeBtn.interactable || _space == null) return false;
+            if (_space.IsHullWrecked || _space.IsDockingActive) return false;
             if (_space.IsLockedContactDerelictOrFriendly(out _)) return false;
             string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;
             var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, lockId, _spaceTorpedoSalvoCount);
@@ -416,28 +417,28 @@ namespace TacSim.UI
         }
         public bool ClickFlipRetrogradeForTests()
         {
-            if (_space == null || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(
                 _space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             return true;
         }
         public bool ClickAlignProgradeForTests()
         {
-            if (_space == null || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(
                 _space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
             return true;
         }
         public bool ClickLockNearestHostileForTests()
         {
-            if (_space == null || !_space.TryGetNearestHostileContactId(out string cid)) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.TryGetNearestHostileContactId(out string cid)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(cid, out string safeId)) return false;
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
         public bool ClickLockNearestDerelictForTests()
         {
-            if (_space == null || !_space.TryGetNearestDerelictContact(out string dId, out _, out _)) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.TryGetNearestDerelictContact(out string dId, out _, out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(dId, out string safeId)) return false;
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
@@ -772,7 +773,7 @@ namespace TacSim.UI
         }
         public bool ClickSpaceApproachLockForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || (_space.HasDeltaV && _space.DeltaVMps <= 0)) return false;
             string targetId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
             if (string.IsNullOrEmpty(targetId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
                 targetId = dId;
@@ -783,7 +784,7 @@ namespace TacSim.UI
         }
         public bool ClickSpaceMatchLockForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || (_space.HasDeltaV && _space.DeltaVMps <= 0)) return false;
             string matchId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
             if (string.IsNullOrEmpty(matchId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
                 matchId = dId;
@@ -794,25 +795,25 @@ namespace TacSim.UI
         }
         public bool ClickSpaceDecoupleForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             OnCommandRequested?.Invoke("+helm/decouple");
             return true;
         }
         public bool ClickSpaceFlipRetroForTests()
         {
-            if (_space == null || !_space.HasProgradeVector) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.HasProgradeVector) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             return true;
         }
         public bool ClickSpaceAlignProForTests()
         {
-            if (_space == null || !_space.HasProgradeVector) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive || !_space.HasProgradeVector) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
             return true;
         }
         public bool ClickSpaceAimOrLeadForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             if (_space.TryGetLockedBallisticLeadDeg(out int lBrg, out int lPit, out _))
             {
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(lBrg, lPit));
@@ -827,7 +828,7 @@ namespace TacSim.UI
         }
         public bool ClickSpaceInterceptActionForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
             long rangeM = _space.ActiveLock != null ? _space.ActiveLock.RangeM : 0L;
             string facet = _space.ActiveLock != null ? _space.ActiveLock.Facet : string.Empty;
@@ -840,7 +841,7 @@ namespace TacSim.UI
         }
         public bool ClickSpaceEmconAdvisoryForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked) return false;
             var tally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
             bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
             bool hasThreatLock = hasLock && !_space.IsLockedContactDerelictOrFriendly(out _);
@@ -852,6 +853,7 @@ namespace TacSim.UI
         }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
+            if (_space != null && _space.IsHullWrecked) return false;
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
             if (cmds == null || cmds.Length == 0) return false;
             for (int i = 0; i < cmds.Length; i++)
@@ -878,7 +880,7 @@ namespace TacSim.UI
 
         private bool HandleSpaceEmconToggleClick()
         {
-            if (_space == null || !_space.HasHullVitals || string.IsNullOrEmpty(_space.EmconPosture))
+            if (_space == null || _space.IsHullWrecked || !_space.HasHullVitals || string.IsNullOrEmpty(_space.EmconPosture))
                 return false;
             string next = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
             OnCommandRequested?.Invoke($"+helm/emcon {next}");
@@ -887,7 +889,7 @@ namespace TacSim.UI
 
         private bool HandleSpacePdcToggleClick()
         {
-            if (_space == null || !_space.HasHullVitals || string.IsNullOrEmpty(_space.PdcModeLabel))
+            if (_space == null || _space.IsHullWrecked || !_space.HasHullVitals || string.IsNullOrEmpty(_space.PdcModeLabel))
                 return false;
             bool isAuto = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
             OnCommandRequested?.Invoke(isAuto ? "+tac/pdc point" : "+tac/pdc auto");

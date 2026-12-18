@@ -1871,6 +1871,11 @@ namespace TacSim.Core
 
         private bool TryOrderSpaceRockApproach(string safeId)
         {
+            if (SpaceStage != null && SpaceStage.IsHullWrecked)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
+                return false;
+            }
             if (SpaceStage != null && SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0)
             {
                 Hud?.FloatingCallouts?.ShowCallout("OUT OF PROPELLANT (0 m/s dV)", new Color(1f, 0.48f, 0.28f, 1f), 1.4f);
@@ -1886,7 +1891,7 @@ namespace TacSim.Core
             int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
-                if (SpaceStage.IsDockingActive)
+                if (SpaceStage.IsDockingActive || SpaceStage.IsHullWrecked)
                     return;
                 if (SpaceStage.TryCycleNextRadarContact(out string id, out bool isRock, dir))
                 {

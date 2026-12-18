@@ -40768,5 +40768,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJY_SpaceHotkeysHelmOpsDockingHudAndTabCycleGuardWreckedHullAndDocking()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJY_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var hud = coord.Hud;
+                var space = coord.SpaceStage;
+                var overlays = hud.Overlays;
+
+                var sent = new List<string>();
+                overlays.OnCommandRequested += sent.Add;
+                var hotkeys = new List<string>();
+                hud.OnSpaceCombatHotkeyRequested += (k, _) => hotkeys.Add(k);
+                hud.OnSpaceQuickFireRequested += () => hotkeys.Add("beam");
+
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jy"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jy"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 600,
+                    ""speed_mps"": 120, ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 10,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""auto"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jy"", ""lock"": { ""id"": ""raider_jy"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""bow"" },
+                        ""mounts"": [{ ""id"": ""laser_jy"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+
+                // 1. Wrecked ship blocks weapon/maneuver hotkeys, doctrine presets, EMCON/PDC toggles, and Helm Ops buttons
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.Space));
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T));
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F));
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.P));
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.R));
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.G));
+                foreach (var mk in new[] { UnityEngine.KeyCode.U, UnityEngine.KeyCode.B, UnityEngine.KeyCode.H, UnityEngine.KeyCode.J, UnityEngine.KeyCode.O, UnityEngine.KeyCode.Y, UnityEngine.KeyCode.K })
+                    Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(mk), $"Maneuver key {mk} must block when wrecked");
+                Assert.IsFalse(overlays.TriggerSpaceDoctrinePreset("combat_ready"));
+                Assert.IsFalse(overlays.ClickSpacePdcToggleForTests());
+                Assert.IsFalse(overlays.ClickSpaceEmconToggleForTests());
+                Assert.IsFalse(overlays.ClickLockNearestHostileForTests());
+                Assert.AreEqual(0, sent.Count);
+                Assert.AreEqual(0, hotkeys.Count);
+
+                hud.UpdateHelmStatus(600f, "combat", space);
+                StringAssert.Contains("HULL WRECKED", hud.HelmStatusSnapshot);
+                foreach (var k in new[] { "0%", "35%", "70%", "100%", "ghost", "passive", "std", "combat", "prograde", "retro", "intercept", "match", "autopilot", "run_picket", "dock" })
+                    Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests(k), $"Helm Ops '{k}' must disable when wrecked");
+
+                // 2. Wrecked ship during active 6-DOF docking: Docking HUD disables brake/damp/assist while keeping abort usable
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jy.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 600 }
+                }"));
+                hud.UpdateHelmStatus(600f, "combat", space);
+                Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests("dock"), "ABORT DOCK button in Helm Ops must stay enabled when docking");
+                Assert.AreEqual("ABORT DOCK", hud.GetHelmOpsButtonLabelForTests("dock"));
+
+                hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
+                Assert.IsFalse(hud.GetDockingButtonInteractableForTests("brake"));
+                Assert.IsFalse(hud.GetDockingButtonInteractableForTests("damp"));
+                Assert.AreEqual("RCS OFFLINE", hud.GetDockingButtonLabelForTests("damp"));
+                Assert.IsFalse(hud.GetDockingButtonInteractableForTests("assist"));
+                Assert.IsTrue(hud.GetDockingButtonInteractableForTests("abort"));
+                space.StopDockingSession();
+
+                // 3. Intact hull with 0 dV blocks Approach/Match maneuver hotkeys while allowing EMCON/Decouple
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 0,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""auto"",
+                    ""fire"": { ""lock_id"": ""raider_jy"", ""lock"": { ""id"": ""raider_jy"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""bow"" } }
+                }"));
+                Assert.IsFalse(overlays.ClickSpaceApproachLockForTests(), "0 dV must block Approach Lock hotkey");
+                Assert.IsFalse(overlays.ClickSpaceMatchLockForTests(), "0 dV must block Match Lock hotkey");
+                Assert.IsTrue(overlays.ClickSpaceDecoupleForTests());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

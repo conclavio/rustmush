@@ -2531,4 +2531,32 @@ describe("space-fire combat tactics", () => {
       label: "Hull Wrecked · Systems Offline",
     });
   });
+
+  it("Wave JY: resolveSpaceBridgeHotkey blocks all weapon, scan, PDC, EMCON, and maneuver hotkeys when hull is wrecked", () => {
+    const wreckedSnap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      prograde_bearing_deg: 45,
+      prograde_pitch_deg: 10,
+      emcon: "combat",
+      pdc_mode: "auto",
+      fire: {
+        lock_id: "raider_jy",
+        lock: { id: "raider_jy", label: "Corsair", range_m: 10_000, facet: "rear" },
+        mounts: [
+          { id: "laser_jy", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_jy", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
+          { id: "tube_jy", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    for (const key of [" ", "F1", "r", "t", "F2", "f", "F3", "p", "k", "x", "u", "b", "h", "y", "j", "o", "g"]) {
+      expect(
+        resolveSpaceBridgeHotkey(key, wreckedSnap, 2, "+helm/heading 45,10", false),
+        `hotkey '${key}' must return null when ship hull is wrecked`,
+      ).toBeNull();
+    }
+  });
 });

@@ -2540,6 +2540,9 @@ export function resolveSpaceBridgeHotkey(
   aimOrLeadCmd?: string | null,
   lockedIsNonThreat = false,
 ): SpaceBridgeHotkeyAction | null {
+  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+    return null;
+  }
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   const low = key.toLowerCase();
