@@ -2273,11 +2273,13 @@
               class="oc-cta"
               class:ready={orbitalCollar.inEnvelope || orbitalCollar.matched}
               aria-pressed={orbitalCollar.matched}
-              disabled={spaceBurnDry && !orbitalCollar.matched}
+              disabled={(spaceBurnDry || dockingActive) && !orbitalCollar.matched}
               data-dry-dv={spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
-              title={spaceBurnDry && !orbitalCollar.matched
-                ? "Out of propellant (0 m/s dV)"
-                : orbitalCollar.primaryActionCmd}
+              title={dockingActive && !orbitalCollar.matched
+                ? "6-DOF docking approach active — abort dock first"
+                : spaceBurnDry && !orbitalCollar.matched
+                  ? "Out of propellant (0 m/s dV)"
+                  : orbitalCollar.primaryActionCmd}
               data-collar-state={orbitalCollar.matched
                 ? "matched"
                 : orbitalCollar.inEnvelope
@@ -2318,9 +2320,13 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : "+helm/run"}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : "+helm/run"}
                     onclick={() => onCmd("+helm/run")}
                     >Run Picket</button
                   >
@@ -2376,11 +2382,13 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : buildCombatBurnCommand(0, 5, 0, 10)}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : buildCombatBurnCommand(0, 5, 0, 10)}
                     onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Burn</button
                   >
                 </div>
@@ -2425,6 +2433,10 @@
                     class="qbtn"
                     class:active={derelictLocked}
                     aria-pressed={derelictLocked}
+                    disabled={derelictLocked}
+                    title={derelictLocked
+                      ? "Already locked on nearest derelict"
+                      : `+tac/lock ${nearestDerelictOrbital.id}`}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestDerelictOrbital.id}`)}
                     >Lock Derelict</button
                   >
@@ -3059,9 +3071,13 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : "+helm/run"}
+                  title={dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : "+helm/run"}
                   onclick={() => onCmd("+helm/run")}>Run Picket</button
                 >
                 <button
@@ -3172,11 +3188,13 @@
                   class="qbtn"
                   class:active={Boolean(app.tacsim.spaceAutopilotDest)}
                   aria-pressed={Boolean(app.tacsim.spaceAutopilotDest)}
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry
-                    ? "Out of propellant (0 m/s dV)"
-                    : buildAutopilotCommand(selectedAutopilotDest)}
+                  title={dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : buildAutopilotCommand(selectedAutopilotDest)}
                   onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}
                   >{app.tacsim.spaceAutopilotDest
                     ? `Autopilot: ${app.tacsim.spaceAutopilotDest}`
@@ -3281,49 +3299,49 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(5, 0, 0, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(5, 0, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(5, 0, 0, 10))}>Sprint +5</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(-5, 0, 0, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(-5, 0, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 5, 0, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 5, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, -5, 0, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, -5, 0, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, 5, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, 5, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 0, 5, 10))}>Evade Up</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceBurnDry}
+                  disabled={spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, -5, 10)}
+                  title={dockingActive ? "6-DOF docking approach active — abort dock first" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, -5, 10)}
                   onclick={() => onCmd(buildCombatBurnCommand(0, 0, -5, 10))}>Evade Down</button
                 >
               </div>
@@ -3492,7 +3510,7 @@
                     class:hostile={ct.isHostile && !ct.isDerelict}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
-                    disabled={ct.isRock && spaceBurnDry}
+                    disabled={(ct.isRock && (spaceBurnDry || dockingActive)) || (!ct.isRock && isLocked)}
                     data-dry-dv={ct.isRock && spaceBurnDry ? "true" : undefined}
                     data-in-pdc={inPdc ? "true" : undefined}
                     data-lock-tone={isLocked
@@ -3502,7 +3520,13 @@
                           ? "friendly"
                           : "hostile"
                       : undefined}
-                    title={ct.isRock && spaceBurnDry ? "Out of propellant (0 m/s dV)" : undefined}
+                    title={ct.isRock && dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : ct.isRock && spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : !ct.isRock && isLocked
+                          ? `Already locked onto ${ct.label}`
+                          : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >

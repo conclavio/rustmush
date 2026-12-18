@@ -39166,5 +39166,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJG_CombatLogEmptyFilterTabsAlreadyLockedButtonsAndSpaceDockingBurnGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJG_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var overlays = coord.Hud.Overlays;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+
+                // 1. Arena Combat Feed disables empty non-active filter tabs and disables already-locked target LOCK button
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 170, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [22, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 150, ""bearing_deg"": 90, ""odds"": 72 }
+                    ],
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""B1"", ""section"": ""hull"", ""spent"": false }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaCombatFeedFilterInteractableForTests(0), "ALL filter must remain interactable");
+                Assert.IsTrue(overlays.IsArenaCombatFeedFilterInteractableForTests(1), "HITS filter with 1 event must be interactable");
+                Assert.IsFalse(overlays.IsArenaCombatFeedFilterInteractableForTests(2), "Empty INC filter must be disabled");
+                Assert.IsFalse(overlays.IsArenaCombatFeedFilterInteractableForTests(3), "Empty WARN filter must be disabled");
+                Assert.IsTrue(overlays.IsCombatFeedLockVisible);
+                Assert.IsFalse(overlays.IsCombatFeedLockInteractable, "Combat Feed LOCK button must disable when target is already locked");
+                Assert.AreEqual("LOCKED B1", overlays.CombatFeedLockLabelSnapshot);
+                Assert.IsFalse(overlays.ClickCombatFeedLockForTests(), "Clicking already-locked Combat Feed button must no-op");
+
+                // 2. Space Combat Log disables empty non-active filter tabs and disables already-locked target LOCK button
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_jg"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jg"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t1"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 9 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jg"",
+                        ""lock"": { ""id"": ""raider_jg"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                overlays.ClearSpaceCombatLogForTests();
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_jg`.", out var wpnEv));
+                overlays.AppendSpaceCombatEvent(wpnEv);
+                Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(0));
+                Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(1), "WPN filter with 1 event must be interactable");
+                Assert.IsFalse(overlays.IsSpaceLogFilterInteractableForTests(2), "Empty PDC filter must be disabled");
+                Assert.IsFalse(overlays.IsSpaceLogFilterInteractableForTests(3), "Empty ALRT filter must be disabled");
+                Assert.IsTrue(overlays.IsSpaceLogLockVisible);
+                Assert.IsFalse(overlays.IsSpaceLogLockInteractable, "Space Log LOCK button must disable when target is already locked");
+                Assert.AreEqual("LOCKED RAIDER", overlays.SpaceLogLockLabelSnapshot);
+
+                // 3. Active 6-DOF docking approach disables combat burns, evade burn, and run-picket
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceCombatBurnsInteractable);
+                Assert.IsTrue(overlays.IsSpaceTorpEvadeInteractable);
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jg.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 5000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceCombatBurnsInteractable, "Combat burn buttons must disable during active 6-DOF docking");
+                Assert.IsFalse(overlays.IsSpaceTorpEvadeInteractable, "Torpedo Evade Burn must disable during active 6-DOF docking");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

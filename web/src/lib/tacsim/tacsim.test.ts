@@ -13254,4 +13254,88 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave JG: Bridge Visor disables already-locked Lock Derelict/contact pills and guards burns/autopilot/rock approach during 6-DOF docking", async () => {
+    const app = new GameApp({
+      url: "ws://local/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 797,
+      name: "Phoenix — Bridge",
+      desc: "Seated at the orbital helm.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#79",
+        hull_name: "Phoenix",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      lock: "hulk_jg",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_jg", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        { id: "R1", label: "Rock R1", kind: "rock", x_km: 12, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: "t1", relation: "hostile", x_km: 10, y_km: 0, z_km: 0, tti_s: 8 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 350,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_jg",
+        lock: { id: "hulk_jg", label: "Drifter", range_m: 8000, facet: "front" },
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Already-locked Lock Derelict and contact pill are disabled
+    const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" }) as HTMLButtonElement;
+    expect(lockDerelictBtn.disabled).toBe(true);
+    const lockedPill = document.querySelector("button.contact-pill.locked") as HTMLButtonElement;
+    expect(lockedPill.disabled).toBe(true);
+    const rockPill = [...document.querySelectorAll("button.contact-pill")].find((b) =>
+      b.textContent?.includes("Rock R1"),
+    ) as HTMLButtonElement;
+    expect(rockPill.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Active 6-DOF docking disables combat burns, evade burn, autopilot, run picket, and rock approach pill
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.jg.1",
+      target_label: "Drifter",
+    };
+    await tick();
+    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(true);
+    for (const runBtn of screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[]) {
+      expect(runBtn.disabled).toBe(true);
+    }
+    expect(rockPill.disabled).toBe(true);
+    deck.unmount();
+  });
 });
