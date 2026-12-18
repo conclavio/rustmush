@@ -3166,5 +3166,69 @@ describe("interactive cockpit controls", () => {
     expect(fireLocked.disabled).toBe(true);
     expect(fireLocked.title).toBe("All weapons out of ammo");
   });
+
+  it("Wave GY: bottom action bar, status cue, Volley, and Intercept honor zero-ready, dry-primary, and locked-wreck guards", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const actionBar = screen.getByLabelText("ground combat action bar");
+
+    // 1. Dry slot 0 (even with ready:true) + ready slot 1: Fire Main stays enabled with Ready badge and Fire All shows 1/2
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 20 },
+        { ...weapons[1]!, id: "machine_gun", ready: true, ready_in_ms: 0, rounds: 300, rounds_max: 500 },
+      ],
+    });
+    await tick();
+    const slotsMixed = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const fireMainMixed = slotsMixed.find((b) => b.textContent?.includes("Fire Main"));
+    const fireAllMixed = slotsMixed.find((b) => b.textContent?.includes("Fire All"));
+    expect(fireMainMixed?.disabled).toBe(false);
+    expect(fireMainMixed?.textContent).toContain("Ready");
+    expect(fireAllMixed?.disabled).toBe(false);
+    expect(fireAllMixed?.textContent).toContain("1/2");
+
+    // 2. All weapons cycling: Fire Main and Fire All both disable on bottom action bar
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: false, ready_in_ms: 3400, rounds: 10, rounds_max: 20 },
+        { ...weapons[1]!, id: "machine_gun", ready: false, ready_in_ms: 1400, rounds: 300, rounds_max: 500 },
+      ],
+    });
+    await tick();
+    const slotsCyc = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const fireMainCyc = slotsCyc.find((b) => b.textContent?.includes("Fire Main"));
+    const fireAllCyc = slotsCyc.find((b) => b.textContent?.includes("Fire All"));
+    expect(fireMainCyc?.disabled).toBe(true);
+    expect(fireMainCyc?.textContent).toContain("2s");
+    expect(fireAllCyc?.disabled).toBe(true);
+
+    // 3. Locked target wrecked while weapons are ready: Fire Main/Fire All show Wreck & disable, Volley & Intercept disable, status cue warns [Wreck]
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "BA",
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20 },
+      ],
+      contacts: contacts.map((c) => (c["designator"] === "BA" ? { ...c, reads_dead: true } : c)),
+    });
+    await tick();
+    const slotsWreck = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const fireMainWreck = slotsWreck.find((b) => b.textContent?.includes("Fire Main"));
+    const fireAllWreck = slotsWreck.find((b) => b.textContent?.includes("Fire All"));
+    expect(fireMainWreck?.disabled).toBe(true);
+    expect(fireMainWreck?.textContent).toContain("Wreck");
+    expect(fireAllWreck?.disabled).toBe(true);
+    expect(actionBar.textContent).toContain("Lock: BA [Wreck]");
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 

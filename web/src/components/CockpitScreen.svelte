@@ -474,6 +474,9 @@
     if (frame.wreck) return { text: "Hull Wrecked · [8] Exit Pod", tone: "danger" };
     const hostiles = listLiveHostileContacts(frame.contacts);
     if (frame.lock_designator) {
+      if (lockedDossier?.readsDead) {
+        return { text: `Lock: ${frame.lock_designator} [Wreck] · [Tab] Next`, tone: "warn" };
+      }
       const idx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
       const idxStr = idx && idx.total > 1 ? ` (${idx.index}/${idx.total})` : "";
       const rangeStr = frame.lock_range_m != null ? ` · ${frame.lock_range_m}m` : "";
@@ -493,15 +496,28 @@
   const combatActionSlots = $derived.by((): ContextActionSlot[] => {
     if (frame === null) return [];
     const weaponsFree = frame.weapons_free !== false;
-    const primaryWpn = frame.weapons[0] ?? null;
-    const readyCount = frame.weapons.filter((w) => w.ready).length;
-    const primaryBadge = primaryWpn
-      ? primaryWpn.ready
+    const isWeaponDry = (w: { rounds: number; rounds_max: number }): boolean =>
+      w.rounds_max > 0 && w.rounds <= 0;
+    const readyCount = frame.weapons.filter((w) => w.ready && !isWeaponDry(w)).length;
+    const allWeaponsDry =
+      frame.weapons.length > 0 && frame.weapons.every((w) => isWeaponDry(w));
+    const activeWpn =
+      frame.weapons.find((w) => w.ready && !isWeaponDry(w)) ??
+      frame.weapons
+        .filter((w) => !isWeaponDry(w) && w.ready_in_ms > 0)
+        .sort((a, b) => a.ready_in_ms - b.ready_in_ms)[0] ??
+      frame.weapons.find((w) => !isWeaponDry(w)) ??
+      frame.weapons[0] ??
+      null;
+    const primaryBadge = activeWpn
+      ? activeWpn.ready && !isWeaponDry(activeWpn)
         ? "Ready"
-        : `${Math.max(1, Math.ceil(primaryWpn.ready_in_ms / 1000))}s`
+        : `${Math.max(1, Math.ceil(activeWpn.ready_in_ms / 1000))}s`
       : undefined;
     const primaryCooldown =
-      primaryWpn && !primaryWpn.ready ? Math.min(1, primaryWpn.ready_in_ms / 10_000) : 0;
+      activeWpn && !activeWpn.ready && !isWeaponDry(activeWpn)
+        ? Math.min(1, activeWpn.ready_in_ms / 10_000)
+        : 0;
     const heatFrac =
       frame.heat && frame.heat.max > 0 ? Math.min(1, frame.heat.heat / frame.heat.max) : 0;
     const hostiles = listLiveHostileContacts(frame.contacts);
@@ -521,17 +537,16 @@
       : hostiles.length > 0
         ? `${hostiles.length} Hostiles`
         : undefined;
-    const allWeaponsDry =
-      frame.weapons.length > 0 && frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
-    const primaryDry = primaryWpn !== null && primaryWpn.rounds_max > 0 && primaryWpn.rounds <= 0;
+    const targetWrecked = lockedDossier?.readsDead === true;
+    const zeroReady = frame.weapons.length > 0 && readyCount === 0;
     return [
       {
         id: "combat.fire",
         label: "Fire Main",
         title: "fire",
         tone: "danger",
-        disabled: frame.wreck || primaryDry,
-        badge: primaryDry ? "Dry" : primaryBadge,
+        disabled: frame.wreck || targetWrecked || zeroReady,
+        badge: targetWrecked ? "Wreck" : allWeaponsDry ? "Dry" : primaryBadge,
         cooldownFrac: primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
@@ -540,12 +555,14 @@
         label: "Fire All",
         title: "fire all",
         tone: "danger",
-        disabled: frame.wreck || allWeaponsDry,
-        badge: allWeaponsDry
-          ? "Dry"
-          : frame.weapons.length > 0
-            ? `${readyCount}/${frame.weapons.length}`
-            : undefined,
+        disabled: frame.wreck || targetWrecked || zeroReady,
+        badge: targetWrecked
+          ? "Wreck"
+          : allWeaponsDry
+            ? "Dry"
+            : frame.weapons.length > 0
+              ? `${readyCount}/${frame.weapons.length}`
+              : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
@@ -1613,7 +1630,7 @@
                   class:active={isInterceptingLockedTarget}
                   aria-pressed={isInterceptingLockedTarget}
                   title={`DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
-                  disabled={frame.wreck || frame.immobile}
+                  disabled={frame.wreck || frame.immobile || lockedDossier.readsDead}
                   onclick={() => app.helm(`DRIVE ${lockedDossier.cell![0]},${lockedDossier.cell![1]}`)}
                   >Intercept</button
                 >
@@ -2351,6 +2368,7 @@
               data-ready-count={weaponsReadiness?.ready ?? 0}
               data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
               disabled={frame.wreck ||
+                lockedDossier?.readsDead === true ||
                 (weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.ready === 0)}
