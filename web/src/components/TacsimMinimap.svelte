@@ -191,7 +191,7 @@
   }
 
   function clickShipCompartment(targetComp: string): void {
-    if (!activeShipCompartment || targetComp === activeShipCompartment) return;
+    if (orbitalDockingActive || !activeShipCompartment || targetComp === activeShipCompartment) return;
     const hops = findShipExitPath(shipTemplate, activeShipCompartment, targetComp);
     const first = hops[0];
     if (first?.command) {
@@ -250,11 +250,15 @@
           <span class="mm-dv-alert">[0 dV]</span>
         {/if}{#if orbitalDockingActive}
           <span class="mm-dock-hdr">[Docking]</span>
-        {/if}{#if orbitalRadarPlot.pdcAlert}
+        {/if}{#if !orbitalHullWrecked && orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
       {:else if isAboardShip}
-        {shipTemplate.label || "Ship"} · Deckplan
+        {shipTemplate.label || "Ship"} · Deckplan{#if orbitalHullWrecked}
+          {" "}<span class="mm-wreck-alert">[Wreck]</span>
+        {/if}{#if orbitalDockingActive}
+          {" "}<span class="mm-dock-hdr">[Docking]</span>
+        {/if}
       {:else}
         Deck {stationLayout.floorIndex + 1} · {stationPack.name}
         {#if questRoomObj && questFloorDelta !== 0}
@@ -353,11 +357,11 @@
               cy="90"
               r={orbitalRadarPlot.pdcRadiusPx}
               class="mm-pdc-ring"
-              class:alert={orbitalRadarPlot.pdcAlert}
-              data-pdc-alert={orbitalRadarPlot.pdcAlert ? "true" : "false"}
+              class:alert={!orbitalHullWrecked && orbitalRadarPlot.pdcAlert}
+              data-pdc-alert={!orbitalHullWrecked && orbitalRadarPlot.pdcAlert ? "true" : "false"}
             />
           {/if}
-          {#if orbitalRadarPlot.lockedBlip}
+          {#if !orbitalHullWrecked && orbitalRadarPlot.lockedBlip}
             <line
               x1="90"
               y1="90"
@@ -524,16 +528,20 @@
             <g
               class="mm-room"
               role="button"
-              tabindex="0"
+              tabindex={orbitalDockingActive ? -1 : 0}
+              aria-disabled={orbitalDockingActive ? "true" : undefined}
               aria-label={`Move to ${comp.name}`}
               onclick={() => clickShipCompartment(comp.id)}
               onkeydown={(ev) => {
-                if (ev.key === "Enter" || ev.key === " ") {
+                if (!orbitalDockingActive && (ev.key === "Enter" || ev.key === " ")) {
                   ev.preventDefault();
                   clickShipCompartment(comp.id);
                 }
               }}
             >
+              <title>{orbitalDockingActive
+                ? "6-DOF docking approach active — abort dock first"
+                : `Move to ${comp.name}`}</title>
               <rect
                 x={comp.x}
                 y={comp.y}

@@ -696,4 +696,82 @@ describe("TacsimMinimap Orbital Radar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_jq");
   });
+
+  it("Wave KH: Orbital Radar suppresses PDC Alert & lock sightline on wreck, tags deckplan [Docking]/[Wreck], and blocks ship deckplan clicks while docking", async () => {
+    const onCmd = vi.fn();
+    const shipTwo = makeShip();
+    shipTwo.compartments.set("engineering", {
+      id: "engineering",
+      name: "Engineering",
+      shortDesc: "Drive Bay",
+      desc: "Drive Bay",
+      localCenter: { x: 0, y: 0, z: -8 },
+      localSize: { x: 4, y: 3, z: 4 },
+      details: {},
+    });
+    shipTwo.exits.push({
+      from: "bridge",
+      to: "engineering",
+      forwardLabel: "Aft",
+      forwardCommand: "aft",
+      reverseLabel: "Fore",
+      reverseCommand: "fore",
+    });
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: shipTwo,
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalYawDeg: 0,
+      orbitalLockId: "raider_kh",
+      orbitalHolotank: {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_kh",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_kh", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        ],
+        torpedoes: [
+          { id: "torp_kh", relation: "hostile", x_km: 8, y_km: 0, z_km: 0, tti_s: 12 },
+        ],
+      },
+      onCmd,
+    };
+
+    // 1. Healthy baseline: PDC Alert, lock sightline, and spinal on-bore active
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: false, orbitalDockingActive: false } });
+    await tick();
+    expect(document.querySelector(".mm-pdc-alert")?.textContent).toBe("[PDC Alert]");
+    expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("true");
+    expect(document.querySelector(".mm-lock-line")).not.toBeNull();
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("true");
+
+    // 2. Wrecked hull suppresses [PDC Alert], red PDC alert ring, and lock sightline
+    await view.rerender({ ...baseProps, orbitalHullWrecked: true, orbitalDockingActive: false });
+    await tick();
+    expect(document.querySelector(".mm-pdc-alert")).toBeNull();
+    expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("false");
+    expect(document.querySelector(".mm-lock-line")).toBeNull();
+
+    // 3. Active docking tags Ship Deckplan [Docking] and blocks ship deckplan compartment clicks
+    await view.rerender({ ...baseProps, orbitalRadarActive: false, orbitalHullWrecked: false, orbitalDockingActive: true });
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("[Docking]");
+    const engComp = screen.getByRole("button", { name: "Move to Engineering" });
+    expect(engComp.getAttribute("aria-disabled")).toBe("true");
+    expect(engComp.querySelector("title")?.textContent).toContain("6-DOF docking approach active");
+    await fireEvent.click(engComp);
+    await fireEvent.keyDown(engComp, { key: "Enter" });
+    expect(onCmd).not.toHaveBeenCalled();
+
+    // 4. Clearing docking re-enables deckplan compartment click, and wrecked ship tags Ship Deckplan [Wreck]
+    await view.rerender({ ...baseProps, orbitalRadarActive: false, orbitalHullWrecked: true, orbitalDockingActive: false });
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("[Wreck]");
+    await fireEvent.click(screen.getByRole("button", { name: "Move to Engineering" }));
+    expect(onCmd).toHaveBeenCalledWith("goto aft");
+  });
 });
