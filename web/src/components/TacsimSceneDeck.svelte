@@ -1444,7 +1444,19 @@
       computeProgradeAngleDeg(yaw, pitch, orbitalLeadPip.bearingDeg, orbitalLeadPip.pitchDeg) <= 5
     );
   });
-  const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
+  const lockedOrbitalRole = $derived.by((): "derelict" | "friendly" | null => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    if (!match) return null;
+    if (match.isDerelict === true) return "derelict";
+    if (match.isFriendly === true) return "friendly";
+    return null;
+  });
+  const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
+  const spaceFireSolution = $derived(
+    evaluateSpaceEngagementSolution(app.tacsim.spaceFire, lockedOrbitalNonThreat),
+  );
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
       app.tacsim.spaceFire.mounts,
@@ -1479,12 +1491,6 @@
     return typeof match?.closingMps === "number" ? match.closingMps : null;
   });
   const lockedOrbitalClosingBadge = $derived(formatClosingSpeedBadge(lockedOrbitalClosingMps));
-  const lockedOrbitalNonThreat = $derived.by((): boolean => {
-    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
-    if (!lid) return false;
-    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    return match ? match.isDerelict === true || match.isFriendly === true : false;
-  });
   const spaceInterceptAdvisory = $derived(
     evaluateSpaceInterceptAdvisory(
       app.tacsim.spaceFire,
@@ -1526,7 +1532,7 @@
     return null;
   });
   const lockedSpinalAlignment = $derived(
-    lockedOrbitalAim
+    lockedOrbitalAim && !lockedOrbitalNonThreat
       ? classifySpinalAlignment(
           app.tacsim.spaceFire,
           lockedOrbitalAim.bearingDeg,
@@ -1688,7 +1694,8 @@
   const bestReadyMountId = $derived(
     pickBestReadySpaceMountId(
       app.tacsim.spaceFire.mounts,
-      app.tacsim.spaceFire.lock !== null || app.tacsim.spaceFire.lockId !== null,
+      !lockedOrbitalNonThreat &&
+        (app.tacsim.spaceFire.lock !== null || app.tacsim.spaceFire.lockId !== null),
     ),
   );
   const activeTradeDeltas = $derived(app.tacsim.tradeDeltas ?? []);
@@ -2592,7 +2599,7 @@
 
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalAltBadge} · {lockedOrbitalAltBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
+                {formatHeldLockSummary(app.tacsim.spaceFire, lockedOrbitalRole)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalAltBadge} · {lockedOrbitalAltBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
               </span>
               {#if lockedSpinalAlignment}
                 <span
@@ -3378,7 +3385,7 @@
                     {#if formatContactBurnBadge(ct.accelMps2)}
                       <span class="ct-burn">{formatContactBurnBadge(ct.accelMps2)}</span>
                     {/if}
-                    {#if isLocked && app.tacsim.spaceFire.lock?.facet}
+                    {#if isLocked && !ct.isDerelict && !ct.isFriendly && app.tacsim.spaceFire.lock?.facet}
                       {@const f = app.tacsim.spaceFire.lock.facet}
                       <span
                         class="ct-facet"

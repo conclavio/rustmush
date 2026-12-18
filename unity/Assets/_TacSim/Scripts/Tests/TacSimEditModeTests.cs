@@ -35116,5 +35116,93 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHL_SpaceNonThreatLockSuppressesEngagementSolutionStrikeBandSpinalAndBestMountCrown()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHL_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+
+                // 1. Direct EvaluateSpaceEngagementSolution check with lockedIsNonThreat
+                var sampleMounts = new List<TacSim.Space.SpaceMountTelemetry>
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_hl", Family = "laser", Mode = "offense", State = "ready", DamageAtLock = 85 }
+                };
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(sampleMounts, true, "raider_1", false).Valid);
+                Assert.IsFalse(TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(sampleMounts, true, "hulk_hl", true).Valid,
+                    "Non-threat lock must suppress offensive weapons_hot solution");
+                var dryOnlyMounts = new List<TacSim.Space.SpaceMountTelemetry>
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "tube_dry", Family = "tubes", State = "empty", Rounds = 0, RoundsMax = 4 }
+                };
+                Assert.AreEqual("ordnance_dry", TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(dryOnlyMounts, true, "hulk_hl", true).Kind,
+                    "Non-threat lock must still surface ship-wide ordnance_dry diagnostic");
+
+                // 2. Locked derelict suppresses BAND:[REAR], spinal alignment, firing solution badge, and ★ best-mount crown
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""hulk_hl"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hl"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 0, ""y_km"": 8, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hl"",
+                        ""lock"": { ""id"": ""hulk_hl"", ""label"": ""Drifter"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hl"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 85 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+
+                StringAssert.Contains("[SALVAGE HULK]", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("SPINAL", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("RDY", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("★", overlays.GetSpaceMountRowText(0),
+                    "Locked derelict must not crown ★ best offensive mount");
+
+                // 3. Locked friendly shows [FRIENDLY] and suppresses offensive solution + ★ crown
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""ally_hl"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hl"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 0, ""y_km"": 8, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""ally_hl"",
+                        ""lock"": { ""id"": ""ally_hl"", ""label"": ""Escort"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hl"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 85 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("[FRIENDLY]", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("★", overlays.GetSpaceMountRowText(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

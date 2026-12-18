@@ -3108,8 +3108,8 @@ namespace TacSim.UI
             {
                 var lk = _space.ActiveLock;
                 bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
-                bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
-                activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
+                bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
+                activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId, lockedIsNonThreat: lockNonThreat);
                 activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps, lockNonThreat);
                 if (_spaceLockSummaryText != null)
                 {
@@ -3135,22 +3135,25 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(altCompact))
                             altTag = $"  |  <color=#88EEFF><b>{altCompact}</b></color>";
                     }
-                    string spinalTag = _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
+                    string spinalTag = !lockNonThreat && _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
                         : string.Empty;
                     string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
                     string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
-                    bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
-                    bool lockInPdc = !lockedNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool lockInPdc = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     IsSpaceLockInPdcRangeSnapshot = lockInPdc;
                     string pdcTag = lockInPdc ? "  |  <color=#FF7755><b>[IN PDC]</b></color>" : string.Empty;
+                    string bandPart = lockNonThreat
+                        ? (lockIsDerelict
+                            ? "<color=#55DDBB><b>[SALVAGE HULK]</b></color>"
+                            : "<color=#66BBFF><b>[FRIENDLY]</b></color>")
+                        : $"BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>";
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{pdcTag}{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  {bandPart}{pdcTag}{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
                 else
                 {
-                    bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
-                    IsSpaceLockInPdcRangeSnapshot = !lockedNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    IsSpaceLockInPdcRangeSnapshot = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                 }
             }
             else
@@ -3656,7 +3659,7 @@ namespace TacSim.UI
             if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasManeuverTarget;
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !string.IsNullOrEmpty(_spaceTowTarget);
 
-            string bestMountId = TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock);
+            string bestMountId = TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock && !lockIsNonThreatForAlpha);
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
             for (int i = 0; i < shown; i++)
             {
