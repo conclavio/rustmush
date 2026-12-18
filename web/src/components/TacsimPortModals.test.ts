@@ -5708,4 +5708,60 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(document.body.textContent).toContain("24w Avg: 250.00 cr");
     r2.unmount();
   });
+
+  it("Wave MG: Jobs board ranks route-synergy contracts first, displays cr/t yield and hold-fit alerts, and summarizes stackable payout", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 80_000,
+      cargoMaxKg: 100_000,
+      cargoL: 32_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Metals", qty: 80, unit: "t", massKg: 80_000 },
+      ],
+    });
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.jobBoardLines = [
+      "Jobs on this board (3):",
+      "Haul: 10 t volatiles to Vesta. Pays 300.00cr, bond 50.00cr.",
+      "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
+      "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
+      "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
+      "Haul: 15 t alloys to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
+      "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+
+    const synBar = screen.getByRole("status", { name: "route synergy jobs summary" });
+    expect(synBar.textContent).toContain("Route Synergy · 2 contracts → Stickney Yards (+2100cr stackable)");
+
+    const cardsSection = screen.getByLabelText("open job board cards");
+    const cards = [...cardsSection.querySelectorAll(".action-card")];
+    expect(cards.length).toBe(3);
+
+    // Card 0: 15t to Stickney (synergy + fits hold + 60cr/t) sorts FIRST
+    expect(cards[0]?.textContent).toContain("Route Synergy");
+    expect(cards[0]?.textContent).toContain("60cr/t");
+    expect(cards[0]?.textContent).toContain("Fits hold (15/20t free)");
+    expect(cards[0]?.textContent).toContain("15 t alloys to Stickney Yards");
+
+    // Card 1: 30t to Stickney (synergy + over hold +10t short) sorts SECOND
+    expect(cards[1]?.textContent).toContain("Route Synergy");
+    expect(cards[1]?.textContent).toContain("40cr/t");
+    expect(cards[1]?.textContent).toContain("Over hold (+10t short)");
+
+    // Card 2: 10t to Vesta (non-synergy + 30cr/t) sorts LAST
+    expect(cards[2]?.textContent).toContain("30cr/t");
+    expect(cards[2]?.textContent).toContain("Fits hold (10/20t free)");
+    expect(cards[2]?.textContent).not.toContain("Route Synergy");
+
+    r.unmount();
+  });
 });

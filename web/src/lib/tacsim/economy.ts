@@ -734,6 +734,190 @@ export function parseJobBoardLines(lines: readonly string[]): ParsedJobBoardCard
   return out;
 }
 
+// ── Wave MG: Jobs Route Synergy, Profit-per-Tonne Yield & Hold Fit ───────────
+
+export interface JobCardEconomics {
+  payMajor: number;
+  haulTonnes: number;
+  payPerTonneCr: number;
+  destinationPortId: string | null;
+  destinationPortLabel: string | null;
+  isRouteSynergy: boolean;
+  synergyReason: string | null;
+  hasHoldCheck: boolean;
+  fitsHold: boolean;
+  holdDeficitTonnes: number;
+  holdFitText: string | null;
+}
+
+export interface RankedJobBoardCard {
+  card: ParsedJobBoardCard;
+  economics: JobCardEconomics;
+  originalIndex: number;
+}
+
+export interface JobBoardRankingResult {
+  cards: RankedJobBoardCard[];
+  synergyCount: number;
+  synergyPayTotalCr: number;
+  synergyPortLabel: string | null;
+  synergySummary: string | null;
+}
+
+const JOB_PAY_NUMBER_RE = /([\d,]+(?:\.\d+)?)/;
+const HAUL_TONNES_EXPLICIT_RE = /\b(\d+)\s*(?:t\b|tonnes?\b)/i;
+const HAUL_TONNES_LEADING_RE = /^\s*(\d+)\s+[a-z]/i;
+const JOB_DEST_TO_RE = /\bto\s+([A-Za-z][A-Za-z0-9 _-]{2,32})/i;
+
+function normalizeJobPortToken(raw: string | null | undefined): { id: string; label: string } | null {
+  if (!raw) return null;
+  const low = raw.trim().toLowerCase();
+  if (!low) return null;
+  if (low.includes("stickney") || low.includes("phobos")) {
+    return { id: "stickney", label: "Stickney Yards" };
+  }
+  if (low.includes("ceres") || low.includes("freeport")) {
+    return { id: "ceres", label: "Ceres Freeport" };
+  }
+  if (low.includes("vesta")) return { id: "vesta", label: "Vesta" };
+  if (low.includes("lagrange")) return { id: "lagrange", label: "Lagrange" };
+  if (low.includes("tycho")) return { id: "tycho", label: "Tycho" };
+  if (low.includes("kirkwood")) return { id: "kirkwood", label: "Kirkwood" };
+  return null;
+}
+
+/**
+ * Wave MG: Evaluates job contract unit yield (`cr/t`), route synergy against the captain's
+ * planned route or stowed cargo destination, and ship hold capacity fit, ranking route-synergy
+ * contracts first and summarizing stackable payout.
+ */
+export function evaluateAndRankJobBoardCards(params: {
+  cards: readonly ParsedJobBoardCard[];
+  selectedDestPort?: string | null;
+  bestCargoDestPort?: string | null;
+  freeHoldTonnes?: number | null;
+  hasHoldCapacity?: boolean;
+}): JobBoardRankingResult {
+  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity } = params;
+  if (!cards || cards.length === 0) {
+    return {
+      cards: [],
+      synergyCount: 0,
+      synergyPayTotalCr: 0,
+      synergyPortLabel: null,
+      synergySummary: null,
+    };
+  }
+
+  const selPort = normalizeJobPortToken(selectedDestPort);
+  const cargoPort = normalizeJobPortToken(bestCargoDestPort);
+  const safeFreeHold = Math.max(0, Math.floor(freeHoldTonnes ?? 0));
+
+  let synergyCount = 0;
+  let synergyPayTotal = 0;
+  let synergyPortLabel: string | null = cargoPort?.label ?? selPort?.label ?? null;
+
+  const ranked: RankedJobBoardCard[] = cards.map((card, originalIndex) => {
+    const pm = JOB_PAY_NUMBER_RE.exec(card.payText || "");
+    const parsedPay = pm ? Number(pm[1]!.replaceAll(",", "")) : 0;
+    const payMajor = Number.isFinite(parsedPay) && parsedPay > 0 ? parsedPay : 0;
+
+    const isHaul = (card.kind || "").toLowerCase().includes("haul");
+    let haulTonnes = 0;
+    if (isHaul && card.subject) {
+      const tm = HAUL_TONNES_EXPLICIT_RE.exec(card.subject) ?? HAUL_TONNES_LEADING_RE.exec(card.subject);
+      const parsedT = tm ? Number(tm[1]) : 0;
+      if (Number.isFinite(parsedT) && parsedT > 0) haulTonnes = Math.trunc(parsedT);
+    }
+
+    const payPerTonneCr = payMajor > 0 && haulTonnes > 0 ? Math.max(1, Math.round(payMajor / haulTonnes)) : 0;
+
+    let dest: { id: string; label: string } | null = null;
+    if (card.subject) {
+      const dm = JOB_DEST_TO_RE.exec(card.subject);
+      if (dm && dm[1]) dest = normalizeJobPortToken(dm[1]);
+      if (!dest) dest = normalizeJobPortToken(card.subject);
+    }
+
+    let isRouteSynergy = false;
+    let synergyReason: string | null = null;
+    if (dest) {
+      const matchesCargo = Boolean(cargoPort && dest.id === cargoPort.id);
+      const matchesSelected = Boolean(selPort && dest.id === selPort.id);
+      if (matchesCargo || matchesSelected) {
+        isRouteSynergy = true;
+        synergyReason = matchesCargo
+          ? `Stacks with hold cargo → ${dest.label}`
+          : `Matches planned route → ${dest.label}`;
+        synergyCount++;
+        synergyPayTotal += payMajor;
+        if (!synergyPortLabel) synergyPortLabel = dest.label;
+      }
+    }
+
+    let hasHoldCheck = false;
+    let fitsHold = true;
+    let holdDeficitTonnes = 0;
+    let holdFitText: string | null = null;
+    if (isHaul && haulTonnes > 0 && hasHoldCapacity) {
+      hasHoldCheck = true;
+      if (haulTonnes <= safeFreeHold) {
+        fitsHold = true;
+        holdFitText = `Fits hold (${haulTonnes}/${safeFreeHold}t free)`;
+      } else {
+        fitsHold = false;
+        holdDeficitTonnes = haulTonnes - safeFreeHold;
+        holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
+      }
+    }
+
+    return {
+      card,
+      economics: {
+        payMajor,
+        haulTonnes,
+        payPerTonneCr,
+        destinationPortId: dest?.id ?? null,
+        destinationPortLabel: dest?.label ?? null,
+        isRouteSynergy,
+        synergyReason,
+        hasHoldCheck,
+        fitsHold,
+        holdDeficitTonnes,
+        holdFitText,
+      },
+      originalIndex,
+    };
+  });
+
+  ranked.sort((a, b) => {
+    const aTier = a.economics.isRouteSynergy ? (!a.economics.hasHoldCheck || a.economics.fitsHold ? 2 : 1) : 0;
+    const bTier = b.economics.isRouteSynergy ? (!b.economics.hasHoldCheck || b.economics.fitsHold ? 2 : 1) : 0;
+    if (bTier !== aTier) return bTier - aTier;
+    if (b.economics.payPerTonneCr !== a.economics.payPerTonneCr) {
+      return b.economics.payPerTonneCr - a.economics.payPerTonneCr;
+    }
+    if (b.economics.payMajor !== a.economics.payMajor) {
+      return b.economics.payMajor - a.economics.payMajor;
+    }
+    return a.originalIndex - b.originalIndex;
+  });
+
+  const roundedSynergyCr = Math.round(synergyPayTotal);
+  const synergySummary =
+    synergyCount > 0
+      ? `Route Synergy · ${synergyCount} ${synergyCount === 1 ? "contract" : "contracts"}${synergyPortLabel ? ` → ${synergyPortLabel}` : ""}${roundedSynergyCr > 0 ? ` (+${roundedSynergyCr}cr stackable)` : ""}`
+      : null;
+
+  return {
+    cards: ranked,
+    synergyCount,
+    synergyPayTotalCr: roundedSynergyCr,
+    synergyPortLabel,
+    synergySummary,
+  };
+}
+
 const FACILITY_HEAD_RE = /^The\s+(works|yard)\s+here:\s*(.+?)\.?$/i;
 const ORDER_LINE_RE = /^\s*Order\s+(\d+):\s*([A-Za-z0-9_.-]+)\s+x(\d+),\s*(.+?)\.?$/i;
 const ORDER_PROGRESS_RE = /running,\s*(\d+)\s+of\s+(\d+)\s+work units/i;

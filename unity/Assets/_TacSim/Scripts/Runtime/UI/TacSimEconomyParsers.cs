@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace TacSim.UI
@@ -15,6 +16,28 @@ namespace TacSim.UI
         public string TakeCommand = string.Empty;
         public string PrimaryLabel = "Accept";
         public string PrimaryCommand = string.Empty;
+    }
+
+    public struct JobCardEconomics
+    {
+        public double PayMajor;
+        public int HaulTonnes;
+        public int PayPerTonneCr;
+        public string DestinationPortId;
+        public string DestinationPortLabel;
+        public bool IsRouteSynergy;
+        public string SynergyReason;
+        public bool HasHoldCheck;
+        public bool FitsHold;
+        public int HoldDeficitTonnes;
+        public string HoldFitText;
+    }
+
+    public sealed class RankedJobBoardCard
+    {
+        public ParsedJobBoardCard Card;
+        public JobCardEconomics Economics;
+        public int OriginalIndex;
     }
 
     public enum IndustryOrderPhase
@@ -362,6 +385,176 @@ namespace TacSim.UI
                 }
             }
             return result;
+        }
+
+        private static readonly Regex RxJobPayNumber = new Regex(@"([\d,]+(?:\.\d+)?)", RegexOptions.Compiled);
+        private static readonly Regex RxHaulTonnesExplicit = new Regex(@"\b(\d+)\s*(?:t\b|tonnes?\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxHaulTonnesLeading = new Regex(@"^\s*(\d+)\s+[a-z]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJobDestTo = new Regex(@"\bto\s+([A-Za-z][A-Za-z0-9 _-]{2,32})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string NormalizeJobPortToken(string raw, out string displayLabel)
+        {
+            displayLabel = string.Empty;
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string low = raw.Trim().ToLowerInvariant();
+            if (low.Contains("stickney") || low.Contains("phobos"))
+            {
+                displayLabel = "Stickney Yards";
+                return "stickney";
+            }
+            if (low.Contains("ceres") || low.Contains("freeport"))
+            {
+                displayLabel = "Ceres Freeport";
+                return "ceres";
+            }
+            if (low.Contains("vesta"))
+            {
+                displayLabel = "Vesta";
+                return "vesta";
+            }
+            if (low.Contains("lagrange"))
+            {
+                displayLabel = "Lagrange";
+                return "lagrange";
+            }
+            if (low.Contains("tycho"))
+            {
+                displayLabel = "Tycho";
+                return "tycho";
+            }
+            if (low.Contains("kirkwood"))
+            {
+                displayLabel = "Kirkwood";
+                return "kirkwood";
+            }
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// Wave MG: Evaluates job contract unit yield (<c>cr/t</c>), route synergy against the
+        /// captain's selected route or stowed cargo destination, and ship hold capacity fit,
+        /// ranking route-synergy contracts first and computing a stackable synergy payout summary.
+        /// </summary>
+        public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
+            IReadOnlyList<ParsedJobBoardCard> cards,
+            string selectedDestPort,
+            string bestCargoDestPort,
+            int freeHoldTonnes,
+            bool hasHoldCapacity,
+            out string synergySummary)
+        {
+            synergySummary = string.Empty;
+            var ranked = new List<RankedJobBoardCard>();
+            if (cards == null || cards.Count == 0) return ranked;
+
+            string selPort = NormalizeJobPortToken(selectedDestPort, out string selLabel);
+            string cargoPort = NormalizeJobPortToken(bestCargoDestPort, out string cargoLabel);
+            int safeFreeHold = Math.Max(0, freeHoldTonnes);
+
+            int synergyCount = 0;
+            double synergyPayTotal = 0.0;
+            string synergyPortLabel = !string.IsNullOrEmpty(cargoLabel) ? cargoLabel : selLabel;
+
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var card = cards[i];
+                if (card == null) continue;
+                var econ = new JobCardEconomics();
+
+                var pm = RxJobPayNumber.Match(card.PayText ?? string.Empty);
+                if (pm.Success && double.TryParse(pm.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double payVal) && payVal > 0.0)
+                    econ.PayMajor = payVal;
+
+                bool isHaul = !string.IsNullOrEmpty(card.Kind) &&
+                    card.Kind.IndexOf("haul", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isHaul && !string.IsNullOrEmpty(card.Subject))
+                {
+                    var tm = RxHaulTonnesExplicit.Match(card.Subject);
+                    if (!tm.Success) tm = RxHaulTonnesLeading.Match(card.Subject);
+                    if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) && t > 0)
+                        econ.HaulTonnes = t;
+                }
+
+                if (econ.PayMajor > 0.0 && econ.HaulTonnes > 0)
+                    econ.PayPerTonneCr = Math.Max(1, (int)Math.Round(econ.PayMajor / econ.HaulTonnes));
+
+                string destId = string.Empty;
+                string destLbl = string.Empty;
+                if (!string.IsNullOrEmpty(card.Subject))
+                {
+                    var dm = RxJobDestTo.Match(card.Subject);
+                    if (dm.Success)
+                        destId = NormalizeJobPortToken(dm.Groups[1].Value, out destLbl);
+                    if (string.IsNullOrEmpty(destId))
+                        destId = NormalizeJobPortToken(card.Subject, out destLbl);
+                }
+                econ.DestinationPortId = destId;
+                econ.DestinationPortLabel = destLbl;
+
+                if (!string.IsNullOrEmpty(destId))
+                {
+                    bool matchesCargo = !string.IsNullOrEmpty(cargoPort) && string.Equals(destId, cargoPort, StringComparison.Ordinal);
+                    bool matchesSelected = !string.IsNullOrEmpty(selPort) && string.Equals(destId, selPort, StringComparison.Ordinal);
+                    if (matchesCargo || matchesSelected)
+                    {
+                        econ.IsRouteSynergy = true;
+                        econ.SynergyReason = matchesCargo
+                            ? $"Stacks with hold cargo -> {destLbl}"
+                            : $"Matches planned route -> {destLbl}";
+                        synergyCount++;
+                        synergyPayTotal += econ.PayMajor;
+                        if (string.IsNullOrEmpty(synergyPortLabel))
+                            synergyPortLabel = destLbl;
+                    }
+                }
+
+                if (isHaul && econ.HaulTonnes > 0 && hasHoldCapacity)
+                {
+                    econ.HasHoldCheck = true;
+                    if (econ.HaulTonnes <= safeFreeHold)
+                    {
+                        econ.FitsHold = true;
+                        econ.HoldFitText = $"Fits hold ({econ.HaulTonnes}/{safeFreeHold}t free)";
+                    }
+                    else
+                    {
+                        econ.FitsHold = false;
+                        econ.HoldDeficitTonnes = econ.HaulTonnes - safeFreeHold;
+                        econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
+                    }
+                }
+
+                ranked.Add(new RankedJobBoardCard
+                {
+                    Card = card,
+                    Economics = econ,
+                    OriginalIndex = i
+                });
+            }
+
+            ranked.Sort((a, b) =>
+            {
+                int aTier = a.Economics.IsRouteSynergy ? ((!a.Economics.HasHoldCheck || a.Economics.FitsHold) ? 2 : 1) : 0;
+                int bTier = b.Economics.IsRouteSynergy ? ((!b.Economics.HasHoldCheck || b.Economics.FitsHold) ? 2 : 1) : 0;
+                if (bTier != aTier) return bTier.CompareTo(aTier);
+                if (b.Economics.PayPerTonneCr != a.Economics.PayPerTonneCr)
+                    return b.Economics.PayPerTonneCr.CompareTo(a.Economics.PayPerTonneCr);
+                int payCmp = b.Economics.PayMajor.CompareTo(a.Economics.PayMajor);
+                if (payCmp != 0) return payCmp;
+                return a.OriginalIndex.CompareTo(b.OriginalIndex);
+            });
+
+            if (synergyCount > 0)
+            {
+                string noun = synergyCount == 1 ? "contract" : "contracts";
+                string portPart = !string.IsNullOrEmpty(synergyPortLabel) ? $" -> {synergyPortLabel}" : string.Empty;
+                string payPart = synergyPayTotal > 0.0
+                    ? string.Format(CultureInfo.InvariantCulture, " (+{0:0}cr stackable)", Math.Round(synergyPayTotal))
+                    : string.Empty;
+                synergySummary = $"[ROUTE SYNERGY] {synergyCount} {noun}{portPart}{payPart}";
+            }
+
+            return ranked;
         }
 
         private static void ResolveJobPrimaryAction(string kind, string takeCmd, out string label, out string cmd)

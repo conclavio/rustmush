@@ -32,6 +32,7 @@
     buildArbitrageLoopCommands,
     buildPriceChartGeometry,
     CORE_CATALOGUE_TIERS,
+    evaluateAndRankJobBoardCards,
     formatEscortPostCommand,
     formatHaulPostCommand,
     formatJobCommand,
@@ -263,6 +264,23 @@
   const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
   const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
+  const rankedJobBoard = $derived.by(() => {
+    const st = app.tacsim.trade.stowage;
+    const hasHoldCap = Boolean(st && typeof st.cargoMaxKg === "number" && st.cargoMaxKg > 0);
+    const freeHoldT = hasHoldCap
+      ? Math.floor(Math.max(0, (st?.cargoMaxKg ?? 0) - (st?.cargoKg ?? 0)) / 1000)
+      : 0;
+    const bestCargo = st
+      ? estimateBestDestinationCargoPayout(st, app.tacsim.trade.marketBulletins)
+      : null;
+    return evaluateAndRankJobBoardCards({
+      cards: parsedJobCards,
+      selectedDestPort: app.tacsim.selectedDestination,
+      bestCargoDestPort: bestCargo?.portId ?? null,
+      freeHoldTonnes: freeHoldT,
+      hasHoldCapacity: hasHoldCap,
+    });
+  });
   const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
   const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
@@ -2888,13 +2906,35 @@
                     : "Choose a filter above to load live port contracts"}
                 </span>
               </div>
-              {#if parsedJobCards.length > 0}
+              {#if rankedJobBoard.synergySummary}
+                <div class="jobs-synergy-bar" role="status" aria-label="route synergy jobs summary">
+                  <span>{rankedJobBoard.synergySummary}</span>
+                </div>
+              {/if}
+              {#if rankedJobBoard.cards.length > 0}
                 <div class="action-cards">
-                  {#each parsedJobCards as job (job.id)}
-                    <div class="action-card">
+                  {#each rankedJobBoard.cards as item (item.card.id)}
+                    {@const job = item.card}
+                    {@const econ = item.economics}
+                    <div
+                      class="action-card"
+                      class:synergy={econ.isRouteSynergy && (!econ.hasHoldCheck || econ.fitsHold)}
+                      class:over-hold={econ.hasHoldCheck && !econ.fitsHold}
+                    >
                       <div class="ac-main">
                         <div class="ac-top">
                           <span class="kind-pill">{job.kind.toUpperCase()}</span>
+                          {#if econ.isRouteSynergy}
+                            <span class="job-pill synergy" title={econ.synergyReason ?? "Route synergy"}>
+                              Route Synergy
+                            </span>
+                          {/if}
+                          {#if econ.payPerTonneCr > 0}
+                            <span class="job-pill yield">{econ.payPerTonneCr}cr/t</span>
+                          {/if}
+                          {#if econ.hasHoldCheck && econ.holdFitText}
+                            <span class="job-pill {econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
+                          {/if}
                           <strong>{job.subject}</strong>
                         </div>
                         <span class="muted">
@@ -9168,6 +9208,55 @@
   .action-card.warn-card {
     border-color: rgba(248, 113, 113, 0.72);
     background: rgba(74, 20, 24, 0.65);
+  }
+
+  .action-card.synergy {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(10, 44, 34, 0.84);
+  }
+
+  .action-card.over-hold {
+    border-color: rgba(251, 191, 36, 0.68);
+    background: rgba(68, 42, 14, 0.78);
+  }
+
+  .jobs-synergy-bar {
+    padding: 0.34rem 0.6rem;
+    margin-bottom: 0.42rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.58);
+    background: rgba(6, 78, 59, 0.42);
+    color: #a7f3d0;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+
+  .job-pill {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.08rem 0.36rem;
+    border-radius: 4px;
+  }
+
+  .job-pill.synergy,
+  .job-pill.fit {
+    color: #6ee7b7;
+    background: rgba(6, 78, 59, 0.5);
+    border: 1px solid rgba(52, 211, 153, 0.52);
+  }
+
+  .job-pill.yield {
+    color: #bae6fd;
+    background: rgba(12, 74, 110, 0.5);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+  }
+
+  .job-pill.warn {
+    color: #fde68a;
+    background: rgba(120, 53, 15, 0.52);
+    border: 1px solid rgba(251, 191, 36, 0.55);
   }
 
   .ac-main {

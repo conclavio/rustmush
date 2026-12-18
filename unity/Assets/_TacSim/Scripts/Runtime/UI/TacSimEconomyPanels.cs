@@ -229,6 +229,9 @@ namespace TacSim.UI
         public string HistorySparkSummarySnapshot => _historySparkText != null ? _historySparkText.text : string.Empty;
         public bool IsIndustryMarginStripVisible => _industryMarginStrip != null && _industryMarginStrip.activeSelf;
         public string IndustryRefiningMarginSnapshot => _industryMarginLabel != null ? _industryMarginLabel.text : string.Empty;
+        public string JobsSynergySummarySnapshot { get; private set; } = string.Empty;
+        public string FirstJobCardTextSnapshot { get; private set; } = string.Empty;
+        public string JobsCardsSummarySnapshot { get; private set; } = string.Empty;
         public bool IsHistoryQuestBannerVisible => _historyQuestBanner != null && _historyQuestBanner.activeSelf;
         public string HistoryQuestBannerTextForTests => _historyQuestLabel != null ? _historyQuestLabel.text : string.Empty;
         public bool IsIndustryQuestBannerVisible => _industryQuestBanner != null && _industryQuestBanner.activeSelf;
@@ -683,6 +686,9 @@ namespace TacSim.UI
             ParsedPassengerCount = 0;
             ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
+            JobsSynergySummarySnapshot = string.Empty;
+            FirstJobCardTextSnapshot = string.Empty;
+            JobsCardsSummarySnapshot = string.Empty;
             if (_industryMarginStrip != null) _industryMarginStrip.SetActive(false);
             if (_industryMarginLabel != null) _industryMarginLabel.text = string.Empty;
             UpdateIndustryVerticalLayout();
@@ -1802,19 +1808,67 @@ namespace TacSim.UI
                 }
             }
 
-            for (int i = 0; i < cards.Count; i++)
+            JobsSynergySummarySnapshot = string.Empty;
+            FirstJobCardTextSnapshot = string.Empty;
+            JobsCardsSummarySnapshot = string.Empty;
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            string selectedPort = _resolveSelectedPort != null ? _resolveSelectedPort() : string.Empty;
+            string bestCargoPort = string.Empty;
+            int freeHoldTonnes = 0;
+            bool hasHoldCap = false;
+            if (trade != null)
             {
-                var job = cards[i];
+                if (trade.TryEstimateBestDestinationCargoPayout(out string bestPortId, out _))
+                    bestCargoPort = bestPortId;
+                if (trade.HoldMassLimitTonnes > 0)
+                {
+                    hasHoldCap = true;
+                    freeHoldTonnes = Math.Max(0, trade.HoldMassLimitTonnes - trade.HoldMassTonnes);
+                }
+            }
+            var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(
+                cards,
+                selectedPort,
+                bestCargoPort,
+                freeHoldTonnes,
+                hasHoldCap,
+                out string synergySummary);
+            JobsSynergySummarySnapshot = synergySummary;
+            if (!string.IsNullOrEmpty(synergySummary))
+            {
+                var synCard = CreateCardRow(_jobCardsRoot, "JobsSynergySummaryCard", new Color(0.08f, 0.30f, 0.22f, 0.96f), 32f);
+                var synLbl = CreateText(synCard.transform, synergySummary, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.66f, 1f, 0.84f));
+                SetRect(synLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+            }
+
+            var jobSummarySb = new StringBuilder();
+            for (int i = 0; i < rankedJobs.Count; i++)
+            {
+                var job = rankedJobs[i].Card;
+                var econ = rankedJobs[i].Economics;
                 string capCmd = job.PrimaryCommand;
-                var card = CreateCardRow(_jobCardsRoot, $"JobCard_{i}", new Color(0.08f, 0.16f, 0.25f, 0.94f), 46f);
+                Color cardBg = econ.HasHoldCheck && !econ.FitsHold
+                    ? new Color(0.30f, 0.19f, 0.09f, 0.95f)
+                    : (econ.IsRouteSynergy
+                        ? new Color(0.08f, 0.25f, 0.20f, 0.96f)
+                        : new Color(0.08f, 0.16f, 0.25f, 0.94f));
+                var card = CreateCardRow(_jobCardsRoot, $"JobCard_{i}", cardBg, 46f);
                 string bondClause = !string.IsNullOrEmpty(job.BondText) ? $" · Bond {job.BondText}" : string.Empty;
+                string synTag = econ.IsRouteSynergy ? "[ROUTE SYNERGY] " : string.Empty;
+                string yieldClause = econ.PayPerTonneCr > 0 ? $" · {econ.PayPerTonneCr}cr/t" : string.Empty;
+                string fitClause = econ.HasHoldCheck && !string.IsNullOrEmpty(econ.HoldFitText) ? $" · {econ.HoldFitText}" : string.Empty;
+                string cardText = $"{synTag}[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{yieldClause}{fitClause}{bondClause} · {job.TermText} · {job.Poster}";
+                if (i == 0) FirstJobCardTextSnapshot = cardText;
+                if (jobSummarySb.Length > 0) jobSummarySb.Append("\n");
+                jobSummarySb.Append(cardText);
                 var lbl = CreateText(card.transform,
-                    $"[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{bondClause} · {job.TermText} · {job.Poster}",
+                    cardText,
                     11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
                 var btn = CreateButton(card.transform, job.PrimaryLabel, new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capCmd));
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
             }
+            JobsCardsSummarySnapshot = jobSummarySb.ToString();
         }
 
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines)
