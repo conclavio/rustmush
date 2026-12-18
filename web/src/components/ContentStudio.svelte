@@ -31,6 +31,11 @@
     parseCatalog,
     type StudioSubTab,
   } from "$lib/content/store";
+  import {
+    resolveNearbyNpcShortcuts,
+    resolveRoomShortcut,
+    type StudioJumpTarget,
+  } from "$lib/content/inworld-shortcuts";
 
   let { app }: { app: GameApp } = $props();
 
@@ -69,6 +74,18 @@
   const filteredPacks = $derived<PackSummary[]>(
     filterPacksForTab(catalog.packs, subTab),
   );
+  const liveRoomShortcut = $derived<StudioJumpTarget | null>(
+    resolveRoomShortcut(app.roomView, catalog),
+  );
+  const liveNpcShortcuts = $derived<StudioJumpTarget[]>(
+    resolveNearbyNpcShortcuts(app.roomView, catalog, 4),
+  );
+
+  function jumpToLiveTarget(target: StudioJumpTarget): void {
+    subTab = target.tab;
+    void loadPack(target.packId);
+    statusMessage = `Jumped from live world to ${target.label} (${target.subtitle}).`;
+  }
 
   onMount(() => {
     rpc = new ContentStudioRpc(app.client);
@@ -466,6 +483,30 @@
         </button>
       </div>
     </div>
+
+    {#if liveRoomShortcut || liveNpcShortcuts.length > 0}
+      <div class="inworld-bar" aria-label="In-world quick-edit shortcuts">
+        <span class="muted">In-world shortcuts:</span>
+        {#if liveRoomShortcut}
+          <button
+            type="button"
+            class="shortcut-chip"
+            onclick={() => jumpToLiveTarget(liveRoomShortcut)}
+          >
+            Edit Current Room: {liveRoomShortcut.label}
+          </button>
+        {/if}
+        {#each liveNpcShortcuts as npcTarget (npcTarget.entryId)}
+          <button
+            type="button"
+            class="shortcut-chip npc"
+            onclick={() => jumpToLiveTarget(npcTarget)}
+          >
+            Edit Character: {npcTarget.label}
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
 
   {#if errorMessage}
@@ -653,6 +694,32 @@
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
+  }
+
+  .inworld-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    padding-top: 0.25rem;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+  }
+
+  .shortcut-chip {
+    background: rgba(56, 139, 253, 0.14);
+    border: 1px solid rgba(88, 166, 255, 0.45);
+    color: #79c0ff;
+    border-radius: 999px;
+    padding: 0.16rem 0.65rem;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .shortcut-chip.npc {
+    background: rgba(63, 185, 80, 0.14);
+    border-color: rgba(86, 211, 100, 0.45);
+    color: #56d364;
   }
 
   .pack-picker {

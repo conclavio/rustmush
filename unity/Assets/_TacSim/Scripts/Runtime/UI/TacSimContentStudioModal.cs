@@ -98,6 +98,8 @@ namespace TacSim.UI
         public TacSimComponentStudioView ComponentStudioView => _componentStudioView;
         public TacSimQuestNpcView QuestNpcView => _questNpcView;
         public TacSimCorridorView CorridorView => _corridorView;
+        public TacSimStudio3DPreviewBridge Preview3D => _preview3D;
+        public MushRoomView LastLiveRoom { get; private set; }
         public bool ShowQuestNpcGraph { get; private set; } = true;
         public bool ShowCorridorVisuals { get; private set; } = true;
 
@@ -163,6 +165,10 @@ namespace TacSim.UI
         private TacSimComponentStudioView _componentStudioView;
         private TacSimQuestNpcView _questNpcView;
         private TacSimCorridorView _corridorView;
+        private readonly TacSimStudio3DPreviewBridge _preview3D = new TacSimStudio3DPreviewBridge();
+        private Button _preview3DBtn;
+        private Text _preview3DBtnLabel;
+        private string _pendingEntryFocusId = string.Empty;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -191,6 +197,7 @@ namespace TacSim.UI
                 ActiveInstance = null;
             LiveModals.Remove(this);
             MushWsClient.OnInstanceCreated -= HandleClientCreated;
+            _preview3D.Dispose();
             UnbindClient();
         }
 
@@ -208,6 +215,7 @@ namespace TacSim.UI
             {
                 _ws.OnInvokeResultReceived += HandleInvokeResult;
                 _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
+                _ws.OnRoomReceived += HandleRoomReceived;
             }
         }
 
@@ -216,7 +224,13 @@ namespace TacSim.UI
             if (_ws == null) return;
             _ws.OnInvokeResultReceived -= HandleInvokeResult;
             _ws.OnFatalSessionEnded -= HandleFatalSessionEnded;
+            _ws.OnRoomReceived -= HandleRoomReceived;
             _ws = null;
+        }
+
+        private void HandleRoomReceived(MushRoomView room)
+        {
+            if (room != null) LastLiveRoom = room;
         }
 
         public void BindHud(TacSimHudController hud)
@@ -268,6 +282,8 @@ namespace TacSim.UI
             StatusMessage = "Ready.";
             if (_windowRoot != null) _windowRoot.SetActive(false);
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
+            LastLiveRoom = null;
+            _preview3D.SetEnabled(false);
             RefreshAllViews();
         }
 
@@ -284,6 +300,111 @@ namespace TacSim.UI
             else if (IsStudioOpen && Input.GetKeyDown(KeyCode.Escape) && !HasFocusedInput)
             {
                 SetStudioOpen(false);
+            }
+            if (IsStudioOpen && _preview3D.IsEnabled)
+            {
+                _preview3D.StepTurntable(Time.unscaledDeltaTime);
+            }
+        }
+
+        public void Set3DPreviewEnabled(bool enabled)
+        {
+            _preview3D.SetEnabled(enabled);
+            Sync3DPreview();
+            if (_preview3DBtnLabel != null)
+                _preview3DBtnLabel.text = enabled ? "3D: On" : "3D: Off";
+        }
+
+        public void Toggle3DPreview()
+        {
+            Set3DPreviewEnabled(!_preview3D.IsEnabled);
+        }
+
+        public bool OpenToCurrentRoom()
+        {
+            SetStudioOpen(true);
+            var target = TacSimInWorldShortcutResolver.ResolveRoomShortcut(LastLiveRoom, Catalog);
+            if (target == null)
+            {
+                SelectTab(ContentStudioTab.Stations);
+                StatusMessage = "Opened Stations tab (enter a station room for direct jump).";
+                RefreshBanner();
+                return false;
+            }
+            ActiveTab = ContentStudioTab.Stations;
+            _pendingEntryFocusId = target.EntryId;
+            SelectedEntryId = target.EntryId;
+            if (!string.Equals(SelectedDocumentId, target.PackId, StringComparison.Ordinal))
+                RequestRead(target.PackId);
+            StatusMessage = $"Jumped to current room {target.Label} ({target.Subtitle}).";
+            RefreshAllViews();
+            return true;
+        }
+
+        public bool OpenToNearbyNpc()
+        {
+            SetStudioOpen(true);
+            var targets = TacSimInWorldShortcutResolver.ResolveNearbyNpcShortcuts(LastLiveRoom, Catalog, 1);
+            if (targets.Count == 0)
+            {
+                SelectTab(ContentStudioTab.Npcs);
+                StatusMessage = "Opened NPCs & Cast tab (no catalog NPC detected in current room).";
+                RefreshBanner();
+                return false;
+            }
+            var target = targets[0];
+            ActiveTab = ContentStudioTab.Npcs;
+            _pendingEntryFocusId = target.EntryId;
+            SelectedEntryId = target.EntryId;
+            if (!string.Equals(SelectedDocumentId, target.PackId, StringComparison.Ordinal))
+                RequestRead(target.PackId);
+            StatusMessage = $"Jumped to nearby NPC {target.Label} ({target.Subtitle}).";
+            RefreshAllViews();
+            return true;
+        }
+
+        public bool OpenToUnit(string unitQuery)
+        {
+            SetStudioOpen(true);
+            var target = TacSimInWorldShortcutResolver.ResolveUnitShortcut(unitQuery, Catalog);
+            if (target == null)
+            {
+                SelectTab(ContentStudioTab.Units);
+                return false;
+            }
+            ActiveTab = ContentStudioTab.Units;
+            _pendingEntryFocusId = target.EntryId;
+            SelectedEntryId = target.EntryId;
+            if (!string.Equals(SelectedDocumentId, target.PackId, StringComparison.Ordinal))
+                RequestRead(target.PackId);
+            StatusMessage = $"Jumped to unit design {target.Label} ({target.Subtitle}).";
+            RefreshAllViews();
+            return true;
+        }
+
+        public void OpenToWorkspace()
+        {
+            SetStudioOpen(true);
+            SelectTab(ContentStudioTab.Workspace);
+        }
+
+        private void Sync3DPreview()
+        {
+            if (!_preview3D.IsEnabled) return;
+            if (ActiveTab == ContentStudioTab.Stations && ActiveDocument != null)
+            {
+                var bp = TacSimStationLayoutModel.ParseBlueprint(ActiveDocument);
+                _preview3D.RebuildStationBlockout(bp, SelectedEntryId);
+            }
+            else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null)
+            {
+                var unit = TacSimUnitDesignerModel.Parse(ActiveDocument);
+                string selSec = _unitDesignerView != null ? _unitDesignerView.SelectedSectionId : string.Empty;
+                _preview3D.RebuildUnitTurntable(unit, selSec);
+            }
+            else
+            {
+                _preview3D.ClearMeshes();
             }
         }
 
@@ -634,7 +755,8 @@ namespace TacSim.UI
                     IsRetired = result.Bool("retired", false);
                     BaselineDocument = result["content"].IsObject ? result["content"].Clone() : JsonNode.NewObject();
                     ActiveDocument = BaselineDocument.Clone();
-                    SelectedEntryId = string.Empty;
+                    SelectedEntryId = _pendingEntryFocusId;
+                    _pendingEntryFocusId = string.Empty;
                     ComputedDigest = string.Empty;
                     _refusals.Clear();
                     _cascadePacks.Clear();
@@ -1170,6 +1292,10 @@ namespace TacSim.UI
             var closeBtn = CreateButton(_windowRoot.transform, "Close [Esc]", new Color(0.45f, 0.16f, 0.18f), () => SetStudioOpen(false));
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-116f, -34f), new Vector2(-12f, -8f));
 
+            _preview3DBtn = CreateButton(_windowRoot.transform, "3D: Off", new Color(0.18f, 0.28f, 0.42f), Toggle3DPreview);
+            SetRect(_preview3DBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-216f, -34f), new Vector2(-122f, -8f));
+            _preview3DBtnLabel = _preview3DBtn.GetComponentInChildren<Text>();
+
             // Sub-tab bar
             var tabBar = CreatePanel(_windowRoot.transform, "SubTabBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -70f), new Vector2(-12f, -40f), Color.clear);
             string[] tabLabels = { "Stations", "NPCs & Cast", "Quests", "Ships & Units", "Components", "Corridor", "Workspace" };
@@ -1402,6 +1528,7 @@ namespace TacSim.UI
             RefreshEntryList();
             UpdateRightPaneVisibility();
             RefreshInspector();
+            Sync3DPreview();
             if (ShowRawJson && _rawJsonInput != null && ActiveDocument != null)
                 _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
         }
@@ -1575,7 +1702,7 @@ namespace TacSim.UI
                 if (!found)
                     SelectedEntryId = items[0].id;
             }
-            else
+            else if (string.IsNullOrEmpty(_pendingEntryFocusId))
             {
                 SelectedEntryId = string.Empty;
             }

@@ -1666,6 +1666,24 @@ namespace TacSim.UI
                 "Visual editor for stations, NPCs, storefronts, ships, units, components & PR workspace",
                 () => TacSimContentStudioModal.ActiveInstance?.SetStudioOpen(true),
                 "content studio editor builder station layout npc storefront ship unit component pr json f8"));
+            _allEntries.Add(new PaletteEntry(
+                "STUDIO",
+                "Studio: Edit Current Room Layout",
+                "Jump directly to the station blueprint for the room you are standing in",
+                () => TacSimContentStudioModal.ActiveInstance?.OpenToCurrentRoom(),
+                "content studio edit current room station blueprint layout deck exit here"));
+            _allEntries.Add(new PaletteEntry(
+                "STUDIO",
+                "Studio: Edit Nearby NPC",
+                "Jump directly to NPC Studio for an NPC in the current room",
+                () => TacSimContentStudioModal.ActiveInstance?.OpenToNearbyNpc(),
+                "content studio edit nearby npc cast crew passenger storefront"));
+            _allEntries.Add(new PaletteEntry(
+                "STUDIO",
+                "Studio: Integrity Audit & PR Workspace",
+                "Inspect cross-pack integrity, live-world drift, diffs & open GitHub PRs",
+                () => TacSimContentStudioModal.ActiveInstance?.OpenToWorkspace(),
+                "content studio audit drift workspace diff pr github"));
 
             // 5. Live Role-Authorized Server Commands (`commands.list` panel hydration)
             for (int i = 0; i < _serverCommands.Count; i++)
