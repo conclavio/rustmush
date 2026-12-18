@@ -1267,6 +1267,7 @@ export class TacsimStage3D {
   private lastHolotankFeed: unknown = TacsimStage3D.HOLO_UNSET;
   private lastHolotankTransitKey = "";
   private lastHolotankHullWrecked = false;
+  private lastHolotankDockingActive = false;
   private holoTransitShipMesh: THREE.Mesh | null = null;
 
   private cradleSignSprites: Array<{ sprite: THREE.Sprite; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
@@ -3588,7 +3589,8 @@ export class TacsimStage3D {
     dockingActive = false,
   ): void {
     this.lastHolotankHullWrecked = hullWrecked;
-    if (this.orbitalPlumeMesh && hullWrecked) {
+    this.lastHolotankDockingActive = dockingActive;
+    if (this.orbitalPlumeMesh && (hullWrecked || dockingActive)) {
       this.orbitalPlumeMesh.visible = false;
     }
     if (!this.holotankContactsGroup) return;
@@ -4039,6 +4041,7 @@ export class TacsimStage3D {
               new THREE.Vector3(0, 1, 0),
               new THREE.Vector3(x / dist, y / dist, z / dist),
             );
+            tether.visible = !hullWrecked && !dockingActive;
             tether.userData["holoKind"] = "lock_tether";
             tether.userData["tetherState"] = tetherState;
             this.holotankContactsGroup!.add(tether);
@@ -4721,8 +4724,9 @@ export class TacsimStage3D {
     }
 
     if (this.orbitalPlumeMesh) {
-      this.orbitalPlumeMesh.visible = !this.lastHolotankHullWrecked;
-      if (!this.lastHolotankHullWrecked) {
+      const plumeAllowed = !this.lastHolotankHullWrecked && !this.lastHolotankDockingActive;
+      this.orbitalPlumeMesh.visible = plumeAllowed;
+      if (plumeAllowed) {
         const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;
         const pulseAmp = flip.phase === "flip" ? 0.03 : 0.09;
         const pulse = Math.max(

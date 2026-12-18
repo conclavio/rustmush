@@ -15380,4 +15380,94 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LS: 3D Bridge holotank hides lock tether mesh visually on docking & wreck (preserving children cardinality) and extinguishes orbital drive plume during active docking", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const baseSync = {
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+      };
+      const holo = {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_ls",
+        contacts: [
+          { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_ls", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        ],
+      };
+      const stageInternal = stage as unknown as {
+        holotankContactsGroup: { children: Array<{ visible: boolean; userData: Record<string, unknown> }> } | null;
+        orbitalPlumeMesh: { visible: boolean } | null;
+      };
+
+      // 1. Healthy undocked: lock tether mesh visible
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: false,
+        holotankDockingActive: false,
+      });
+      const baseCount = stageInternal.holotankContactsGroup?.children.length ?? 0;
+      const healthyTether = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "lock_tether",
+      );
+      expect(healthyTether).toBeDefined();
+      expect(healthyTether!.visible).toBe(true);
+
+      // 2. Active docking: hides lock tether visually (same children count) and extinguishes orbital plume
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: false,
+        holotankDockingActive: true,
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+      });
+      expect(stageInternal.holotankContactsGroup?.children.length).toBe(baseCount);
+      const dockTether = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "lock_tether",
+      );
+      expect(dockTether?.visible).toBe(false);
+      if (stageInternal.orbitalPlumeMesh) {
+        expect(stageInternal.orbitalPlumeMesh.visible).toBe(false);
+      }
+
+      // 3. Hull wrecked: hides lock tether visually while preserving children count
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: true,
+        holotankDockingActive: false,
+      });
+      expect(stageInternal.holotankContactsGroup?.children.length).toBe(baseCount);
+      const wreckTether = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "lock_tether",
+      );
+      expect(wreckTether?.visible).toBe(false);
+    } finally {
+      stage.dispose();
+    }
+  });
 });

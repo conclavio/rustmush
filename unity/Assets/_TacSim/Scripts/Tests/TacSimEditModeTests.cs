@@ -45226,5 +45226,65 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLS_3DDockingPlumeExtinguishAndMindRomHullPostureGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLS_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                overlays.BindControllers(null, arena, space);
+
+                // 1. Active 6-DOF docking extinguishes SpaceFlightController 3D main drive plume and restores on StopDockingSession
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""thrust_permille"": 650, ""delta_v_mps"": 400 }"));
+                Assert.IsTrue(space.IsMainDrivePlumeActive, "Undocked ship burning at 65% thrust must show 3D drive plume");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ls.1"", ""target_label"": ""Ceres Bay 11"",
+                    ""dz_mm"": 2000
+                }"));
+                Assert.IsFalse(space.IsMainDrivePlumeActive, "Active 6-DOF docking must extinguish 3D main drive plume");
+
+                space.StopDockingSession();
+                Assert.IsTrue(space.IsMainDrivePlumeActive, "Stopping docking session restores 3D drive plume while burning");
+
+                // 2. Ground Combat Mind on ROM/Off disables Hull Posture buttons and blocks HandleMindPostureClick
+                var verbs = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += v => verbs.Add(v);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 780, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false,
+                    ""posture"": ""return"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""0"", ""core"": ""rom"", ""off"": true, ""active"": 0, ""profiles"": [""Assault"", ""Defend""] }
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaPostureButtonInteractableForTests("return"));
+                Assert.IsFalse(overlays.IsArenaPostureButtonInteractableForTests("guard"), "Mind on ROM must disable Guard posture button");
+                Assert.IsFalse(overlays.IsArenaPostureButtonInteractableForTests("hold"), "Mind on ROM must disable Hold posture button");
+                overlays.ClickMindPostureForTests("guard");
+                Assert.AreEqual(0, verbs.Count, "Mind on ROM must block MIND POSTURE verb emission");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 780, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false,
+                    ""posture"": ""return"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""2"", ""core"": ""standard"", ""off"": false, ""active"": 0, ""profiles"": [""Assault"", ""Defend""] }
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaPostureButtonInteractableForTests("guard"), "Online mind re-enables non-active Guard posture");
+                overlays.ClickMindPostureForTests("guard");
+                CollectionAssert.Contains(verbs, "MIND POSTURE guard");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
