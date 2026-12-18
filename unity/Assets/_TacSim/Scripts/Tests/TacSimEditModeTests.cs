@@ -38923,5 +38923,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJD_SpaceFireCardDockingAbortLockGuardsAndReplayZeroDurationHighlightGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJDSpaceAndReplayTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var arena = coord.ArenaStage;
+                var replayHud = coord.Hud.ReplayHud;
+                var emitted = new List<string>();
+                overlays.OnCommandRequested += emitted.Add;
+
+                // 1. Space Fire Card disables LOCK FOE when nearest hostile is already locked, disables LOCK HULK when nearest derelict is locked,
+                //    and flips DOCK TGT -> ABORT DOCK (interactable even at 0 dV) while disabling APPROACH / MATCH TGT during active 6-DOF docking
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_jd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jd"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_jd"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": { ""lock_id"": ""raider_jd"", ""lock"": { ""id"": ""raider_jd"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" } }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceLockFoeInteractable, "LOCK FOE must disable when nearest hostile is already locked");
+                Assert.IsTrue(overlays.IsSpaceLockHulkInteractable, "LOCK HULK must remain enabled when derelict is not locked");
+                Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "DOCK TGT must disable at 0 dV when not docking");
+
+                // Switch lock to derelict hulk -> LOCK FOE re-enables and LOCK HULK disables
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""emcon"": ""standard"",
+                    ""fire"": { ""lock_id"": ""hulk_jd"", ""lock"": { ""id"": ""hulk_jd"", ""label"": ""Drift Hulk"", ""range_m"": 15000, ""facet"": ""front"" } }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceLockFoeInteractable, "LOCK FOE re-enables when lock moves off hostile");
+                Assert.IsFalse(overlays.IsSpaceLockHulkInteractable, "LOCK HULK disables when nearest derelict is already locked");
+                Assert.IsTrue(overlays.IsSpaceApproachInteractable);
+                Assert.IsTrue(overlays.IsSpaceMatchInteractable);
+                Assert.IsTrue(overlays.IsSpaceDockInteractable);
+
+                // Engage 6-DOF docking -> APPROACH/MATCH disable, DOCK TGT flips to ABORT DOCK and emits +helm/dock abort
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jd.1"", ""target_label"": ""Drift Hulk"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 500 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceApproachInteractable, "APPROACH must disable during active 6-DOF docking");
+                Assert.IsFalse(overlays.IsSpaceMatchInteractable, "MATCH TGT must disable during active 6-DOF docking");
+                Assert.IsTrue(overlays.IsSpaceDockInteractable, "ABORT DOCK must stay interactable during active 6-DOF docking");
+                Assert.AreEqual("ABORT DOCK", overlays.SpaceDockButtonLabelSnapshot);
+                emitted.Clear();
+                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, emitted);
+                space.StopDockingSession();
+
+                // 2. Unity Replay Theater HUD disables prev/next event & wreck jump buttons and JumpToEnd on zero-duration replay even with stray shots/destroyed
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 314, ""mode"": ""skirmish"", ""arena"": ""proving_ground"",
+                    ""cell_cm"": 1000, ""width"": 40, ""height"": 40, ""end_ms"": 0,
+                    ""outcome"": ""abort"", ""reason"": ""abort"",
+                    ""roster"": [
+                        { ""callsign"": ""RA"", ""team"": ""red"" },
+                        { ""callsign"": ""BA"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [[0, [[10, 10, 90], [20, 10, 270]]]],
+                    ""shots"": [[500, 0, 1, ""hit""]],
+                    ""destroyed"": [[500, 1]]
+                }"));
+                replayHud.RefreshView();
+                Assert.IsFalse(replayHud.IsReplayPrevEventInteractable, "Zero-duration replay must disable prev highlight button");
+                Assert.IsFalse(replayHud.IsReplayNextEventInteractable, "Zero-duration replay must disable next highlight button");
+                Assert.IsFalse(replayHud.IsReplayPrevWreckInteractable, "Zero-duration replay must disable prev wreck button");
+                Assert.IsFalse(replayHud.IsReplayNextWreckInteractable, "Zero-duration replay must disable next wreck button");
+                Assert.IsFalse(replayHud.ClickJumpToEndForTests(), "JumpToEnd must return false on zero-duration replay");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

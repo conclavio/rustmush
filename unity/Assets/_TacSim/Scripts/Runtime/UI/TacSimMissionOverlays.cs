@@ -264,6 +264,8 @@ namespace TacSim.UI
         private Button _spaceApproachBtn;
         private Button _spaceMatchBtn;
         private Button _spaceDockBtn;
+        private Image _spaceDockBg;
+        private Text _spaceDockLabel;
         private Button _spaceTowBtn;
         private Button _spaceRelTowBtn;
         private Text _spaceCombatLogText;
@@ -586,6 +588,7 @@ namespace TacSim.UI
         public bool IsSpaceApproachInteractable => _spaceApproachBtn != null && _spaceApproachBtn.interactable;
         public bool IsSpaceMatchInteractable => _spaceMatchBtn != null && _spaceMatchBtn.interactable;
         public bool IsSpaceDockInteractable => _spaceDockBtn != null && _spaceDockBtn.interactable;
+        public string SpaceDockButtonLabelSnapshot => _spaceDockLabel != null ? _spaceDockLabel.text : string.Empty;
         public bool IsSpaceTowInteractable => _spaceTowBtn != null && _spaceTowBtn.interactable;
         public bool IsSpaceRelTowInteractable => _spaceRelTowBtn != null && _spaceRelTowBtn.interactable;
         public bool IsSpaceAlignProInteractable => _spaceAlignProBtn != null && _spaceAlignProBtn.interactable;
@@ -740,6 +743,11 @@ namespace TacSim.UI
         public bool ClickDockSalvageTargetForTests()
         {
             if (_space == null) return false;
+            if (_space.IsDockingActive)
+            {
+                OnCommandRequested?.Invoke("+helm/dock abort");
+                return true;
+            }
             string dockId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
             if (string.IsNullOrEmpty(dockId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
                 dockId = dId;
@@ -3045,6 +3053,8 @@ namespace TacSim.UI
             _spaceApproachBtn = AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             _spaceMatchBtn = AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             _spaceDockBtn = AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
+            _spaceDockBg = _spaceDockBtn.GetComponent<Image>();
+            _spaceDockLabel = _spaceDockBtn.GetComponentInChildren<Text>();
             _spaceTowBtn = AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), HandleSpaceTowButtonClick);
             _spaceTowBg = _spaceTowBtn.GetComponent<Image>();
             _spaceTowLabel = _spaceTowBtn.GetComponentInChildren<Text>();
@@ -3296,7 +3306,18 @@ namespace TacSim.UI
                         (_arena == null || !_arena.IsArenaActive) &&
                         (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _));
             _spaceFireCard.SetActive(show);
-            if (!show) return;
+            if (!show)
+            {
+                if (_space != null && _space.IsDockingActive)
+                {
+                    if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = false;
+                    if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = false;
+                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = true;
+                    if (_spaceDockLabel != null) _spaceDockLabel.text = "ABORT DOCK";
+                    if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.68f, 0.20f, 0.18f);
+                }
+                return;
+            }
 
             TacSimSpaceCombatTactics.SpaceEngagementSolutionResult activeSol = default;
             TacSimSpaceCombatTactics.SpaceInterceptAdvisoryResult activeInterceptAdv = default;
@@ -3455,7 +3476,10 @@ namespace TacSim.UI
                 string seatPart = !string.IsNullOrEmpty(_spaceBridgeSeat)
                     ? $"  ·  <color=#99DDFF><b>SEAT: {MushProtocol.EscapeUnityRichText(_spaceBridgeSeat)}</b></color>"
                     : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{seatPart}{towPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
+                string dockPart = _space.IsDockingActive
+                    ? "  ·  <color=#FFCC55><b>[6-DOF DOCKING]</b></color>"
+                    : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{seatPart}{towPart}{dockPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -3854,15 +3878,18 @@ namespace TacSim.UI
                 string.Equals(nearestDerelictId, activeLockId, StringComparison.OrdinalIgnoreCase);
             IsSpaceNearestFoeLockedSnapshot = nearestFoeLocked;
             IsSpaceNearestHulkLockedSnapshot = nearestHulkLocked;
-            if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = hasAnyHostileContact;
+            bool dockingActive = _space.IsDockingActive;
+            if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = hasAnyHostileContact && !nearestFoeLocked;
             if (_spaceLockFoeBg != null)
                 _spaceLockFoeBg.color = nearestFoeLocked ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.54f, 0.18f, 0.20f);
-            if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = hasAnyDerelictContact;
+            if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = hasAnyDerelictContact && !nearestHulkLocked;
             if (_spaceLockHulkBg != null)
                 _spaceLockHulkBg.color = nearestHulkLocked ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.42f, 0.36f);
-            if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget && hasBurnDv;
-            if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget && hasBurnDv;
-            if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget && hasBurnDv;
+            if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget && hasBurnDv && !dockingActive;
+            if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget && hasBurnDv && !dockingActive;
+            if (_spaceDockBtn != null) _spaceDockBtn.interactable = dockingActive || (hasManeuverTarget && hasBurnDv);
+            if (_spaceDockLabel != null) _spaceDockLabel.text = dockingActive ? "ABORT DOCK" : "DOCK TGT";
+            if (_spaceDockBg != null) _spaceDockBg.color = dockingActive ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
             bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
             if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !string.IsNullOrEmpty(_spaceTowTarget);

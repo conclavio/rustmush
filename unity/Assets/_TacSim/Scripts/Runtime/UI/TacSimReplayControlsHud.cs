@@ -434,7 +434,7 @@ namespace TacSim.UI
                 binBtn.targetGraphic = binGo.GetComponent<Image>();
                 binBtn.onClick.AddListener(() =>
                 {
-                    if (_arena != null && _arena.IsReplayModeActive && _arena.ActiveReplayDoc != null)
+                    if (_arena != null && _arena.IsReplayModeActive && _arena.ActiveReplayDoc != null && _arena.ActiveReplayDoc.EndMs > 0)
                     {
                         _arena.SeekReplayMs(_arena.ActiveReplayDoc.EndMs * frac);
                         RefreshView();
@@ -763,10 +763,10 @@ namespace TacSim.UI
             if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null && !atEnd;
             if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null && !atStart;
             if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null && !atEnd;
-            if (_prevWreckBtn != null) _prevWreckBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, -1).HasValue;
-            if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, -1).HasValue;
-            if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, +1).HasValue;
-            if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, +1).HasValue;
+            if (_prevWreckBtn != null) _prevWreckBtn.interactable = hasDuration && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, -1).HasValue;
+            if (_prevEventBtn != null) _prevEventBtn.interactable = hasDuration && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, -1).HasValue;
+            if (_nextEventBtn != null) _nextEventBtn.interactable = hasDuration && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, +1).HasValue;
+            if (_nextWreckBtn != null) _nextWreckBtn.interactable = hasDuration && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, +1).HasValue;
             if (_unitFocusBtn != null)
                 _unitFocusBtn.interactable = (doc != null && doc.Roster.Count > 1) || (isLive && obs != null && obs.Units.Count > 1);
             RefreshKeysLegendVisuals(isLive);
@@ -825,7 +825,7 @@ namespace TacSim.UI
 
         private bool JumpToReplayEnd()
         {
-            if (_arena == null || !_arena.IsReplayModeActive || _arena.ActiveReplayDoc == null) return false;
+            if (_arena == null || !_arena.IsReplayModeActive || _arena.ActiveReplayDoc == null || _arena.ActiveReplayDoc.EndMs <= 0) return false;
             _arena.ReplayPlaying = false;
             _arena.SeekReplayMs(_arena.ActiveReplayDoc.EndMs);
             RefreshView();

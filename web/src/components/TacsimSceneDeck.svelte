@@ -3651,11 +3651,15 @@
                     { id: "pdc", label: "PDC" },
                     { id: "alerts", label: "Alerts" },
                   ] as const as lf (lf.id)}
+                    {@const spaceLogEmpty =
+                      lf.id !== "all" && spaceCombatLogCounts[lf.id] === 0 && spaceLogFilter !== lf.id}
                     <button
                       type="button"
                       class="qbtn"
                       class:active={spaceLogFilter === lf.id}
                       aria-pressed={spaceLogFilter === lf.id}
+                      disabled={spaceLogEmpty}
+                      title={spaceLogEmpty ? "No matching engagement events" : undefined}
                       onclick={() => (spaceLogFilter = lf.id)}
                       >{lf.label}{spaceCombatLogCounts[lf.id] > 0 ? ` (${spaceCombatLogCounts[lf.id]})` : ""}</button
                     >
