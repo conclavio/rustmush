@@ -41692,5 +41692,55 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKI_DockingReticleHidesSpaceQuestBannerAndClearsWreckedDangerAndButtonHandlers()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKI_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                // 1. Space Quest banner shows in normal ShipHelmSeated, hides cleanly during active 6-DOF docking
+                brackets.SetSpaceQuestDestination("ceres", "Ceres Freeport");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(brackets.IsSpaceQuestBannerVisible);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ki.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 980, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsFalse(brackets.IsSpaceQuestBannerVisible, "Space Quest banner must hide during active 6-DOF docking");
+                Assert.IsTrue(brackets.DockingClosureDanger);
+                Assert.IsTrue(brackets.DockingCollarScrapeDanger);
+
+                // 2. Wrecked hull clears closure/scrape danger flags and blocks dampeners/assist/brake click helpers
+                int dampClicks = 0, assistClicks = 0, brakeClicks = 0;
+                brackets.OnDockDampenersToggleClicked += () => dampClicks++;
+                brackets.OnDockAssistToggleClicked += () => assistClicks++;
+                brackets.OnDockBrakeClicked += () => brakeClicks++;
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300 }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsFalse(brackets.DockingClosureDanger, "Wrecked hull must clear DockingClosureDanger");
+                Assert.IsFalse(brackets.DockingCollarScrapeDanger, "Wrecked hull must clear DockingCollarScrapeDanger");
+                Assert.IsFalse(brackets.ClickDockDampenersForTests(), "Wrecked hull must block dampener click");
+                Assert.IsFalse(brackets.ClickDockAssistForTests(), "Wrecked hull must block assist click");
+                Assert.IsFalse(brackets.ClickDockingBrakeForTests(), "Wrecked hull must block brake click");
+                Assert.AreEqual(0, dampClicks);
+                Assert.AreEqual(0, assistClicks);
+                Assert.AreEqual(0, brakeClicks);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

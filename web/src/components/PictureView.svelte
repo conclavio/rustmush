@@ -1127,7 +1127,7 @@
             }
             const isOffensiveWeapon =
               skey.cmd === "+tac/beam" || skey.cmd === "+tac/railgun" || skey.cmd === "+tac/torp";
-            if (isOffensiveWeapon && lockedSpaceContactIsNonThreat) {
+            if (isOffensiveWeapon && (lockedSpaceContactIsNonThreat || app.picture.spaceDockingData !== null)) {
               break;
             }
             if (spaceFireSnap !== null) {
@@ -1400,7 +1400,7 @@
       {#if outstandingKph !== null}
         <span class="readout" aria-label="speed ordered">spd {frameKph}→{outstandingKph}</span>
       {/if}
-      {#if frame !== null}
+      {#if spaceMode === null && frame !== null}
         <span class="wf-controls" aria-label="picture weapons free controls">
           <button
             type="button"
@@ -1639,17 +1639,17 @@
               ? `${dockingHud.greenCount}/5 Capture Ready`
               : `${dockingHud.greenCount}/5`}</span
         >
-        <span class="dock-gate-pill" class:ok={dockingHud.lateralOk}>LAT</span>
-        <span class="dock-gate-pill" class:ok={dockingHud.attitudeOk}>ATT</span>
-        <span class="dock-gate-pill" class:ok={dockingHud.rollOk}>ROLL</span>
+        <span class="dock-gate-pill" class:ok={!spaceHullWrecked && dockingHud.lateralOk}>LAT</span>
+        <span class="dock-gate-pill" class:ok={!spaceHullWrecked && dockingHud.attitudeOk}>ATT</span>
+        <span class="dock-gate-pill" class:ok={!spaceHullWrecked && dockingHud.rollOk}>ROLL</span>
         <span
           class="dock-gate-pill"
-          class:ok={dockingHud.closureOk}
-          class:danger={dockingHud.closureDanger}>CLOS</span
+          class:ok={!spaceHullWrecked && dockingHud.closureOk}
+          class:danger={!spaceHullWrecked && dockingHud.closureDanger}>CLOS</span
         >
-        <span class="dock-gate-pill" class:ok={dockingHud.rangeOk}>RNG</span>
+        <span class="dock-gate-pill" class:ok={!spaceHullWrecked && dockingHud.rangeOk}>RNG</span>
         <span class="dock-metric">Z {dockingHud.dzMm}mm</span>
-        <span class="dock-metric" class:danger={dockingHud.closureDanger}
+        <span class="dock-metric" class:danger={!spaceHullWrecked && dockingHud.closureDanger}
           >Clos {dockingHud.vzMmps}mm/s</span
         >
         <span class="dock-metric">Lat {dockingHud.dxMm},{dockingHud.dyMm}mm</span>
@@ -1669,8 +1669,9 @@
         {/if}
         <span
           class="dock-metric"
-          class:danger={dockingHud.closureDanger}
-          aria-label="docking alignment guidance">{dockingHud.coachHint}</span
+          class:danger={spaceHullWrecked || dockingHud.closureDanger}
+          aria-label="docking alignment guidance"
+          >{spaceHullWrecked ? "Thrusters offline — abort dock (Backspace)" : dockingHud.coachHint}</span
         >
         {#if spaceHullWrecked}
           <span class="dock-danger-pill" data-hull-wrecked="true">Hull Wrecked · RCS Offline</span>

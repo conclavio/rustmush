@@ -1956,4 +1956,71 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave KI: Space mode hides ground weapons-free/quick-fire header controls, blocks offensive weapon keys during active docking, and clears wrecked docking gate ok/danger states", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+
+    // 1. Ground mode renders weapons-free & quick-fire controls; entering space docking hides them
+    expect(screen.getByLabelText("picture weapons free controls")).toBeTruthy();
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      fire: {
+        lock_id: "raider_ki",
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
+        ],
+      },
+    });
+    sp.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.ki.web",
+      target_label: "Ceres Bay 2",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 700,
+      vz_mmps: 300,
+      pitch_mdeg: 0,
+      yaw_mdeg: 0,
+      roll_mdeg: 0,
+      dampeners_on: true,
+    });
+    await tick();
+    expect(screen.queryByLabelText("picture weapons free controls")).toBeNull();
+    expect(screen.queryByLabelText("weapon quick-fire slots")).toBeNull();
+
+    // 2. Peeking at Space Canopy/Holo-Tank while 6-DOF docking is active still blocks offensive weapon keys (z/x/c) while keeping Scan (r) usable
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+    sp.helm.mockClear();
+    for (const k of ["z", "x", "c"]) {
+      await fireEvent.keyDown(sp.frame, { key: k });
+    }
+    expect(sp.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(sp.frame, { key: "r" });
+    expect(sp.helm).toHaveBeenCalledWith("+tac/scan");
+
+    // 3. Wrecked ship hull in 6-DOF docking clears ok/danger classes on gate pills and replaces alignment coach hint
+    sp.picture.spaceMode = "docking";
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      fire: { lock_id: "raider_ki", mounts: [] },
+    });
+    await tick();
+    const gatePills = Array.from(document.querySelectorAll(".dock-gate-pill"));
+    expect(gatePills.length).toBe(5);
+    for (const pill of gatePills) {
+      expect(pill.classList.contains("ok")).toBe(false);
+      expect(pill.classList.contains("danger")).toBe(false);
+    }
+    expect(screen.getByLabelText("docking alignment guidance").textContent).toBe(
+      "Thrusters offline — abort dock (Backspace)",
+    );
+
+    sp.unmount();
+  });
 });
