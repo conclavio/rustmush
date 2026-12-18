@@ -725,4 +725,39 @@ describe("ReplayScreen mounted live", () => {
     expect(replay.playing).toBe(false);
     expect(replay.cursorMs).toBe(0);
   });
+
+  it("Wave IV: replay suppresses hotkeys when a modal dialog is open and supports uppercase V camera cycling", async () => {
+    const { replay } = await opened();
+    const rawDoc = read("replay", "replay.json");
+    replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+    });
+    await tick();
+
+    // Open dialog blocks replay transport & camera hotkeys
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    try {
+      const spaceEv = new KeyboardEvent("keydown", { key: " ", cancelable: true });
+      window.dispatchEvent(spaceEv);
+      expect(spaceEv.defaultPrevented).toBe(false);
+      expect(replay.playing).toBe(false);
+
+      const vEv = new KeyboardEvent("keydown", { key: "V", cancelable: true });
+      window.dispatchEvent(vEv);
+      expect(vEv.defaultPrevented).toBe(false);
+      expect(screen.getByRole("button", { name: "overview" }).getAttribute("aria-pressed")).toBe("true");
+    } finally {
+      dialog.remove();
+    }
+
+    // Without dialog, uppercase V cycles camera cleanly from overview -> iso25d
+    const vActive = new KeyboardEvent("keydown", { key: "V", cancelable: true });
+    window.dispatchEvent(vActive);
+    await tick();
+    expect(vActive.defaultPrevented).toBe(true);
+    expect(screen.getByRole("button", { name: "tactical" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });

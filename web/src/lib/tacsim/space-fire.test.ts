@@ -2388,4 +2388,39 @@ describe("space-fire combat tactics", () => {
       parseSpaceCombatEvent("Torpedo impact registered on `raider_ij` — hull disabled (derelict).", 3),
     ).toMatchObject({ kind: "impact", tag: "Impact", targetId: "raider_ij" });
   });
+
+  it("Wave IV: decodeSpaceFireFeed, extractOrbitalHolotankSummary, and computeOrbitalRadarPlot classify disabled/derelict:true ships as derelicts", () => {
+    const cockpitSnap = decodeSpaceFireFeed({
+      seated: true,
+      emcon: "combat",
+      contacts: [
+        { id: "hulk_iv", label: "Crippled Raider", kind: "ship", relation: "hostile", disabled: true, locked: true },
+        { id: "hulk_iv2", label: "Drifting Hull", kind: "ship", relation: "neutral", derelict: true },
+      ],
+    });
+    expect(cockpitSnap.cockpitContacts?.find((c) => c.id === "hulk_iv")?.kind).toBe("derelict");
+    expect(cockpitSnap.cockpitContacts?.find((c) => c.id === "hulk_iv2")?.kind).toBe("derelict");
+
+    const holo = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "hulk_iv",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_iv", label: "Crippled Raider", kind: "ship", relation: "hostile", disabled: true, locked: true, x_km: 8, y_km: 0, z_km: 0 },
+      ],
+    };
+    const summary = extractOrbitalHolotankSummary(holo);
+    expect(summary.derelictCount).toBe(1);
+    expect(summary.hostileCount).toBe(0);
+    expect(summary.contacts.find((c) => c.id === "hulk_iv")?.isDerelict).toBe(true);
+
+    const plot = computeOrbitalRadarPlot(holo, "hulk_iv", 5000, 1);
+    expect(plot).not.toBeNull();
+    expect(plot!.derelictCount).toBe(1);
+    expect(plot!.hostileCount).toBe(0);
+    expect(plot!.blips.find((b) => b.id === "hulk_iv")?.kind).toBe("derelict");
+    expect(plot!.lockedInPdc).toBe(false);
+    expect(plot!.leadPip).toBeNull();
+  });
 });

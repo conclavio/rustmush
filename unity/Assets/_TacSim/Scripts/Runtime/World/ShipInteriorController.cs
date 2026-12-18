@@ -2209,6 +2209,7 @@ namespace TacSim.World
                         continue;
                     }
                     if (string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase) ||
+                        c.Bool("derelict", false) || c.Bool("disabled", false) ||
                         string.Equals(kind, "rock", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(kind, "asteroid", StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -2366,7 +2367,8 @@ namespace TacSim.World
                     string kind = c.Str("kind", "ship");
                     string rel = c.Str("relation", c.Str("iff", "neutral"));
                     bool isRock = string.Equals(kind, "asteroid", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "rock", StringComparison.OrdinalIgnoreCase);
-                    bool isDerelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
+                    bool isDerelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase) ||
+                                      c.Bool("derelict", false) || c.Bool("disabled", false);
                     bool isInlineTorp = c.Bool("torpedo", false) || string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "missile", StringComparison.OrdinalIgnoreCase);
                     string cid = c.Str("designator", c.Str("id", string.Empty));
                     string rawId = c.Str("id", cid);
@@ -2415,7 +2417,7 @@ namespace TacSim.World
                             lockedBlipPos = blipPos;
                             _hasHoloLockedLocalPos = true;
                             _holoLockedLocalPos = blipPos;
-                            lockedKind = kind;
+                            lockedKind = isDerelict ? "derelict" : kind;
                             lockedIsFriendly = isFriendlyShip;
                             string lbl = c.Str("label", c.Str("name", cid)).Trim();
                             lockedLabel = !string.IsNullOrEmpty(lbl) ? lbl : rawId;

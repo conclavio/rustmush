@@ -161,14 +161,22 @@
   }
 
   function onWindowKeydown(ev: KeyboardEvent): void {
-    const tag = (ev.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.defaultPrevented || ev.isComposing) return;
+    const tgt = ev.target as HTMLElement | null;
+    const tag = tgt?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt?.isContentEditable) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (
+      typeof document !== "undefined" &&
+      document.querySelector('[role="dialog"], .tac-backdrop') !== null
+    ) {
+      return;
+    }
     const hasTimeline = !live && doc !== null && doc.end_ms > 0;
     if (ev.key === "Tab" && doc !== null && doc.roster.length > 1) {
       ev.preventDefault();
       stepFocusUnit(ev.shiftKey ? -1 : 1);
-    } else if (ev.key === "v") {
+    } else if (ev.key === "v" || ev.key === "V") {
       ev.preventDefault();
       cycleCamera();
     } else if ((ev.key === "z" || ev.key === "+" || ev.key === "=") && camera === "iso25d") {
@@ -456,6 +464,7 @@
   });
 
   function cyclePlaybackSpeed(): void {
+    if (app.replay.endMs <= 0) return;
     const idx = SPEED_PRESETS.indexOf(playbackSpeed as (typeof SPEED_PRESETS)[number]);
     playbackSpeed = SPEED_PRESETS[(idx + 1) % SPEED_PRESETS.length] ?? 1;
   }

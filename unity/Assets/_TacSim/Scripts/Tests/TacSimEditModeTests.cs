@@ -38313,5 +38313,61 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIV_BridgeHolotankAndSpaceContactsClassifyDisabledHostilesAsDerelicts()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIV_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // 1. Bridge Holo-Tank & Bridge Alert Level treat kind:"ship", relation:"hostile", disabled:true as derelict
+                var ship = coord.ShipInterior;
+                ship.BuildInterior(null, "dray_p");
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_iv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_iv"", ""label"": ""Crippled Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.AreEqual(ShipAlertLevel.Normal, ship.ActiveAlertLevel, "Disabled hostile derelict must NOT trigger Bridge Caution alert");
+                Assert.AreEqual("derelict", ship.HoloLockTetherState, "Locked disabled hostile ship must render emerald derelict tether");
+                Assert.IsFalse(ship.IsHoloLockedContactInPdc, "Disabled hostile derelict must NOT flag IN PDC");
+
+                // 2. SpaceFlightController holotank & cockpit fallback classify disabled/derelict:true ships as derelicts
+                var space = coord.SpaceStage;
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_iv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_iv"", ""label"": ""Crippled Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.IsTrue(space.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict), "Disabled hostile must resolve as derelict/non-threat");
+                Assert.IsTrue(lockedIsDerelict, "Disabled hostile must set isDerelict=true");
+                Assert.IsTrue(space.TryGetNearestDerelictContact(out string nearDerelictId, out _, out _));
+                Assert.AreEqual("hulk_iv", nearDerelictId);
+                Assert.IsFalse(space.TryGetNearestHostileContactId(out _), "Disabled hostile must not appear as nearest live hostile");
+
+                // Cockpit fallback path (no holotank contacts) also honors disabled:true
+                space.ResetSessionState();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""contacts"": [
+                        { ""id"": ""hulk_fb"", ""label"": ""Fallback Hulk"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""locked"": true, ""range_km"": 10, ""bearing_deg"": 45 }
+                    ],
+                    ""fire"": { ""lock_id"": ""hulk_fb"", ""mounts"": [] }
+                }"));
+                Assert.IsTrue(space.IsLockedContactDerelictOrFriendly(out bool fbIsDerelict));
+                Assert.IsTrue(fbIsDerelict, "Cockpit fallback contact with disabled:true must be marked IsDerelict");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
