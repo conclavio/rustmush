@@ -479,4 +479,37 @@ describe("ReplayScreen mounted live", () => {
     const focusedUnitBtn = document.querySelector("button.unit.focus");
     expect(focusedUnitBtn?.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave GH: Live Observer exposes Keys ? toggle and live observer shortcut legend", async () => {
+    const { replay } = mount();
+    replay.applyObserver(
+      {
+        schema: { id: "arena.observer", version: 1, retain: "latest" },
+        match: 7,
+        now_ms: 90_000,
+        tempo: "engaged",
+        floor_ms: null,
+        in_flight: 1,
+        units: [
+          ["R1", "R", 6, 4, 90, 301, "p"],
+          ["B1", "B", 20, 14, 270, 302, "p"],
+        ],
+      },
+      5,
+      0,
+    );
+    replay.applyMap(read("cockpit", "arena_map.json"));
+    await tick();
+
+    const keysBtn = screen.getByRole("button", { name: "Keys ?" });
+    expect(keysBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("live observer keyboard shortcuts")).toBeNull();
+
+    await fireEvent.click(keysBtn);
+    await tick();
+    expect(keysBtn.getAttribute("aria-expanded")).toBe("true");
+    const strip = screen.getByLabelText("live observer keyboard shortcuts");
+    expect(strip.textContent).toContain("Camera");
+    expect(strip.textContent).toContain("Next Unit");
+  });
 });

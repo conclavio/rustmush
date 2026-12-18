@@ -206,12 +206,18 @@ namespace TacSim.UI
         private Image _mobAmbushBg;
         private Button _mobAssaultBtn;
         private Image _mobAssaultBg;
+        private Button _squadEngageBtn;
         private Image _squadEngageBg;
         private Image _squadAdvanceBg;
+        private Button _squadHoldBtn;
         private Image _squadHoldBg;
+        private Button _squadScreenBtn;
         private Image _squadScreenBg;
+        private Button _squadWithdrawBtn;
         private Image _squadWithdrawBg;
+        private Button _squadSupportBtn;
         private Image _squadSupportBg;
+        private Button _squadReleaseBtn;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -559,6 +565,16 @@ namespace TacSim.UI
         public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
         public bool IsArenaFireMainInteractable => _fireMainBtn != null && _fireMainBtn.interactable;
         public bool IsArenaVolleyInteractable => _hullVolleyBtn != null && _hullVolleyBtn.interactable;
+        public bool IsArenaSquadEngageInteractable => _squadEngageBtn != null && _squadEngageBtn.interactable;
+        public bool IsArenaSquadAdvanceInteractable => _advanceBtn != null && _advanceBtn.interactable;
+        public bool IsArenaSquadHoldInteractable => _squadHoldBtn != null && _squadHoldBtn.interactable;
+        public bool IsArenaSquadScreenInteractable => _squadScreenBtn != null && _squadScreenBtn.interactable;
+        public bool IsArenaSquadWithdrawInteractable => _squadWithdrawBtn != null && _squadWithdrawBtn.interactable;
+        public bool IsArenaSquadSupportInteractable => _squadSupportBtn != null && _squadSupportBtn.interactable;
+        public bool IsArenaSquadReleaseInteractable => _squadReleaseBtn != null && _squadReleaseBtn.interactable;
+        public bool IsArenaTargetSquadEngageInteractable => _targetEngageBtn != null && _targetEngageBtn.interactable;
+        public bool IsDetachmentAllOrderInteractable =>
+            _detachmentSlotPool.Count > 0 && _detachmentSlotPool[0].Button != null && _detachmentSlotPool[0].Button.interactable;
         public bool IsArenaVolleyOverheatRisk { get; private set; }
         public bool ClickSpaceInvertRollForTests()
         {
@@ -1850,6 +1866,7 @@ namespace TacSim.UI
 
         public void PrefillDetachmentSlot(int buttonIndex)
         {
+            if (_arena?.State?.IsWreck == true) return;
             if (buttonIndex < 0 || buttonIndex >= _detachmentSlotPool.Count) return;
             var btn = _detachmentSlotPool[buttonIndex];
             if (btn.Root != null && btn.Root.activeSelf && !string.IsNullOrEmpty(btn.BoundPrefill))
@@ -1859,8 +1876,9 @@ namespace TacSim.UI
         private void UpdateAdvanceButtonVisual()
         {
             string spot = ResolveAdvanceSpot();
+            bool wrecked = _arena?.State?.IsWreck == true;
             if (_advanceBtn != null)
-                _advanceBtn.interactable = !string.IsNullOrEmpty(spot);
+                _advanceBtn.interactable = !wrecked && !string.IsNullOrEmpty(spot);
             if (_advanceBtnLabel != null)
                 _advanceBtnLabel.text = !string.IsNullOrEmpty(spot) ? $"SQUAD: ADV [{spot}]" : "SQUAD: ADVANCE";
         }
@@ -5556,7 +5574,8 @@ namespace TacSim.UI
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
             sHlg.spacing = 5f; sHlg.childControlWidth = true; sHlg.childControlHeight = true; sHlg.childForceExpandWidth = true;
 
-            _squadEngageBg = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage")).GetComponent<Image>();
+            _squadEngageBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage"));
+            _squadEngageBg = _squadEngageBtn.GetComponent<Image>();
             _advanceBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 7, "SQUAD: ADVANCE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
                 string advCmd = ResolveSquadAdvanceCommand();
@@ -5565,7 +5584,8 @@ namespace TacSim.UI
             });
             _squadAdvanceBg = _advanceBtn.GetComponent<Image>();
             _advanceBtnLabel = _advanceBtn.GetComponentInChildren<Text>();
-            _squadHoldBg = CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold")).GetComponent<Image>();
+            _squadHoldBtn = CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold"));
+            _squadHoldBg = _squadHoldBtn.GetComponent<Image>();
             CreateBtn(squadRow.transform, "CAM VIEW [V]", new Color(0.28f, 0.28f, 0.46f), () => OnToggleVehicleCameraViewRequested?.Invoke());
             var opticsBtn = CreateBtn(squadRow.transform, "OPTICS 1x [Q]", new Color(0.20f, 0.30f, 0.44f), () => OnCycleArenaOpticsRequested?.Invoke());
             _opticsBtnBg = opticsBtn.GetComponent<Image>();
@@ -5628,14 +5648,17 @@ namespace TacSim.UI
             _mobAmbushBg = _mobAmbushBtn.GetComponent<Image>();
             _mobAssaultBtn = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));
             _mobAssaultBg = _mobAssaultBtn.GetComponent<Image>();
-            _squadScreenBg = AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
+            _squadScreenBtn = AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
                 _arena?.IssueSquadTacticalOrder("SCREEN", hdg.ToString());
-            }).GetComponent<Image>();
-            _squadWithdrawBg = AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW")).GetComponent<Image>();
-            _squadSupportBg = AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT")).GetComponent<Image>();
-            AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
+            });
+            _squadScreenBg = _squadScreenBtn.GetComponent<Image>();
+            _squadWithdrawBtn = AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
+            _squadWithdrawBg = _squadWithdrawBtn.GetComponent<Image>();
+            _squadSupportBtn = AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT"));
+            _squadSupportBg = _squadSupportBtn.GetComponent<Image>();
+            _squadReleaseBtn = AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
             _mobDriveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
             _mobDriveHoldBg = _mobDriveHoldBtn.GetComponent<Image>();
             _mobDriveHoldLabel = _mobDriveHoldBtn.GetComponentInChildren<Text>();
@@ -6271,6 +6294,12 @@ namespace TacSim.UI
                 : (sqScreen ? "SCREEN"
                 : (sqWithdraw ? "WITHDRAW"
                 : (sqSupport ? "SUPPORT" : string.Empty)))));
+            if (_squadEngageBtn != null) _squadEngageBtn.interactable = !s.IsWreck;
+            if (_squadHoldBtn != null) _squadHoldBtn.interactable = !s.IsWreck;
+            if (_squadScreenBtn != null) _squadScreenBtn.interactable = !s.IsWreck;
+            if (_squadWithdrawBtn != null) _squadWithdrawBtn.interactable = !s.IsWreck;
+            if (_squadSupportBtn != null) _squadSupportBtn.interactable = !s.IsWreck;
+            if (_squadReleaseBtn != null) _squadReleaseBtn.interactable = !s.IsWreck;
             if (_squadEngageBg != null) _squadEngageBg.color = sqEngage ? new Color(0.76f, 0.28f, 0.16f) : new Color(0.52f, 0.24f, 0.16f);
             if (_squadAdvanceBg != null) _squadAdvanceBg.color = sqAdvance ? new Color(0.70f, 0.50f, 0.14f) : new Color(0.46f, 0.34f, 0.14f);
             if (_squadHoldBg != null) _squadHoldBg.color = sqHold ? new Color(0.18f, 0.54f, 0.68f) : new Color(0.20f, 0.36f, 0.46f);
@@ -7017,7 +7046,7 @@ namespace TacSim.UI
             if (_targetInterceptLabel != null)
                 _targetInterceptLabel.text = interceptingTarget ? "INTERCEPTING" : "DRIVE";
             if (_targetEngageBtn != null)
-                _targetEngageBtn.interactable = !ct.IsWreck;
+                _targetEngageBtn.interactable = !s.IsWreck && !ct.IsWreck;
             if (_targetNextHostileBtn != null)
             {
                 bool hasNext = _arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int totalHostiles) &&
@@ -7428,6 +7457,7 @@ namespace TacSim.UI
                         : $"ALL · {rosterSummary}";
                 }
                 if (allBtn.Background != null) allBtn.Background.color = new Color(0.24f, 0.36f, 0.52f);
+                if (allBtn.Button != null) allBtn.Button.interactable = !s.IsWreck;
                 if (allBtn.Root != null && !allBtn.Root.activeSelf) allBtn.Root.SetActive(true);
                 shown = 1;
             }
@@ -7449,6 +7479,7 @@ namespace TacSim.UI
                             ? new Color(0.14f, 0.38f, 0.48f)
                             : new Color(0.16f, 0.22f, 0.30f);
                 }
+                if (btn.Button != null) btn.Button.interactable = !s.IsWreck;
                 if (btn.Root != null && !btn.Root.activeSelf) btn.Root.SetActive(true);
                 shown++;
             }

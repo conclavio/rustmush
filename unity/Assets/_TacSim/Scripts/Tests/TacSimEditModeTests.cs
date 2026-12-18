@@ -32814,5 +32814,104 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGH_GroundSquadWreckGuardsAndReplayKeysLegend()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGHTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var prefills = new List<string>();
+                coord.Hud.Overlays.OnPrefillChatRequested += prefills.Add;
+
+                // 1. Ground Combat Squad Order buttons, Target Squad Engage, and Detachment Order slots disable when hull is wrecked
+                coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 81, ""callsign"": ""R1"", ""party"": ""red"", ""wreck"": false, ""immobile"": false,
+                    ""heading_deg"": 90, ""speed_kph"": 20, ""max_speed_kph"": 60, ""heat"": 20, ""heat_max"": 100,
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""cell"": [16, 16], ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
+                    ],
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""slots"": [{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:2 1 "" }],
+                        ""all_order_prefill"": ""ORDER DT:7:1:2 ALL ""
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadEngageInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadAdvanceInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadHoldInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadScreenInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadWithdrawInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadSupportInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaSquadReleaseInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaTargetSquadEngageInteractable);
+                Assert.IsTrue(coord.Hud.Overlays.IsDetachmentAllOrderInteractable);
+
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 81, ""callsign"": ""R1"", ""party"": ""red"", ""wreck"": true, ""immobile"": true,
+                    ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60, ""heat"": 0, ""heat_max"": 100,
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""cell"": [16, 16], ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
+                    ],
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""slots"": [{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:2 1 "" }],
+                        ""all_order_prefill"": ""ORDER DT:7:1:2 ALL ""
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadEngageInteractable, "SQUAD: ENGAGE must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadAdvanceInteractable, "SQUAD: ADVANCE must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadHoldInteractable, "SQUAD: HOLD must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadScreenInteractable, "SQD: SCREEN must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadWithdrawInteractable, "SQD: WITHDRAW must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadSupportInteractable, "SQD: SUPPORT must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaSquadReleaseInteractable, "SQD: RELEASE must disable on wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaTargetSquadEngageInteractable, "Target SQUAD ENGAGE must disable on own wreck");
+                Assert.IsFalse(coord.Hud.Overlays.IsDetachmentAllOrderInteractable, "Detachment ALL order button must disable on wreck");
+                prefills.Clear();
+                coord.Hud.Overlays.PrefillDetachmentSlot(0);
+                Assert.AreEqual(0, prefills.Count, "PrefillDetachmentSlot must not fire while wrecked");
+
+                // 2. Replay Theater & Live Observer KEYS ? legend toggle and live unit-focus interactability
+                coord.ArenaStage.ExitArena();
+                coord.ArenaStage.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 81, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 10000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [20, 20, 270]]] ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                coord.Hud.ReplayHud.RefreshView();
+                Assert.IsFalse(coord.Hud.ReplayHud.IsReplayKeysLegendVisible);
+                coord.Hud.ReplayHud.ToggleReplayKeysLegend();
+                Assert.IsTrue(coord.Hud.ReplayHud.IsReplayKeysLegendVisible);
+                StringAssert.Contains("SPC Play/Pause", coord.Hud.ReplayHud.ReplayKeysLegendText);
+
+                coord.ArenaStage.HandleObserverPanelFrame(JsonNode.Parse(@"{
+                    ""watching"": true, ""match"": 82, ""arena"": ""proving_ground"", ""now_ms"": 14000, ""tempo"": ""live"", ""in_flight"": 2,
+                    ""units"": [ [""R1"", ""R"", 12, 12, 90, 301, ""p""], [""B1"", ""B"", 24, 12, 270, 302, ""p""] ]
+                }"));
+                coord.Hud.ReplayHud.RefreshView();
+                Assert.IsTrue(coord.Hud.ReplayHud.IsReplayUnitFocusInteractable, "UNIT [TAB] must remain interactable in Live Observer with 2+ units");
+                StringAssert.Contains("Stop Live Watch", coord.Hud.ReplayHud.ReplayKeysLegendText);
+                coord.Hud.ReplayHud.ResetSessionState();
+                Assert.IsFalse(coord.Hud.ReplayHud.IsReplayKeysLegendVisible, "ResetSessionState must hide Keys legend");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

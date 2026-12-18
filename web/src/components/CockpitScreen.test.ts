@@ -3029,5 +3029,44 @@ describe("interactive cockpit controls", () => {
     expect(wilcoBtn.disabled).toBe(true);
     expect(declineBtn.disabled).toBe(true);
   });
+
+  it("Wave GH: disables squad orders, target Squad Engage, and detachment action buttons when wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = true;
+    raw["detachment"] = {
+      id: "7",
+      revision: "1",
+      term: "2",
+      leader_slot: 1,
+      slots: [
+        { slot: 1, callsign: "R1", pilot: "Lead", controller: "player", order_prefill: "ORDER DT:7:1:2 1 " },
+      ],
+      all_order_prefill: "ORDER DT:7:1:2 ALL ",
+      my_order: { sequence: "4", from: "R1", objective: "HOLD RIDGE B", response: null },
+      wilco_command: "WILCO DT:7:1 4",
+      negative_command: "NEGATIVE DT:7:1 4",
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    for (const name of [
+      "Squad Free",
+      "Squad Hold",
+      "Squad Screen",
+      "Squad Withdraw",
+      "Squad Support",
+      "Squad Release",
+      "Order ALL",
+      "Order 1",
+      "WILCO",
+      "NEGATIVE",
+    ]) {
+      const btn = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(btn.disabled, `${name} should disable when wrecked`).toBe(true);
+    }
+    const sqEng = screen.queryByRole("button", { name: "Squad Engage" }) as HTMLButtonElement | null;
+    if (sqEng) expect(sqEng.disabled).toBe(true);
+  });
 });
 

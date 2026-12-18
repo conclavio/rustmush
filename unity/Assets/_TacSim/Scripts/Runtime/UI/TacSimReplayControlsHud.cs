@@ -106,6 +106,11 @@ namespace TacSim.UI
         private Text _closeBtnLabel;
         private Button _copyAarBtn;
         private Text _copyAarLabel;
+        private Button _keysToggleBtn;
+        private Image _keysToggleBg;
+        private GameObject _keysLegendStrip;
+        private Text _keysLegendText;
+        private bool _showKeysLegend;
         private Button _topGunBtn;
         private Image _topGunBg;
         private Text _topGunLabel;
@@ -159,6 +164,13 @@ namespace TacSim.UI
         public bool IsReplayUnitFocusInteractable => _unitFocusBtn != null && _unitFocusBtn.interactable;
         public bool IsReplayNonUnitSpeedSnapshot { get; private set; }
         public bool IsReplayFollowingTopGunSnapshot { get; private set; }
+        public bool IsReplayKeysLegendVisible => _keysLegendStrip != null && _keysLegendStrip.activeSelf;
+        public string ReplayKeysLegendText => _keysLegendText != null ? _keysLegendText.text : string.Empty;
+        public void ToggleReplayKeysLegend()
+        {
+            _showKeysLegend = !_showKeysLegend;
+            RefreshKeysLegendVisuals(_arena != null && _arena.IsLiveObserverActive);
+        }
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -499,6 +511,9 @@ namespace TacSim.UI
             _copyAarBtn = CreateBtn(ctrlRow.transform, "COPY AAR", new Color(0.16f, 0.34f, 0.46f), () => CopyAfterActionReport());
             _copyAarLabel = _copyAarBtn.GetComponentInChildren<Text>();
 
+            _keysToggleBtn = CreateBtn(ctrlRow.transform, "KEYS ?", new Color(0.16f, 0.26f, 0.38f), ToggleReplayKeysLegend);
+            _keysToggleBg = _keysToggleBtn.GetComponent<Image>();
+
             _closeBtn = CreateBtn(ctrlRow.transform, "CLOSE [ESC]", new Color(0.50f, 0.18f, 0.20f), () =>
             {
                 if (_arena != null && _arena.IsLiveObserverActive)
@@ -506,6 +521,12 @@ namespace TacSim.UI
                 OnCloseRequested?.Invoke();
             });
             _closeBtnLabel = _closeBtn.GetComponentInChildren<Text>();
+
+            // Collapsible Replay / Live Observer Keyboard Shortcut Legend Strip docked cleanly above ReplayTransportBar
+            _keysLegendStrip = CreatePanel(_root.transform, "ReplayKeysLegendStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 118f), new Vector2(-16f, 144f), new Color(0.03f, 0.08f, 0.14f, 0.94f));
+            _keysLegendText = CreateTxt(_keysLegendStrip.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.76f, 0.94f, 1f));
+            SetRect(_keysLegendText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            _keysLegendStrip.SetActive(false);
 
             _root.SetActive(false);
         }
@@ -528,12 +549,28 @@ namespace TacSim.UI
         {
             _teamFilter = ReplayRosterTeamFilter.All;
             _eventFilter = ReplayEventFilter.All;
+            _showKeysLegend = false;
             LastCopiedAarSummary = string.Empty;
             _lastTopGunIdx = -1;
             _copiedAarUntil = 0f;
             UpdateTeamFilterPillVisuals();
             UpdateEventFilterLabel();
+            RefreshKeysLegendVisuals(false);
             if (_root != null) _root.SetActive(false);
+        }
+
+        private void RefreshKeysLegendVisuals(bool isLive)
+        {
+            if (_keysLegendStrip != null)
+                _keysLegendStrip.SetActive(_showKeysLegend);
+            if (_keysToggleBg != null)
+                _keysToggleBg.color = _showKeysLegend ? new Color(0.20f, 0.50f, 0.66f) : new Color(0.16f, 0.26f, 0.38f);
+            if (_keysLegendText != null)
+            {
+                _keysLegendText.text = isLive
+                    ? "TAB Next Unit  ·  V Camera  ·  Q Optics  ·  ESC Stop Live Watch"
+                    : "SPC Play/Pause  ·  [ / ] Prev/Next Hit  ·  W/Shift+W Wreck  ·  ←/→ Keyframe  ·  R Restart  ·  V Cam  ·  Q Optics  ·  TAB Unit  ·  ESC Close";
+            }
         }
 
         private void UpdateEventFilterLabel()
@@ -707,7 +744,9 @@ namespace TacSim.UI
             if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, -1).HasValue;
             if (_nextEventBtn != null) _nextEventBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(doc, _arena.ReplayCursorMs, +1).HasValue;
             if (_nextWreckBtn != null) _nextWreckBtn.interactable = !isLive && doc != null && TacSimArenaReplayModel.FindAdjacentWreckMs(doc, _arena.ReplayCursorMs, +1).HasValue;
-            if (_unitFocusBtn != null) _unitFocusBtn.interactable = doc != null && doc.Roster.Count > 1;
+            if (_unitFocusBtn != null)
+                _unitFocusBtn.interactable = (doc != null && doc.Roster.Count > 1) || (isLive && obs != null && obs.Units.Count > 1);
+            RefreshKeysLegendVisuals(isLive);
             if (_back10Btn != null) _back10Btn.interactable = !isLive && doc != null && !atStart;
             if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null && !atEnd;
             if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
