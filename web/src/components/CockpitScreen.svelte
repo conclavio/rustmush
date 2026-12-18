@@ -656,93 +656,107 @@
       {
         id: "combat.fire",
         label: "Fire Main",
-        title: powerNotOnline
-          ? powerStarting
-            ? "Reactor starting"
-            : "Reactor offline — click Startup"
-          : lockedTargetFriendly
-            ? "Friendly target locked — fire blocked"
-            : lockedTargetNeutral
-              ? "Neutral target locked — fire blocked"
-              : "fire",
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : powerNotOnline
+            ? powerStarting
+              ? "Reactor starting"
+              : "Reactor offline — click Startup"
+            : lockedTargetFriendly
+              ? "Friendly target locked — fire blocked"
+              : lockedTargetNeutral
+                ? "Neutral target locked — fire blocked"
+                : "fire",
         tone: "danger",
         disabled: frame.wreck || powerNotOnline || targetNonFireable || zeroReady,
-        badge: powerNotOnline
-          ? powerStarting
-            ? "Starting"
-            : "Cold"
-          : targetWrecked
-            ? "Wreck"
-            : lockedTargetFriendly
-              ? "Ally"
-              : lockedTargetNeutral
-                ? "Neutral"
-                : allWeaponsDry
-                  ? "Dry"
-                  : primaryBadge,
-        cooldownFrac: primaryCooldown,
+        badge: frame.wreck
+          ? "Wreck"
+          : powerNotOnline
+            ? powerStarting
+              ? "Starting"
+              : "Cold"
+            : targetWrecked
+              ? "Wreck"
+              : lockedTargetFriendly
+                ? "Ally"
+                : lockedTargetNeutral
+                  ? "Neutral"
+                  : allWeaponsDry
+                    ? "Dry"
+                    : primaryBadge,
+        cooldownFrac: frame.wreck ? 0 : primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
       {
         id: "combat.volley",
         label: "Fire All",
-        title: powerNotOnline
-          ? powerStarting
-            ? "Reactor starting"
-            : "Reactor offline — click Startup"
-          : lockedTargetFriendly
-            ? "Friendly target locked — volley blocked"
-            : lockedTargetNeutral
-              ? "Neutral target locked — volley blocked"
-              : "fire all",
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : powerNotOnline
+            ? powerStarting
+              ? "Reactor starting"
+              : "Reactor offline — click Startup"
+            : lockedTargetFriendly
+              ? "Friendly target locked — volley blocked"
+              : lockedTargetNeutral
+                ? "Neutral target locked — volley blocked"
+                : "fire all",
         tone: "danger",
         disabled: frame.wreck || powerNotOnline || targetNonFireable || zeroReady,
-        badge: powerNotOnline
-          ? powerStarting
-            ? "Starting"
-            : "Cold"
-          : targetWrecked
-            ? "Wreck"
-            : lockedTargetFriendly
-              ? "Ally"
-              : lockedTargetNeutral
-                ? "Neutral"
-                : allWeaponsDry
-                  ? "Dry"
-                  : frame.weapons.length > 0
-                    ? `${readyCount}/${frame.weapons.length}`
-                    : undefined,
+        badge: frame.wreck
+          ? "Wreck"
+          : powerNotOnline
+            ? powerStarting
+              ? "Starting"
+              : "Cold"
+            : targetWrecked
+              ? "Wreck"
+              : lockedTargetFriendly
+                ? "Ally"
+                : lockedTargetNeutral
+                  ? "Neutral"
+                  : allWeaponsDry
+                    ? "Dry"
+                    : frame.weapons.length > 0
+                      ? `${readyCount}/${frame.weapons.length}`
+                      : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
         id: "combat.lock",
         label: nextHostile ? "Cycle Lock" : "Lock Nearest",
-        title: nextHostile ? `lock ${nextHostile.designator}` : "lock nearest",
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : nextHostile
+            ? `lock ${nextHostile.designator}`
+            : "lock nearest",
         tone: "quest",
         disabled: frame.wreck,
-        badge: lockBadge,
+        badge: frame.wreck ? "Wreck" : lockBadge,
         onTrigger: () =>
           app.focusComposer(nextHostile ? `lock ${nextHostile.designator}` : "lock nearest"),
       },
       {
         id: "combat.scan",
         label: "Sensor Sweep",
-        title: "scan",
+        title: frame.wreck ? "Vehicle destroyed" : "scan",
         disabled: frame.wreck,
         onTrigger: () => app.focusComposer("scan"),
       },
       {
         id: "combat.emcon",
         label: "ECM / EMCON",
-        title:
-          frame.ecm === null
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : frame.ecm === null
             ? "No ECM pod mounted"
             : frame.ecm === "on"
               ? "emcon off"
               : "emcon on",
         disabled: frame.wreck || frame.ecm === null,
-        badge:
-          frame.ecm === null
+        badge: frame.wreck
+          ? "Offline"
+          : frame.ecm === null
             ? "No ECM"
             : frame.ecm === "on"
               ? "Active"
@@ -752,11 +766,17 @@
       {
         id: "combat.gate",
         label: weaponsFree ? "Weapons Hold" : "Weapons Free",
-        title: weaponsFree ? "fire hold" : "fire free",
-        tone: frame.heat?.overheated ? "danger" : "warn",
+        title: frame.wreck ? "Vehicle destroyed" : weaponsFree ? "fire hold" : "fire free",
+        tone: frame.wreck || frame.heat?.overheated ? "danger" : "warn",
         disabled: frame.wreck,
-        badge: frame.heat?.overheated ? "Hot" : weaponsFree ? "Free" : "Hold",
-        cooldownFrac: heatFrac,
+        badge: frame.wreck
+          ? "Offline"
+          : frame.heat?.overheated
+            ? "Hot"
+            : weaponsFree
+              ? "Free"
+              : "Hold",
+        cooldownFrac: frame.wreck ? 0 : heatFrac,
         onTrigger: () => app.focusComposer(weaponsFree ? "fire hold" : "fire free"),
       },
       {
@@ -2088,34 +2108,40 @@
           <button
             type="button"
             class="inline-btn"
-            class:active={groundMotorStatus?.posture === "return"}
-            aria-pressed={groundMotorStatus?.posture === "return"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "return"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "return"}
             disabled={frame.wreck || groundMotorStatus?.posture === "return"}
-            title={groundMotorStatus?.posture === "return"
-              ? "Already in return posture"
-              : "MIND POSTURE return"}
+            title={frame.wreck
+              ? "Vehicle destroyed"
+              : groundMotorStatus?.posture === "return"
+                ? "Already in return posture"
+                : "MIND POSTURE return"}
             onclick={() => setHullPosture("return")}>Return</button
           >
           <button
             type="button"
             class="inline-btn"
-            class:active={groundMotorStatus?.posture === "guard"}
-            aria-pressed={groundMotorStatus?.posture === "guard"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "guard"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "guard"}
             disabled={frame.wreck || groundMotorStatus?.posture === "guard"}
-            title={groundMotorStatus?.posture === "guard"
-              ? "Already in guard posture"
-              : "MIND POSTURE guard"}
+            title={frame.wreck
+              ? "Vehicle destroyed"
+              : groundMotorStatus?.posture === "guard"
+                ? "Already in guard posture"
+                : "MIND POSTURE guard"}
             onclick={() => setHullPosture("guard")}>Guard</button
           >
           <button
             type="button"
             class="inline-btn"
-            class:active={groundMotorStatus?.posture === "hold"}
-            aria-pressed={groundMotorStatus?.posture === "hold"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "hold"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "hold"}
             disabled={frame.wreck || groundMotorStatus?.posture === "hold"}
-            title={groundMotorStatus?.posture === "hold"
-              ? "Already in hold posture"
-              : "MIND POSTURE hold"}
+            title={frame.wreck
+              ? "Vehicle destroyed"
+              : groundMotorStatus?.posture === "hold"
+                ? "Already in hold posture"
+                : "MIND POSTURE hold"}
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
         </div>
@@ -2436,20 +2462,24 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={frame.ecm === "on"}
-                aria-pressed={frame.ecm === "on"}
+                class:active={!frame.wreck && frame.ecm === "on"}
+                aria-pressed={!frame.wreck && frame.ecm === "on"}
                 disabled={frame.wreck}
-                title={`EMCON ${frame.ecm === "on" ? "off" : "on"}`}
+                title={frame.wreck ? "Vehicle destroyed" : `EMCON ${frame.ecm === "on" ? "off" : "on"}`}
                 onclick={() => app.helm(`EMCON ${frame.ecm === "on" ? "off" : "on"}`)}
               >EMCON</button>
             {:else if scopeRow >= 0 && i === scopeRow + 1}
               <button
                 type="button"
                 class="inline-btn"
-                class:active={autoTargetArmed}
-                aria-pressed={autoTargetArmed}
+                class:active={!frame.wreck && autoTargetArmed}
+                aria-pressed={!frame.wreck && autoTargetArmed}
                 disabled={frame.wreck}
-                title={autoTargetArmed ? "Disable auto-target" : "LOCK nearest WHEN nolock"}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : autoTargetArmed
+                    ? "Disable auto-target"
+                    : "LOCK nearest WHEN nolock"}
                 onclick={toggleAutoTarget}>Auto-target</button
               >
             {/if}
@@ -2539,10 +2569,10 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={isMotorDriveLive && !isDriveHoldLive}
-                aria-pressed={isMotorDriveLive && !isDriveHoldLive}
-                data-driving={isMotorDriveLive ? "true" : "false"}
-                title="DRIVE OFF"
+                class:active={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
+                aria-pressed={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
+                data-driving={!frame.wreck && isMotorDriveLive ? "true" : "false"}
+                title={frame.wreck ? "Vehicle destroyed" : "DRIVE OFF"}
                 disabled={frame.wreck}
                 onclick={() => app.helm("DRIVE OFF")}>Drive Off</button
               >
@@ -2691,8 +2721,8 @@
             <button
               type="button"
               class="inline-btn wf-toggle"
-              class:active={fireRuleArmed}
-              aria-pressed={fireRuleArmed}
+              class:active={!frame.wreck && fireRuleArmed}
+              aria-pressed={!frame.wreck && fireRuleArmed}
               aria-label="weapons free toggle"
               disabled={frame.wreck ||
                 (!fireRuleArmed &&
@@ -2739,8 +2769,8 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:active={effectiveFireRuleOdds === pct}
-                  aria-pressed={effectiveFireRuleOdds === pct}
+                  class:active={!frame.wreck && effectiveFireRuleOdds === pct}
+                  aria-pressed={!frame.wreck && effectiveFireRuleOdds === pct}
                   disabled={frame.wreck || belowFloor || (!fireRuleArmed && isAllWeaponsDry())}
                   title={belowFloor
                     ? `Below match Compact floor (${compactOddsFloorPct}%)`
@@ -2819,16 +2849,16 @@
             {@const cycleLbl = formatWeaponCycleCountdown(weapon)}
             {@const armedSpec = formatWeaponArmedSpec(weapon.armed)}
             {@const isBestWeapon = Boolean(
-              lockedDossier?.bestWeaponId && lockedDossier.bestWeaponId === weapon.id,
+              !frame.wreck && lockedDossier?.bestWeaponId && lockedDossier.bestWeaponId === weapon.id,
             )}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
-                class:ready={weapon.ready && !fit.outOfAmmo}
-                class:cycling={!weapon.ready && !fit.outOfAmmo}
+                class:ready={!frame.wreck && weapon.ready && !fit.outOfAmmo}
+                class:cycling={!frame.wreck && !weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
                 disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetNonHostile}
-                data-ready={weapon.ready && !fit.outOfAmmo ? "true" : "false"}
+                data-ready={!frame.wreck && weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
                   ? `--cooldown-pct: ${Math.min(100, Math.max(10, Math.round((weapon.ready_in_ms / 5000) * 100)))}%`
@@ -2885,8 +2915,8 @@
               <button
                 type="button"
                 class="inline-btn arm-btn"
-                class:active={weapon.armed !== null}
-                aria-pressed={weapon.armed !== null}
+                class:active={!frame.wreck && weapon.armed !== null}
+                aria-pressed={!frame.wreck && weapon.armed !== null}
                 disabled={frame.wreck || (!weapon.armed && fit.outOfAmmo)}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
                 title={weapon.armed
@@ -2916,10 +2946,17 @@
                   >{:else}<button
                     type="button"
                     class="profile"
-                    disabled={frame.wreck || frame.mind?.off === true || frame.mind?.class === "0"}
-                    title={frame.mind?.off === true || frame.mind?.class === "0"
-                      ? "Mind is on ROM — profile switch unavailable"
-                      : `MIND PROFILE ${profile.name}`}
+                    disabled={frame.wreck ||
+                      frame.mind?.off === true ||
+                      frame.mind?.class === "0" ||
+                      (frame.mind?.next_switch_ms ?? 0) > 0}
+                    title={frame.wreck
+                      ? "Vehicle destroyed"
+                      : frame.mind?.off === true || frame.mind?.class === "0"
+                        ? "Mind is on ROM — profile switch unavailable"
+                        : (frame.mind?.next_switch_ms ?? 0) > 0
+                          ? "Mind profile switch cooling down"
+                          : `MIND PROFILE ${profile.name}`}
                     onclick={() => app.helm(`MIND PROFILE ${profile.name}`)}>{profile.name}</button
                   >{/if}{/each}</p>
           {:else}

@@ -40252,5 +40252,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJS_GroundCombatWreckedHudHandlersAndReactorColdFaceThreatGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJS_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var sent = new System.Collections.Generic.List<string>();
+                overlays.OnArenaCockpitVerbRequested += sent.Add;
+                arena.OnLiveCockpitVerbRequested += sent.Add;
+
+                // 1. Reactor cold (power: "off") disables FACE FOE & ALL STOP, blocks ClickFaceClosestThreatForTests,
+                //    and clears active heading highlight
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 222, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 0, ""heading_deg"": 0,
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""age_ms"": 0, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 75 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 75 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsFaceThreatInteractable, "Reactor cold must disable FACE FOE");
+                Assert.IsFalse(overlays.ClickFaceClosestThreatForTests(), "Reactor cold must block ClickFaceClosestThreatForTests");
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaHeadingPresetSnapshot, "Reactor cold must clear active heading highlight");
+                Assert.IsFalse(overlays.IsArenaAllStopInteractable, "Reactor cold must disable ALL STOP");
+
+                // 2. Wrecked own vehicle badges Ground Combat FIRE slot Wreck, Target Card WRECKED, strips weapon ★,
+                //    and blocks Mind Profile / Posture / Scan / Next Hostile handlers
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 222, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""immobile"": true, ""speed_kph"": 0, ""heading_deg"": 90,
+                    ""weapons_free"": true, ""ecm"": ""on"", ""lock_designator"": ""B1"",
+                    ""mind"": { ""name"": ""Line"", ""profiles"": [""Line"", ""Hunter""], ""active"": 0, ""class"": ""II"", ""core"": ""II"", ""off"": false },
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""age_ms"": 0, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 80 }] },
+                        { ""designator"": ""B2"", ""party"": ""B"", ""class"": ""scout"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [28, 30], ""range_m"": 240, ""bearing_deg"": 120, ""aspect"": ""front"", ""age_ms"": 0, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 60 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 80 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("WRECKED", overlays.TargetFireBestButtonLabelSnapshot, "Own wrecked hull must label Target Fire Best WRECKED");
+                StringAssert.DoesNotContain("★", overlays.GetWeaponSlotLabelForTests(0), "Wrecked hull must not stamp ★ best marker on weapon slots");
+                Assert.IsFalse(overlays.IsFaceThreatInteractable);
+
+                sent.Clear();
+                overlays.ClickMindProfileForTests(1);
+                overlays.ClickMindPostureForTests("guard");
+                overlays.ClickScanLockedTargetForTests();
+                Assert.AreEqual(0, sent.Count, "Wrecked hull must block mind profile, posture, and scan locked target handlers");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
