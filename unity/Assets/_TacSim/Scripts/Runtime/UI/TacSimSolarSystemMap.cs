@@ -44,6 +44,8 @@ namespace TacSim.UI
         public string DossierSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
         public bool PreflightFuelReady { get; private set; }
         public bool PreflightStoresReady { get; private set; }
+        public bool IsDepartButtonInteractable => _departBtn != null && _departBtn.interactable;
+        public string DepartButtonLabelSnapshot => _departBtnLbl != null ? _departBtnLbl.text : string.Empty;
         public bool HasInlineTurnaroundFix => _pfFixBtn != null && _pfFixBtn.gameObject.activeSelf;
         public string InlineFixButtonLabelSnapshot => _pfFixBtnLbl != null ? _pfFixBtnLbl.text : string.Empty;
         public string PreflightDrawerSnapshot =>
@@ -56,6 +58,7 @@ namespace TacSim.UI
         private Font _font;
         private TacSimQuestJournal _questJournal;
         private TacSimTradeAndShipState _boundTradeState;
+        private SpaceFlightController _boundSpaceStage;
         private GameObject _overlay;
         private Text _headingText;
         private Text _captionText;
@@ -77,6 +80,7 @@ namespace TacSim.UI
         private Text _questFocusBtnLbl;
         private Button _plotBtn;
         private Button _departBtn;
+        private Text _departBtnLbl;
         private Button _windowBtn;
         private Button _sailingTabBtn;
 
@@ -296,6 +300,7 @@ namespace TacSim.UI
 
             _plotBtn = CreateButton(actRow1.transform, "PLOT COURSE", new Color(0.14f, 0.46f, 0.58f), DispatchPlotCourse);
             _departBtn = CreateButton(actRow1.transform, "QUEUE DEPART", new Color(0.16f, 0.54f, 0.40f), DispatchQueueDepart);
+            _departBtnLbl = _departBtn.GetComponentInChildren<Text>();
 
             var actRow2 = CreatePanel(rightPane.transform, "NavActionsRow2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a2Hlg = actRow2.AddComponent<HorizontalLayoutGroup>();
@@ -332,6 +337,38 @@ namespace TacSim.UI
             if (_boundTradeState != null)
                 _boundTradeState.OnStateChanged += RefreshQuestGuidance;
             RefreshQuestGuidance();
+        }
+
+        public void BindSpaceStage(SpaceFlightController space)
+        {
+            _boundSpaceStage = space;
+            RefreshSelectedDossier();
+        }
+
+        private bool IsDepartureBlocked(out string label)
+        {
+            if (_boundSpaceStage != null && _boundSpaceStage.IsHullWrecked)
+            {
+                label = "HULL WRECKED";
+                return true;
+            }
+            if (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive)
+            {
+                label = "DOCKING ACTIVE";
+                return true;
+            }
+            if (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay)
+            {
+                label = "UNDER WAY";
+                return true;
+            }
+            if (_needsRigRecovery)
+            {
+                label = "RECOVER RIG FIRST";
+                return true;
+            }
+            label = "QUEUE DEPART";
+            return false;
         }
 
         private bool ComputeArrivedAtQuestDestination(QuestDestinationHint hint)
@@ -727,6 +764,8 @@ namespace TacSim.UI
 
         public void DispatchQueueDepart()
         {
+            if (IsDepartureBlocked(out _))
+                return;
             if (TryResolveSelectedSafePort(out string port))
                 OnCommandRequested?.Invoke($"+ship/order depart {port}");
         }
@@ -1036,7 +1075,9 @@ namespace TacSim.UI
             RefreshPreflightDrawer(route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
-            if (_departBtn != null) _departBtn.interactable = hasPort;
+            bool departBlocked = IsDepartureBlocked(out string departLabel);
+            if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
+            if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
             if (_plotBtn != null) _plotBtn.interactable = true;
             if (_windowBtn != null) _windowBtn.interactable = true;
             if (_sailingTabBtn != null) _sailingTabBtn.interactable = true;

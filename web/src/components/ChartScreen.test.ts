@@ -833,4 +833,47 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
     expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
   });
+
+  it("Wave JW: Route Preflight Drawer disables Undock & Depart when ship is wrecked, docking, or under way", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    const submit = vi.fn();
+    const focusComposer = vi.fn();
+
+    const makeChartApp = (opts: { hullPct?: number | null; docking?: boolean; underway?: boolean }) =>
+      ({
+        chart,
+        quests,
+        picture: { spaceDockingData: opts.docking ? { active: true } : null },
+        tacsim: {
+          selectedDestination: "stickney",
+          goodsById: new Map(),
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false },
+          trade: {
+            hullId: "#97",
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+            asks: [],
+          },
+        },
+        submit,
+        focusComposer,
+      }) as unknown as GameApp;
+
+    const r1 = render(ChartScreen, { props: { app: makeChartApp({ hullPct: 0 }) } });
+    const wreckBtn = screen.getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement;
+    expect(wreckBtn.disabled).toBe(true);
+    r1.unmount();
+
+    const r2 = render(ChartScreen, { props: { app: makeChartApp({ docking: true }) } });
+    const dockBtn = screen.getByRole("button", { name: "Docking Active" }) as HTMLButtonElement;
+    expect(dockBtn.disabled).toBe(true);
+    r2.unmount();
+
+    const r3 = render(ChartScreen, { props: { app: makeChartApp({ underway: true }) } });
+    const wayBtn = screen.getByRole("button", { name: "Under Way" }) as HTMLButtonElement;
+    expect(wayBtn.disabled).toBe(true);
+    r3.unmount();
+  });
 });

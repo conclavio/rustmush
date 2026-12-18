@@ -326,6 +326,7 @@ namespace TacSim.UI
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public string HelmCameraToggleLabelSnapshot => _helmCameraToggleLbl != null ? _helmCameraToggleLbl.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
+        public bool IsHelmDepartPrimaryInteractable => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf && _helmDepartPrimaryBtn.interactable;
         public string HelmDepartPrimaryLabelSnapshot => _helmDepartPrimaryLbl != null ? _helmDepartPrimaryLbl.text : string.Empty;
         public Color HelmDepartPrimaryColorSnapshot =>
             _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.GetComponent<Image>() != null
@@ -507,6 +508,7 @@ namespace TacSim.UI
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
         private TacSimTradeAndShipState _boundTradeState;
+        private SpaceFlightController _boundSpaceStage;
         private bool _tradeSailingTabActive;
         private Text _tradeHeaderText;
         private Text _tradeCreditsText;
@@ -797,6 +799,7 @@ namespace TacSim.UI
         public void ToggleSailingViaModeForTests() => ToggleSailingViaKirkwood();
         public void TriggerSailingPlanForTests() => InvokeSailingCorridorCommand("+ship/plan");
         public void TriggerSailingUndockForTests() => InvokeSailingCorridorCommand("+ship/undock");
+        public bool IsSailingUndockInteractable => _sailingUndockBtn != null && _sailingUndockBtn.interactable;
         public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
         public Color SailingUndockColorSnapshot =>
             _sailingUndockBtn != null && _sailingUndockBtn.GetComponent<Image>() != null
@@ -1877,14 +1880,16 @@ namespace TacSim.UI
             if (_helmFlightBar == null || !_helmFlightBar.activeSelf) return;
             SyncHelmBarMode();
 
-            bool spaceWrecked = space != null && space.IsHullWrecked;
-            bool hasTorpThreat = space != null && space.IncomingTorpedoCount > 0;
+            var sp = space ?? _boundSpaceStage;
+            bool spaceWrecked = sp != null && sp.IsHullWrecked;
+            bool dockingActive = sp != null && sp.IsDockingActive;
+            bool hasTorpThreat = sp != null && sp.IncomingTorpedoCount > 0;
             bool lockedIsDerelict = false;
-            bool lockedNonThreat = space != null && space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
-            string lockThreatLabel = space != null
-                ? (space.ActiveLock != null
-                    ? (!string.IsNullOrEmpty(space.ActiveLock.Label) ? space.ActiveLock.Label : space.ActiveLock.ShipId)
-                    : (space.LockedContactId ?? string.Empty))
+            bool lockedNonThreat = sp != null && sp.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
+            string lockThreatLabel = sp != null
+                ? (sp.ActiveLock != null
+                    ? (!string.IsNullOrEmpty(sp.ActiveLock.Label) ? sp.ActiveLock.Label : sp.ActiveLock.ShipId)
+                    : (sp.LockedContactId ?? string.Empty))
                 : string.Empty;
 
             if (_helmCameraToggleLbl != null)
@@ -1935,7 +1940,7 @@ namespace TacSim.UI
                     string combatAlertNote = spaceWrecked
                         ? "  ·  <color=#FF5544><b>HULL WRECKED</b></color>"
                         : (hasTorpThreat
-                            ? $"  ·  <color=#FF5544><b>INCOMING TORP ({space.IncomingTorpedoCount}){(space.MinTorpedoTtiSeconds >= 0 ? $" T-{space.MinTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
+                            ? $"  ·  <color=#FF5544><b>INCOMING TORP ({sp.IncomingTorpedoCount}){(sp.MinTorpedoTtiSeconds >= 0 ? $" T-{sp.MinTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
                             : (!string.IsNullOrEmpty(lockThreatLabel)
                                 ? (lockedIsDerelict
                                     ? $"  ·  <color=#55EEAA><b>HULK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
@@ -2003,7 +2008,15 @@ namespace TacSim.UI
 
                 if (_helmPrimarySummaryText != null)
                 {
-                    if (hasRecentArrival)
+                    if (spaceWrecked)
+                    {
+                        _helmPrimarySummaryText.text = "<color=#FF5544><b>HULL WRECKED</b></color>  ·  Drive and departure offline";
+                    }
+                    else if (dockingActive)
+                    {
+                        _helmPrimarySummaryText.text = "<color=#55DDFF><b>6-DOF DOCKING ACTIVE</b></color>  ·  Complete or abort collar approach";
+                    }
+                    else if (hasRecentArrival)
                     {
                         string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
                             ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
@@ -2058,19 +2071,28 @@ namespace TacSim.UI
                 if (_helmDepartPrimaryBtn != null)
                 {
                     _helmDepartPrimaryBtn.gameObject.SetActive(true);
+                    _helmDepartPrimaryBtn.interactable = !spaceWrecked && !dockingActive;
                     var departImg = _helmDepartPrimaryBtn.GetComponent<Image>();
                     if (departImg != null)
                     {
-                        departImg.color = IsHelmPreflightLowFuelWarning
-                            ? new Color(0.58f, 0.34f, 0.08f)
-                            : new Color(0.14f, 0.56f, 0.34f);
+                        departImg.color = spaceWrecked
+                            ? new Color(0.46f, 0.14f, 0.14f)
+                            : (dockingActive
+                                ? new Color(0.18f, 0.34f, 0.44f)
+                                : (IsHelmPreflightLowFuelWarning
+                                    ? new Color(0.58f, 0.34f, 0.08f)
+                                    : new Color(0.14f, 0.56f, 0.34f)));
                     }
                 }
                 if (_helmDepartPrimaryLbl != null)
                 {
-                    _helmDepartPrimaryLbl.text = IsHelmPreflightLowFuelWarning
-                        ? (lowFuel ? $"Low fuel -> {destShort}".ToUpperInvariant() : $"Low stores -> {destShort}".ToUpperInvariant())
-                        : $"Depart -> {destShort}".ToUpperInvariant();
+                    _helmDepartPrimaryLbl.text = spaceWrecked
+                        ? "HULL WRECKED"
+                        : (dockingActive
+                            ? "DOCKING ACTIVE"
+                            : (IsHelmPreflightLowFuelWarning
+                                ? (lowFuel ? $"Low fuel -> {destShort}".ToUpperInvariant() : $"Low stores -> {destShort}".ToUpperInvariant())
+                                : $"Depart -> {destShort}".ToUpperInvariant()));
                 }
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
             }
@@ -5934,6 +5956,33 @@ namespace TacSim.UI
             SelectDestinationPort(CorridorDestinationIndex("stickney"), "stickney");
         }
 
+        public void BindSpaceStage(SpaceFlightController space)
+        {
+            _boundSpaceStage = space;
+            SolarMap?.BindSpaceStage(space);
+        }
+
+        private bool IsSailingUndockBlocked(out string blockedLabel)
+        {
+            if (_boundSpaceStage != null && _boundSpaceStage.IsHullWrecked)
+            {
+                blockedLabel = "Hull Wrecked";
+                return true;
+            }
+            if (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive)
+            {
+                blockedLabel = "Docking Active";
+                return true;
+            }
+            if (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay)
+            {
+                blockedLabel = "Under Way";
+                return true;
+            }
+            blockedLabel = string.Empty;
+            return false;
+        }
+
         private void HandleBoundTradeDeltasDetected(IReadOnlyList<TradeStateDelta> deltas)
         {
             if (deltas == null || deltas.Count == 0 || FloatingCallouts == null)
@@ -6265,6 +6314,8 @@ namespace TacSim.UI
 
         private void InvokeSailingCorridorCommand(string verb)
         {
+            if (string.Equals(verb, "+ship/undock", StringComparison.OrdinalIgnoreCase) && IsSailingUndockBlocked(out _))
+                return;
             string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
                 ? _boundTradeState.SelectedDestinationPort
                 : "stickney";
@@ -8403,21 +8454,27 @@ namespace TacSim.UI
 
             // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
             bool sailingLowSupplies = sailingLowFuel || sailingLowStores;
+            bool sailingUndockBlocked = IsSailingUndockBlocked(out string sailingUndockBlockedLabel);
             if (_sailingUndockBtn != null)
             {
+                _sailingUndockBtn.interactable = !sailingUndockBlocked;
                 var uImg = _sailingUndockBtn.GetComponent<Image>();
                 if (uImg != null)
                 {
-                    uImg.color = sailingLowSupplies
-                        ? new Color(0.58f, 0.34f, 0.08f)
-                        : new Color(0.14f, 0.54f, 0.34f);
+                    uImg.color = sailingUndockBlocked
+                        ? new Color(0.38f, 0.16f, 0.16f)
+                        : (sailingLowSupplies
+                            ? new Color(0.58f, 0.34f, 0.08f)
+                            : new Color(0.14f, 0.54f, 0.34f));
                 }
             }
             if (_sailingUndockBtnLbl != null)
             {
-                _sailingUndockBtnLbl.text = sailingLowSupplies
-                    ? (sailingLowFuel ? "Low Fuel — Undock" : "Low Stores — Undock")
-                    : "Clear & Undock";
+                _sailingUndockBtnLbl.text = sailingUndockBlocked
+                    ? sailingUndockBlockedLabel
+                    : (sailingLowSupplies
+                        ? (sailingLowFuel ? "Low Fuel — Undock" : "Low Stores — Undock")
+                        : "Clear & Undock");
             }
 
             _sailingQuickTopUpIsStepAshore = false;

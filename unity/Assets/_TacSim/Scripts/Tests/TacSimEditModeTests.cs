@@ -40587,5 +40587,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJW_SolarChartHelmBarAndSailingPlanGuardDepartureWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJW_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var hud = coord.Hud;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+
+                var solarCmds = new List<string>();
+                hud.SolarMap.OnCommandRequested += solarCmds.Add;
+                var hudCmds = new List<string>();
+                hud.OnCommandSubmitted += hudCmds.Add;
+
+                var chartFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""date"": ""2351-05-13"", ""ic_now"": 74152540800, ""model"": ""ephemeris"", ""rate_permille"": 1000,
+                        ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 10000, ""occupants"": 1 },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [
+                            { ""id"": ""mars"", ""label"": ""Mars"", ""glyph"": ""M"", ""parent"": null, ""r_au"": 1.524, ""lon_deg"": 120.0, ""lat_deg"": 1.8, ""x_au"": -0.76, ""y_au"": 1.32, ""z_au"": 0.05, ""period_days"": 687.0, ""here"": false, ""from_here_au"": 1.482, ""lag_s"": 739.0 },
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""parent"": null, ""r_au"": 2.768, ""lon_deg"": 45.0, ""lat_deg"": 9.4, ""x_au"": 1.95, ""y_au"": 1.95, ""z_au"": 0.45, ""period_days"": 1680.0, ""here"": true, ""from_here_au"": null, ""lag_s"": null }
+                        ],
+                        ""routes"": [
+                            { ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""mars"", ""legs"": [{ ""from"": ""ceres"", ""to"": ""mars"" }], ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 } }
+                        ],
+                        ""window"": []
+                    }
+                }"));
+                hud.SolarMap.ApplyChartFrame(chartFrame);
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+
+                // 1. Wrecked hull disables SolarMap QUEUE DEPART, Helm Flight Bar DEPART, and Sailing Plan Clear & Undock
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                hud.SolarMap.RefreshQuestGuidance();
+                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
+                Assert.AreEqual("HULL WRECKED", hud.SolarMap.DepartButtonLabelSnapshot);
+                hud.SolarMap.DispatchQueueDepart();
+                Assert.AreEqual(0, solarCmds.Count, "Wrecked hull must block SolarMap DispatchQueueDepart");
+
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 5f, space: space);
+                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
+                Assert.AreEqual("HULL WRECKED", hud.HelmDepartPrimaryLabelSnapshot);
+                StringAssert.Contains("HULL WRECKED", hud.HelmPrimarySummarySnapshot);
+
+                hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+                Assert.IsFalse(hud.IsSailingUndockInteractable);
+                Assert.AreEqual("Hull Wrecked", hud.SailingUndockLabelSnapshot);
+                hud.TriggerSailingUndockForTests();
+                Assert.AreEqual(0, hudCmds.Count, "Wrecked hull must block Sailing Plan +ship/undock");
+
+                // 2. Restored hull + active 6-DOF docking disables departure across SolarMap, Helm Bar, and Sailing Plan
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jw.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                hud.SolarMap.RefreshQuestGuidance();
+                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
+                Assert.AreEqual("DOCKING ACTIVE", hud.SolarMap.DepartButtonLabelSnapshot);
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 6f, space: space);
+                Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
+                Assert.AreEqual("DOCKING ACTIVE", hud.HelmDepartPrimaryLabelSnapshot);
+                hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+                Assert.IsFalse(hud.IsSailingUndockInteractable);
+                Assert.AreEqual("Docking Active", hud.SailingUndockLabelSnapshot);
+                space.StopDockingSession();
+
+                // 3. Under way disables SolarMap QUEUE DEPART and Sailing Plan Clear & Undock
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 7f, out _);
+                hud.SolarMap.RefreshQuestGuidance();
+                Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
+                Assert.AreEqual("UNDER WAY", hud.SolarMap.DepartButtonLabelSnapshot);
+                hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+                Assert.IsFalse(hud.IsSailingUndockInteractable);
+                Assert.AreEqual("Under Way", hud.SailingUndockLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

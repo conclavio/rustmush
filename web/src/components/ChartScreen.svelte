@@ -87,6 +87,28 @@
   );
   const needsRigRecovery = $derived(trackedHold?.tag === "[RECOVER RIG FIRST]");
   const oreHoldReady = $derived(trackedHold?.tag === "[ORE HOLD READY]");
+  const chartHullWrecked = $derived(
+    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
+  const chartDockingActive = $derived(Boolean(app.picture?.spaceDockingData));
+  const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
+    if (chartHullWrecked) {
+      return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
+    }
+    if (chartDockingActive) {
+      return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
+    }
+    if (chartUnderWay) {
+      return { label: "Under Way", reason: "Ship is already under way" };
+    }
+    if (needsRigRecovery) {
+      return { label: "Recover Rig First", reason: "Recover surface rig (+tv/1 recover go) before undocking" };
+    }
+    return null;
+  });
   const arrivedAtDest = $derived.by(() => {
     if (!questDest) return false;
     if (app.tacsim?.ambient?.settledPad || needsRigRecovery) return false;
@@ -619,9 +641,13 @@
                 <button
                   type="button"
                   class="drawer-btn depart"
-                  onclick={() => dispatchMapCommand(`+ship/undock ${pf.portId}`)}
+                  disabled={chartDepartBlock !== null}
+                  title={chartDepartBlock?.reason ?? `+ship/undock ${pf.portId}`}
+                  onclick={() => {
+                    if (!chartDepartBlock) dispatchMapCommand(`+ship/undock ${pf.portId}`);
+                  }}
                 >
-                  Undock &amp; Depart
+                  {chartDepartBlock ? chartDepartBlock.label : "Undock & Depart"}
                 </button>
               </div>
             </div>

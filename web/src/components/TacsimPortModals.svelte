@@ -826,6 +826,19 @@
       currentVenueId,
     ),
   );
+  const sailingUndockBlock = $derived.by((): { label: string; reason: string } | null => {
+    const hullPct = app.tacsim?.spaceFire?.hullPct;
+    if (typeof hullPct === "number" && Number.isFinite(hullPct) && hullPct <= 0) {
+      return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
+    }
+    if (app.picture?.spaceDockingData) {
+      return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
+    }
+    if (app.tacsim?.trade?.voyage) {
+      return { label: "Under Way", reason: "Ship is already under way" };
+    }
+    return null;
+  });
 
   function resolveLotQty(row: PortListingRow, isBid = false): number {
     const custom = rowQtyOverrides[row.listingId];
@@ -4122,8 +4135,11 @@
               <button
                 type="button"
                 class="sellbtn"
-                class:warn-undock={Boolean(selectedRouteTelemetry && !selectedRouteTelemetry.ready)}
-                onclick={() =>
+                class:warn-undock={Boolean(!sailingUndockBlock && selectedRouteTelemetry && !selectedRouteTelemetry.ready)}
+                disabled={sailingUndockBlock !== null}
+                title={sailingUndockBlock?.reason ?? selectedUndockCmd}
+                onclick={() => {
+                  if (sailingUndockBlock) return;
                   onCmd(
                     formatCorridorPlanCommand(
                       "undock",
@@ -4131,9 +4147,12 @@
                       effectiveSailViaKirkwood,
                       currentVenueId,
                     ),
-                  )}
+                  );
+                }}
               >
-                {#if selectedRouteTelemetry && !selectedRouteTelemetry.ready}
+                {#if sailingUndockBlock}
+                  {sailingUndockBlock.label}
+                {:else if selectedRouteTelemetry && !selectedRouteTelemetry.ready}
                   {selectedRouteTelemetry.lowFuel ? "Low Fuel — " : "Low Stores — "}Clear & Undock ({selectedUndockCmd})
                 {:else}
                   Clear & Undock ({selectedUndockCmd})
