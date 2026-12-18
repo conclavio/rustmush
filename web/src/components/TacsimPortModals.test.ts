@@ -4879,4 +4879,128 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect((screen.getByRole("button", { name: "skirmish" }) as HTMLButtonElement).disabled).toBe(false);
     rCenter.unmount();
   });
+
+  it("Wave KR: guards Inventory turnaround and Sailing Step Ashore on wrecked, docking, closed-docking, and under-way states", () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+
+    const makeInvApp = (opts: {
+      hullPct?: number;
+      spaceMode?: string;
+      spaceDockingData?: unknown;
+      voyage?: unknown;
+    }) => {
+      const app = makeApp(quests, "inventory", {
+        cargoKg: 0,
+        cargoMaxKg: 100_000,
+        cargoL: 0,
+        cargoMaxL: 120_000,
+        propellantKg: 10_000,
+        propellantMaxKg: 80_000,
+        provisionsCrewDays: 0,
+        provisionsMaxCrewDays: 120,
+        cargoLines: [],
+      });
+      app.tacsim.trade.creditsMinor = 500_000;
+      app.tacsim.trade.asks = [
+        {
+          listingId: 501,
+          side: "ask",
+          goodId: "propellant",
+          itemName: "Reaction Mass",
+          vendorName: "Occator",
+          venue: "ceres",
+          quantity: 100,
+          unit: "t",
+          unitPriceMinor: 1200,
+          unitPriceText: "12.00cr",
+          funded: true,
+        },
+        {
+          listingId: 502,
+          side: "ask",
+          goodId: "provisions",
+          itemName: "Voyage Provisions",
+          vendorName: "Co-op",
+          venue: "ceres",
+          quantity: 100,
+          unit: "d",
+          unitPriceMinor: 1500,
+          unitPriceText: "15.00cr",
+          funded: true,
+        },
+      ];
+      (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire =
+        typeof opts.hullPct === "number" ? { hullPct: opts.hullPct } : undefined;
+      (app as unknown as { picture?: { spaceMode?: string; spaceDockingData?: unknown } }).picture = {
+        spaceMode: opts.spaceMode,
+        spaceDockingData: opts.spaceDockingData ?? null,
+      };
+      app.tacsim.trade.voyage = (opts.voyage ?? null) as never;
+      return app;
+    };
+
+    // 1. Wrecked hull blocks Inventory docked turnaround controls
+    const rWreck = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 0 }), onCmd } });
+    expect(screen.getByLabelText("docked turnaround bar").textContent).toContain("Hull Wrecked — turnaround unavailable");
+    expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Turnaround All/i })).toBeNull();
+    rWreck.unmount();
+
+    // 2. Active docking via spaceMode="docking" blocks Inventory turnaround controls
+    const rDock = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 90, spaceMode: "docking" }), onCmd } });
+    expect(screen.getByLabelText("docked turnaround bar").textContent).toContain("Docking Active — turnaround unavailable");
+    expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
+    rDock.unmount();
+
+    // 3. Closed/inactive docking object does NOT falsely block turnaround or Clear & Undock
+    const rClosed = render(TacsimPortModals, {
+      props: { app: makeInvApp({ hullPct: 90, spaceMode: "cockpit", spaceDockingData: { active: false, closed: true } }), onCmd },
+    });
+    expect(screen.getByRole("button", { name: /Top Up Fuel/i })).toBeTruthy();
+    rClosed.unmount();
+
+    // 4. Under-way voyage blocks Inventory turnaround controls
+    const rWay = render(TacsimPortModals, {
+      props: { app: makeInvApp({ hullPct: 90, voyage: { status: "under_way", destination: "Stickney Yards" } }), onCmd },
+    });
+    expect(screen.getByLabelText("docked turnaround bar").textContent).toContain("Under Way — turnaround unavailable");
+    expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
+    rWay.unmount();
+
+    // 5. Sailing Plan respects spaceMode="docking" and hides Step Ashore (+ship/leave) while docking
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2]!,
+          title: "Metals Down the Corridor",
+          next_step: "Sell metals at Stickney",
+          checkpoints: [{ id: "deliver", title: "Deliver metals to Stickney", checked: false, live_ready: false }],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    const sailDockApp = makeApp(quests, "sailing", {
+      cargoKg: 5000,
+      cargoMaxKg: 100_000,
+      cargoL: 2000,
+      cargoMaxL: 120_000,
+      propellantKg: 0,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    sailDockApp.tacsim.isAboardShip = true;
+    (sailDockApp as unknown as { picture?: { spaceMode?: string; spaceDockingData?: unknown } }).picture = {
+      spaceMode: "docking",
+      spaceDockingData: null,
+    };
+    const rSailDock = render(TacsimPortModals, { props: { app: sailDockApp, onCmd } });
+    expect((screen.getByRole("button", { name: "Docking Active" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Step Ashore/i })).toBeNull();
+    rSailDock.unmount();
+  });
 });

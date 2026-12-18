@@ -42487,5 +42487,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKR_SceneIntelModalGuardsWreckedAndColdArenaActionsOddsAndFriendlyLocks()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKR_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var intel = coord.Hud.SceneIntelModal;
+                var arena = coord.ArenaStage;
+
+                var sent = new System.Collections.Generic.List<string>();
+                intel.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Cold reactor without ECM: tags [COLD], omits 86% hit odds, disables EMCON, blocks locking friendly/wreck rows
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 270, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""has_ecm"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 86 }] },
+                        { ""designator"": ""R2"", ""cell"": [12, 10], ""class"": ""scout"", ""party"": ""R"", ""friendly"": true, ""relation"": ""friendly"", ""range_m"": 90, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 50 }] },
+                        { ""designator"": ""B2"", ""cell"": [22, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""health"": ""wreck"", ""range_m"": 280, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 40 }] }
+                    ]
+                }"));
+                intel.BindArena(arena);
+                intel.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                intel.SetOpen(true);
+
+                StringAssert.Contains("[COLD]", intel.ContactsHeaderSnapshot);
+                Assert.IsTrue(intel.IsIntelPrimaryActionInteractable, "SCAN stays interactable while cold");
+                Assert.IsFalse(intel.IsIntelSecondaryActionInteractable, "EMCON must disable without ECM pod");
+                StringAssert.DoesNotContain("86%", intel.GetContactRowSnapshotForTests(0));
+
+                sent.Clear();
+                intel.ClickSecondaryIntelActionForTests();
+                Assert.AreEqual(0, sent.Count, "EMCON click without ECM must not dispatch emcon");
+
+                intel.ClickContactRowForTests(1); // Friendly R2
+                intel.ClickContactRowForTests(2); // Wrecked B2
+                Assert.AreEqual(0, sent.Count, "Clicking friendly or wrecked contact must not dispatch lock");
+
+                intel.ClickContactRowForTests(0); // Hostile B1
+                Assert.AreEqual(1, sent.Count);
+                Assert.AreEqual("lock B1", sent[0]);
+                StringAssert.DoesNotContain("86%", intel.ContactDetailSnapshot, "Cold reactor target detail must omit hit odds");
+
+                // 2. Online reactor with ECM restores odds and EMCON
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 270, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""has_ecm"": true, ""ecm"": ""on"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 86 }] }
+                    ]
+                }"));
+                intel.SelectTab(TacSim.UI.SceneIntelTab.SignalContacts);
+                Assert.IsTrue(intel.IsIntelSecondaryActionInteractable, "EMCON enables when online with ECM");
+                StringAssert.Contains("86%", intel.GetContactRowSnapshotForTests(0));
+                StringAssert.Contains("Odds <b>86%</b>", intel.ContactDetailSnapshot);
+
+                // 3. Wrecked rig disables SCAN & EMCON, omits odds, and blocks lock/scan/emcon commands
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 270, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""has_ecm"": true, ""ecm"": ""on"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 86 }] }
+                    ]
+                }"));
+                intel.SelectTab(TacSim.UI.SceneIntelTab.SignalContacts);
+                StringAssert.Contains("[WRECKED]", intel.ContactsHeaderSnapshot);
+                Assert.IsFalse(intel.IsIntelPrimaryActionInteractable, "Wrecked rig must disable SCAN");
+                Assert.IsFalse(intel.IsIntelSecondaryActionInteractable, "Wrecked rig must disable EMCON");
+                StringAssert.DoesNotContain("86%", intel.GetContactRowSnapshotForTests(0));
+                StringAssert.DoesNotContain("86%", intel.ContactDetailSnapshot);
+
+                sent.Clear();
+                intel.ClickPrimaryIntelActionForTests();
+                intel.ClickSecondaryIntelActionForTests();
+                intel.ClickContactRowForTests(0);
+                Assert.AreEqual(0, sent.Count, "Wrecked rig must not dispatch scan, emcon, or lock from Arena Signal Intel");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
