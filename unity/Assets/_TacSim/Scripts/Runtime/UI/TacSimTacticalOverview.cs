@@ -780,8 +780,7 @@ namespace TacSim.UI
                 {
                     var ct = contacts[i];
                     if (ct == null || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
-                    string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                    bool isFriendly = ct.Friendly || cRel == "friend" || cRel == "friendly" || cRel == "own";
+                    bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
                     totalLive++;
                     if (isFriendly) allyLive++;
                     else hostileLive++;

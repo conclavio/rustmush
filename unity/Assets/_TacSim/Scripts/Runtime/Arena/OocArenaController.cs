@@ -3519,6 +3519,7 @@ namespace TacSim.Arena
         public bool HandleReplayTheaterHotkey(KeyCode key, bool shiftHeld = false)
         {
             if (KeyboardSuspended || !IsSpectatorTheaterActive) return false;
+            bool hasTimeline = IsReplayModeActive && ActiveReplayDoc != null && ActiveReplayDoc.EndMs > 0;
             switch (key)
             {
                 case KeyCode.V:
@@ -3531,43 +3532,43 @@ namespace TacSim.Arena
                     CycleReplayFocusUnit(shiftHeld ? -1 : +1);
                     return true;
                 case KeyCode.Space:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     ToggleReplayPlaying();
                     return true;
                 case KeyCode.LeftArrow:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     if (shiftHeld) SeekReplayMs(ReplayCursorMs - 1000f);
                     else StepReplayKeyframe(-1);
                     return true;
                 case KeyCode.RightArrow:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     if (shiftHeld) SeekReplayMs(ReplayCursorMs + 1000f);
                     else StepReplayKeyframe(+1);
                     return true;
                 case KeyCode.Minus:
                 case KeyCode.KeypadMinus:
-                    if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0) return false;
+                    if (!hasTimeline) return false;
                     StepReplaySpeed(-1);
                     return true;
                 case KeyCode.Equals:
                 case KeyCode.Plus:
                 case KeyCode.KeypadPlus:
-                    if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0) return false;
+                    if (!hasTimeline) return false;
                     StepReplaySpeed(+1);
                     return true;
                 case KeyCode.LeftBracket:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     StepReplayToEvent(-1);
                     return true;
                 case KeyCode.RightBracket:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     StepReplayToEvent(+1);
                     return true;
                 case KeyCode.W:
-                    if (!IsReplayModeActive) return false;
+                    if (!hasTimeline) return false;
                     return StepReplayToWreck(shiftHeld ? -1 : +1);
                 case KeyCode.R:
-                    if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
+                    if (!hasTimeline) return false;
                     if (shiftHeld)
                     {
                         ReplayPlaying = false;
@@ -3579,7 +3580,7 @@ namespace TacSim.Arena
                     }
                     return true;
                 case KeyCode.Alpha0:
-                    if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
+                    if (!hasTimeline) return false;
                     ReplayPlaying = false;
                     SeekReplayMs(0f);
                     return true;

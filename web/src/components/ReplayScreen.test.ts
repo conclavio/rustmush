@@ -702,4 +702,27 @@ describe("ReplayScreen mounted live", () => {
     expect((screen.getByRole("button", { name: "Filter red units" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Filter blue units" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("Wave IG: zero-duration replay skips timeline transport hotkeys without preventing default", async () => {
+    const { replay } = await opened();
+    const rawDoc = read("replay", "replay.json");
+    replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 0,
+      roster: [{ callsign: "RA", team: "red" }],
+      keyframes: [[0, [[10, 10, 90]]]],
+      shots: [],
+      destroyed: [],
+    });
+    await tick();
+
+    for (const key of [" ", "r", "0", "Home", "End", "ArrowLeft", "ArrowRight", "[", "]", "w", "W"]) {
+      const ev = new KeyboardEvent("keydown", { key, cancelable: true });
+      window.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(0);
+  });
 });

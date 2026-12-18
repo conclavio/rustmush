@@ -37037,5 +37037,86 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIG_ReplayZeroDurationHotkeysMinimapPowerGuardAndHolotankIffParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIG_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var minimap = coord.Hud.Minimap;
+                var overview = coord.Hud.TacticalOverview;
+                var ship = coord.ShipInterior;
+
+                // 1. Arena Minimap click-to-drive blocked when reactor is offline/starting, while hostile click-to-lock still works
+                var catalog = arena.Catalog ?? UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                int driveClicks = 0;
+                minimap.OnArenaMinimapCellClicked += (_, __) => driveClicks++;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 215, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""offline"",
+                    ""immobile"": false, ""wreck"": false,
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""R3"", ""cell"": [112, 100], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""ally"", ""range_m"": 120, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [125, 100], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 250, ""reads_dead"": false }
+                    ]
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.15f, 0.15f)),
+                    "Arena minimap click-to-drive must be blocked while reactor power is offline");
+                Assert.AreEqual(0, driveClicks);
+
+                // Ground Tactical Overview filter counts recognize relation:"ally" under ALLY (1) and FOES (1)
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("FOES (1)", overview.GetFilterTabLabelForTests(1));
+                StringAssert.Contains("ALLY (1)", overview.GetFilterTabLabelForTests(2));
+
+                // 2. Zero-duration replay rejects timeline transport hotkeys (Space/Arrows/Brackets/W/R/0)
+                arena.ResetSessionState();
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 216, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Space), "Space must be ignored on zero-duration replay");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.RightArrow));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.LeftArrow));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.RightBracket));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.W));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha0));
+                Assert.IsFalse(arena.ReplayPlaying);
+
+                // 3. ShipInterior Bridge Holo-Tank recognizes friendly:true torpedoes (no RedAlert) and iff:"enemy" / friendly:true ships
+                ship.BuildInterior(null, "dray_p");
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""wing_ig"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""wing_ig"", ""label"": ""Wingman"", ""kind"": ""ship"", ""friendly"": true, ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""tp_ig"", ""friendly"": true, ""x_km"": 4, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 9 }
+                    ]
+                }"));
+                Assert.AreEqual("friendly", ship.HoloLockTetherState, "Bridge Holo-Tank must treat friendly:true ship as friendly");
+                Assert.AreEqual(0, ship.HoloInboundTorpedoCount, "Bridge Holo-Tank must treat friendly:true torpedo as outbound");
+                Assert.AreEqual(ShipAlertLevel.Normal, ship.ActiveAlertLevel, "Friendly-only holotank must stay Normal alert");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

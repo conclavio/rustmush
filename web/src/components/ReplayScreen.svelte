@@ -164,6 +164,7 @@
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const hasTimeline = !live && doc !== null && doc.end_ms > 0;
     if (ev.key === "Tab" && doc !== null && doc.roster.length > 1) {
       ev.preventDefault();
       stepFocusUnit(ev.shiftKey ? -1 : 1);
@@ -188,39 +189,39 @@
       ev.preventDefault();
       lookMdeg = 0;
       localReplay?.forget();
-    } else if (ev.key === "[" && !live) {
+    } else if (ev.key === "[" && hasTimeline) {
       ev.preventDefault();
       app.replay.stepHighlight(-1);
-    } else if (ev.key === "]" && !live) {
+    } else if (ev.key === "]" && hasTimeline) {
       ev.preventDefault();
       app.replay.stepHighlight(1);
-    } else if (ev.key === "w" && !live) {
+    } else if (ev.key === "w" && hasTimeline) {
       ev.preventDefault();
       app.replay.stepWreck(1);
-    } else if (ev.key === "W" && !live) {
+    } else if (ev.key === "W" && hasTimeline) {
       ev.preventDefault();
       app.replay.stepWreck(-1);
-    } else if (ev.key === " " && !live) {
+    } else if (ev.key === " " && hasTimeline) {
       ev.preventDefault();
       togglePlay();
-    } else if (ev.key === "r" && !live) {
+    } else if (ev.key === "r" && hasTimeline) {
       ev.preventDefault();
       app.replay.seek(0);
-    } else if ((ev.key === "0" || ev.key === "Home") && !live && doc !== null) {
+    } else if ((ev.key === "0" || ev.key === "Home") && hasTimeline) {
       ev.preventDefault();
       app.replay.playing = false;
       app.replay.seek(0);
-    } else if ((ev.key === "End" || (ev.key === "R" && ev.shiftKey)) && !live && doc !== null) {
+    } else if ((ev.key === "End" || (ev.key === "R" && ev.shiftKey)) && hasTimeline && doc !== null) {
       ev.preventDefault();
       app.replay.playing = false;
       app.replay.seek(doc.end_ms);
-    } else if (ev.key === "ArrowLeft" && !live) {
+    } else if (ev.key === "ArrowLeft" && hasTimeline) {
       ev.preventDefault();
       jumpDeltaMs(ev.shiftKey ? -1_000 : -5_000);
-    } else if (ev.key === "ArrowRight" && !live) {
+    } else if (ev.key === "ArrowRight" && hasTimeline) {
       ev.preventDefault();
       jumpDeltaMs(ev.shiftKey ? 1_000 : 5_000);
-    } else if ((ev.key === "<" || ev.key === ">") && !live && doc !== null && doc.end_ms > 0) {
+    } else if ((ev.key === "<" || ev.key === ">") && hasTimeline) {
       ev.preventDefault();
       const idx = SPEED_PRESETS.indexOf(playbackSpeed as (typeof SPEED_PRESETS)[number]);
       const base = idx >= 0 ? idx : 1;
