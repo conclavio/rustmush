@@ -27,8 +27,13 @@
     updateUnitMobility,
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
+  import {
+    DUEL_TARGET_PRESETS,
+    simulateSpaceTorpedoScreen,
+    simulateUnitDuel,
+  } from "$lib/content/combat-duel-sim";
 
-  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior";
+  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior" | "duel";
 
   let {
     documentJson,
@@ -54,9 +59,33 @@
   let newRoomName = $state<string>("");
   let newRoomConnectFrom = $state<string>("");
 
+  // Combat Duel & TTK simulator controls
+  let duelTargetId = $state<string>("line_tank");
+  let duelRangeM = $state<number>(1000);
+  let duelFacet = $state<"front" | "side" | "rear">("front");
+  let screenLasers = $state<number>(1);
+  let screenRotaries = $state<number>(2);
+  let screenSalvo = $state<number>(2);
+
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
   const perf = $derived<ShipPerformanceMetrics | null>(model ? computeShipPerformance(model) : null);
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
+  const duelSim = $derived(
+    model
+      ? simulateUnitDuel(model, {
+          targetPresetId: duelTargetId,
+          rangeM: duelRangeM,
+          targetFacet: duelFacet,
+        })
+      : null,
+  );
+  const screenSim = $derived(
+    simulateSpaceTorpedoScreen({
+      defenceLasers: screenLasers,
+      rotaryPds: screenRotaries,
+      salvoSize: screenSalvo,
+    }),
+  );
 
   $effect(() => {
     if (!model) return;
@@ -318,6 +347,13 @@
             onclick={() => (activeSectionTab = "interior")}
           >
             Ship Interior ({model.interiorRooms.length})
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "duel"}
+            onclick={() => (activeSectionTab = "duel")}
+          >
+            Combat Duel &amp; TTK
           </button>
         </div>
 
@@ -649,6 +685,96 @@
               </div>
             {/each}
           </div>
+        {:else if activeSectionTab === "duel" && duelSim}
+          <div class="sub-card" aria-label="Combat duel and time-to-kill simulator">
+            <h4>Combat Duel &amp; Armor Breach Simulator</h4>
+            <div class="field-row">
+              <label class="field">
+                <span>Target Archetype</span>
+                <select bind:value={duelTargetId}>
+                  <option value="mirror">Mirror Self ({model.label || model.unitId})</option>
+                  {#each DUEL_TARGET_PRESETS as preset (preset.id)}
+                    <option value={preset.id}>{preset.label}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                <span>Target Facet</span>
+                <select bind:value={duelFacet}>
+                  <option value="front">front</option>
+                  <option value="side">side</option>
+                  <option value="rear">rear</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Engagement Range: {duelRangeM} m</span>
+                <input type="range" min="100" max="3000" step="100" bind:value={duelRangeM} />
+              </label>
+            </div>
+
+            <div class="duel-kpis">
+              <div class="kpi-box">
+                <span class="muted">Effective DPS</span>
+                <strong>{duelSim.totalEffectiveDps}</strong>
+              </div>
+              <div class="kpi-box">
+                <span class="muted">Armor Breach ({duelSim.targetArmor})</span>
+                <strong>{duelSim.timeToBreachS !== null ? `${duelSim.timeToBreachS} s` : "Out of range"}</strong>
+              </div>
+              <div class="kpi-box">
+                <span class="muted">Est. Time to Kill</span>
+                <strong>{duelSim.timeToKillS !== null ? `${duelSim.timeToKillS} s` : "—"}</strong>
+              </div>
+              <div class="kpi-box">
+                <span class="muted">Thermal Sink</span>
+                <strong>{duelSim.thermalStatus}</strong>
+              </div>
+            </div>
+
+            <h4>Mounted Weapon Performance @ {duelSim.rangeM} m</h4>
+            {#each duelSim.weapons as wp (wp.slotId)}
+              <div class="list-row">
+                <span>
+                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}
+                </span>
+                <span>{wp.effectiveDps} eff. DPS (raw {wp.rawDps})</span>
+              </div>
+            {/each}
+
+            <h4>Incoming Survivability vs. Standard Threats</h4>
+            {#each duelSim.incomingThreats as th (th.weaponLabel)}
+              <div class="list-row">
+                <span>{th.weaponLabel} ({th.hitProbPct}% hit, {th.effectiveDps} DPS)</span>
+                <span class="muted">
+                  Front breach: {th.breachFrontS !== null ? `${th.breachFrontS}s` : "—"} · Side: {th.breachSideS !== null ? `${th.breachSideS}s` : "—"}
+                </span>
+              </div>
+            {/each}
+
+            {#if model.isShip}
+              <h4>Space Torpedo Screen Saturation (Doc 49 CC.8)</h4>
+              <div class="field-row">
+                <label class="field">
+                  <span>Defense Lasers</span>
+                  <input type="number" min="0" max="6" bind:value={screenLasers} />
+                </label>
+                <label class="field">
+                  <span>Rotary PDs</span>
+                  <input type="number" min="0" max="8" bind:value={screenRotaries} />
+                </label>
+                <label class="field">
+                  <span>Incoming Salvo</span>
+                  <input type="number" min="1" max="8" bind:value={screenSalvo} />
+                </label>
+              </div>
+              <div class="list-row">
+                <strong>{screenSim.screenRating}</strong>
+                <span>
+                  Intercepted {screenSim.interceptedCount}/{screenSim.salvoSize} · Leakers: {screenSim.leakerCount} ({screenSim.expectedHullDamage} dmg)
+                </span>
+              </div>
+            {/if}
+          </div>
         {:else}
           <div class="sub-card">
             <h4>Ship Interior Compartment Graph</h4>
@@ -952,5 +1078,20 @@
     padding: 16px;
     color: #94a3b8;
     font-size: 13px;
+  }
+  .duel-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
+  }
+  .kpi-box {
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
   }
 </style>
