@@ -2220,5 +2220,95 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLX_InventoryPortfolioValuationBestPortAndSortingSearch()
+        {
+            var rootGo = new GameObject("WaveLXInventoryPortfolioTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                string plottedPort = null;
+                hud.InventoryModal.OnPlotCourseRequested += p => plottedPort = p;
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""balance_minor"": 150000, ""balance_text"": ""1500.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 22, ""published_ic_secs"": 1900800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 1000, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 500, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 500, ""is_current_port"": true }
+                            ],
+                            ""structural_alloys"": [
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 50000, ""best_bid_text"": ""500.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#509"", ""hull_name"": ""Ledger Finch"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 18000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 11000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""structural_alloys"", ""label"": ""Alloy Stock"", ""category"": ""alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""total_mass_kg"": 2000, ""avg_cost_minor"": 48000, ""avg_cost_text"": ""480.00cr"", ""total_cost_minor"": 96000, ""cost_source"": ""purchased"" },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""category"": ""metals"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 10, ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""avg_cost_minor"": 20000, ""avg_cost_text"": ""200.00cr"", ""total_cost_minor"": 200000, ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""category"": ""ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 6, ""unit_mass_kg"": 1000, ""total_mass_kg"": 6000, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""total_cost_minor"": 0, ""cost_source"": ""mined"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                // Paid = 960 + 2000 + 0 = 2960cr; Best Value = 1000 (alloys@luna) + 2800 (metals@stickney) + 540 (carbon@stickney) = 4340cr; Net = +1380cr; Best Single Port = Stickney Yards (3340cr)
+                hud.InventoryModal.SetOpen(true);
+                StringAssert.Contains("2960.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
+                StringAssert.Contains("4340.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
+                StringAssert.Contains("+1380.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.InventoryModal.PortfolioSummarySnapshot);
+                Assert.IsTrue(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
+                Assert.IsTrue(hud.InventoryModal.TriggerPortfolioPlotBestPortForTests());
+                Assert.AreEqual("stickney", plottedPort);
+
+                // Reopen & verify sorting: Value (metals 2800cr), Profit (metals +800cr vs carbon +540cr vs alloys +40cr), Name (Alloy Stock), Mass (propellant 20t -> filter Cargo: metals 10t)
+                hud.InventoryModal.SetOpen(true);
+                hud.InventoryModal.SelectCategoryFilter(InventoryCategoryFilter.Cargo);
+                Assert.AreEqual("structural_alloys", hud.InventoryModal.FirstVisibleGoodIdForTests);
+                hud.InventoryModal.SelectSortMode(InventorySortMode.Value);
+                Assert.AreEqual("metals", hud.InventoryModal.FirstVisibleGoodIdForTests);
+                hud.InventoryModal.SelectSortMode(InventorySortMode.Name);
+                Assert.AreEqual("structural_alloys", hud.InventoryModal.FirstVisibleGoodIdForTests);
+
+                // Instant search filters down to carbon_ore across All category
+                hud.InventoryModal.SelectCategoryFilter(InventoryCategoryFilter.All);
+                hud.InventoryModal.SetSearchQuery("carbon");
+                Assert.AreEqual(1, hud.InventoryModal.VisibleItemCount);
+                Assert.AreEqual("carbon_ore", hud.InventoryModal.FirstVisibleGoodIdForTests);
+
+                // Wrecked hull disables Plot Best Port button
+                var spaceGo = new GameObject("WaveLXSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.InventoryModal.BindSpaceStage(space);
+                hud.InventoryModal.RefreshContents();
+                Assert.IsFalse(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

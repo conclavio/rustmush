@@ -1373,6 +1373,82 @@ namespace TacSim.World
             return found;
         }
 
+        public struct CargoPortfolioSummary
+        {
+            public int LotCount;
+            public int TotalTonnes;
+            public bool HasCostBasis;
+            public long TotalCostBasisMinor;
+            public long EstimatedBestMarketValueMinor;
+            public bool HasNetPnl;
+            public long EstimatedNetPnlMinor;
+            public bool HasBestPort;
+            public string BestPortId;
+            public string BestPortLabel;
+            public long BestPortGrossMinor;
+        }
+
+        /// <summary>
+        /// Wave LX: Aggregates commercial &amp; mined cargo lots across the ship hold into total paid cost
+        /// basis, estimated best daily-bulletin market valuation, net unrealized P/L, and highest-paying
+        /// single destination port.
+        /// </summary>
+        public CargoPortfolioSummary ComputeCargoPortfolioSummary()
+        {
+            var summary = new CargoPortfolioSummary
+            {
+                BestPortId = string.Empty,
+                BestPortLabel = string.Empty
+            };
+            if (CargoLots == null || CargoLots.Count == 0)
+                return summary;
+
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
+                summary.LotCount++;
+                summary.TotalTonnes += lot.Quantity;
+
+                bool isMined = string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase);
+                if (isMined)
+                {
+                    summary.HasCostBasis = true;
+                }
+                else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                {
+                    summary.HasCostBasis = true;
+                    summary.TotalCostBasisMinor += lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity);
+                }
+
+                if (TryGetBestBulletinBid(lot.GoodId, out var bestBid, excludeCurrentPort: false) &&
+                    bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
+                {
+                    summary.EstimatedBestMarketValueMinor += bestBid.BestBidMinor.Value * lot.Quantity;
+                }
+                else if (lot.ReferenceMinor > 0)
+                {
+                    summary.EstimatedBestMarketValueMinor += lot.ReferenceMinor * lot.Quantity;
+                }
+            }
+
+            if (summary.HasCostBasis && summary.EstimatedBestMarketValueMinor > 0)
+            {
+                summary.HasNetPnl = true;
+                summary.EstimatedNetPnlMinor = summary.EstimatedBestMarketValueMinor - summary.TotalCostBasisMinor;
+            }
+
+            if (TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay))
+            {
+                summary.HasBestPort = true;
+                summary.BestPortId = bestPortId;
+                summary.BestPortLabel = bestPay.DestinationLabel;
+                summary.BestPortGrossMinor = bestPay.EstimatedGrossMinor;
+            }
+
+            return summary;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

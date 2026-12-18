@@ -3367,3 +3367,139 @@ export function matchesExchangeSearchAndFilter(
 
   return true;
 }
+
+// ── Wave LX: Cargo Portfolio Valuation, Sorting & Inventory Search Helpers ───
+
+export type InventorySortMode = "default" | "value" | "profit" | "mass" | "name";
+
+export interface CargoPortfolioSummary {
+  lotCount: number;
+  totalTonnes: number;
+  hasCostBasis: boolean;
+  totalCostBasisMinor: number;
+  estimatedBestMarketValueMinor: number;
+  hasNetPnl: boolean;
+  estimatedNetPnlMinor: number;
+  bestPort: BestDestinationCargoPayout | null;
+}
+
+export function estimateCargoLineBestValueMinor(
+  item: CargoLine,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+): number {
+  if (!item || item.qty <= 0) return 0;
+  const best = getBestBulletinBid(trade, item.good, false);
+  if (best && best.bestBidMinor !== null && best.bestBidMinor > 0) {
+    return best.bestBidMinor * item.qty;
+  }
+  return item.referenceMinor && item.referenceMinor > 0 ? item.referenceMinor * item.qty : 0;
+}
+
+export function estimateCargoLineNetProfitMinor(
+  item: CargoLine,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+): number | null {
+  const val = estimateCargoLineBestValueMinor(item, trade);
+  if (val <= 0) return null;
+  if ((item.costSource ?? "").toLowerCase() === "mined") return val;
+  if (typeof item.avgCostMinor === "number" && Number.isFinite(item.avgCostMinor) && item.avgCostMinor >= 0) {
+    const basis =
+      typeof item.totalCostMinor === "number" && Number.isFinite(item.totalCostMinor)
+        ? item.totalCostMinor
+        : item.avgCostMinor * item.qty;
+    return val - basis;
+  }
+  return null;
+}
+
+/**
+ * Wave LX: Computes aggregate commercial/mined cargo cost basis, estimated best-port market
+ * value, unrealized net P/L, and highest-paying single destination port across all 5 ports.
+ */
+export function computeCargoPortfolioSummary(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef>,
+): CargoPortfolioSummary {
+  const items = getAllStowedItems(stowage, goodsById).filter((it) => !it.isSupply);
+  let lotCount = 0;
+  let totalTonnes = 0;
+  let hasCostBasis = false;
+  let totalCostBasisMinor = 0;
+  let estimatedBestMarketValueMinor = 0;
+
+  for (const item of items) {
+    if (item.qty <= 0) continue;
+    lotCount++;
+    totalTonnes += item.qty;
+    const isMined = (item.costSource ?? "").toLowerCase() === "mined";
+    if (isMined) {
+      hasCostBasis = true;
+    } else if (typeof item.avgCostMinor === "number" && Number.isFinite(item.avgCostMinor) && item.avgCostMinor >= 0) {
+      hasCostBasis = true;
+      totalCostBasisMinor +=
+        typeof item.totalCostMinor === "number" && Number.isFinite(item.totalCostMinor)
+          ? item.totalCostMinor
+          : item.avgCostMinor * item.qty;
+    }
+    estimatedBestMarketValueMinor += estimateCargoLineBestValueMinor(item, trade);
+  }
+
+  const hasNetPnl = hasCostBasis && estimatedBestMarketValueMinor > 0;
+  const estimatedNetPnlMinor = hasNetPnl ? estimatedBestMarketValueMinor - totalCostBasisMinor : 0;
+  const bestPort = estimateBestDestinationCargoPayout(stowage, trade?.marketBulletins);
+
+  return {
+    lotCount,
+    totalTonnes,
+    hasCostBasis,
+    totalCostBasisMinor,
+    estimatedBestMarketValueMinor,
+    hasNetPnl,
+    estimatedNetPnlMinor,
+    bestPort,
+  };
+}
+
+/**
+ * Wave LX: Filters stowed inventory items by category and text search, then sorts by
+ * default stowage order, best market value, estimated net profit, total mass, or name.
+ */
+export function filterAndSortInventoryItems(
+  items: readonly CargoLine[],
+  category: InventoryCategory,
+  searchQuery: string,
+  sortMode: InventorySortMode,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+): CargoLine[] {
+  const q = (searchQuery ?? "").trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    if (category !== "all" && classifyInventoryCategory(item) !== category) return false;
+    if (q.length > 0) {
+      const hit =
+        (item.label ?? "").toLowerCase().includes(q) ||
+        (item.good ?? "").toLowerCase().includes(q) ||
+        (item.category ?? "").toLowerCase().includes(q) ||
+        (item.note ?? "").toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+    return true;
+  });
+
+  if (sortMode === "default" || filtered.length <= 1) return filtered;
+
+  return [...filtered].sort((a, b) => {
+    if (sortMode === "value") {
+      const diff = estimateCargoLineBestValueMinor(b, trade) - estimateCargoLineBestValueMinor(a, trade);
+      if (diff !== 0) return diff;
+    } else if (sortMode === "profit") {
+      const pa = estimateCargoLineNetProfitMinor(a, trade) ?? Number.NEGATIVE_INFINITY;
+      const pb = estimateCargoLineNetProfitMinor(b, trade) ?? Number.NEGATIVE_INFINITY;
+      if (pb !== pa) return pb - pa;
+    } else if (sortMode === "mass") {
+      const diff = (b.massKg ?? 0) - (a.massKg ?? 0);
+      if (diff !== 0) return diff;
+    }
+    return (a.label || a.good).localeCompare(b.label || b.good);
+  });
+}

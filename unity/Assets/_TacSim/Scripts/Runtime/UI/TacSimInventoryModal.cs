@@ -18,6 +18,15 @@ namespace TacSim.UI
         PartsAmmo = 4
     }
 
+    public enum InventorySortMode
+    {
+        Default = 0,
+        Value = 1,
+        Profit = 2,
+        Mass = 3,
+        Name = 4
+    }
+
     /// <summary>
     /// Dedicated split-pane Visual Cargo Hold &amp; Inventory Inspector (`[I]` hotkey / HUD bag button).
     /// Styled with imported `Space Gui Pack` / `Space Steel GUI` frames and `Kalamona Sci-Fi Icons`.
@@ -80,6 +89,21 @@ namespace TacSim.UI
 
         private readonly List<Image> _filterBtnImages = new List<Image>();
         private InventoryCategoryFilter _activeFilter = InventoryCategoryFilter.All;
+        private InventorySortMode _sortMode = InventorySortMode.Default;
+        private string _searchQuery = string.Empty;
+        private InputField _searchInput;
+        private Button _searchClearBtn;
+        private Button _sortModeBtn;
+        private Text _sortModeBtnLbl;
+
+        // Wave LX: Portfolio Valuation Banner + 1-click Plot Best Sell Port
+        private GameObject _portfolioBarGo;
+        private Text _portfolioSummaryText;
+        private Button _portfolioPlotBtn;
+        private Text _portfolioPlotBtnLbl;
+        private string _portfolioBestPortId = string.Empty;
+        private RectTransform _splitBodyRt;
+        private RectTransform _lockerBodyRt;
 
         private Transform _itemsContentRoot;
         private ScrollRect _itemsScrollRect;
@@ -156,8 +180,23 @@ namespace TacSim.UI
         private readonly List<PooledPortOfferRow> _offerPool = new List<PooledPortOfferRow>();
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+        public bool IsAnyInputFocused => _searchInput != null && _searchInput.isFocused;
         public InventoryCategoryFilter ActiveFilter => _activeFilter;
+        public InventorySortMode ActiveSortMode => _sortMode;
+        public string ActiveSearchQuery => _searchQuery;
         public string SelectedGoodId => _selectedGoodId;
+        public string FirstVisibleGoodIdForTests { get; private set; } = string.Empty;
+        public string PortfolioSummarySnapshot => _portfolioSummaryText != null ? _portfolioSummaryText.text : string.Empty;
+        public bool IsPortfolioPlotButtonVisible => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf;
+        public bool IsPortfolioPlotButtonInteractable => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf && _portfolioPlotBtn.interactable;
+        public bool TriggerPortfolioPlotBestPortForTests()
+        {
+            if (!IsPortfolioPlotButtonInteractable || string.IsNullOrEmpty(_portfolioBestPortId)) return false;
+            string port = _portfolioBestPortId;
+            SetOpen(false);
+            OnPlotCourseRequested?.Invoke(port);
+            return true;
+        }
         public int VisibleItemCount { get; private set; }
         public int VisiblePortOfferCount { get; private set; }
         public int HoldCrateSegmentCount { get; private set; }
@@ -331,12 +370,34 @@ namespace TacSim.UI
             _lockerModeToggleLbl = _lockerModeToggleBtn.GetComponentInChildren<Text>();
             if (_lockerModeToggleLbl != null) _lockerModeToggleLbl.fontSize = 10;
 
+            // Wave LX: Cargo Portfolio Valuation Banner + 1-Click Plot Best Sell Port
+            _portfolioBarGo = CreatePanel(_modalRoot.transform, "PortfolioValuationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -224f), new Vector2(-16f, -194f), new Color(0.04f, 0.11f, 0.14f, 0.96f));
+            _portfolioSummaryText = CreateText(_portfolioBarGo.transform, "CARGO PORTFOLIO", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
+            _portfolioSummaryText.supportRichText = true;
+            SetRect(_portfolioSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
+            _portfolioPlotBtn = CreateButton(_portfolioBarGo.transform, "PLOT BEST PORT", new Color(0.14f, 0.50f, 0.36f), () =>
+            {
+                if (!IsHullWrecked && !IsDockingActive && !string.IsNullOrEmpty(_portfolioBestPortId))
+                {
+                    string port = _portfolioBestPortId;
+                    SetOpen(false);
+                    OnPlotCourseRequested?.Invoke(port);
+                }
+            });
+            _portfolioPlotBtn.name = "PortfolioPlotBestPortBtn";
+            _portfolioPlotBtnLbl = _portfolioPlotBtn.GetComponentInChildren<Text>();
+            if (_portfolioPlotBtnLbl != null) _portfolioPlotBtnLbl.fontSize = 10;
+            SetRect(_portfolioPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 3f), new Vector2(-8f, -3f));
+            _portfolioBarGo.SetActive(false);
+
             // Split-Pane Body
             var body = CreatePanel(_modalRoot.transform, "InventorySplitBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -196f), Color.clear);
             _splitBodyGo = body;
+            _splitBodyRt = body.GetComponent<RectTransform>();
 
             // Wave H: Dual-Pane Port Locker Transfer Body
             _lockerBodyGo = CreatePanel(_modalRoot.transform, "PortLockerTransferBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -196f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
+            _lockerBodyRt = _lockerBodyGo.GetComponent<RectTransform>();
             _lockerStatusText = CreateText(_lockerBodyGo.transform, "PORT STORAGE LOCKER", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.94f, 1f));
             _lockerStatusText.supportRichText = true;
             SetRect(_lockerStatusText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -38f), new Vector2(-180f, -6f));
@@ -385,7 +446,27 @@ namespace TacSim.UI
                 _filterBtnImages.Add(fb.GetComponent<Image>());
             }
 
-            var itemsViewport = CreatePanel(leftPane.transform, "CargoItemsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
+            var searchSortRow = CreatePanel(leftPane.transform, "InventorySearchSortRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -42f), Color.clear);
+            _searchInput = CreateInputField(searchSortRow.transform, "Filter hold...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(-132f, 0f));
+            _searchInput.name = "InventorySearchInput";
+            _searchInput.onValueChanged.AddListener(SetSearchQuery);
+
+            _searchClearBtn = CreateButton(searchSortRow.transform, "X", new Color(0.32f, 0.18f, 0.20f), () => SetSearchQuery(string.Empty));
+            SetRect(_searchClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 0f), new Vector2(-104f, 0f));
+            var scLbl = _searchClearBtn.GetComponentInChildren<Text>();
+            if (scLbl != null) scLbl.fontSize = 10;
+            _searchClearBtn.gameObject.SetActive(false);
+
+            _sortModeBtn = CreateButton(searchSortRow.transform, "SORT: DEFAULT", new Color(0.14f, 0.28f, 0.40f), () =>
+            {
+                SelectSortMode((InventorySortMode)(((int)_sortMode + 1) % 5));
+            });
+            _sortModeBtn.name = "InventorySortModeBtn";
+            _sortModeBtnLbl = _sortModeBtn.GetComponentInChildren<Text>();
+            if (_sortModeBtnLbl != null) _sortModeBtnLbl.fontSize = 10;
+            SetRect(_sortModeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 0f), Vector2.zero);
+
+            var itemsViewport = CreatePanel(leftPane.transform, "CargoItemsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -74f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
             itemsViewport.AddComponent<RectMask2D>();
             _itemsScrollRect = itemsViewport.AddComponent<ScrollRect>();
 
@@ -559,6 +640,11 @@ namespace TacSim.UI
         {
             _selectedGoodId = string.Empty;
             _activeFilter = InventoryCategoryFilter.All;
+            _sortMode = InventorySortMode.Default;
+            _searchQuery = string.Empty;
+            if (_searchInput != null) _searchInput.SetTextWithoutNotify(string.Empty);
+            if (_searchClearBtn != null) _searchClearBtn.gameObject.SetActive(false);
+            RefreshSortButtonLabel();
             SetOpen(false);
         }
 
@@ -567,6 +653,36 @@ namespace TacSim.UI
             _activeFilter = filter;
             RefreshFilterVisuals();
             RefreshContents();
+        }
+
+        public void SelectSortMode(InventorySortMode mode)
+        {
+            _sortMode = mode;
+            RefreshSortButtonLabel();
+            RefreshContents();
+        }
+
+        public void SetSearchQuery(string query)
+        {
+            _searchQuery = (query ?? string.Empty).Trim();
+            if (_searchInput != null && _searchInput.text != (query ?? string.Empty))
+                _searchInput.SetTextWithoutNotify(query ?? string.Empty);
+            if (_searchClearBtn != null)
+                _searchClearBtn.gameObject.SetActive(!string.IsNullOrEmpty(_searchQuery));
+            RefreshContents();
+        }
+
+        private void RefreshSortButtonLabel()
+        {
+            if (_sortModeBtnLbl == null) return;
+            switch (_sortMode)
+            {
+                case InventorySortMode.Value: _sortModeBtnLbl.text = "SORT: VALUE"; break;
+                case InventorySortMode.Profit: _sortModeBtnLbl.text = "SORT: PROFIT"; break;
+                case InventorySortMode.Mass: _sortModeBtnLbl.text = "SORT: MASS"; break;
+                case InventorySortMode.Name: _sortModeBtnLbl.text = "SORT: NAME"; break;
+                default: _sortModeBtnLbl.text = "SORT: DEFAULT"; break;
+            }
         }
 
         public void SelectItemByGoodId(string goodId)
@@ -614,6 +730,7 @@ namespace TacSim.UI
 
             RefreshHoldBayCrateBar();
             RefreshTurnaroundBar();
+            RefreshPortfolioSummaryBar();
             if (_lockerViewOpen) RefreshLockerTransferView();
 
             var allItems = _trade.GetAllStowedItems();
@@ -621,11 +738,26 @@ namespace TacSim.UI
             for (int i = 0; i < allItems.Count; i++)
             {
                 var item = allItems[i];
-                if (MatchesCategoryFilter(item, _activeFilter))
-                    visible.Add(item);
+                if (!MatchesCategoryFilter(item, _activeFilter)) continue;
+                if (!string.IsNullOrEmpty(_searchQuery))
+                {
+                    bool hit =
+                        (!string.IsNullOrEmpty(item.Label) && item.Label.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                        (!string.IsNullOrEmpty(item.GoodId) && item.GoodId.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                        (!string.IsNullOrEmpty(item.Category) && item.Category.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                        (!string.IsNullOrEmpty(item.Note) && item.Note.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!hit) continue;
+                }
+                visible.Add(item);
+            }
+
+            if (_sortMode != InventorySortMode.Default && visible.Count > 1)
+            {
+                visible.Sort((a, b) => CompareInventoryLots(a, b, _sortMode));
             }
 
             VisibleItemCount = visible.Count;
+            FirstVisibleGoodIdForTests = visible.Count > 0 ? (visible[0].GoodId ?? string.Empty) : string.Empty;
 
             // Preserve selected item if still present, otherwise pick the first visible item.
             HoldCargoLot selected = null;
@@ -1453,6 +1585,122 @@ namespace TacSim.UI
             var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
             return btn;
+        }
+
+        private long EstimateLotBestValueMinor(HoldCargoLot lot)
+        {
+            if (lot == null || lot.Quantity <= 0 || _trade == null) return 0;
+            if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, excludeCurrentPort: false) &&
+                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
+            {
+                return bestBid.BestBidMinor.Value * lot.Quantity;
+            }
+            return lot.ReferenceMinor > 0 ? lot.ReferenceMinor * lot.Quantity : 0;
+        }
+
+        private long EstimateLotNetProfitMinor(HoldCargoLot lot)
+        {
+            if (lot == null || lot.Quantity <= 0) return long.MinValue;
+            long val = EstimateLotBestValueMinor(lot);
+            if (val <= 0) return long.MinValue;
+            if (string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase))
+                return val;
+            if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                return val - (lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity));
+            return long.MinValue;
+        }
+
+        private int CompareInventoryLots(HoldCargoLot a, HoldCargoLot b, InventorySortMode mode)
+        {
+            switch (mode)
+            {
+                case InventorySortMode.Value:
+                {
+                    int cmp = EstimateLotBestValueMinor(b).CompareTo(EstimateLotBestValueMinor(a));
+                    if (cmp != 0) return cmp;
+                    break;
+                }
+                case InventorySortMode.Profit:
+                {
+                    int cmp = EstimateLotNetProfitMinor(b).CompareTo(EstimateLotNetProfitMinor(a));
+                    if (cmp != 0) return cmp;
+                    break;
+                }
+                case InventorySortMode.Mass:
+                {
+                    int cmp = b.TotalMassKg.CompareTo(a.TotalMassKg);
+                    if (cmp != 0) return cmp;
+                    break;
+                }
+            }
+            return string.Compare(a.Label ?? a.GoodId, b.Label ?? b.GoodId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void RefreshPortfolioSummaryBar()
+        {
+            if (_portfolioBarGo == null || _trade == null) return;
+            var p = _trade.ComputeCargoPortfolioSummary();
+            bool show = p.LotCount > 0;
+            _portfolioBarGo.SetActive(show);
+            float bodyTop = show ? -230f : -196f;
+            if (_splitBodyRt != null) _splitBodyRt.offsetMax = new Vector2(-16f, bodyTop);
+            if (_lockerBodyRt != null) _lockerBodyRt.offsetMax = new Vector2(-16f, bodyTop);
+            if (!show)
+            {
+                _portfolioBestPortId = string.Empty;
+                return;
+            }
+
+            var sb = new StringBuilder(160);
+            sb.Append("<color=#66DDFF><b>PORTFOLIO:</b></color> ");
+            if (p.HasCostBasis)
+                sb.Append($"Paid <b>{FormatCredits(p.TotalCostBasisMinor)}</b>");
+            else
+                sb.Append($"{p.TotalTonnes}t cargo");
+            if (p.EstimatedBestMarketValueMinor > 0)
+                sb.Append($" · Est. Best Value <b>{FormatCredits(p.EstimatedBestMarketValueMinor)}</b>");
+            if (p.HasNetPnl)
+            {
+                string col = p.EstimatedNetPnlMinor >= 0 ? "#66FF99" : "#FF8877";
+                string sign = p.EstimatedNetPnlMinor >= 0 ? "+" : "";
+                sb.Append($" · Net <color={col}><b>{sign}{FormatCredits(p.EstimatedNetPnlMinor)}</b></color>");
+            }
+            if (p.HasBestPort)
+            {
+                sb.Append($" · Best Port: <b>{MushProtocol.EscapeUnityRichText(p.BestPortLabel)}</b> (~{FormatCredits(p.BestPortGrossMinor)})");
+            }
+            if (_portfolioSummaryText != null)
+                _portfolioSummaryText.text = sb.ToString();
+
+            _portfolioBestPortId = p.HasBestPort ? p.BestPortId : string.Empty;
+            if (_portfolioPlotBtn != null)
+            {
+                bool showPlot = p.HasBestPort && !string.IsNullOrEmpty(_portfolioBestPortId);
+                _portfolioPlotBtn.gameObject.SetActive(showPlot);
+                bool canPlot = showPlot && !IsHullWrecked && !IsDockingActive;
+                _portfolioPlotBtn.interactable = canPlot;
+                if (_portfolioPlotBtnLbl != null)
+                {
+                    _portfolioPlotBtnLbl.text = IsHullWrecked
+                        ? "HULL WRECKED"
+                        : (IsDockingActive ? "DOCKING" : $"PLOT → {_portfolioBestPortId.ToUpperInvariant()}");
+                }
+            }
+        }
+
+        private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            var go = CreatePanel(parent, "InputField", aMin, aMax, oMin, oMax, new Color(0.06f, 0.11f, 0.17f, 0.96f));
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.06f, 0.11f, 0.17f, 0.96f));
+            var field = go.AddComponent<InputField>();
+            var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.55f, 0.68f, 0.78f));
+            SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 1f), new Vector2(-6f, -1f));
+            var txt = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            txt.supportRichText = false;
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 1f), new Vector2(-6f, -1f));
+            field.placeholder = ph;
+            field.textComponent = txt;
+            return field;
         }
 
         private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)

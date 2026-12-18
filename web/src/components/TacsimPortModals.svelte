@@ -81,6 +81,7 @@
     computeAskTradePreview,
     computeBidProfitPreview,
     computeBulletinArbitrageOpportunities,
+    computeCargoPortfolioSummary,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
@@ -91,6 +92,7 @@
     CORRIDOR_DESTINATIONS,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoPayout,
+    filterAndSortInventoryItems,
     filterTournamentRows,
     formatBulletinAgeSummary,
     formatBulletinResaleHint,
@@ -118,6 +120,7 @@
     type CargoLine,
     type ExchangeQuickFilter,
     type InventoryCategory,
+    type InventorySortMode,
     type PortListingRow,
     type TournamentBoardScope,
   } from "$lib/tacsim/trade";
@@ -177,6 +180,8 @@
   let exchangeSearchQuery = $state<string>("");
   let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
   let invCategory = $state<InventoryCategory>("all");
+  let invSearchQuery = $state<string>("");
+  let invSortMode = $state<InventorySortMode>("default");
   let invSubView = $state<"hold" | "locker">("hold");
   let lockerTransferQty = $state<number | "all">(1);
   let selectedInvGood = $state<string | null>(null);
@@ -216,6 +221,8 @@
     } else if (app.tacsim.activeModal === "inventory") {
       selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
       invCategory = "all";
+      invSearchQuery = "";
+      invSortMode = "default";
       invSubView = "hold";
     } else if (
       app.tacsim.activeModal === "sailing" &&
@@ -935,10 +942,11 @@
   }
 
   const allStowedItems = $derived(getAllStowedItems(st, app.tacsim.goodsById));
+  const inventoryPortfolio = $derived(
+    computeCargoPortfolioSummary(trade, st, app.tacsim.goodsById),
+  );
   const filteredInventoryItems = $derived(
-    invCategory === "all"
-      ? allStowedItems
-      : allStowedItems.filter((item) => classifyInventoryCategory(item) === invCategory),
+    filterAndSortInventoryItems(allStowedItems, invCategory, invSearchQuery, invSortMode, trade),
   );
   const activeInventoryItem = $derived.by((): CargoLine | null => {
     const items = filteredInventoryItems;
@@ -6668,6 +6676,49 @@
           </section>
         {:else}
 
+        {#if inventoryPortfolio.lotCount > 0}
+          <section class="portfolio-bar" aria-label="cargo portfolio valuation">
+            <div class="portfolio-metrics">
+              <span class="portfolio-tag">Cargo Portfolio</span>
+              {#if inventoryPortfolio.hasCostBasis}
+                <span>Paid: <strong>{formatMinorCredits(inventoryPortfolio.totalCostBasisMinor)}</strong></span>
+              {:else}
+                <span><strong>{inventoryPortfolio.totalTonnes} t</strong> commercial cargo</span>
+              {/if}
+              {#if inventoryPortfolio.estimatedBestMarketValueMinor > 0}
+                <span>Est. Best Value: <strong>{formatMinorCredits(inventoryPortfolio.estimatedBestMarketValueMinor)}</strong></span>
+              {/if}
+              {#if inventoryPortfolio.hasNetPnl}
+                <span class="pnl-pill" data-tone={inventoryPortfolio.estimatedNetPnlMinor > 0 ? "profit" : inventoryPortfolio.estimatedNetPnlMinor < 0 ? "loss" : "even"}>
+                  Est. Net {inventoryPortfolio.estimatedNetPnlMinor >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(inventoryPortfolio.estimatedNetPnlMinor))}
+                </span>
+              {/if}
+              {#if inventoryPortfolio.bestPort}
+                <span class="muted">
+                  Best Sell Port: <strong>{inventoryPortfolio.bestPort.payout.destLabel}</strong> (~{formatMinorCredits(inventoryPortfolio.bestPort.payout.estGrossMinor)})
+                </span>
+              {/if}
+            </div>
+            {#if inventoryPortfolio.bestPort}
+              <button
+                type="button"
+                class="buybtn sm"
+                disabled={sailingPlanBlock !== null}
+                title={sailingPlanBlock?.reason ?? `Plot course to ${inventoryPortfolio.bestPort.payout.destLabel}`}
+                onclick={() => {
+                  if (sailingPlanBlock || !inventoryPortfolio.bestPort) return;
+                  const portId = inventoryPortfolio.bestPort.portId;
+                  app.tacsim.selectedDestination = portId;
+                  app.tacsim.activeModal = "sailing";
+                  onCmd(formatCorridorPlanCommand("plan", portId, false, currentVenueId));
+                }}
+              >
+                {sailingPlanBlock ? sailingPlanBlock.label : `Plot → ${inventoryPortfolio.bestPort.payout.destLabel}`}
+              </button>
+            {/if}
+          </section>
+        {/if}
+
         <div class="qty-row" role="tablist" aria-label="inventory categories">
           <span class="muted">Filter:</span>
           {#each [
@@ -6691,6 +6742,46 @@
           <span class="muted inv-count-hint">
             {filteredInventoryItems.length} {filteredInventoryItems.length === 1 ? "lot" : "lots"} stowed
           </span>
+        </div>
+
+        <div class="exchange-filter-row" role="region" aria-label="inventory search and sort">
+          <input
+            type="search"
+            class="mini-input exchange-search-input"
+            aria-label="filter inventory items"
+            placeholder="Filter hold by commodity, category, or note..."
+            bind:value={invSearchQuery}
+          />
+          {#if invSearchQuery.trim().length > 0}
+            <button
+              type="button"
+              class="ghost sm"
+              aria-label="clear inventory filter"
+              onclick={() => (invSearchQuery = "")}
+            >
+              Clear
+            </button>
+          {/if}
+          <div class="exchange-quick-chips" role="group" aria-label="inventory sort order">
+            <span class="muted">Sort:</span>
+            {#each [
+              { id: "default" as const, label: "Default" },
+              { id: "value" as const, label: "Value" },
+              { id: "profit" as const, label: "Profit" },
+              { id: "mass" as const, label: "Mass" },
+              { id: "name" as const, label: "Name" },
+            ] as sOpt (sOpt.id)}
+              <button
+                type="button"
+                class="qchip"
+                class:on={invSortMode === sOpt.id}
+                aria-pressed={invSortMode === sOpt.id}
+                onclick={() => (invSortMode = sOpt.id)}
+              >
+                {sOpt.label}
+              </button>
+            {/each}
+          </div>
         </div>
 
         <div class="inv-split">
@@ -8181,6 +8272,37 @@
 
   .hold-pnl-line[data-tone="even"] {
     color: var(--fg-muted);
+  }
+
+  .portfolio-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.42rem 0.6rem;
+    border: 1px solid rgba(52, 211, 153, 0.36);
+    border-radius: 6px;
+    background: rgba(8, 28, 26, 0.88);
+    font-size: 0.78rem;
+  }
+
+  .portfolio-metrics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .portfolio-tag {
+    font-size: 0.66rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(16, 86, 62, 0.85);
+    color: #a7f3d0;
   }
 
   .qty-stepper {
