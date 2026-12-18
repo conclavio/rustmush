@@ -673,8 +673,19 @@ namespace TacSim.Arena
             }
         }
 
+        public bool IsPowerNotOnline
+        {
+            get
+            {
+                if (State == null || string.IsNullOrWhiteSpace(State.Power)) return false;
+                string p = State.Power.Trim().ToLowerInvariant();
+                return p == "off" || p == "offline" || p == "starting";
+            }
+        }
+
         public void SetAutoFireRule(int minOddsPct, bool enable, string weaponId = "ALL")
         {
+            if (State != null && State.IsWreck) return;
             string safeWeapon = "ALL";
             if (!string.IsNullOrWhiteSpace(weaponId) && !string.Equals(weaponId, "ALL", StringComparison.OrdinalIgnoreCase))
             {
@@ -683,7 +694,8 @@ namespace TacSim.Arena
                 safeWeapon = validWpn;
             }
 
-            int clampedOdds = Mathf.Clamp(minOddsPct, 10, 100);
+            int floorPct = State != null ? Mathf.Clamp(State.OddsFloorPercent, 0, 100) : 0;
+            int clampedOdds = Mathf.Clamp(Mathf.Max(minOddsPct, floorPct), 10, 100);
             if (enable)
             {
                 if (State != null && !State.WeaponsFree)
@@ -715,7 +727,10 @@ namespace TacSim.Arena
 
         public bool SwitchMindProfile(string profileName)
         {
-            if (State?.Mind == null || string.IsNullOrWhiteSpace(profileName)) return false;
+            if (State == null || State.IsWreck || State.Mind == null || string.IsNullOrWhiteSpace(profileName)) return false;
+            bool mindOnRom = State.Mind.IsOff || string.Equals(State.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase);
+            if (mindOnRom) return false;
+            if (State.Mind.NextSwitchMs.HasValue && State.Mind.NextSwitchMs.Value > 0L) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(profileName, out string safeName, maxLen: 32))
                 return false;
             if (string.Equals(State.Mind.ActiveProfileName, safeName, StringComparison.OrdinalIgnoreCase))
@@ -726,7 +741,7 @@ namespace TacSim.Arena
 
         public bool SetHullPosture(string postureWord)
         {
-            if (State == null || string.IsNullOrWhiteSpace(postureWord)) return false;
+            if (State == null || State.IsWreck || string.IsNullOrWhiteSpace(postureWord)) return false;
             string low = postureWord.Trim().ToLowerInvariant();
             if (low != "return" && low != "guard" && low != "hold") return false;
             if (string.Equals(State.Posture, low, StringComparison.OrdinalIgnoreCase))
@@ -737,6 +752,7 @@ namespace TacSim.Arena
 
         public bool ClearStandingRuleSlot(int slot)
         {
+            if (State != null && State.IsWreck) return false;
             if (slot <= 0 || slot > 32) return false;
             OnLiveCockpitVerbRequested?.Invoke($"MIND RULE {slot} OFF");
             return true;
@@ -773,12 +789,18 @@ namespace TacSim.Arena
 
         public bool FlankLockedTarget(int deltaDeg)
         {
+            if (TryGetLockedContact(out var ct) && ct != null &&
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
+                return false;
             return SteerRelativeToLockedTarget(deltaDeg);
         }
 
         public bool EvadeBreakLockedTarget()
         {
-            if (State == null || State.IsWreck || State.Immobile || !TryGetLockedContactBearingDeg(out float bearingDeg))
+            if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline || !TryGetLockedContactBearingDeg(out float bearingDeg))
+                return false;
+            if (TryGetLockedContact(out var ct) && ct != null &&
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
                 return false;
             TacSimGroundCombatTactics.BuildGroundEvadeBreakCommands(bearingDeg, State.MaxSpeedKph, out _, out _);
             bool turned = SteerRelativeToLockedTarget(180);
@@ -789,7 +811,7 @@ namespace TacSim.Arena
 
         private bool SteerRelativeToLockedTarget(int deltaDeg)
         {
-            if (State == null || State.IsWreck || !TryGetLockedContactBearingDeg(out float bearingDeg))
+            if (State == null || State.IsWreck || IsPowerNotOnline || !TryGetLockedContactBearingDeg(out float bearingDeg))
                 return false;
             int rounded = (((Mathf.RoundToInt(bearingDeg) + deltaDeg) % 360) + 360) % 360;
             Helm.Steer(rounded * 1000, CurrentHelmClockMs());
@@ -808,7 +830,10 @@ namespace TacSim.Arena
 
         public bool EngageLockedTargetWithSquad()
         {
-            if (State == null || string.IsNullOrEmpty(State.LockedDesignator))
+            if (State == null || State.IsWreck || string.IsNullOrEmpty(State.LockedDesignator))
+                return false;
+            if (TryGetLockedContact(out var ct) && ct != null &&
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
                 return false;
             if (!MushProtocol.TryValidateSafeCommandToken(State.LockedDesignator, out string safeDesig))
                 return false;
@@ -820,7 +845,7 @@ namespace TacSim.Arena
 
         public bool InterceptLockedTarget()
         {
-            if (State == null || State.IsWreck || State.Immobile || !TryGetLockedContact(out var ct) || ct == null || ct.IsWreck)
+            if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline || !TryGetLockedContact(out var ct) || ct == null || ct.IsWreck)
                 return false;
             if (ct.CellX < 0 || ct.CellY < 0)
                 return false;
@@ -830,7 +855,7 @@ namespace TacSim.Arena
 
         public bool SetPresetSpeedKph(int targetKph)
         {
-            if (State == null || State.IsWreck) return false;
+            if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline) return false;
             long nowMs = CurrentHelmClockMs();
             Throttle.Set(targetKph, nowMs);
             Throttle.Flush(nowMs);
@@ -850,7 +875,7 @@ namespace TacSim.Arena
 
         public bool SteerCardinalHeading(int headingDeg)
         {
-            if (State == null || State.IsWreck) return false;
+            if (State == null || State.IsWreck || IsPowerNotOnline) return false;
             int norm = ((headingDeg % 360) + 360) % 360;
             Helm.Steer(norm * 1000, CurrentHelmClockMs());
             var orders = Helm.TakeOrders();
@@ -1018,12 +1043,13 @@ namespace TacSim.Arena
             if (KeyboardSuspended) return false;
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;
+            bool powerNotOnline = IsPowerNotOnline;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
             bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1033,23 +1059,23 @@ namespace TacSim.Arena
                     OnCycleOpticsZoomRequested?.Invoke();
                     return true;
                 case KeyCode.Alpha1:
-                    if (wrecked || immobile) return false;
+                    if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("throttle slow");
                     return true;
                 case KeyCode.Alpha2:
-                    if (wrecked || immobile) return false;
+                    if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("throttle half");
                     return true;
                 case KeyCode.Alpha3:
-                    if (wrecked || immobile) return false;
+                    if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("throttle cruise");
                     return true;
                 case KeyCode.Alpha4:
-                    if (wrecked || immobile) return false;
+                    if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("throttle full");
                     return true;
                 case KeyCode.Alpha0:
-                    if (wrecked || immobile) return false;
+                    if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("speed 0");
                     return true;
                 case KeyCode.F:
@@ -1057,7 +1083,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -2309,7 +2335,7 @@ namespace TacSim.Arena
             State.Immobile = d.Bool("immobile", false);
             State.MovementBlocked = d.Bool("blocked", false);
             if (d["odds_floor_permille"].Kind == JsonKind.Int || d["odds_floor_permille"].Kind == JsonKind.Float)
-                State.OddsFloorPercent = Mathf.Clamp(d.Int("odds_floor_permille", 0) / 10, 0, 100);
+                State.OddsFloorPercent = Mathf.Clamp((d.Int("odds_floor_permille", 0) + 9) / 10, 0, 100);
             if (d["sight_m"].Kind == JsonKind.Int || d["sight_m"].Kind == JsonKind.Float)
                 State.SightMeters = Mathf.Clamp(d.Float("sight_m", 120f), 20f, 1200f);
             if (d["sensor_height_cm"].Kind == JsonKind.Int || d["sensor_height_cm"].Kind == JsonKind.Float)

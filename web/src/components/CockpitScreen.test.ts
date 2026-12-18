@@ -3689,5 +3689,135 @@ describe("interactive cockpit controls", () => {
     expect(screen.queryByRole("button", { name: /Lock R2 from/i })).toBeNull();
     expect(screen.getByRole("button", { name: /Lock B1 from/i })).toBeTruthy();
   });
+
+  it("Wave IB: enforces Compact odds floor, guards power-offline/immobile motion & weapons, blocks friendly-target offensive maneuvers, and disables mind ROM profiles", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    // 1. Compact odds floor 555 permille (56%): disables 40% preset, sets slider min=56, lifts Arm label >=60%, and disables ROM mind profile
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: false,
+      odds_floor_permille: 555,
+      rules: [],
+      mind: {
+        name: "Standard Doctrine",
+        profiles: ["Line", "Flank"],
+        active: 0,
+        class: "0",
+        core: "I",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: null,
+        off: false,
+      },
+    });
+    await tick();
+
+    const preset40 = screen.getByRole("button", { name: "40%" }) as HTMLButtonElement;
+    const preset60 = screen.getByRole("button", { name: "60%" }) as HTMLButtonElement;
+    expect(preset40.disabled).toBe(true);
+    expect(preset60.disabled).toBe(false);
+    const oddsSlider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
+    expect(Number(oddsSlider.min)).toBe(56);
+
+    const flankProfile = screen.getByRole("button", { name: "Flank" }) as HTMLButtonElement;
+    expect(flankProfile.disabled).toBe(true);
+
+    // Higher floor (700 -> 70%) disables both 40% and 60% presets and clamps Fire Rule emission to >= 70
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: false,
+      odds_floor_permille: 700,
+      rules: [],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "60%" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByLabelText("weapons free toggle"));
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+
+    // 2. Power offline disables weapons, Volley, Fire Locked, Heading North, and shows Reactor Cold in action bar
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "off",
+      immobile: false,
+      lock_designator: "B1",
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "B1",
+          friendly: false,
+          relation: "hostile",
+          party: "B",
+          reads_dead: false,
+          bearing_deg: 90,
+        },
+      ],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText("ground combat action bar").textContent).toContain("Reactor Cold");
+
+    // 3. Immobile online hull disables Intercept & Drive Hold while keeping Volley & Heading pivot enabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: true,
+      lock_designator: "B1",
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "B1",
+          friendly: false,
+          relation: "hostile",
+          party: "B",
+          reads_dead: false,
+          bearing_deg: 90,
+          cell: [30, 22],
+        },
+      ],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 4. Locked friendly (relation:"own") disables Flank L, Flank R, Break, Evade Break while keeping Face Target enabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      immobile: false,
+      heading_deg: 45,
+      lock_designator: "R2",
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "R2",
+          friendly: false,
+          relation: "own",
+          party: "R",
+          reads_dead: false,
+          bearing_deg: 90,
+        },
+      ],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Flank R" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Break" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 

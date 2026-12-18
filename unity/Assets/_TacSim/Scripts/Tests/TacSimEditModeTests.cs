@@ -36536,5 +36536,134 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIB_GroundCompactOddsFloorPowerMotionMindRomAndFriendlyManeuverGuardsParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIB_GroundOddsFloorPowerMotionMindTest");
+            try
+            {
+                var catalog = TacSimAssetCatalog.LoadOrDefault();
+                var arenaGo = new UnityEngine.GameObject("Arena");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+                hud.Overlays.OnArenaCockpitVerbRequested += emitted.Add;
+
+                // 1. Compact odds floor (555 permille -> 56%): clamps threshold and skips unlawful 40% when cycling
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""immobile"": false, ""wreck"": false, ""heading_deg"": 45, ""speed_kph"": 0, ""max_speed_kph"": 50,
+                    ""weapons_free"": true, ""odds_floor_permille"": 555, ""lock_designator"": ""B1"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 10, ""percent"": 75 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""bearing_deg"": 90, ""reads_dead"": false },
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 110, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ],
+                    ""mind"": { ""name"": ""Standard"", ""class"": ""0"", ""core"": ""I"", ""profiles"": [""Line"", ""Flank""], ""active"": 0, ""off"": false, ""next_switch_ms"": null }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+
+                Assert.AreEqual(56, arena.State.OddsFloorPercent, "555 permille must round up to 56% floor");
+                emitted.Clear();
+                arena.SetAutoFireRule(40, enable: true, weaponId: "ALL");
+                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 56" }, emitted, "SetAutoFireRule must clamp below Compact floor up to 56%");
+
+                hud.Overlays.CycleAutoFireOddsForTests();
+                Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
+                hud.Overlays.CycleAutoFireOddsForTests();
+                Assert.AreEqual(56, hud.Overlays.AutoFireOddsThresholdPct, "CycleAutoFireOdds must wrap to lawful floor 56%, skipping unlawful 40%");
+
+                // Mind on Class 0 ROM fallback disables profile button and blocks SwitchMindProfile
+                Assert.IsFalse(hud.Overlays.IsMindProfileButtonInteractableForTests(1), "Class 0 ROM mind must disable profile switch button");
+                Assert.IsFalse(arena.SwitchMindProfile("Flank"), "SwitchMindProfile must refuse when mind class is 0 (ROM)");
+
+                // 2. Power offline disables Fire Main, Weapon Slot, Heading, KeySpot Drive, Target Face/Intercept & hotkeys
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""immobile"": false, ""wreck"": false, ""heading_deg"": 45, ""speed_kph"": 0, ""max_speed_kph"": 50,
+                    ""weapons_free"": true, ""lock_designator"": ""B1"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 10, ""percent"": 75 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaFireMainInteractableForTests, "Power off must disable Fire Main");
+                Assert.IsFalse(hud.Overlays.IsWeaponSlotInteractableForTests(0), "Power off must disable weapon slot");
+                Assert.IsFalse(hud.Overlays.IsArenaHeadingNorthInteractableForTests, "Power off must disable Heading North");
+                Assert.IsFalse(hud.Overlays.IsArenaTargetFaceInteractableForTests, "Power off must disable Target Face");
+                Assert.IsFalse(hud.Overlays.IsArenaTargetInterceptInteractableForTests, "Power off must disable Target Intercept");
+                if (arena.TerrainGrid != null && arena.TerrainGrid.KeySpots.Count > 0)
+                    Assert.IsFalse(hud.Overlays.IsArenaKeySpotInteractableForTests(0), "Power off must disable KeySpot drive");
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha4));
+                Assert.IsFalse(arena.SteerCardinalHeading(0));
+                Assert.IsFalse(arena.SetPresetSpeedKph(25));
+                Assert.AreEqual(0, emitted.Count);
+
+                // 3. Immobile while online disables Intercept & Speed while keeping Fire Main and Heading pivot interactable
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""immobile"": true, ""wreck"": false, ""heading_deg"": 45, ""speed_kph"": 0, ""max_speed_kph"": 50,
+                    ""weapons_free"": true, ""lock_designator"": ""B1"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 10, ""percent"": 75 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaFireMainInteractableForTests, "Immobile online hull must still fire");
+                Assert.IsTrue(hud.Overlays.IsArenaHeadingNorthInteractableForTests, "Immobile online hull may still pivot heading");
+                Assert.IsFalse(hud.Overlays.IsArenaTargetInterceptInteractableForTests, "Immobile hull must disable Target Intercept");
+                Assert.IsFalse(arena.SetPresetSpeedKph(25), "Immobile hull must block SetPresetSpeedKph");
+
+                // 4. Locked friendly (relation:"own") disables Flank L, Evade Break, Angle Armor & blocks squad engage
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""immobile"": false, ""wreck"": false, ""heading_deg"": 45, ""speed_kph"": 0, ""max_speed_kph"": 50,
+                    ""weapons_free"": true, ""lock_designator"": ""R2"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 10, ""percent"": 75 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 110, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaFlankLeftInteractableForTests, "Locked friendly must disable Flank L");
+                Assert.IsFalse(hud.Overlays.IsArenaEvadeBreakInteractableForTests, "Locked friendly must disable Evade Break");
+                Assert.IsFalse(hud.Overlays.IsArenaAngleArmorInteractableForTests, "Locked friendly must disable Angle Armor");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveArenaManeuverAspectSnapshot, "Locked friendly must not light up FLK_L aspect");
+                Assert.IsTrue(hud.Overlays.IsArenaTargetFaceInteractableForTests, "Locked friendly still permits Face Target");
+                Assert.IsTrue(hud.Overlays.IsArenaTargetInterceptInteractableForTests, "Locked friendly still permits Intercept rally");
+                Assert.IsFalse(arena.FlankLockedTarget(-45));
+                Assert.IsFalse(arena.EvadeBreakLockedTarget());
+                Assert.IsFalse(arena.EngageLockedTargetWithSquad());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
