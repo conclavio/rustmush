@@ -511,5 +511,44 @@ describe("ReplayScreen mounted live", () => {
     const strip = screen.getByLabelText("live observer keyboard shortcuts");
     expect(strip.textContent).toContain("Camera");
     expect(strip.textContent).toContain("Next Unit");
+    expect(strip.textContent).toContain("1–6");
+  });
+
+  it("Wave GP: supports 1-6 direct unit focus, Shift+Arrows fine scrub, and </> playback speed hotkeys", async () => {
+    const { replay } = await opened();
+    expect(replay.focus).toBe(0);
+
+    // Press "2" to focus roster unit index 1 directly
+    await fireEvent.keyDown(window, { key: "2" });
+    await tick();
+    expect(replay.focus).toBe(1);
+
+    await fireEvent.keyDown(window, { key: "1" });
+    await tick();
+    expect(replay.focus).toBe(0);
+
+    // Shift+ArrowRight scrubs +1000ms (fine) vs ArrowRight +5000ms
+    replay.seek(0);
+    await tick();
+    await fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    await tick();
+    expect(replay.cursorMs).toBe(1000);
+
+    // ">" steps speed from 1x -> 2x, "<" steps back to 1x
+    const speedBtn = screen.getByRole("button", { name: "playback speed" });
+    expect(speedBtn.textContent).toBe("1x");
+    await fireEvent.keyDown(window, { key: ">" });
+    await tick();
+    expect(speedBtn.textContent).toBe("2x");
+    await fireEvent.keyDown(window, { key: "<" });
+    await tick();
+    expect(speedBtn.textContent).toBe("1x");
+
+    // Keys ? legend documents 1–6 Unit and Speed
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    const strip = screen.getByLabelText("replay keyboard shortcuts").textContent ?? "";
+    expect(strip).toContain("1–6");
+    expect(strip).toContain("Speed");
   });
 });

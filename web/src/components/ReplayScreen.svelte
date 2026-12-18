@@ -208,10 +208,26 @@
       app.replay.seek(0);
     } else if (ev.key === "ArrowLeft" && !live) {
       ev.preventDefault();
-      jumpDeltaMs(-5_000);
+      jumpDeltaMs(ev.shiftKey ? -1_000 : -5_000);
     } else if (ev.key === "ArrowRight" && !live) {
       ev.preventDefault();
-      jumpDeltaMs(5_000);
+      jumpDeltaMs(ev.shiftKey ? 1_000 : 5_000);
+    } else if ((ev.key === "<" || ev.key === ">") && !live) {
+      ev.preventDefault();
+      const idx = SPEED_PRESETS.indexOf(playbackSpeed as (typeof SPEED_PRESETS)[number]);
+      const base = idx >= 0 ? idx : 1;
+      const next =
+        ev.key === ">"
+          ? Math.min(SPEED_PRESETS.length - 1, base + 1)
+          : Math.max(0, base - 1);
+      playbackSpeed = SPEED_PRESETS[next] ?? 1;
+    } else if (ev.key >= "1" && ev.key <= "6" && doc !== null) {
+      const idx = Number(ev.key) - 1;
+      if (idx >= 0 && idx < doc.roster.length) {
+        ev.preventDefault();
+        app.replay.focus = idx;
+        localReplay?.forget();
+      }
     }
   }
 
@@ -648,6 +664,7 @@
           <div class="replay-keys-strip" aria-label="live observer keyboard shortcuts">
             <span><kbd>v</kbd> Camera</span>
             <span><kbd>Tab</kbd> Next Unit</span>
+            <span><kbd>1–6</kbd> Unit</span>
             <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
@@ -764,10 +781,12 @@
             <span><kbd>Space</kbd> Play/Pause</span>
             <span><kbd>[</kbd>/<kbd>]</kbd> Prev/Next Hit</span>
             <span><kbd>w</kbd>/<kbd>W</kbd> Next/Prev Wreck</span>
-            <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s</span>
+            <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s (Shift ±1s)</span>
+            <span><kbd>&lt;</kbd>/<kbd>&gt;</kbd> Speed</span>
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>
             <span><kbd>Tab</kbd> Next Unit</span>
+            <span><kbd>1–6</kbd> Unit</span>
             <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
