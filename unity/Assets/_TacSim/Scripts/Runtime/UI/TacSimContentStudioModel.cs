@@ -1,0 +1,1853 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public enum ContentStudioTab
+    {
+        Stations = 0,
+        Npcs = 1,
+        Quests = 2,
+        Units = 3,
+        Components = 4,
+        Corridor = 5,
+        Workspace = 6
+    }
+
+    public enum ComponentDocShape
+    {
+        Unknown = 0,
+        RulesPack = 1,
+        GoodsTable = 2,
+        ResourceTable = 3,
+        ToolDef = 4,
+        MindScript = 5
+    }
+
+    public sealed class StudioPortEntry
+    {
+        public string Id = string.Empty;
+        public string Venue = string.Empty;
+        public string Location = string.Empty;
+        public string Area = string.Empty;
+        public readonly Dictionary<string, string> Rooms = new Dictionary<string, string>(StringComparer.Ordinal);
+        public readonly List<string> Orgs = new List<string>();
+        public readonly List<string> Vendors = new List<string>();
+    }
+
+    public sealed class StudioRoomEntry
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Zone = string.Empty;
+        public string Kind = "indoor";
+        public string Access = string.Empty;
+        public int FloorIndex;
+        public bool HasRect;
+        public float X0, Y0, X1, Y1;
+        public readonly List<string> Tags = new List<string>();
+        public readonly List<string> Markers = new List<string>();
+        public readonly List<string> Details = new List<string>();
+    }
+
+    public sealed class StudioStationEntry
+    {
+        public string PackId = string.Empty;
+        public int Version = 1;
+        public int? LatchedVersion;
+        public readonly List<StudioRoomEntry> Rooms = new List<StudioRoomEntry>();
+    }
+
+    public sealed class StudioNpcCatalogEntry
+    {
+        public string PackId = string.Empty;
+        public string EntryId = string.Empty;
+        public string Name = string.Empty;
+        public string RoomPack = string.Empty;
+        public string Room = string.Empty;
+        public string Tier = "minor";
+        public string Role = "station";
+        public int QuestCount;
+        public bool CodeBound;
+        public bool Latched;
+        public readonly List<string> Interfaces = new List<string>();
+        public readonly List<string> CommandRefs = new List<string>();
+        public readonly List<string> Tags = new List<string>();
+        public readonly List<string> CodeBindings = new List<string>();
+    }
+
+    public sealed class StudioLorePoolEntry
+    {
+        public string PackId = string.Empty;
+        public string EntryId = string.Empty;
+        public string Tag = string.Empty;
+        public int EntryCount;
+    }
+
+    public sealed class StudioGoodEntry
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Family = string.Empty;
+        public string GoodClass = string.Empty;
+        public string LedgerUnit = string.Empty;
+        public string QuoteUnit = string.Empty;
+        public string Stowage = "stow.bulk";
+        public double ReferenceMajor;
+        public readonly Dictionary<string, double> Measures = new Dictionary<string, double>(StringComparer.Ordinal);
+    }
+
+    public sealed class StudioPackSummary
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public string Family = string.Empty;
+        public string Kind = string.Empty;
+        public int Version = 1;
+        public int EntryCount;
+        public int? LatchedVersion;
+        public bool Retired;
+    }
+
+    public sealed class StudioSpaceClusterEntry
+    {
+        public string Id = string.Empty;
+        public string Title = string.Empty;
+        public string Jurisdiction = string.Empty;
+        public int RockCount;
+    }
+
+    public sealed class StudioUnitCatalogEntry
+    {
+        public string PackId = string.Empty;
+        public string RepoPath = string.Empty;
+        public string UnitId = string.Empty;
+        public string Label = string.Empty;
+        public string UnitClass = string.Empty;
+        public bool IsShip;
+        public int TotalArmor;
+        public int TotalInternals;
+        public int WeaponCount;
+        public int InteriorRoomCount;
+        public double DryMassT;
+    }
+
+    public sealed class ContentStudioCatalog
+    {
+        public readonly List<StudioPortEntry> Ports = new List<StudioPortEntry>();
+        public readonly List<StudioStationEntry> Stations = new List<StudioStationEntry>();
+        public readonly List<StudioNpcCatalogEntry> Npcs = new List<StudioNpcCatalogEntry>();
+        public readonly List<StudioLorePoolEntry> LorePools = new List<StudioLorePoolEntry>();
+        public readonly List<StudioGoodEntry> Goods = new List<StudioGoodEntry>();
+        public readonly List<string> Interfaces = new List<string>();
+        public readonly List<string> CommandRefs = new List<string>();
+        public readonly List<StudioSpaceClusterEntry> SpaceClusters = new List<StudioSpaceClusterEntry>();
+        public readonly List<string> OuterBodies = new List<string>();
+        public readonly List<StudioPackSummary> Packs = new List<StudioPackSummary>();
+        public readonly List<StudioUnitCatalogEntry> Units = new List<StudioUnitCatalogEntry>();
+
+        public static ContentStudioCatalog Empty()
+        {
+            var c = new ContentStudioCatalog();
+            c.Interfaces.AddRange(new[] { "hire", "passenger", "quest", "help", "coop" });
+            c.CommandRefs.AddRange(new[] { "+crew", "+passage", "+ship", "+quest", "+market", "+coop" });
+            return c;
+        }
+
+        public static ContentStudioCatalog Parse(JsonNode raw)
+        {
+            if (raw == null || !raw.IsObject)
+                return Empty();
+
+            var cat = new ContentStudioCatalog();
+
+            var portsArr = raw["ports"].AsArray();
+            if (portsArr != null)
+            {
+                for (int i = 0; i < portsArr.Count; i++)
+                {
+                    var p = portsArr[i];
+                    if (!p.IsObject) continue;
+                    var entry = new StudioPortEntry
+                    {
+                        Id = p.Str("id", string.Empty),
+                        Venue = p.Str("venue", string.Empty),
+                        Location = p.Str("location", string.Empty),
+                        Area = p.Str("area", string.Empty),
+                    };
+                    var roomsObj = p["rooms"].AsObject();
+                    if (roomsObj != null)
+                    {
+                        foreach (var kv in roomsObj)
+                            entry.Rooms[kv.Key] = kv.Value.AsString(string.Empty);
+                    }
+                    ReadStringList(p["orgs"], entry.Orgs);
+                    ReadStringList(p["vendors"], entry.Vendors);
+                    cat.Ports.Add(entry);
+                }
+            }
+
+            var stationsArr = raw["stations"].AsArray();
+            if (stationsArr != null)
+            {
+                for (int i = 0; i < stationsArr.Count; i++)
+                {
+                    var s = stationsArr[i];
+                    if (!s.IsObject) continue;
+                    var st = new StudioStationEntry
+                    {
+                        PackId = s.Str("pack_id", string.Empty),
+                        Version = s.Int("version", 1),
+                        LatchedVersion = s.ContainsKey("latched_version") && !s["latched_version"].IsNull
+                            ? (int?)s.Int("latched_version", 1)
+                            : null,
+                    };
+                    var roomsArr = s["rooms"].AsArray();
+                    if (roomsArr != null)
+                    {
+                        for (int r = 0; r < roomsArr.Count; r++)
+                        {
+                            var rn = roomsArr[r];
+                            if (!rn.IsObject) continue;
+                            var room = new StudioRoomEntry
+                            {
+                                Id = rn.Str("id", string.Empty),
+                                Name = rn.Str("name", string.Empty),
+                                Zone = rn.Str("zone", string.Empty),
+                                Kind = rn.Str("kind", "indoor"),
+                                Access = rn.Str("access", string.Empty),
+                                FloorIndex = rn.Int("floor", 0),
+                            };
+                            var rectArr = rn["rect"].AsArray();
+                            if (rectArr != null && rectArr.Count == 4)
+                            {
+                                room.HasRect = true;
+                                room.X0 = rectArr[0].AsFloat(0f);
+                                room.Y0 = rectArr[1].AsFloat(0f);
+                                room.X1 = rectArr[2].AsFloat(0f);
+                                room.Y1 = rectArr[3].AsFloat(0f);
+                            }
+                            ReadStringList(rn["tags"], room.Tags);
+                            ReadStringList(rn["markers"], room.Markers);
+                            ReadStringList(rn["details"], room.Details);
+                            st.Rooms.Add(room);
+                        }
+                    }
+                    cat.Stations.Add(st);
+                }
+            }
+
+            var npcsArr = raw["npcs"].AsArray();
+            if (npcsArr != null)
+            {
+                for (int i = 0; i < npcsArr.Count; i++)
+                {
+                    var n = npcsArr[i];
+                    if (!n.IsObject) continue;
+                    var npc = new StudioNpcCatalogEntry
+                    {
+                        PackId = n.Str("pack_id", string.Empty),
+                        EntryId = n.Str("entry_id", string.Empty),
+                        Name = n.Str("name", string.Empty),
+                        RoomPack = n.Str("room_pack", string.Empty),
+                        Room = n.Str("room", string.Empty),
+                        Tier = n.Str("tier", "minor"),
+                        Role = n.Str("role", "station"),
+                        QuestCount = n.Int("quest_count", 0),
+                        CodeBound = n.Bool("code_bound", false),
+                        Latched = n.Bool("latched", false),
+                    };
+                    ReadStringList(n["interfaces"], npc.Interfaces);
+                    ReadStringList(n["command_refs"], npc.CommandRefs);
+                    ReadStringList(n["tags"], npc.Tags);
+                    ReadStringList(n["code_bindings"], npc.CodeBindings);
+                    cat.Npcs.Add(npc);
+                }
+            }
+
+            var loreArr = raw["lore_pools"].AsArray();
+            if (loreArr != null)
+            {
+                for (int i = 0; i < loreArr.Count; i++)
+                {
+                    var l = loreArr[i];
+                    if (!l.IsObject) continue;
+                    cat.LorePools.Add(new StudioLorePoolEntry
+                    {
+                        PackId = l.Str("pack_id", string.Empty),
+                        EntryId = l.Str("entry_id", string.Empty),
+                        Tag = l.Str("tag", string.Empty),
+                        EntryCount = l.Int("entry_count", 0),
+                    });
+                }
+            }
+
+            var goodsArr = raw["goods"].AsArray();
+            if (goodsArr != null)
+            {
+                for (int i = 0; i < goodsArr.Count; i++)
+                {
+                    var g = goodsArr[i];
+                    if (!g.IsObject) continue;
+                    var good = new StudioGoodEntry
+                    {
+                        Id = g.Str("id", string.Empty),
+                        Label = g.Str("label", string.Empty),
+                        Family = g.Str("family", string.Empty),
+                        GoodClass = g.Str("class", string.Empty),
+                        LedgerUnit = g.Str("ledger_unit", string.Empty),
+                        QuoteUnit = g.Str("quote_unit", string.Empty),
+                        Stowage = g.Str("stowage", "stow.bulk"),
+                        ReferenceMajor = g.Double("reference_major", 0.0),
+                    };
+                    var mObj = g["measures"].AsObject();
+                    if (mObj != null)
+                    {
+                        foreach (var kv in mObj)
+                            good.Measures[kv.Key] = kv.Value.AsDouble(0.0);
+                    }
+                    cat.Goods.Add(good);
+                }
+            }
+
+            ReadStringList(raw["interfaces"], cat.Interfaces);
+            ReadStringList(raw["command_refs"], cat.CommandRefs);
+            ReadStringList(raw["outer_bodies"], cat.OuterBodies);
+
+            var clustersArr = raw["space_clusters"].AsArray();
+            if (clustersArr != null)
+            {
+                for (int i = 0; i < clustersArr.Count; i++)
+                {
+                    var c = clustersArr[i];
+                    if (!c.IsObject) continue;
+                    cat.SpaceClusters.Add(new StudioSpaceClusterEntry
+                    {
+                        Id = c.Str("id", string.Empty),
+                        Title = c.Str("title", string.Empty),
+                        Jurisdiction = c.Str("jurisdiction", string.Empty),
+                        RockCount = c.Int("rock_count", 0),
+                    });
+                }
+            }
+
+            var packsArr = raw["packs"].AsArray();
+            if (packsArr != null)
+            {
+                for (int i = 0; i < packsArr.Count; i++)
+                {
+                    var pk = packsArr[i];
+                    if (!pk.IsObject) continue;
+                    cat.Packs.Add(new StudioPackSummary
+                    {
+                        Id = pk.Str("id", string.Empty),
+                        RepoPath = pk.Str("repo_path", string.Empty),
+                        Family = pk.Str("family", string.Empty),
+                        Kind = pk.Str("kind", string.Empty),
+                        Version = pk.Int("version", 1),
+                        EntryCount = pk.Int("entry_count", 0),
+                        LatchedVersion = pk.ContainsKey("latched_version") && !pk["latched_version"].IsNull
+                            ? (int?)pk.Int("latched_version", 1)
+                            : null,
+                        Retired = pk.Bool("retired", false),
+                    });
+                }
+            }
+
+            var unitsArr = raw["units"].AsArray();
+            if (unitsArr != null)
+            {
+                for (int i = 0; i < unitsArr.Count; i++)
+                {
+                    var u = unitsArr[i];
+                    if (!u.IsObject) continue;
+                    cat.Units.Add(new StudioUnitCatalogEntry
+                    {
+                        PackId = u.Str("pack_id", string.Empty),
+                        RepoPath = u.Str("repo_path", string.Empty),
+                        UnitId = u.Str("unit_id", string.Empty),
+                        Label = u.Str("label", string.Empty),
+                        UnitClass = u.Str("class", string.Empty),
+                        IsShip = u.Bool("is_ship", false),
+                        TotalArmor = u.Int("total_armor", 0),
+                        TotalInternals = u.Int("total_internals", 0),
+                        WeaponCount = u.Int("weapon_count", 0),
+                        InteriorRoomCount = u.Int("interior_room_count", 0),
+                        DryMassT = u.Double("dry_mass_t", 0.0),
+                    });
+                }
+            }
+
+            return cat;
+        }
+
+        public List<StudioPackSummary> FilterPacksForTab(ContentStudioTab tab)
+        {
+            var result = new List<StudioPackSummary>();
+            for (int i = 0; i < Packs.Count; i++)
+            {
+                var p = Packs[i];
+                bool match = false;
+                switch (tab)
+                {
+                    case ContentStudioTab.Stations:
+                        match = p.Id.StartsWith("neighborhood.", StringComparison.Ordinal) ||
+                                p.RepoPath.StartsWith("atlas/neighborhood.", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Npcs:
+                        match = string.Equals(p.Family, "npc", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Quests:
+                        match = string.Equals(p.Family, "quest", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Units:
+                        match = string.Equals(p.Family, "unit", StringComparison.Ordinal) ||
+                                p.RepoPath.StartsWith("units/", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Components:
+                        match = string.Equals(p.Family, "component", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Corridor:
+                        match = string.Equals(p.Family, "corridor", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Workspace:
+                        match = true;
+                        break;
+                }
+                if (match)
+                    result.Add(p);
+            }
+            return result;
+        }
+
+        internal static void ReadStringList(JsonNode node, List<string> target)
+        {
+            var arr = node != null ? node.AsArray() : null;
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                string s = arr[i].AsString();
+                if (s != null)
+                    target.Add(s);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Bounded undo/redo stack for studio document snapshots (exact parity with web DocumentHistory).
+    /// </summary>
+    public sealed class StudioDocumentHistory
+    {
+        private readonly List<string> _undo = new List<string>();
+        private readonly List<string> _redo = new List<string>();
+        private readonly int _limit;
+
+        public StudioDocumentHistory(int limit = 50)
+        {
+            _limit = Math.Max(1, limit);
+        }
+
+        public bool CanUndo => _undo.Count > 0;
+        public bool CanRedo => _redo.Count > 0;
+        public int UndoCount => _undo.Count;
+        public int RedoCount => _redo.Count;
+
+        public void Record(JsonNode snapshot)
+        {
+            if (snapshot == null) return;
+            string encoded = snapshot.ToJson();
+            if (_undo.Count > 0 && string.Equals(_undo[_undo.Count - 1], encoded, StringComparison.Ordinal))
+                return;
+            _undo.Add(encoded);
+            if (_undo.Count > _limit)
+                _undo.RemoveAt(0);
+            _redo.Clear();
+        }
+
+        public JsonNode Undo(JsonNode current)
+        {
+            if (_undo.Count == 0) return null;
+            string prev = _undo[_undo.Count - 1];
+            _undo.RemoveAt(_undo.Count - 1);
+            if (current != null)
+                _redo.Add(current.ToJson());
+            return JsonNode.Parse(prev);
+        }
+
+        public JsonNode Redo(JsonNode current)
+        {
+            if (_redo.Count == 0) return null;
+            string next = _redo[_redo.Count - 1];
+            _redo.RemoveAt(_redo.Count - 1);
+            if (current != null)
+                _undo.Add(current.ToJson());
+            return JsonNode.Parse(next);
+        }
+
+        public void Clear()
+        {
+            _undo.Clear();
+            _redo.Clear();
+        }
+    }
+
+    public sealed class CascadePackEntry
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public int Version = 1;
+        public string Digest = string.Empty;
+        public JsonNode Pack;
+    }
+
+    public sealed class StagedContentFile
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public string BaselinePrettyJson = string.Empty;
+        public JsonNode CurrentDoc;
+        public JsonNode SignedDoc;
+        public string Digest = string.Empty;
+        public bool IsChecked;
+        public bool IsPublished;
+        public bool IsCascade;
+        public readonly List<string> Refusals = new List<string>();
+
+        public string CurrentPrettyJson =>
+            (SignedDoc ?? CurrentDoc) != null
+                ? (SignedDoc ?? CurrentDoc).ToPrettyJson()
+                : string.Empty;
+
+        public bool HasChanges =>
+            !string.Equals(BaselinePrettyJson, CurrentPrettyJson, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Multi-file workspace staging tray coordinating edits across station layouts, NPC casts,
+    /// storefronts, ships/units, components, and cascade-resigned packs for PR submission.
+    /// </summary>
+    public sealed class ContentWorkspaceChangeSet
+    {
+        private readonly Dictionary<string, StagedContentFile> _files =
+            new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+
+        public int Count => _files.Count;
+
+        public IReadOnlyList<StagedContentFile> GetAllFiles()
+        {
+            var list = new List<StagedContentFile>(_files.Values);
+            list.Sort((a, b) => string.CompareOrdinal(a.RepoPath, b.RepoPath));
+            return list;
+        }
+
+        public StagedContentFile Get(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            return _files.TryGetValue(id, out StagedContentFile f) ? f : null;
+        }
+
+        public void StageEdit(string id, string repoPath, JsonNode baselineDoc, JsonNode editedDoc)
+        {
+            if (string.IsNullOrWhiteSpace(id) || editedDoc == null) return;
+            if (!_files.TryGetValue(id, out StagedContentFile entry))
+            {
+                entry = new StagedContentFile
+                {
+                    Id = id,
+                    RepoPath = repoPath ?? string.Empty,
+                    BaselinePrettyJson = baselineDoc != null ? baselineDoc.ToPrettyJson() : string.Empty,
+                };
+                _files[id] = entry;
+            }
+            if (!string.IsNullOrEmpty(repoPath))
+                entry.RepoPath = repoPath;
+            entry.CurrentDoc = editedDoc.Clone();
+            entry.SignedDoc = null;
+            entry.IsChecked = false;
+            entry.IsCascade = false;
+            entry.Refusals.Clear();
+        }
+
+        public void MarkChecked(
+            string id,
+            string repoPath,
+            JsonNode signedDoc,
+            string digest,
+            IReadOnlyList<string> refusals,
+            IReadOnlyList<CascadePackEntry> cascade = null)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            if (!_files.TryGetValue(id, out StagedContentFile entry))
+            {
+                entry = new StagedContentFile
+                {
+                    Id = id,
+                    RepoPath = repoPath ?? string.Empty,
+                };
+                _files[id] = entry;
+            }
+            entry.RepoPath = !string.IsNullOrEmpty(repoPath) ? repoPath : entry.RepoPath;
+            entry.Refusals.Clear();
+            if (refusals != null)
+                entry.Refusals.AddRange(refusals);
+            entry.Digest = digest ?? string.Empty;
+            entry.SignedDoc = signedDoc != null ? signedDoc.Clone() : null;
+            if (signedDoc != null)
+                entry.CurrentDoc = signedDoc.Clone();
+            entry.IsChecked = entry.Refusals.Count == 0 && signedDoc != null;
+
+            if (cascade != null)
+            {
+                for (int i = 0; i < cascade.Count; i++)
+                {
+                    var dep = cascade[i];
+                    if (dep == null || string.IsNullOrWhiteSpace(dep.Id) || dep.Pack == null) continue;
+                    _files[dep.Id] = new StagedContentFile
+                    {
+                        Id = dep.Id,
+                        RepoPath = dep.RepoPath,
+                        CurrentDoc = dep.Pack.Clone(),
+                        SignedDoc = dep.Pack.Clone(),
+                        Digest = dep.Digest ?? string.Empty,
+                        IsChecked = true,
+                        IsCascade = true,
+                    };
+                }
+            }
+        }
+
+        public void MarkPublished(string id, JsonNode publishedDoc)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            if (_files.TryGetValue(id, out StagedContentFile entry))
+            {
+                entry.IsPublished = true;
+                if (publishedDoc != null)
+                {
+                    entry.CurrentDoc = publishedDoc.Clone();
+                    entry.SignedDoc = publishedDoc.Clone();
+                }
+            }
+        }
+
+        public bool Remove(string id) => !string.IsNullOrEmpty(id) && _files.Remove(id);
+
+        public void Clear() => _files.Clear();
+
+        public string BuildDigestPinSummary()
+        {
+            var files = GetAllFiles();
+            if (files.Count == 0) return "No staged content modifications.";
+            var sb = new StringBuilder();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                string status = f.Refusals.Count > 0
+                    ? $"REFUSED ({f.Refusals.Count})"
+                    : (f.IsChecked ? "SIGNED" : "DRAFT");
+                string dig = !string.IsNullOrEmpty(f.Digest) && f.Digest.Length >= 12
+                    ? f.Digest.Substring(0, 12) + "..."
+                    : "(unsigned)";
+                sb.AppendLine($"- crates/tacsim/content/{f.RepoPath} [{status}] digest={dig}");
+            }
+            return sb.ToString().TrimEnd();
+        }
+    }
+
+    // ---- Structured Domain Models (NPC, Quest, Component, Corridor) ----
+
+    public sealed class StudioLoreFact
+    {
+        public string Tier = "public"; // "public" | "guarded" | "secret"
+        public string Subject = string.Empty;
+        public string Fact = string.Empty;
+        public string Source = string.Empty;
+    }
+
+    public sealed class StudioCrewTerms
+    {
+        public int Schema = 1;
+        public string Npc = string.Empty;
+        public string Port = "ceres_port";
+        public readonly List<string> Duties = new List<string> { "recovery" };
+        public long FeeMinor = 50000;
+        public long DailyWageMinor = 2500;
+    }
+
+    public sealed class StudioPassengerTerms
+    {
+        public string Npc = string.Empty;
+        public string Origin = "ceres_port";
+        public string Destination = "stickney_port";
+        public long FareMinor = 45000;
+        public int DeadlineDays = 14;
+        public string Opening = string.Empty;
+        public string Settled = string.Empty;
+    }
+
+    public sealed class StudioNpcModel
+    {
+        public string Slug = string.Empty;
+        public string EntryId = string.Empty;
+        public string Name = string.Empty;
+        public string Tier = "minor";
+        public string RoomPack = "neighborhood.ceres_freeport";
+        public string Room = "room.c04_concourse";
+        public bool Enabled = true;
+        public int? CooldownSeconds;
+        public long? DailyTokens;
+        public string Persona = string.Empty;
+        public string Background = string.Empty;
+        public string SpeechStyle = string.Empty;
+        public string Role = "station"; // "station" | "crew" | "passenger"
+        public readonly List<string> Goals = new List<string>();
+        public readonly List<string> Knows = new List<string>();
+        public readonly List<string> DoesNotKnow = new List<string>();
+        public readonly List<string> Fallback = new List<string>();
+        public readonly List<string> Watch = new List<string>();
+        public readonly List<string> Interfaces = new List<string>();
+        public readonly List<string> CommandRefs = new List<string>();
+        public readonly List<string> Tags = new List<string>();
+        public readonly List<StudioLoreFact> Lore = new List<StudioLoreFact>();
+        public StudioCrewTerms CrewTerms;
+        public StudioPassengerTerms PassengerTerms;
+    }
+
+    public sealed class StudioLorePoolModel
+    {
+        public string EntryId = string.Empty;
+        public string Tag = string.Empty;
+        public readonly List<StudioLoreFact> Entries = new List<StudioLoreFact>();
+    }
+
+    public sealed class StudioQuestObjective
+    {
+        public string Kind = "observation";
+        public string Origin = "stickney";
+        public string Destination = "ceres";
+        public string Commodity = "industrial_parts";
+        public int Quantity = 1;
+        public string NpcPack = "neighborhood.ceres_freeport";
+        public string Npc = "npc.akintola";
+        public string Mode = "scan";
+    }
+
+    public sealed class StudioQuestCheckpoint
+    {
+        public string Id = "step_1";
+        public string Title = string.Empty;
+        public string RoomPack = "neighborhood.ceres_freeport";
+        public string RoomEntry = "room.c05_registry";
+        public string Detail = string.Empty;
+        public string Instructions = string.Empty;
+        public StudioQuestObjective Objective = new StudioQuestObjective();
+    }
+
+    public sealed class StudioQuestModel
+    {
+        public string EntryId = string.Empty;
+        public string Npc = "npc.oduya";
+        public string NpcPack = "neighborhood.ceres_freeport";
+        public string PrerequisiteKind = "open"; // "open" | "completed"
+        public string PrerequisiteQuest = string.Empty;
+        public string ChoiceGroup = string.Empty;
+        public string ChoicePath = string.Empty;
+        public string Title = string.Empty;
+        public string Destination = "ceres";
+        public string Introduction = string.Empty;
+        public string Completion = string.Empty;
+        public readonly List<StudioQuestCheckpoint> Checkpoints = new List<StudioQuestCheckpoint>();
+    }
+
+    public sealed class StudioQuestDagEdge
+    {
+        public string From = string.Empty;
+        public string To = string.Empty;
+        public bool CrossPack;
+        public string ChoiceGroup;
+    }
+
+    public sealed class WeaponBandPreview
+    {
+        public int BandIndex;
+        public double MaxRangeM;
+        public double DispersionMrad;
+        public double DispersionRadiusM;
+        public double FlightTimeS;
+    }
+
+    public sealed class WeaponBallisticsSummary
+    {
+        public double MaxRangeM;
+        public double RoundsPerMinute;
+        public readonly List<WeaponBandPreview> Bands = new List<WeaponBandPreview>();
+    }
+
+    public sealed class HoldStowageSummary
+    {
+        public int DrayMaxUnits;
+        public string DrayLimitingFactor = string.Empty;
+        public int DrayPMaxUnits;
+        public string DrayPLimitingFactor = string.Empty;
+    }
+
+    public sealed class CorridorEntrySummary
+    {
+        public string Id = string.Empty;
+        public string Kind = string.Empty;
+        public string Label = string.Empty;
+        public string Subtitle = string.Empty;
+        public bool ReadOnly;
+        public JsonNode Def;
+    }
+
+    public sealed class PortOrgDraft
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public double CapitalMajor = 50000.0;
+        public string Faction = "freeport";
+    }
+
+    public sealed class PortVendorDraft
+    {
+        public string Org = string.Empty;
+        public string Storefront = string.Empty;
+        public string Agent = string.Empty;
+        public string Signatory = string.Empty;
+        public int StockCount;
+        public int AskCount;
+        public int BidCount;
+        public int MillCount;
+    }
+
+    public sealed class StationRoomDetailDraft
+    {
+        public string Name = string.Empty;
+        public string ShortDesc = string.Empty;
+        public string Desc = string.Empty;
+        public string Kind = "indoor";
+        public readonly Dictionary<string, string> Details = new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Pure Content Studio editing helpers, bounds validators, ballistics/stowage calculators,
+    /// and repository export helpers (100% parity with web/src/lib/content/*).
+    /// </summary>
+    public static class TacSimContentStudioModel
+    {
+        public const int MaxNpcNameBytes = 64;
+        public const int MaxNpcPersonaBytes = 8 * 1024;
+        public const int MaxNpcBackgroundBytes = 32 * 1024;
+        public const int MaxNpcSpeechBytes = 4 * 1024;
+        public const int MaxNpcListItems = 64;
+        public const int MaxNpcFallbackItems = 32;
+        public const int MaxNpcWatchItems = 128;
+        public const int MaxNpcItemBytes = 2 * 1024;
+
+        public const int MaxQuestsPerNpc = 8;
+        public const int MaxQuestCheckpoints = 8;
+        public const int MaxQuestTitleBytes = 80;
+        public const int MaxQuestIntroBytes = 600;
+        public const int MaxQuestCompletionBytes = 600;
+
+        public const int DrayHoldMassKg = 100000;
+        public const int DrayHoldVolumeL = 120000;
+        public const int DrayPHoldMassKg = 86000;
+        public const int DrayPHoldVolumeL = 103200;
+
+        public static readonly string[] ValidCrewDuties = { "mining", "combat", "recovery" };
+
+        public static readonly string[] ValidObjectiveKinds =
+        {
+            "observation",
+            "coop_enrolment",
+            "survey_commission",
+            "trade",
+            "passenger",
+            "contact",
+            "paid_passage",
+            "survey"
+        };
+
+        public static int Utf8ByteCount(string text)
+        {
+            return string.IsNullOrEmpty(text) ? 0 : Encoding.UTF8.GetByteCount(text);
+        }
+
+        public static string HistoricalSnapshotPath(string repoPath, int oldVersion)
+        {
+            string safePath = repoPath ?? string.Empty;
+            string basePath = safePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? safePath.Substring(0, safePath.Length - 5)
+                : safePath;
+            string sep = safePath.StartsWith("passengers/", StringComparison.OrdinalIgnoreCase) ? "_v" : "-v";
+            return $"{basePath}{sep}{Math.Max(1, oldVersion)}.json";
+        }
+
+        public static string NewPackRegistrationSnippet(string packId, string repoPath)
+        {
+            string id = packId ?? "tacsim.pack.custom";
+            string path = repoPath ?? "packs/custom.json";
+            var sb = new StringBuilder();
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                sb.Append(char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : '_');
+            }
+            string constName = sb.ToString();
+            return string.Join("\n", new[]
+            {
+                $"// D-34-5: Register new compiled-in pack `{id}` (`crates/tacsim/content/{path}`):",
+                $"pub const {constName}_PACK: &str = \"{id}\";",
+                $"pub const {constName}_JSON: &str = include_str!(\"../../content/{path}\");",
+                "// And bless test digest pins with: TACSIM_WRITE_CONTENT=1 cargo test -p tacsim"
+            });
+        }
+
+        public static int RequiredNeighborhoodVersion(string roomPack)
+        {
+            if (string.Equals(roomPack, "neighborhood.ceres_freeport", StringComparison.Ordinal) ||
+                string.Equals(roomPack, "neighborhood.stickney_yards", StringComparison.Ordinal))
+            {
+                return 4;
+            }
+            return 1;
+        }
+
+        // ---- NPC & Cast ----
+
+        public static List<StudioNpcModel> ExtractNpcModels(JsonNode doc)
+        {
+            var result = new List<StudioNpcModel>();
+            if (doc == null || !doc.IsObject) return result;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return result;
+
+            string packId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
+
+            var crewByNpc = new Dictionary<string, StudioCrewTerms>(StringComparer.Ordinal);
+            var passengerByNpc = new Dictionary<string, StudioPassengerTerms>(StringComparer.Ordinal);
+
+            foreach (var kv in entries)
+            {
+                var entry = kv.Value;
+                if (!entry.IsObject) continue;
+                string kind = entry.Str("kind", string.Empty);
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+                string npcRef = def.Str("npc", string.Empty);
+                if (string.IsNullOrEmpty(npcRef)) continue;
+
+                if (string.Equals(kind, "crew_for_hire", StringComparison.Ordinal) ||
+                    string.Equals(kind, "crew_offer", StringComparison.Ordinal))
+                {
+                    var termsNode = def["terms"].IsObject ? def["terms"] : def;
+                    var ct = new StudioCrewTerms
+                    {
+                        Schema = 1,
+                        Npc = npcRef,
+                        Port = termsNode.Str("port", "ceres_port"),
+                        FeeMinor = termsNode.Long("fee_minor", 50000),
+                        DailyWageMinor = termsNode.Long("daily_wage_minor", 2500),
+                    };
+                    ct.Duties.Clear();
+                    var dutiesArr = termsNode["duties"].AsArray();
+                    if (dutiesArr != null)
+                    {
+                        for (int i = 0; i < dutiesArr.Count; i++)
+                        {
+                            string d = dutiesArr[i].AsString();
+                            if (!string.IsNullOrEmpty(d))
+                                ct.Duties.Add(d);
+                        }
+                    }
+                    if (ct.Duties.Count == 0) ct.Duties.Add("recovery");
+                    crewByNpc[npcRef] = ct;
+                }
+                else if (string.Equals(kind, "passenger", StringComparison.Ordinal))
+                {
+                    passengerByNpc[npcRef] = new StudioPassengerTerms
+                    {
+                        Npc = npcRef,
+                        Origin = def.Str("origin", "ceres_port"),
+                        Destination = def.Str("destination", "stickney_port"),
+                        FareMinor = def.Long("fare_minor", def.Long("opening_fare_minor", 40000)),
+                        DeadlineDays = def.Int("deadline_days", 14),
+                        Opening = def.Str("opening", string.Empty),
+                        Settled = def.Str("settled", string.Empty),
+                    };
+                }
+            }
+
+            string defaultRoomPack = packId.StartsWith("tacsim.cast.", StringComparison.Ordinal)
+                ? "neighborhood." + packId.Substring("tacsim.cast.".Length)
+                : (packId.StartsWith("neighborhood.", StringComparison.Ordinal) ? packId : "neighborhood.ceres_freeport");
+
+            var keys = new List<string>(entries.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int k = 0; k < keys.Count; k++)
+            {
+                string entryId = keys[k];
+                var entry = entries[entryId];
+                if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "npc", StringComparison.Ordinal))
+                    continue;
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+                var profile = def["profile"];
+
+                string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
+                crewByNpc.TryGetValue(entryId, out StudioCrewTerms crewTerms);
+                passengerByNpc.TryGetValue(entryId, out StudioPassengerTerms passengerTerms);
+
+                string tier = def.Str("tier", "minor");
+                if (tier != "major" && tier != "extra") tier = "minor";
+
+                var model = new StudioNpcModel
+                {
+                    Slug = slug,
+                    EntryId = entryId,
+                    Name = def.Str("name", slug),
+                    Tier = tier,
+                    RoomPack = def.Str("room_pack", defaultRoomPack),
+                    Room = def.Str("room", "room.c04_concourse"),
+                    Enabled = !profile.IsObject || profile.Bool("enabled", true),
+                    CooldownSeconds = profile.IsObject && profile.ContainsKey("cooldown_s") && !profile["cooldown_s"].IsNull
+                        ? (int?)profile.Int("cooldown_s", 15)
+                        : null,
+                    DailyTokens = profile.IsObject && profile.ContainsKey("daily_tokens") && !profile["daily_tokens"].IsNull
+                        ? (long?)profile.Long("daily_tokens", 0)
+                        : null,
+                    Persona = profile.IsObject ? profile.Str("persona", string.Empty) : string.Empty,
+                    Background = profile.IsObject ? profile.Str("background", string.Empty) : string.Empty,
+                    SpeechStyle = profile.IsObject ? profile.Str("speech_style", string.Empty) : string.Empty,
+                    Role = crewTerms != null ? "crew" : (passengerTerms != null ? "passenger" : "station"),
+                    CrewTerms = crewTerms,
+                    PassengerTerms = passengerTerms,
+                };
+
+                if (profile.IsObject)
+                {
+                    ContentStudioCatalog.ReadStringList(profile["goals"], model.Goals);
+                    ContentStudioCatalog.ReadStringList(profile["knows"], model.Knows);
+                    ContentStudioCatalog.ReadStringList(profile["does_not_know"], model.DoesNotKnow);
+                    ContentStudioCatalog.ReadStringList(profile["fallback"], model.Fallback);
+                    ContentStudioCatalog.ReadStringList(profile["watch"], model.Watch);
+                    ContentStudioCatalog.ReadStringList(profile["interfaces"], model.Interfaces);
+                    ContentStudioCatalog.ReadStringList(profile["command_refs"], model.CommandRefs);
+                }
+                ContentStudioCatalog.ReadStringList(def["tags"], model.Tags);
+                ParseLoreFacts(def["lore"], model.Lore);
+                result.Add(model);
+            }
+
+            return result;
+        }
+
+        public static List<StudioLorePoolModel> ExtractLorePools(JsonNode doc)
+        {
+            var result = new List<StudioLorePoolModel>();
+            if (doc == null || !doc.IsObject) return result;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return result;
+
+            var keys = new List<string>(entries.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int k = 0; k < keys.Count; k++)
+            {
+                string entryId = keys[k];
+                var entry = entries[entryId];
+                if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "lore", StringComparison.Ordinal))
+                    continue;
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+                var pool = new StudioLorePoolModel
+                {
+                    EntryId = entryId,
+                    Tag = def.Str("tag", entryId.StartsWith("lore.", StringComparison.Ordinal) ? entryId.Substring(5) : entryId),
+                };
+                ParseLoreFacts(def["entries"], pool.Entries);
+                result.Add(pool);
+            }
+            return result;
+        }
+
+        private static void ParseLoreFacts(JsonNode node, List<StudioLoreFact> target)
+        {
+            var arr = node != null ? node.AsArray() : null;
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var item = arr[i];
+                if (!item.IsObject) continue;
+                string tier = item.Str("tier", "public");
+                if (tier != "guarded" && tier != "secret") tier = "public";
+                target.Add(new StudioLoreFact
+                {
+                    Tier = tier,
+                    Subject = item.Str("subject", string.Empty),
+                    Fact = item.Str("fact", string.Empty),
+                    Source = item.Str("source", string.Empty),
+                });
+            }
+        }
+
+        public static JsonNode ApplyNpcModelToDoc(JsonNode doc, StudioNpcModel model)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            if (!next["entries"].IsObject)
+                next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+
+            var profile = JsonNode.NewObject();
+            profile["persona"] = JsonNode.FromString(model.Persona ?? string.Empty);
+            profile["background"] = JsonNode.FromString(model.Background ?? string.Empty);
+            profile["speech_style"] = JsonNode.FromString(model.SpeechStyle ?? string.Empty);
+            profile["goals"] = ToStringArrayNode(model.Goals);
+            profile["knows"] = ToStringArrayNode(model.Knows);
+            profile["does_not_know"] = ToStringArrayNode(model.DoesNotKnow);
+            profile["fallback"] = ToStringArrayNode(model.Fallback);
+            profile["watch"] = ToStringArrayNode(model.Watch);
+            profile["interfaces"] = ToStringArrayNode(model.Interfaces);
+            profile["command_refs"] = ToStringArrayNode(model.CommandRefs);
+            profile["enabled"] = JsonNode.FromBool(model.Enabled);
+            if (model.CooldownSeconds.HasValue)
+                profile["cooldown_s"] = JsonNode.FromLong(model.CooldownSeconds.Value);
+            if (model.DailyTokens.HasValue)
+                profile["daily_tokens"] = JsonNode.FromLong(model.DailyTokens.Value);
+
+            var loreArr = JsonNode.NewArray();
+            for (int i = 0; i < model.Lore.Count; i++)
+            {
+                var lf = model.Lore[i];
+                var lNode = JsonNode.NewObject();
+                lNode["tier"] = JsonNode.FromString(lf.Tier ?? "public");
+                lNode["subject"] = JsonNode.FromString(lf.Subject ?? string.Empty);
+                lNode["fact"] = JsonNode.FromString(lf.Fact ?? string.Empty);
+                if (!string.IsNullOrEmpty(lf.Source))
+                    lNode["source"] = JsonNode.FromString(lf.Source);
+                loreArr.Add(lNode);
+            }
+
+            var npcDef = JsonNode.NewObject();
+            npcDef["name"] = JsonNode.FromString(model.Name ?? string.Empty);
+            npcDef["room"] = JsonNode.FromString(model.Room ?? string.Empty);
+            if (!string.IsNullOrEmpty(model.RoomPack))
+                npcDef["room_pack"] = JsonNode.FromString(model.RoomPack);
+            npcDef["tier"] = JsonNode.FromString(model.Tier ?? "minor");
+            npcDef["tags"] = ToStringArrayNode(model.Tags);
+            npcDef["lore"] = loreArr;
+            npcDef["profile"] = profile;
+
+            var npcEntry = JsonNode.NewObject();
+            npcEntry["kind"] = JsonNode.FromString("npc");
+            npcEntry["def"] = npcDef;
+            entries[model.EntryId] = npcEntry;
+
+            if (string.Equals(model.Role, "crew", StringComparison.Ordinal) && model.CrewTerms != null)
+            {
+                string crewKey = $"crew.{model.Slug}";
+                var crewDef = JsonNode.NewObject();
+                crewDef["schema"] = JsonNode.FromLong(1);
+                crewDef["npc"] = JsonNode.FromString(model.EntryId);
+                crewDef["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
+                crewDef["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
+                crewDef["fee_minor"] = JsonNode.FromLong(model.CrewTerms.FeeMinor);
+                crewDef["daily_wage_minor"] = JsonNode.FromLong(model.CrewTerms.DailyWageMinor);
+                var crewEntry = JsonNode.NewObject();
+                crewEntry["kind"] = JsonNode.FromString("crew_for_hire");
+                crewEntry["def"] = crewDef;
+                entries[crewKey] = crewEntry;
+            }
+            else if (string.Equals(model.Role, "passenger", StringComparison.Ordinal) && model.PassengerTerms != null)
+            {
+                string passKey = $"passenger.{model.Slug}";
+                var passDef = JsonNode.NewObject();
+                passDef["npc"] = JsonNode.FromString(model.EntryId);
+                passDef["origin"] = JsonNode.FromString(model.PassengerTerms.Origin ?? "ceres_port");
+                passDef["destination"] = JsonNode.FromString(model.PassengerTerms.Destination ?? "stickney_port");
+                passDef["fare_minor"] = JsonNode.FromLong(model.PassengerTerms.FareMinor);
+                passDef["deadline_days"] = JsonNode.FromLong(model.PassengerTerms.DeadlineDays);
+                passDef["opening"] = JsonNode.FromString(model.PassengerTerms.Opening ?? string.Empty);
+                passDef["settled"] = JsonNode.FromString(model.PassengerTerms.Settled ?? string.Empty);
+                var passEntry = JsonNode.NewObject();
+                passEntry["kind"] = JsonNode.FromString("passenger");
+                passEntry["def"] = passDef;
+                entries[passKey] = passEntry;
+            }
+
+            EnsureManifestRequires(next, model.RoomPack);
+            return next;
+        }
+
+        public static StudioNpcModel RelocateNpcToPort(StudioNpcModel model, string portId, ContentStudioCatalog catalog)
+        {
+            if (model == null || catalog == null) return model;
+            StudioPortEntry port = null;
+            for (int i = 0; i < catalog.Ports.Count; i++)
+            {
+                if (string.Equals(catalog.Ports[i].Id, portId, StringComparison.Ordinal) ||
+                    string.Equals(catalog.Ports[i].Venue, portId, StringComparison.Ordinal))
+                {
+                    port = catalog.Ports[i];
+                    break;
+                }
+            }
+            if (port == null || string.IsNullOrEmpty(port.Area))
+                return model;
+
+            model.RoomPack = port.Area;
+            for (int i = 0; i < catalog.Stations.Count; i++)
+            {
+                var st = catalog.Stations[i];
+                if (!string.Equals(st.PackId, port.Area, StringComparison.Ordinal)) continue;
+                bool hasCurrent = false;
+                for (int r = 0; r < st.Rooms.Count; r++)
+                {
+                    if (string.Equals(st.Rooms[r].Id, model.Room, StringComparison.Ordinal))
+                    {
+                        hasCurrent = true;
+                        break;
+                    }
+                }
+                if (!hasCurrent && st.Rooms.Count > 0)
+                    model.Room = st.Rooms[0].Id;
+                break;
+            }
+
+            if (model.CrewTerms != null)
+                model.CrewTerms.Port = port.Id;
+            if (model.PassengerTerms != null)
+                model.PassengerTerms.Origin = port.Id;
+
+            string newPortTag = $"port_{port.Venue}";
+            for (int i = model.Tags.Count - 1; i >= 0; i--)
+            {
+                if (model.Tags[i].StartsWith("port_", StringComparison.Ordinal))
+                    model.Tags.RemoveAt(i);
+            }
+            if (!string.IsNullOrEmpty(port.Venue) && !model.Tags.Contains(newPortTag))
+                model.Tags.Add(newPortTag);
+
+            return model;
+        }
+
+        public static List<string> ValidateNpcBounds(StudioNpcModel model)
+        {
+            var issues = new List<string>();
+            if (model == null)
+            {
+                issues.Add("NPC model is missing.");
+                return issues;
+            }
+            if (string.IsNullOrWhiteSpace(model.Name))
+                issues.Add("NPC name is required.");
+            else if (Utf8ByteCount(model.Name) > MaxNpcNameBytes)
+                issues.Add($"NPC name exceeds {MaxNpcNameBytes} bytes.");
+            if (Utf8ByteCount(model.Persona) > MaxNpcPersonaBytes)
+                issues.Add($"Persona exceeds {MaxNpcPersonaBytes} bytes.");
+            if (Utf8ByteCount(model.Background) > MaxNpcBackgroundBytes)
+                issues.Add($"Background exceeds {MaxNpcBackgroundBytes} bytes.");
+            if (Utf8ByteCount(model.SpeechStyle) > MaxNpcSpeechBytes)
+                issues.Add($"Speech style exceeds {MaxNpcSpeechBytes} bytes.");
+            if (model.Goals.Count > MaxNpcListItems)
+                issues.Add($"Goals list exceeds {MaxNpcListItems} items.");
+            if (model.Knows.Count > MaxNpcListItems)
+                issues.Add($"Knows list exceeds {MaxNpcListItems} items.");
+            if (model.DoesNotKnow.Count > MaxNpcListItems)
+                issues.Add($"Does-not-know list exceeds {MaxNpcListItems} items.");
+            if (model.Fallback.Count > MaxNpcFallbackItems)
+                issues.Add($"Fallback list exceeds {MaxNpcFallbackItems} lines.");
+            if (model.Watch.Count > MaxNpcWatchItems)
+                issues.Add($"Watch list exceeds {MaxNpcWatchItems} subjects.");
+            return issues;
+        }
+
+        // ---- Quests ----
+
+        public static List<StudioQuestModel> ExtractQuestModels(JsonNode doc)
+        {
+            var result = new List<StudioQuestModel>();
+            if (doc == null || !doc.IsObject) return result;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return result;
+
+            var keys = new List<string>(entries.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int k = 0; k < keys.Count; k++)
+            {
+                string entryId = keys[k];
+                var entry = entries[entryId];
+                if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "quest", StringComparison.Ordinal))
+                    continue;
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+
+                string prereqKind = "open";
+                string prereqQuest = string.Empty;
+                var prereq = def["prerequisite"];
+                if (prereq.IsObject && prereq["completed"].IsObject)
+                {
+                    string q = prereq["completed"].Str("quest", string.Empty);
+                    if (!string.IsNullOrEmpty(q))
+                    {
+                        prereqKind = "completed";
+                        prereqQuest = q;
+                    }
+                }
+
+                var choice = def["choice"];
+                var model = new StudioQuestModel
+                {
+                    EntryId = entryId,
+                    Npc = def.Str("npc", "npc.oduya"),
+                    NpcPack = def.Str("npc_pack", "neighborhood.ceres_freeport"),
+                    PrerequisiteKind = prereqKind,
+                    PrerequisiteQuest = prereqQuest,
+                    ChoiceGroup = choice.IsObject ? choice.Str("group", string.Empty) : string.Empty,
+                    ChoicePath = choice.IsObject ? choice.Str("path", string.Empty) : string.Empty,
+                    Title = def.Str("title", entryId),
+                    Destination = def.Str("destination", "ceres"),
+                    Introduction = def.Str("introduction", string.Empty),
+                    Completion = def.Str("completion", string.Empty),
+                };
+
+                var cps = def["checkpoints"].AsArray();
+                if (cps != null)
+                {
+                    for (int i = 0; i < cps.Count; i++)
+                    {
+                        var c = cps[i];
+                        if (!c.IsObject) continue;
+                        var objNode = c["objective"];
+                        var obj = new StudioQuestObjective
+                        {
+                            Kind = objNode.IsObject ? objNode.Str("kind", "observation") : "observation",
+                            Origin = objNode.IsObject ? objNode.Str("origin", "stickney") : "stickney",
+                            Destination = objNode.IsObject ? objNode.Str("destination", "ceres") : "ceres",
+                            Commodity = objNode.IsObject ? objNode.Str("commodity", "industrial_parts") : "industrial_parts",
+                            Quantity = objNode.IsObject ? objNode.Int("quantity", 1) : 1,
+                            NpcPack = objNode.IsObject ? objNode.Str("npc_pack", "neighborhood.ceres_freeport") : "neighborhood.ceres_freeport",
+                            Npc = objNode.IsObject ? objNode.Str("npc", "npc.akintola") : "npc.akintola",
+                            Mode = objNode.IsObject && string.Equals(objNode.Str("mode", "scan"), "sound", StringComparison.Ordinal) ? "sound" : "scan",
+                        };
+                        model.Checkpoints.Add(new StudioQuestCheckpoint
+                        {
+                            Id = c.Str("id", $"step_{i + 1}"),
+                            Title = c.Str("title", string.Empty),
+                            RoomPack = c.Str("room_pack", "neighborhood.ceres_freeport"),
+                            RoomEntry = c.Str("room_entry", "room.c05_registry"),
+                            Detail = c.Str("detail", string.Empty),
+                            Instructions = c.Str("instructions", string.Empty),
+                            Objective = obj,
+                        });
+                    }
+                }
+                result.Add(model);
+            }
+            return result;
+        }
+
+        public static List<StudioQuestDagEdge> BuildQuestDagEdges(string packId, IReadOnlyList<StudioQuestModel> quests)
+        {
+            var edges = new List<StudioQuestDagEdge>();
+            if (quests == null) return edges;
+            string prefix = (packId ?? string.Empty) + "/";
+            for (int i = 0; i < quests.Count; i++)
+            {
+                var q = quests[i];
+                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
+                    !string.IsNullOrWhiteSpace(q.PrerequisiteQuest))
+                {
+                    string src = q.PrerequisiteQuest.Trim();
+                    bool crossPack = src.Contains("/") && !src.StartsWith(prefix, StringComparison.Ordinal);
+                    edges.Add(new StudioQuestDagEdge
+                    {
+                        From = src,
+                        To = $"{packId}/{q.EntryId}",
+                        CrossPack = crossPack,
+                        ChoiceGroup = string.IsNullOrWhiteSpace(q.ChoiceGroup) ? null : q.ChoiceGroup.Trim(),
+                    });
+                }
+            }
+            return edges;
+        }
+
+        public static JsonNode ApplyQuestModelToDoc(JsonNode doc, StudioQuestModel quest)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            if (!next["entries"].IsObject)
+                next["entries"] = JsonNode.NewObject();
+
+            var def = JsonNode.NewObject();
+            def["npc"] = JsonNode.FromString(quest.Npc ?? "npc.oduya");
+            def["npc_pack"] = JsonNode.FromString(quest.NpcPack ?? "neighborhood.ceres_freeport");
+            def["title"] = JsonNode.FromString(quest.Title ?? string.Empty);
+            def["destination"] = JsonNode.FromString(quest.Destination ?? "ceres");
+            def["introduction"] = JsonNode.FromString(quest.Introduction ?? string.Empty);
+            def["completion"] = JsonNode.FromString(quest.Completion ?? string.Empty);
+
+            if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(quest.PrerequisiteQuest))
+            {
+                var pre = JsonNode.NewObject();
+                var comp = JsonNode.NewObject();
+                comp["quest"] = JsonNode.FromString(quest.PrerequisiteQuest.Trim());
+                pre["completed"] = comp;
+                def["prerequisite"] = pre;
+            }
+            else
+            {
+                def["prerequisite"] = JsonNode.FromString("open");
+            }
+
+            if (!string.IsNullOrWhiteSpace(quest.ChoiceGroup) && !string.IsNullOrWhiteSpace(quest.ChoicePath))
+            {
+                var ch = JsonNode.NewObject();
+                ch["group"] = JsonNode.FromString(quest.ChoiceGroup.Trim());
+                ch["path"] = JsonNode.FromString(quest.ChoicePath.Trim());
+                def["choice"] = ch;
+            }
+
+            var cpsArr = JsonNode.NewArray();
+            for (int i = 0; i < quest.Checkpoints.Count; i++)
+            {
+                var cp = quest.Checkpoints[i];
+                var cpNode = JsonNode.NewObject();
+                cpNode["id"] = JsonNode.FromString(cp.Id ?? $"step_{i + 1}");
+                cpNode["title"] = JsonNode.FromString(cp.Title ?? string.Empty);
+                cpNode["room_pack"] = JsonNode.FromString(cp.RoomPack ?? "neighborhood.ceres_freeport");
+                cpNode["room_entry"] = JsonNode.FromString(cp.RoomEntry ?? "room.c05_registry");
+                if (!string.IsNullOrEmpty(cp.Detail))
+                    cpNode["detail"] = JsonNode.FromString(cp.Detail);
+                cpNode["instructions"] = JsonNode.FromString(cp.Instructions ?? string.Empty);
+
+                var objNode = SerializeQuestObjective(cp.Objective);
+                if (objNode != null)
+                    cpNode["objective"] = objNode;
+
+                cpsArr.Add(cpNode);
+                EnsureManifestRequires(next, cp.RoomPack);
+            }
+            def["checkpoints"] = cpsArr;
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("quest");
+            entry["def"] = def;
+            next["entries"][quest.EntryId] = entry;
+            EnsureManifestRequires(next, quest.NpcPack);
+            return next;
+        }
+
+        private static JsonNode SerializeQuestObjective(StudioQuestObjective obj)
+        {
+            if (obj == null || string.Equals(obj.Kind, "observation", StringComparison.Ordinal))
+                return null;
+            var node = JsonNode.NewObject();
+            node["kind"] = JsonNode.FromString(obj.Kind);
+            switch (obj.Kind)
+            {
+                case "trade":
+                    node["origin"] = JsonNode.FromString(obj.Origin ?? "stickney");
+                    node["destination"] = JsonNode.FromString(obj.Destination ?? "ceres");
+                    node["commodity"] = JsonNode.FromString(obj.Commodity ?? "industrial_parts");
+                    node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
+                    break;
+                case "passenger":
+                case "contact":
+                    node["npc_pack"] = JsonNode.FromString(obj.NpcPack ?? "neighborhood.ceres_freeport");
+                    node["npc"] = JsonNode.FromString(obj.Npc ?? "npc.akintola");
+                    break;
+                case "paid_passage":
+                    node["origin"] = JsonNode.FromString(obj.Origin ?? "stickney");
+                    node["destination"] = JsonNode.FromString(obj.Destination ?? "ceres");
+                    node["npc_pack"] = JsonNode.FromString(obj.NpcPack ?? "neighborhood.ceres_freeport");
+                    node["npc"] = JsonNode.FromString(obj.Npc ?? "npc.akintola");
+                    break;
+                case "survey":
+                    node["mode"] = JsonNode.FromString(string.Equals(obj.Mode, "sound", StringComparison.Ordinal) ? "sound" : "scan");
+                    break;
+            }
+            return node;
+        }
+
+        // ---- Components, Ballistics & Stowage ----
+
+        public static ComponentDocShape DetectComponentDocShape(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return ComponentDocShape.Unknown;
+            if (string.Equals(doc.Str("kind", string.Empty), "mind_script", StringComparison.Ordinal))
+                return ComponentDocShape.MindScript;
+            if (doc["manifest"].IsObject && doc["entries"].IsObject)
+                return ComponentDocShape.RulesPack;
+            if (doc["goods"].IsArray && doc["measures"].IsArray)
+                return ComponentDocShape.GoodsTable;
+            if (doc["resources"].IsArray)
+                return ComponentDocShape.ResourceTable;
+            if (!string.IsNullOrEmpty(doc.Str("id", string.Empty)) && !doc["role"].IsNull)
+                return ComponentDocShape.ToolDef;
+            return ComponentDocShape.Unknown;
+        }
+
+        public static WeaponBallisticsSummary ComputeWeaponBallistics(JsonNode weaponDef)
+        {
+            var summary = new WeaponBallisticsSummary();
+            if (weaponDef == null || !weaponDef.IsObject)
+                return summary;
+
+            double cycleMs = Math.Max(1000.0, weaponDef.Double("cycle_ms", 6000.0));
+            double burst = Math.Max(1.0, weaponDef.Double("burst_rounds", 1.0));
+            double speedCms = Math.Max(0.0, weaponDef.Double("muzzle_speed_cms", 0.0));
+
+            var bandsArr = weaponDef["bands"].AsArray();
+            if (bandsArr != null)
+            {
+                for (int i = 0; i < bandsArr.Count; i++)
+                {
+                    var b = bandsArr[i];
+                    if (!b.IsObject) continue;
+                    double maxRangeCm = b.Double("max_range_cm", 0.0);
+                    double dispMrad = b.Double("dispersion_mrad", 0.0);
+                    double maxRangeM = maxRangeCm / 100.0;
+                    double dispRadiusM = Math.Round((maxRangeM * dispMrad) / 1000.0, 2);
+                    double flightTimeS = speedCms > 0.0 ? Math.Round(maxRangeCm / speedCms, 2) : 0.0;
+                    summary.Bands.Add(new WeaponBandPreview
+                    {
+                        BandIndex = i + 1,
+                        MaxRangeM = maxRangeM,
+                        DispersionMrad = dispMrad,
+                        DispersionRadiusM = dispRadiusM,
+                        FlightTimeS = flightTimeS,
+                    });
+                }
+            }
+
+            summary.MaxRangeM = summary.Bands.Count > 0 ? summary.Bands[summary.Bands.Count - 1].MaxRangeM : 0.0;
+            summary.RoundsPerMinute = Math.Round((60000.0 / cycleMs) * burst, 1);
+            return summary;
+        }
+
+        public static HoldStowageSummary ComputeHoldStowage(double massKg, double volumeL, string stowage)
+        {
+            double safeMass = Math.Max(1.0, massKg);
+            double safeVol = Math.Max(1.0, volumeL);
+            if (string.Equals(stowage, "stow.propellant", StringComparison.Ordinal) ||
+                string.Equals(stowage, "stow.provisions", StringComparison.Ordinal))
+            {
+                int cap = string.Equals(stowage, "stow.propellant", StringComparison.Ordinal) ? 80 : 120;
+                return new HoldStowageSummary
+                {
+                    DrayMaxUnits = cap,
+                    DrayLimitingFactor = "tank/locker",
+                    DrayPMaxUnits = cap,
+                    DrayPLimitingFactor = "tank/locker",
+                };
+            }
+
+            int drayByMass = (int)Math.Floor(DrayHoldMassKg / safeMass);
+            int drayByVol = (int)Math.Floor(DrayHoldVolumeL / safeVol);
+            bool drayCompatible = string.Equals(stowage, "stow.bulk", StringComparison.Ordinal);
+            int drayMax = drayCompatible ? Math.Min(drayByMass, drayByVol) : 0;
+            string drayFactor = !drayCompatible
+                ? "incompatible hold"
+                : (drayByMass <= drayByVol ? "mass (weighs out)" : "volume (cubes out)");
+
+            int drayPByMass = (int)Math.Floor(DrayPHoldMassKg / safeMass);
+            int drayPByVol = (int)Math.Floor(DrayPHoldVolumeL / safeVol);
+            int drayPMax = Math.Min(drayPByMass, drayPByVol);
+            string drayPFactor = drayPByMass <= drayPByVol ? "mass (weighs out)" : "volume (cubes out)";
+
+            return new HoldStowageSummary
+            {
+                DrayMaxUnits = drayMax,
+                DrayLimitingFactor = drayFactor,
+                DrayPMaxUnits = drayPMax,
+                DrayPLimitingFactor = drayPFactor,
+            };
+        }
+
+        public static JsonNode UpdateRulesPackEntryDef(JsonNode doc, string entryId, JsonNode nextDef)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var existing = next["entries"][entryId];
+            var entry = existing.IsObject ? existing.Clone() : JsonNode.NewObject();
+            entry["def"] = nextDef != null ? nextDef.Clone() : JsonNode.NewObject();
+            next["entries"][entryId] = entry;
+            return next;
+        }
+
+        public static JsonNode UpdateGoodRow(JsonNode doc, string goodId, Action<JsonNode> mutator)
+        {
+            var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
+            var goods = next["goods"].AsArray();
+            if (goods == null || mutator == null) return next;
+            for (int i = 0; i < goods.Count; i++)
+            {
+                if (goods[i].IsObject && string.Equals(goods[i].Str("id", string.Empty), goodId, StringComparison.Ordinal))
+                {
+                    mutator(goods[i]);
+                    break;
+                }
+            }
+            return next;
+        }
+
+        // ---- Corridor & Station Rooms ----
+
+        public static List<CorridorEntrySummary> ExtractCorridorEntries(JsonNode doc)
+        {
+            var result = new List<CorridorEntrySummary>();
+            if (doc == null || !doc.IsObject) return result;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return result;
+
+            var keys = new List<string>(entries.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int k = 0; k < keys.Count; k++)
+            {
+                string id = keys[k];
+                var entry = entries[id];
+                if (!entry.IsObject) continue;
+                string kind = entry.Str("kind", "entry");
+                var def = entry["def"];
+                if (!def.IsObject) def = JsonNode.NewObject();
+
+                if (kind == "port")
+                {
+                    int orgs = def["orgs"].IsArray ? def["orgs"].Count : 0;
+                    int vendors = def["vendors"].IsArray ? def["vendors"].Count : 0;
+                    string area = def.Str("area", string.Empty);
+                    bool hasSite = def["site"].IsObject;
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "port",
+                        Label = def.Str("venue", id),
+                        Subtitle = $"{area} | {orgs} orgs | {vendors} vendors{(hasSite ? " | mining site" : string.Empty)}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else if (kind == "route")
+                {
+                    string origin = def.Str("origin", def.Str("from", "?"));
+                    string dest = def.Str("destination", def.Str("to", "?"));
+                    double durS = def.Double("duration_seconds", 0.0);
+                    if (durS <= 0.0 && def["legs"].IsArray)
+                    {
+                        var legs = def["legs"].AsArray();
+                        for (int i = 0; i < legs.Count; i++)
+                            durS += legs[i].Double("base_s", 0.0);
+                    }
+                    double days = durS / 86400.0;
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "route",
+                        Label = $"{origin} -> {dest}",
+                        Subtitle = $"{days.ToString("F1", CultureInfo.InvariantCulture)} IC days ({(long)durS} s)",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else if (kind == "location")
+                {
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "location",
+                        Label = def.Str("label", id),
+                        Subtitle = $"role: {def.Str("role", "place")} | region: {def.Str("region", def.Str("body", "sol"))}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else if (kind == "body")
+                {
+                    int epochs = def["elements"].IsArray ? def["elements"].Count : 0;
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "body",
+                        Label = id,
+                        Subtitle = $"JPL Horizons ephemeris ({epochs} epochs, read-only)",
+                        ReadOnly = true,
+                        Def = def,
+                    });
+                }
+                else if (kind == "room")
+                {
+                    int details = def["details"].IsObject ? def["details"].Count : 0;
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "room",
+                        Label = def.Str("name", id),
+                        Subtitle = $"{details} details | {def.Str("kind", "indoor")}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else if (kind == "feature")
+                {
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "feature",
+                        Label = def.Str("name", id),
+                        Subtitle = $"feature | {def.Str("feature_kind", def.Str("kind", "wall"))}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else
+                {
+                    int nodes = def["nodes"].IsObject ? def["nodes"].Count : 0;
+                    int pairs = def["pairs"].IsObject ? def["pairs"].Count : 0;
+                    string mappedKind = (nodes > 0 || kind == "recipe" || id == "network") ? "relay" : kind;
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = mappedKind,
+                        Label = def.Str("label", nodes > 0 ? $"Relay Network ({nodes} nodes, {pairs} pairs)" : id),
+                        Subtitle = $"kind: {kind}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+            }
+            return result;
+        }
+
+        public static List<PortOrgDraft> ExtractPortOrgs(JsonNode portDef)
+        {
+            var list = new List<PortOrgDraft>();
+            var arr = portDef != null && portDef.IsObject ? portDef["orgs"].AsArray() : null;
+            if (arr == null) return list;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var o = arr[i];
+                if (!o.IsObject) continue;
+                list.Add(new PortOrgDraft
+                {
+                    Id = o.Str("id", string.Empty),
+                    Name = o.Str("name", string.Empty),
+                    CapitalMajor = o.Double("capital_major", 50000.0),
+                    Faction = o.Str("faction", "freeport"),
+                });
+            }
+            return list;
+        }
+
+        public static JsonNode AddPortOrg(JsonNode portDef, PortOrgDraft org = null)
+        {
+            var next = portDef != null && portDef.IsObject ? portDef.Clone() : JsonNode.NewObject();
+            if (!next["orgs"].IsArray) next["orgs"] = JsonNode.NewArray();
+            int idx = next["orgs"].Count + 1;
+            var row = JsonNode.NewObject();
+            row["id"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Id) ? org.Id : $"org_{idx}");
+            row["name"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Name) ? org.Name : "New Port Organization");
+            row["capital_major"] = JsonNode.FromDouble(org != null ? org.CapitalMajor : 50000.0);
+            row["faction"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Faction) ? org.Faction : "freeport");
+            next["orgs"].Add(row);
+            return next;
+        }
+
+        public static List<PortVendorDraft> ExtractPortVendors(JsonNode portDef)
+        {
+            var list = new List<PortVendorDraft>();
+            var arr = portDef != null && portDef.IsObject ? portDef["vendors"].AsArray() : null;
+            if (arr == null) return list;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var v = arr[i];
+                if (!v.IsObject) continue;
+                list.Add(new PortVendorDraft
+                {
+                    Org = v.Str("org", string.Empty),
+                    Storefront = v.Str("storefront", string.Empty),
+                    Agent = v.Str("agent", string.Empty),
+                    Signatory = v.Str("signatory", string.Empty),
+                    StockCount = v["stock"].IsArray ? v["stock"].Count : 0,
+                    AskCount = v["asks"].IsArray ? v["asks"].Count : 0,
+                    BidCount = v["bids"].IsArray ? v["bids"].Count : 0,
+                    MillCount = v["mill"].IsArray ? v["mill"].Count : 0,
+                });
+            }
+            return list;
+        }
+
+        public static StationRoomDetailDraft ExtractStationRoom(JsonNode roomDef)
+        {
+            var draft = new StationRoomDetailDraft();
+            if (roomDef == null || !roomDef.IsObject) return draft;
+            draft.Name = roomDef.Str("name", string.Empty);
+            draft.ShortDesc = roomDef.Str("short_desc", string.Empty);
+            draft.Desc = roomDef.Str("desc", string.Empty);
+            draft.Kind = roomDef.Str("kind", "indoor");
+            var detObj = roomDef["details"].AsObject();
+            if (detObj != null)
+            {
+                foreach (var kv in detObj)
+                    draft.Details[kv.Key] = kv.Value.AsString(string.Empty);
+            }
+            return draft;
+        }
+
+        public static JsonNode UpsertRoomDetail(JsonNode roomDef, string keyword, string prose)
+        {
+            var next = roomDef != null && roomDef.IsObject ? roomDef.Clone() : JsonNode.NewObject();
+            string cleanKey = (keyword ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(cleanKey)) return next;
+            if (!next["details"].IsObject) next["details"] = JsonNode.NewObject();
+            next["details"][cleanKey] = JsonNode.FromString(prose ?? string.Empty);
+            return next;
+        }
+
+        public static JsonNode RemoveRoomDetail(JsonNode roomDef, string keyword)
+        {
+            var next = roomDef != null && roomDef.IsObject ? roomDef.Clone() : JsonNode.NewObject();
+            if (next["details"].IsObject && !string.IsNullOrEmpty(keyword))
+                next["details"].RemoveKey(keyword);
+            return next;
+        }
+
+        private static JsonNode ToStringArrayNode(IReadOnlyList<string> items)
+        {
+            var arr = JsonNode.NewArray();
+            if (items == null) return arr;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i] != null)
+                    arr.Add(JsonNode.FromString(items[i]));
+            }
+            return arr;
+        }
+
+        private static void EnsureManifestRequires(JsonNode doc, string depPackId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(depPackId)) return;
+            var manifest = doc["manifest"];
+            if (!manifest.IsObject) return;
+            string selfId = manifest.Str("id", string.Empty);
+            if (string.Equals(selfId, depPackId, StringComparison.Ordinal)) return;
+
+            if (!manifest["requires"].IsArray)
+                manifest["requires"] = JsonNode.NewArray();
+            var reqs = manifest["requires"].AsArray();
+            for (int i = 0; i < reqs.Count; i++)
+            {
+                if (reqs[i].IsObject && string.Equals(reqs[i].Str("id", string.Empty), depPackId, StringComparison.Ordinal))
+                    return;
+            }
+            var dep = JsonNode.NewObject();
+            dep["id"] = JsonNode.FromString(depPackId);
+            dep["version"] = JsonNode.FromLong(RequiredNeighborhoodVersion(depPackId));
+            manifest["requires"].Add(dep);
+        }
+    }
+}

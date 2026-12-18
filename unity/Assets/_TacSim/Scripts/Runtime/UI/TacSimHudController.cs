@@ -159,13 +159,25 @@ namespace TacSim.UI
             (BugReportModal != null && BugReportModal.IsOpen) ||
             (Overlays != null && Overlays.IsLobbyModalOpen);
 
+        private TacSimContentStudioModal ResolveActiveContentStudio()
+        {
+            var studio = TacSimContentStudioModal.ActiveInstance;
+            if (studio == null) return null;
+            if (Application.isPlaying) return studio;
+            if (ReferenceEquals(studio.BoundHud, this)) return studio;
+            if (_boundWs != null && ReferenceEquals(studio.BoundClient, _boundWs)) return studio;
+            return null;
+        }
+
         public bool IsModalOpen
         {
             get
             {
                 var term = ResolveActiveMindTerminal();
+                var studio = ResolveActiveContentStudio();
                 return HasHudCanvasModalOpen ||
-                       (term != null && term.IsTerminalOpen);
+                       (term != null && term.IsTerminalOpen) ||
+                       (studio != null && studio.IsStudioOpen);
             }
         }
 
@@ -174,6 +186,7 @@ namespace TacSim.UI
             get
             {
                 var term = ResolveActiveMindTerminal();
+                var studio = ResolveActiveContentStudio();
                 return (_chatInput != null && _chatInput.isFocused) ||
                        (_commsSearchInput != null && _commsSearchInput.isFocused) ||
                        (_npcSayInput != null && _npcSayInput.isFocused) ||
@@ -185,7 +198,9 @@ namespace TacSim.UI
                        (DisplayOptions != null && DisplayOptions.IsAnyInputFocused) ||
                        (BugReportModal != null && BugReportModal.IsAnyInputFocused) ||
                        (term != null && term.HasFocusedInput) ||
+                       (studio != null && studio.HasFocusedInput) ||
                        (Application.isPlaying && TacSimMindTerminal.IsAnyInputFocused) ||
+                       (Application.isPlaying && TacSimContentStudioModal.IsAnyInputFocused) ||
                        (_loginPanel != null && _loginPanel.activeSelf);
             }
         }
@@ -3833,6 +3848,12 @@ namespace TacSim.UI
         /// </summary>
         public bool TryCloseTopmostModal()
         {
+            var studio = ResolveActiveContentStudio();
+            if (studio != null && studio.IsStudioOpen)
+            {
+                studio.SetStudioOpen(false);
+                return true;
+            }
             if (BugReportModal != null && BugReportModal.IsOpen)
             {
                 BugReportModal.SetOpen(false);

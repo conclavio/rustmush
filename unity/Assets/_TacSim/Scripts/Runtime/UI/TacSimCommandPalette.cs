@@ -1659,6 +1659,14 @@ namespace TacSim.UI
                 _allEntries.Add(new PaletteEntry("SOLAR PORT", $"Chart & Plan: {label}", $"Inspect {slug} in Solar Orrery [M]", () => OnInspectSolarPortRequested?.Invoke(slug)));
             }
 
+            // 4b. Staff Content Studio & Builder Workbench (`[F8]`)
+            _allEntries.Add(new PaletteEntry(
+                "STUDIO",
+                "Open Content Studio [F8]",
+                "Visual editor for stations, NPCs, storefronts, ships, units, components & PR workspace",
+                () => TacSimContentStudioModal.ActiveInstance?.SetStudioOpen(true),
+                "content studio editor builder station layout npc storefront ship unit component pr json f8"));
+
             // 5. Live Role-Authorized Server Commands (`commands.list` panel hydration)
             for (int i = 0; i < _serverCommands.Count; i++)
             {

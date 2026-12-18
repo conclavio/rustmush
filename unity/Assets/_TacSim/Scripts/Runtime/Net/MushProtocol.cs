@@ -1510,10 +1510,10 @@ namespace TacSim.Net
         }
 
         /// <summary>
-        /// Builds canonical ClientCommand::Invoke for `InvokeRequest::Mind`:
-        /// {"t":"invoke","d":{"id":2,"request":{"service":"mind","request":{...}}}}
+        /// Builds canonical ClientCommand::Invoke for a closed service (`"mind"`, `"content_studio"`, `"unit_design"`):
+        /// {"t":"invoke","d":{"id":2,"request":{"service":"...","request":{...}}}}
         /// </summary>
-        public static string BuildMindInvokeCommand(ulong id, JsonNode mindRequest)
+        public static string BuildInvokeCommand(ulong id, string service, JsonNode requestPayload)
         {
             var obj = JsonNode.NewObject();
             obj["t"] = JsonNode.FromString("invoke");
@@ -1521,11 +1521,119 @@ namespace TacSim.Net
             d["id"] = JsonNode.FromULong(id);
 
             var reqWrap = JsonNode.NewObject();
-            reqWrap["service"] = JsonNode.FromString("mind");
-            reqWrap["request"] = mindRequest != null ? mindRequest.Clone() : JsonNode.NewObject();
+            reqWrap["service"] = JsonNode.FromString(service ?? string.Empty);
+            reqWrap["request"] = requestPayload != null ? requestPayload.Clone() : JsonNode.NewObject();
             d["request"] = reqWrap;
             obj["d"] = d;
             return obj.ToJson();
+        }
+
+        /// <summary>
+        /// Builds canonical ClientCommand::Invoke for `InvokeRequest::Mind`:
+        /// {"t":"invoke","d":{"id":2,"request":{"service":"mind","request":{...}}}}
+        /// </summary>
+        public static string BuildMindInvokeCommand(ulong id, JsonNode mindRequest)
+        {
+            return BuildInvokeCommand(id, "mind", mindRequest);
+        }
+
+        /// <summary>
+        /// Builds canonical ClientCommand::Invoke for `InvokeRequest::ContentStudio`.
+        /// </summary>
+        public static string BuildContentStudioInvokeCommand(ulong id, JsonNode studioRequest)
+        {
+            return BuildInvokeCommand(id, "content_studio", studioRequest);
+        }
+
+        /// <summary>
+        /// Builds canonical ClientCommand::Invoke for `InvokeRequest::UnitDesign`.
+        /// </summary>
+        public static string BuildUnitDesignInvokeCommand(ulong id, JsonNode designRequest)
+        {
+            return BuildInvokeCommand(id, "unit_design", designRequest);
+        }
+
+        public static JsonNode BuildContentStudioCatalogRequest()
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("catalog");
+            return req;
+        }
+
+        public static JsonNode BuildContentStudioReadRequest(string documentId)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("read");
+            req["id"] = JsonNode.FromString(documentId ?? string.Empty);
+            return req;
+        }
+
+        public static JsonNode BuildContentStudioCheckRequest(string documentId, JsonNode content, bool liveCheck = true)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("check");
+            req["id"] = JsonNode.FromString(documentId ?? string.Empty);
+            req["content"] = content != null ? content.Clone() : JsonNode.NewObject();
+            req["live_check"] = JsonNode.FromBool(liveCheck);
+            return req;
+        }
+
+        public static JsonNode BuildContentStudioPublishRequest(
+            string documentId,
+            JsonNode content,
+            IReadOnlyList<string> relocateNpcs = null)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("publish");
+            req["id"] = JsonNode.FromString(documentId ?? string.Empty);
+            req["content"] = content != null ? content.Clone() : JsonNode.NewObject();
+            var arr = JsonNode.NewArray();
+            if (relocateNpcs != null)
+            {
+                for (int i = 0; i < relocateNpcs.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(relocateNpcs[i]))
+                        arr.Add(JsonNode.FromString(relocateNpcs[i].Trim()));
+                }
+            }
+            req["relocate_npcs"] = arr;
+            return req;
+        }
+
+        public static JsonNode BuildContentStudioAssistRequest(
+            string family,
+            string scope,
+            string brief,
+            JsonNode context)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("assist");
+            req["family"] = JsonNode.FromString(family ?? string.Empty);
+            req["scope"] = JsonNode.FromString(scope ?? string.Empty);
+            req["brief"] = JsonNode.FromString(brief ?? string.Empty);
+            req["context"] = context != null ? context.Clone() : JsonNode.NewObject();
+            return req;
+        }
+
+        public static JsonNode BuildUnitDesignCheckRequest(string unitId, uint version, JsonNode rules)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("check");
+            req["id"] = JsonNode.FromString(unitId ?? string.Empty);
+            req["version"] = JsonNode.FromULong(version == 0 ? 1u : version);
+            req["rules"] = rules != null ? rules.Clone() : JsonNode.NewObject();
+            return req;
+        }
+
+        public static JsonNode BuildUnitDesignPublishRequest(string unitId, uint version, JsonNode rules, JsonNode look)
+        {
+            var req = JsonNode.NewObject();
+            req["op"] = JsonNode.FromString("publish");
+            req["id"] = JsonNode.FromString(unitId ?? string.Empty);
+            req["version"] = JsonNode.FromULong(version == 0 ? 1u : version);
+            req["rules"] = rules != null ? rules.Clone() : JsonNode.NewObject();
+            req["look"] = look != null ? look.Clone() : JsonNode.NewObject();
+            return req;
         }
 
         /// <summary>

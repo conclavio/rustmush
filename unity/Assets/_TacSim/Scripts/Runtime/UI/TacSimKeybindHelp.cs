@@ -94,7 +94,7 @@ namespace TacSim.UI
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
                 "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
-                "<b>[F9]</b> Cinematic HUD  <b>[F10]</b> Minds  <b>[F11]</b> Fullscreen");
+                "<b>[F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
 
             BuildKeybindCard(
                 grid.transform,
