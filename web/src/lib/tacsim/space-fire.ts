@@ -2559,6 +2559,7 @@ export function resolveSpaceBridgeHotkey(
   salvoCount = 1,
   aimOrLeadCmd?: string | null,
   lockedIsNonThreat = false,
+  dockingActive = false,
 ): SpaceBridgeHotkeyAction | null {
   if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
     return null;
@@ -2567,18 +2568,18 @@ export function resolveSpaceBridgeHotkey(
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   const low = key.toLowerCase();
   if (key === " " || low === "f1") {
-    if (lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
+    if (dockingActive || lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
   }
   if (low === "r") {
     return { commands: ["+tac/scan"], isTactical: true };
   }
   if (low === "t" || low === "f2") {
-    if (lockedIsNonThreat || summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
+    if (dockingActive || lockedIsNonThreat || summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
     return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
   }
   if (low === "f" || low === "f3") {
-    if (lockedIsNonThreat || summarizeSpinalInventory(snap.mounts).isBlocked) return null;
+    if (dockingActive || lockedIsNonThreat || summarizeSpinalInventory(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }
   if (low === "p") {
@@ -2594,35 +2595,39 @@ export function resolveSpaceBridgeHotkey(
     };
   }
   if (low === "x") {
+    if (dockingActive) return null;
     return { commands: ["+helm/thrust 0"], isTactical: false };
   }
   if (low === "u") {
+    if (dockingActive) return null;
     return { commands: ["+helm/decouple"], isTactical: false };
   }
   if (low === "b") {
+    if (dockingActive) return null;
     const retro = buildProgradeSlewCommand(snap, true);
     if (!retro) return null;
     return { commands: [retro], isTactical: false };
   }
   if (low === "h") {
-    if (!lockId || dryDv) return null;
+    if (dockingActive || !lockId || dryDv) return null;
     return { commands: [`+helm/match ${lockId}`], isTactical: false };
   }
   if (low === "y") {
-    if (!lockId || dryDv) return null;
+    if (dockingActive || !lockId || dryDv) return null;
     return { commands: [`+helm/approach ${lockId}`], isTactical: false };
   }
   if (low === "o") {
+    if (dockingActive) return null;
     const pro = buildProgradeSlewCommand(snap, false);
     if (!pro) return null;
     return { commands: [pro], isTactical: false };
   }
   if (low === "j") {
-    if (!aimOrLeadCmd) return null;
+    if (dockingActive || !aimOrLeadCmd) return null;
     return { commands: [aimOrLeadCmd], isTactical: false };
   }
   if (low === "g") {
-    if (!lockId || lockedIsNonThreat) return null;
+    if (dockingActive || !lockId || lockedIsNonThreat) return null;
     const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount);
     if (alpha.commands.length === 0) return null;
     return { commands: alpha.commands, isTactical: true };

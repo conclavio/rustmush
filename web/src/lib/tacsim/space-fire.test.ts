@@ -2639,4 +2639,45 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceBurnEndurance(burningHolo, 400, true)).toBeNull();
     expect(evaluateSpaceBurnEndurance(burningHolo, 400, false)).not.toBeNull();
   });
+
+  it("Wave LP: resolveSpaceBridgeHotkey blocks offensive weapon and flight hotkeys during active docking while keeping Scan, PDC, and EMCON", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 500,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      yaw_deg: 0,
+      pitch_deg: 0,
+      prograde_bearing_deg: 45,
+      prograde_pitch_deg: 10,
+      fire: {
+        lock_id: "raider_lp",
+        lock: { id: "raider_lp", label: "Corsair", range_m: 12000, facet: "front" },
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
+          { id: "tube_1", family: "tubes", state: "ready", rounds: 8, rounds_max: 12 },
+        ],
+      },
+    });
+    for (const k of [" ", "F1", "t", "F2", "f", "F3", "g", "x", "u", "b", "h", "y", "o", "j"]) {
+      expect(
+        resolveSpaceBridgeHotkey(k, snap, 2, "+helm/heading 45,10", false, true),
+        `hotkey '${k}' must return null while dockingActive`,
+      ).toBeNull();
+    }
+    expect(resolveSpaceBridgeHotkey("r", snap, 2, null, false, true)).toEqual({
+      commands: ["+tac/scan"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("p", snap, 2, null, false, true)).toEqual({
+      commands: ["+tac/pdc point"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("k", snap, 2, null, false, true)).toEqual({
+      commands: ["+helm/emcon ghost"],
+      isTactical: false,
+    });
+  });
 });

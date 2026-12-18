@@ -1118,7 +1118,7 @@ namespace TacSim.Arena
                     if (wrecked) return false;
                     if (shiftHeld)
                     {
-                        if (!HasAutoFireRule && (unarmed || AreAllArenaWeaponsDry())) return false;
+                        if (!HasAutoFireRule && (powerNotOnline || unarmed || AreAllArenaWeaponsDry())) return false;
                         ToggleAutoFireRule(minOddsPct: 60);
                         return true;
                     }
@@ -4028,9 +4028,12 @@ namespace TacSim.Arena
             float? aimYaw = null;
             bool playerCanOperate = !State.IsWreck && !IsPowerNotOnline;
             if (playerCanOperate &&
+                !IsUnarmedHull &&
                 TryGetLockedContact(out var lockedCtForAim) &&
                 lockedCtForAim != null &&
                 !lockedCtForAim.IsWreck &&
+                !TacSimGroundCombatTactics.IsFriendlyContact(lockedCtForAim) &&
+                !TacSimGroundCombatTactics.IsNeutralContact(lockedCtForAim) &&
                 _contactRigs.TryGetValue(lockedCtForAim.Designator, out var lockedRig) &&
                 lockedRig?.Root != null)
             {
@@ -4062,7 +4065,7 @@ namespace TacSim.Arena
                     continue;
                 }
                 float? contactAimYaw = null;
-                if (!TacSimGroundCombatTactics.IsFriendlyContact(cs) && !TacSimGroundCombatTactics.IsNeutralContact(cs))
+                if (!State.IsWreck && !TacSimGroundCombatTactics.IsFriendlyContact(cs) && !TacSimGroundCombatTactics.IsNeutralContact(cs))
                 {
                     Vector3 toOwn = ownWorld - rig.Root.transform.position;
                     if (toOwn.sqrMagnitude > 1f)

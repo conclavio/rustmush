@@ -2199,4 +2199,64 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dockHud.textContent).not.toContain("Damp: Coupled");
     dock.unmount();
   });
+
+  it("Wave LP: PictureView keeps Backspace dock abort live when wrecked and guards f (fire gate) & m (EMCON) hotkeys when cold/unarmed/dry", async () => {
+    // 1. Wrecked 6-DOF docking blocks RCS thruster keys (w/x) while keeping Backspace abort (+helm/dock abort) live
+    const dock = mount(fixtureFrame());
+    await settle();
+    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.lp.web",
+      target_label: "Ceres Bay 8",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 400, vz_mmps: 200, dampeners: true },
+    });
+    dock.picture.spaceMode = "docking";
+    await tick();
+
+    dock.helm.mockClear();
+    await fireEvent.keyDown(dock.frame, { key: "w" });
+    await fireEvent.keyDown(dock.frame, { key: "x" });
+    expect(dock.helm).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(dock.frame, { key: "Backspace" });
+    expect(dock.helm).toHaveBeenCalledWith("+helm/dock abort");
+    dock.unmount();
+
+    // 2. Cold reactor blocks both f (fire gate) and m (EMCON) hotkeys
+    const cold = mount(
+      fixtureFrame({
+        power: "off",
+        wreck: false,
+        ecm: "on",
+        weapons_free: true,
+      }),
+    );
+    await tick();
+    cold.helm.mockClear();
+    await fireEvent.keyDown(cold.frame, { key: "f" });
+    await fireEvent.keyDown(cold.frame, { key: "m" });
+    expect(cold.helm).not.toHaveBeenCalled();
+    cold.unmount();
+
+    // 3. Online reactor with all-dry weapons blocks f (fire gate) while allowing m (EMCON)
+    const dry = mount(
+      fixtureFrame({
+        power: "online",
+        wreck: false,
+        ecm: "on",
+        weapons_free: true,
+        weapons: [
+          { id: "cannon", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 12, heat_per_shot: 0, armed: null },
+        ],
+      }),
+    );
+    await tick();
+    dry.helm.mockClear();
+    await fireEvent.keyDown(dry.frame, { key: "f" });
+    expect(dry.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(dry.frame, { key: "m" });
+    expect(dry.helm).toHaveBeenCalledWith("EMCON off");
+    dry.unmount();
+  });
 });
