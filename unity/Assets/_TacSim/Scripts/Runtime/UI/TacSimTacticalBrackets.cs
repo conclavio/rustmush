@@ -697,6 +697,7 @@ namespace TacSim.UI
             bool hasLiveLockId = !string.IsNullOrEmpty(liveLockId);
             int used = 0;
             bool spaceDryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+            bool spaceWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
             for (int i = 0; i < blips.Count && used < MaxBrackets; i++)
             {
                 var b = blips[i];
@@ -778,7 +779,7 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(band.ShortCode))
                             sub = $"{sub} · [{band.ShortCode}]";
                     }
-                    if (!b.IsFriendly && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
+                    if (!spaceWrecked && !b.IsFriendly && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
                         sub = $"{sub} · [IN PDC]";
                 }
                 else if (b.IsRock && spaceDryDv)
@@ -786,7 +787,7 @@ namespace TacSim.UI
                     sub = $"{sub} · 0 dV";
                 }
 
-                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo && !(b.IsRock && spaceDryDv));
+                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !spaceWrecked && !b.IsTorpedo && !(b.IsRock && spaceDryDv));
                 used++;
             }
 

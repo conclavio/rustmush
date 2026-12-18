@@ -3883,6 +3883,7 @@
             orbitalRadarActive={showBridgeVisor}
             orbitalDryDv={spaceBurnDry}
             orbitalDockingActive={dockingActive}
+            orbitalHullWrecked={spaceHullWrecked}
             onCmd={handleAction}
           />
         {/if}
