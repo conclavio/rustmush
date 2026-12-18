@@ -80,6 +80,7 @@
     classifyInventoryCategory,
     classifyShipSimMedal,
     computeAskTradePreview,
+    computeBestRoundTripBulletinLoops,
     computeBidProfitPreview,
     computeBulletinArbitrageOpportunities,
     computeBulletinSpreadMatrix,
@@ -822,6 +823,33 @@
         })
       : allBulletinSpreads,
   );
+  const topRoundTripLoop = $derived(
+    computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere)[0] ?? null,
+  );
+  function queueTopRoundTripLoop(): void {
+    if (!topRoundTripLoop || portSailBlocked) return;
+    const outCmds = buildArbitrageLoopCommands({
+      goodSlug: topRoundTripLoop.outGoodSlug,
+      quantity: topRoundTripLoop.outQty,
+      askUnitPriceMinor: topRoundTripLoop.outBuyAskMinor,
+      destPortId: topRoundTripLoop.portBId,
+      remoteUnitBidMinor: topRoundTripLoop.outSellBidMinor,
+      includeConsumableFill: false,
+    });
+    const backCmds = buildArbitrageLoopCommands({
+      goodSlug: topRoundTripLoop.backGoodSlug,
+      quantity: topRoundTripLoop.backQty,
+      askUnitPriceMinor: topRoundTripLoop.backBuyAskMinor,
+      destPortId: topRoundTripLoop.portAId,
+      remoteUnitBidMinor: topRoundTripLoop.backSellBidMinor,
+      includeConsumableFill: false,
+    });
+    if (outCmds.length === 0 || backCmds.length === 0) return;
+    for (const c of outCmds) onCmd(c);
+    for (const c of backCmds) onCmd(c);
+    onCmd("+ship/orders");
+    app.tacsim.activeModal = "sailing";
+  }
   const bayHullTarget = $derived(
     app.tacsim.activeHullRef ||
       app.tacsim.ambient.ownHullName ||
@@ -2211,6 +2239,42 @@
           </div>
 
           {#if exchangeShowSpreads}
+            {#if topRoundTripLoop}
+              <div class="round-trip-loop-banner" role="status" aria-label="best round-trip trade loop">
+                <div class="rtl-copy">
+                  <span class="rtl-badge">Round-Trip Loop</span>
+                  <strong>{topRoundTripLoop.portAName} → {topRoundTripLoop.portBName} → {topRoundTripLoop.portAName}</strong>
+                  <span class="rtl-leg">
+                    Out: {topRoundTripLoop.outQty}t {topRoundTripLoop.outGoodLabel} (+{Math.round(topRoundTripLoop.outProfitMinor / 100)}cr)
+                  </span>
+                  <span class="rtl-leg">
+                    Back: {topRoundTripLoop.backQty}t {topRoundTripLoop.backGoodLabel} (+{Math.round(topRoundTripLoop.backProfitMinor / 100)}cr)
+                  </span>
+                  <span class="rtl-total">
+                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="rtl-queue-btn"
+                  disabled={portSailBlocked}
+                  title={portHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : portDockingActive
+                      ? "6-DOF docking active — abort dock first"
+                      : "Queue both outbound and return sailing plan order legs"}
+                  onclick={queueTopRoundTripLoop}
+                >
+                  {#if portHullWrecked}
+                    Hull Wrecked
+                  {:else if portDockingActive}
+                    Docking Active
+                  {:else}
+                    Queue Round-Trip (+{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr)
+                  {/if}
+                </button>
+              </div>
+            {/if}
             <section class="spread-matrix-panel" aria-label="multi-port bulletin spread matrix">
               <div class="spread-matrix-head">
                 <div>
@@ -10769,6 +10833,71 @@
   }
 
   .sell-all-lots-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .round-trip-loop-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.48rem 0.65rem;
+    margin-bottom: 0.5rem;
+    border-radius: 6px;
+    border: 1px solid rgba(250, 204, 21, 0.58);
+    background: linear-gradient(90deg, rgba(14, 52, 46, 0.92), rgba(74, 52, 12, 0.72));
+    color: #f0fdf4;
+    font-size: 0.78rem;
+  }
+
+  .rtl-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .rtl-badge {
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: rgba(161, 98, 7, 0.85);
+    color: #fef08a;
+    font-size: 0.68rem;
+    font-weight: 800;
+  }
+
+  .rtl-leg {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: #bae6fd;
+  }
+
+  .rtl-total {
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(16, 84, 52, 0.82);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    color: #a7f3d0;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .rtl-queue-btn {
+    border-radius: 5px;
+    padding: 0.28rem 0.62rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid rgba(250, 204, 21, 0.78);
+    background: rgba(133, 77, 14, 0.94);
+    color: #fef9c3;
+  }
+
+  .rtl-queue-btn:disabled {
     opacity: 0.48;
     cursor: not-allowed;
   }

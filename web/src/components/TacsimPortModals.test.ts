@@ -6207,4 +6207,77 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(wreckedBtn.textContent).toContain("Hull Wrecked");
     r2.unmount();
   });
+
+  it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 500_000;
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 39,
+      publishedIcSecs: 3_369_600,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestAskMinor: 20_000, bestAskText: "200.00cr", askQty: 25, bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: true },
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 30_000, bestBidText: "300.00cr", bidQty: 25, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        industrial_parts: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: 40_000, bestAskText: "400.00cr", askQty: 20, bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: false },
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 55_000, bestBidText: "550.00cr", bidQty: 20, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+        ],
+      },
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    // Open Spreads view
+    const spreadsTabBtn = screen.getByRole("button", { name: /Spreads \(2\)/i });
+    await fireEvent.click(spreadsTabBtn);
+
+    // 1. Shows Round-Trip Loop: Ceres Freeport → Stickney Yards → Ceres Freeport (Out +2500cr, Back +3000cr, Combined +5500cr)
+    const rtBar = screen.getByRole("status", { name: "best round-trip trade loop" });
+    expect(rtBar.textContent).toContain("Ceres Freeport → Stickney Yards → Ceres Freeport");
+    expect(rtBar.textContent).toContain("Out: 25t metal concentrate (+2500cr)");
+    expect(rtBar.textContent).toContain("Back: 20t yard fittings, crated (+3000cr)");
+    expect(rtBar.textContent).toContain("Combined: +5500cr");
+
+    // 2. Clicking Queue Round-Trip (+5500cr) emits all 6 legs + +ship/orders and opens Sailing modal
+    const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5500cr\)/i }) as HTMLButtonElement;
+    expect(qBtn.disabled).toBe(false);
+    await fireEvent.click(qBtn);
+    const cmds = onCmd.mock.calls.map((c) => String(c[0]));
+    expect(cmds.some((c) => c.startsWith("+ship/order buy metals 25"))).toBe(true);
+    expect(cmds).toContain("+ship/order depart stickney");
+    expect(cmds.some((c) => c.startsWith("+ship/order sell metals all"))).toBe(true);
+    expect(cmds.some((c) => c.startsWith("+ship/order buy industrial_parts 20"))).toBe(true);
+    expect(cmds).toContain("+ship/order depart ceres");
+    expect(cmds.some((c) => c.startsWith("+ship/order sell industrial_parts all"))).toBe(true);
+    expect(cmds).toContain("+ship/orders");
+    expect(app.tacsim.activeModal).toBe("sailing");
+    r1.unmount();
+
+    // 3. Wrecked hull disables Queue Round-Trip button
+    app.tacsim.activeModal = "trade";
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
+    const wreckedRtBar = screen.getByRole("status", { name: "best round-trip trade loop" });
+    const wreckedBtn = wreckedRtBar.querySelector("button.rtl-queue-btn") as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    expect(wreckedBtn.textContent).toContain("Hull Wrecked");
+    r2.unmount();
+  });
 });

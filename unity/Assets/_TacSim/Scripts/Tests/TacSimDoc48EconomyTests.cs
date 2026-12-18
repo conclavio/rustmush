@@ -3712,5 +3712,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMP_MultiPortBulletinTwoLegRoundTripTradeLoopFinderAndQueuer()
+        {
+            var rootGo = new GameObject("WaveMPRoundTripLoopTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""credits_minor"": 500000,
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 39, ""published_ic_secs"": 3369600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                            ],
+                            ""industrial_parts"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 20, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 55000, ""best_bid_text"": ""550.00cr"", ""bid_qty"": 20, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#980"", ""hull_name"": ""Round-Trip Dray"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 40, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+
+                // 1. Round-trip pairs Outbound 25t Metal Concentrate (+2500cr) + Return 20t Industrial Parts (+3000cr) = Total +5500cr
+                Assert.IsTrue(hud.IsBulletinRoundTripVisible);
+                Assert.IsTrue(hud.IsBulletinRoundTripInteractable);
+                StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
+                StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
+                StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
+                StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
+                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
+
+                // 2. Clicking Queue Round-Trip emits both outbound & return +ship/order legs + +ship/orders
+                Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
+                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy industrial_parts 20", System.StringComparison.Ordinal)));
+                CollectionAssert.Contains(emitted, "+ship/order depart ceres");
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell industrial_parts all", System.StringComparison.Ordinal)));
+                CollectionAssert.Contains(emitted, "+ship/orders");
+
+                // 3. Wrecked hull disables Queue Round-Trip button
+                var spaceGo = new GameObject("WaveMPSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
+                Assert.AreEqual("Hull Wrecked", hud.BulletinRoundTripButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

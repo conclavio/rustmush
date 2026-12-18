@@ -1993,6 +1993,132 @@ namespace TacSim.World
             return results;
         }
 
+        public struct BulletinRoundTripLoop
+        {
+            public string PortAId;
+            public string PortAName;
+            public string PortBId;
+            public string PortBName;
+            public bool StartsAtCurrentPort;
+            public string OutGoodSlug;
+            public string OutGoodLabel;
+            public int OutQty;
+            public long OutBuyAskMinor;
+            public long OutSellBidMinor;
+            public long OutProfitMinor;
+            public string BackGoodSlug;
+            public string BackGoodLabel;
+            public int BackQty;
+            public long BackBuyAskMinor;
+            public long BackSellBidMinor;
+            public long BackProfitMinor;
+            public long CombinedProfitMinor;
+        }
+
+        /// <summary>
+        /// Wave MP: Pairs profitable outbound (`Port A -> Port B`) and return (`Port B -> Port A`)
+        /// Daily Port Bulletin commodity spreads to find two-leg round-trip trade loops without deadheading.
+        /// Prioritizes loops starting at the player's current port, then highest combined profit.
+        /// </summary>
+        public List<BulletinRoundTripLoop> ComputeBestRoundTripBulletinLoops(bool onlyFromCurrentPort = false)
+        {
+            var loops = new List<BulletinRoundTripLoop>();
+            var spreads = ComputeBulletinSpreadMatrix();
+            if (spreads == null || spreads.Count < 2)
+                return loops;
+
+            var seenPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < spreads.Count; i++)
+            {
+                var outLeg = spreads[i];
+                if (onlyFromCurrentPort && !outLeg.IsBuyAtCurrentPort)
+                    continue;
+                if (string.IsNullOrEmpty(outLeg.BuyPortId) || string.IsNullOrEmpty(outLeg.SellPortId))
+                    continue;
+
+                int outQty = outLeg.HoldLoadQty > 0
+                    ? outLeg.HoldLoadQty
+                    : Math.Min(25, Math.Max(1, outLeg.BookDepthQty));
+                long outProfit = outLeg.HoldLoadQty > 0
+                    ? outLeg.EstLoadProfitMinor
+                    : outLeg.UnitSpreadMinor * outQty;
+                if (outProfit <= 0L) continue;
+
+                BulletinCommoditySpreadRow bestBack = default;
+                int bestBackQty = 0;
+                long bestBackProfit = 0L;
+                bool foundBack = false;
+
+                for (int j = 0; j < spreads.Count; j++)
+                {
+                    if (i == j) continue;
+                    var retLeg = spreads[j];
+                    if (!string.Equals(retLeg.BuyPortId, outLeg.SellPortId, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(retLeg.SellPortId, outLeg.BuyPortId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    int bQty = retLeg.HoldLoadQty > 0
+                        ? retLeg.HoldLoadQty
+                        : Math.Min(25, Math.Max(1, retLeg.BookDepthQty));
+                    long bProfit = retLeg.HoldLoadQty > 0
+                        ? retLeg.EstLoadProfitMinor
+                        : retLeg.UnitSpreadMinor * bQty;
+                    if (bProfit <= 0L) continue;
+                    if (!foundBack || bProfit > bestBackProfit)
+                    {
+                        foundBack = true;
+                        bestBack = retLeg;
+                        bestBackQty = bQty;
+                        bestBackProfit = bProfit;
+                    }
+                }
+
+                if (!foundBack) continue;
+
+                // Deduplicate A->B->A vs B->A->B when not filtered by current port
+                string pairKey = string.Compare(outLeg.BuyPortId, outLeg.SellPortId, StringComparison.OrdinalIgnoreCase) <= 0
+                    ? $"{outLeg.BuyPortId}:{outLeg.SellPortId}:{outLeg.GoodSlug}:{bestBack.GoodSlug}"
+                    : $"{outLeg.SellPortId}:{outLeg.BuyPortId}:{bestBack.GoodSlug}:{outLeg.GoodSlug}";
+                if (!outLeg.IsBuyAtCurrentPort && !seenPairs.Add(pairKey))
+                    continue;
+                if (outLeg.IsBuyAtCurrentPort)
+                    seenPairs.Add(pairKey);
+
+                loops.Add(new BulletinRoundTripLoop
+                {
+                    PortAId = outLeg.BuyPortId,
+                    PortAName = outLeg.BuyPortName,
+                    PortBId = outLeg.SellPortId,
+                    PortBName = outLeg.SellPortName,
+                    StartsAtCurrentPort = outLeg.IsBuyAtCurrentPort,
+                    OutGoodSlug = outLeg.GoodSlug,
+                    OutGoodLabel = outLeg.GoodLabel,
+                    OutQty = outQty,
+                    OutBuyAskMinor = outLeg.BuyAskMinor,
+                    OutSellBidMinor = outLeg.SellBidMinor,
+                    OutProfitMinor = outProfit,
+                    BackGoodSlug = bestBack.GoodSlug,
+                    BackGoodLabel = bestBack.GoodLabel,
+                    BackQty = bestBackQty,
+                    BackBuyAskMinor = bestBack.BuyAskMinor,
+                    BackSellBidMinor = bestBack.SellBidMinor,
+                    BackProfitMinor = bestBackProfit,
+                    CombinedProfitMinor = outProfit + bestBackProfit
+                });
+            }
+
+            loops.Sort((a, b) =>
+            {
+                int curCmp = b.StartsAtCurrentPort.CompareTo(a.StartsAtCurrentPort);
+                if (curCmp != 0) return curCmp;
+                int pCmp = b.CombinedProfitMinor.CompareTo(a.CombinedProfitMinor);
+                if (pCmp != 0) return pCmp;
+                return string.Compare(a.PortAId, b.PortAId, StringComparison.OrdinalIgnoreCase);
+            });
+            return loops;
+        }
+
         public struct SailingTripEconomics
         {
             public int NeedFuelTonnes;
