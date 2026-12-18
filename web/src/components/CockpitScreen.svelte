@@ -464,7 +464,7 @@
   }
 
   function squadEngageLocked(): void {
-    if (!lockedDossier || frame?.wreck) return;
+    if (!lockedDossier || frame?.wreck || lockedDossier.readsDead) return;
     const prefix = frame?.detachment?.all_order_prefill || "ORDER ALL ";
     app.helm(`${prefix}ENGAGE ${lockedDossier.designator}`);
   }
@@ -522,22 +522,30 @@
       frame.heat && frame.heat.max > 0 ? Math.min(1, frame.heat.heat / frame.heat.max) : 0;
     const hostiles = listLiveHostileContacts(frame.contacts);
     const lockIdx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
-    const nextHostile =
-      frame.lock_designator && hostiles.length > 1
+    const targetWrecked = lockedDossier?.readsDead === true;
+    const candNextHostile =
+      frame.lock_designator && hostiles.length > 0
         ? pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1)
         : null;
+    const nextHostile =
+      candNextHostile && candNextHostile.designator !== frame.lock_designator
+        ? candNextHostile
+        : null;
     const lockBadge = frame.lock_designator
-      ? lockIdx && lockIdx.total > 1
-        ? frame.lock_percent != null
-          ? `${lockIdx.index}/${lockIdx.total} · ${frame.lock_percent}%`
-          : `${lockIdx.index}/${lockIdx.total}`
-        : frame.lock_percent != null
-          ? `${frame.lock_percent}%`
-          : "Locked"
+      ? targetWrecked
+        ? nextHostile
+          ? `Next ${nextHostile.designator}`
+          : "Wreck"
+        : lockIdx && lockIdx.total > 1
+          ? frame.lock_percent != null
+            ? `${lockIdx.index}/${lockIdx.total} · ${frame.lock_percent}%`
+            : `${lockIdx.index}/${lockIdx.total}`
+          : frame.lock_percent != null
+            ? `${frame.lock_percent}%`
+            : "Locked"
       : hostiles.length > 0
         ? `${hostiles.length} Hostiles`
         : undefined;
-    const targetWrecked = lockedDossier?.readsDead === true;
     const zeroReady = frame.weapons.length > 0 && readyCount === 0;
     return [
       {
@@ -1366,8 +1374,12 @@
                 type="button"
                 class="desig"
                 aria-pressed={row.designator === frame.lock_designator}
-                disabled={frame.wreck || ctObj?.reads_dead === true}
-                title={ctObj?.reads_dead === true ? "Target destroyed" : contactText(row)}
+                disabled={frame.wreck || ctObj?.reads_dead === true || ctObj?.friendly === true}
+                title={ctObj?.reads_dead === true
+                  ? "Target destroyed"
+                  : ctObj?.friendly === true
+                    ? "Friendly unit"
+                    : contactText(row)}
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
@@ -1396,6 +1408,8 @@
               <button
                 type="button"
                 class="scanbtn"
+                class:stale-rescan={ctObj !== undefined && ctObj.reads_dead !== true && ctObj.age_s >= 10}
+                data-stale={ctObj && ctObj.reads_dead !== true && ctObj.age_s >= 10 ? "true" : undefined}
                 disabled={frame.wreck || ctObj?.reads_dead === true}
                 title={ctObj?.reads_dead === true ? "Target destroyed" : `SCAN ${row.designator}`}
                 onclick={() => app.helm(`SCAN ${row.designator}`)}>scan</button
@@ -1571,7 +1585,7 @@
                 class:active={activeTargetManeuverAspect === "flank_l"}
                 aria-pressed={activeTargetManeuverAspect === "flank_l"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
-                disabled={frame.wreck}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
                 >Flank L</button
               >
@@ -1581,7 +1595,7 @@
                 class:active={activeTargetManeuverAspect === "flank_r"}
                 aria-pressed={activeTargetManeuverAspect === "flank_r"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
-                disabled={frame.wreck}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
                 >Flank R</button
               >
@@ -1591,7 +1605,7 @@
                 class:active={activeTargetManeuverAspect === "break"}
                 aria-pressed={activeTargetManeuverAspect === "break"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
-                disabled={frame.wreck}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
               >
@@ -1599,7 +1613,7 @@
                 type="button"
                 class="inline-btn"
                 title="Turn 180° opposite target and accelerate to full speed"
-                disabled={frame.wreck || frame.immobile}
+                disabled={frame.wreck || frame.immobile || lockedDossier.readsDead}
                 onclick={() => {
                   for (const cmd of buildGroundEvadeBreakCommands(
                     lockedDossier.bearingDeg,
@@ -1616,7 +1630,7 @@
                   class:active={isArmorAngledToTarget}
                   aria-pressed={isArmorAngledToTarget}
                   title={`HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
-                  disabled={frame.wreck}
+                  disabled={frame.wreck || lockedDossier.readsDead}
                   onclick={() =>
                     app.helm(
                       `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg! + 360) % 360} QUIET`,
@@ -3895,7 +3909,8 @@
     font-weight: 600;
   }
 
-  .inline-btn.stale-rescan {
+  .inline-btn.stale-rescan,
+  .scanbtn.stale-rescan {
     border-color: rgba(251, 146, 60, 0.75);
     color: #fed7aa;
   }

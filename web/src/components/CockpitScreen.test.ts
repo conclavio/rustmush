@@ -3344,5 +3344,81 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect((screen.getByRole("button", { name: "Vent (Hold + Stop)" }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it("Wave HE: locked wreck enables single-hostile Cycle Lock, disables flank/evade maneuvers & friendly lock, and highlights stale contact scan button", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      immobile: false,
+      lock_designator: "BA",
+      lock_percent: 71,
+      scan_tables: [["front", "left", "right", "engine"]],
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "BA",
+          relation: "hostile",
+          friendly: false,
+          reads_dead: true,
+          age_s: 16,
+          age_ms: 16_000,
+          fatal: ["engine"],
+          condition: { table: 0, bands: "gggd", age_ms: 1000 },
+        },
+        {
+          ...contacts[0]!,
+          designator: "B2",
+          relation: "hostile",
+          friendly: false,
+          reads_dead: false,
+          range_m: 310,
+          bearing_deg: 90,
+          age_s: 14,
+          age_ms: 14_000,
+        },
+        {
+          ...contacts[0]!,
+          designator: "R2",
+          relation: "friend",
+          friendly: true,
+          reads_dead: false,
+          range_m: 150,
+          bearing_deg: 180,
+          age_s: 2,
+          age_ms: 2000,
+        },
+      ],
+    });
+    await tick();
+
+    // 1. Action bar Cycle Lock enables even with only 1 remaining live hostile (B2) and badges Next B2
+    const actionBar = screen.getByLabelText("ground combat action bar");
+    const cycleBtn = [...actionBar.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Cycle Lock"),
+    ) as HTMLButtonElement;
+    expect(cycleBtn).toBeDefined();
+    expect(cycleBtn.textContent).toContain("Next B2");
+
+    // 2. Target Dossier suppresses stale plot & Kill Shot on wreck, and disables Flank L/R, Break, Evade Break
+    expect(screen.queryByLabelText("stale sensor plot warning")).toBeNull();
+    expect(screen.queryByLabelText("critical fatal section")).toBeNull();
+    expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Flank R" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Break" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 3. Contacts table disables friendly lock button (R2) and marks stale live contact B2 scan button as stale-rescan
+    const rows = [...document.querySelectorAll(".contact")];
+    const r2Row = rows.find((el) => el.querySelector(".desig")?.textContent === "R2")!;
+    const b2Row = rows.find((el) => el.querySelector(".desig")?.textContent === "B2")!;
+    expect((r2Row.querySelector("button.desig") as HTMLButtonElement).disabled).toBe(true);
+    const b2Scan = b2Row.querySelector("button.scanbtn") as HTMLButtonElement;
+    expect(b2Scan.classList.contains("stale-rescan")).toBe(true);
+    expect(b2Scan.getAttribute("data-stale")).toBe("true");
+  });
 });
 

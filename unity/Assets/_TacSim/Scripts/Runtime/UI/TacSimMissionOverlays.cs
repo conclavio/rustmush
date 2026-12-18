@@ -1408,6 +1408,13 @@ namespace TacSim.UI
                 return false;
             return _contactRowPool[index].CanLock;
         }
+        public bool IsArenaContactRowInteractableForTests(int index)
+        {
+            if (index < 0 || index >= _contactRowPool.Count || _contactRowPool[index].Root == null || !_contactRowPool[index].Root.activeSelf)
+                return false;
+            return _contactRowPool[index].Button != null && _contactRowPool[index].Button.interactable;
+        }
+        public bool IsMobEvadeInteractable => _mobEvadeBtn != null && _mobEvadeBtn.interactable;
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -6288,14 +6295,15 @@ namespace TacSim.UI
                 _arenaWeaponText.text = "WPN: <b>UNARMED SCOUT</b>";
             }
 
+            var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
+            bool lockedTargetWrecked = !string.IsNullOrEmpty(s.LockedDesignator) &&
+                _arena != null &&
+                _arena.TryGetLockedContact(out var lockedFireCt) &&
+                lockedFireCt != null &&
+                lockedFireCt.IsWreck;
+
             if (_fireBtnLabel != null)
             {
-                var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
-                bool lockedTargetWrecked = !string.IsNullOrEmpty(s.LockedDesignator) &&
-                    _arena != null &&
-                    _arena.TryGetLockedContact(out var lockedFireCt) &&
-                    lockedFireCt != null &&
-                    lockedFireCt.IsWreck;
                 string lockTxt;
                 if (lockedTargetWrecked)
                 {
@@ -6355,7 +6363,7 @@ namespace TacSim.UI
 
             bool canMoveChassis = !s.IsWreck && !s.Immobile;
             bool canSteerChassis = !s.IsWreck;
-            bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator);
+            bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator) && !lockedTargetWrecked;
             if (_mobRevBtn != null) _mobRevBtn.interactable = canMoveChassis;
             if (_mobHalfBtn != null) _mobHalfBtn.interactable = canMoveChassis;
             if (_mobMaxBtn != null) _mobMaxBtn.interactable = canMoveChassis;
@@ -6447,12 +6455,29 @@ namespace TacSim.UI
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
-            SetOverlaySlotStatus(
-                "Ground Combat",
-                0,
-                !string.IsNullOrEmpty(s.LockedDesignator) ? $"{s.LockHitPercent}%" : "None",
-                0f,
-                !string.IsNullOrEmpty(s.LockedDesignator) ? new Color(1f, 0.84f, 0.36f, 0.96f) : new Color(0.65f, 0.78f, 0.88f, 0.85f));
+            string slot1Badge;
+            Color slot1Color;
+            if (lockedTargetWrecked)
+            {
+                slot1Badge = "Wreck";
+                slot1Color = new Color(0.86f, 0.42f, 0.36f, 0.92f);
+            }
+            else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
+            {
+                slot1Badge = "Dry";
+                slot1Color = new Color(0.95f, 0.42f, 0.36f, 0.95f);
+            }
+            else if (!string.IsNullOrEmpty(s.LockedDesignator))
+            {
+                slot1Badge = $"{s.LockHitPercent}%";
+                slot1Color = new Color(1f, 0.84f, 0.36f, 0.96f);
+            }
+            else
+            {
+                slot1Badge = "None";
+                slot1Color = new Color(0.65f, 0.78f, 0.88f, 0.85f);
+            }
+            SetOverlaySlotStatus("Ground Combat", 0, slot1Badge, 0f, slot1Color);
             SetOverlaySlotStatus(
                 "Ground Combat",
                 3,
@@ -7064,7 +7089,8 @@ namespace TacSim.UI
         {
             if (_arena == null) return;
             if (!_arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int total) ||
-                total <= 1 ||
+                total <= 0 ||
+                string.Equals(nextDesig, _arena.State?.LockedDesignator, StringComparison.OrdinalIgnoreCase) ||
                 !MushProtocol.TryValidateSafeCommandToken(nextDesig, out string safeNext))
             {
                 return;
@@ -7106,7 +7132,7 @@ namespace TacSim.UI
             string moveTag = ct.IsWreck
                 ? "<color=#FF5555>[WRECK]</color>"
                 : (ct.Moving ? "<color=#66EEFF>[MOVING]</color>" : "<color=#8899AA>[STATIC]</color>");
-            string ageTag = ct.AgeMs >= 1000 ? $"{ct.AgeMs / 1000f:F1}s" : $"{ct.AgeMs}ms";
+            string ageTag = ct.AgeMs >= 1000 ? $"{ct.AgeMs / 1000f:0.0}s" : $"{ct.AgeMs}ms";
 
             string arcBadge = TacSimGroundCombatTactics.FormatRelativeArcBadge(ct.BearingDeg, s.HeadingDeg);
             string clockBadge = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, s.HeadingDeg);
@@ -7159,7 +7185,9 @@ namespace TacSim.UI
                     if (i > 0) sb.Append(", ");
                     sb.Append(MushProtocol.EscapeUnityRichText(ct.FatalSections[i].ToUpperInvariant()));
                 }
-                string vitalCrit = TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanSections);
+                string vitalCrit = ct.IsWreck
+                    ? string.Empty
+                    : TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanSections);
                 if (!string.IsNullOrEmpty(vitalCrit))
                     sb.Append($"  |  {vitalCrit}");
             }
@@ -7187,7 +7215,7 @@ namespace TacSim.UI
                 sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
             }
             int plotAgeSec = ct.AgeMs / 1000;
-            if (plotAgeSec >= 8)
+            if (!ct.IsWreck && plotAgeSec >= 8)
             {
                 sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
             }
@@ -7217,7 +7245,9 @@ namespace TacSim.UI
                 _targetFireBestBtn.interactable = canFireBest;
             if (_targetFireBestLabel != null)
             {
-                if (tgtWpnTotal > 0 && tgtWpnNonDry == 0)
+                if (ct.IsWreck)
+                    _targetFireBestLabel.text = "WRECK";
+                else if (tgtWpnTotal > 0 && tgtWpnNonDry == 0)
                     _targetFireBestLabel.text = "DRY";
                 else if (bestMatch.Found && !bestMatch.Ready)
                     _targetFireBestLabel.text = bestMatch.ReadyInMs > 0
@@ -7276,7 +7306,7 @@ namespace TacSim.UI
             if (_targetNextHostileBtn != null)
             {
                 bool hasNext = _arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int totalHostiles) &&
-                    totalHostiles > 1 &&
+                    totalHostiles > 0 &&
                     !string.IsNullOrEmpty(nextDesig) &&
                     !string.Equals(nextDesig, ct.Designator, StringComparison.OrdinalIgnoreCase);
                 _targetNextHostileBtn.interactable = !s.IsWreck && hasNext;
@@ -7905,6 +7935,7 @@ namespace TacSim.UI
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;
                 slot.CanLock = !s.IsWreck && !c.Friendly && !c.IsWreck;
+                if (slot.Button != null) slot.Button.interactable = slot.CanLock;
                 if (slot.Background != null) slot.Background.color = rowBg;
                 if (slot.Label != null) slot.Label.text = label;
                 if (slot.Root != null && !slot.Root.activeSelf) slot.Root.SetActive(true);

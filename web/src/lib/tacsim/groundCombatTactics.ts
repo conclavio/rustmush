@@ -688,13 +688,16 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   const chips = scanChips(contact, frame.scan_tables);
   const advice = evaluateRangeAdvice(frame.weapons, rangeM);
   const fatalSet = new Set((contact.fatal ?? []).map((f) => f.trim().toLowerCase()));
-  const criticalVitals = chips
-    .filter(
-      (c) =>
-        (c.band === "red" || c.band === "destroyed") &&
-        fatalSet.has((c.word ?? "").trim().toLowerCase()),
-    )
-    .map((c) => c.word);
+  const criticalVitals =
+    contact.reads_dead === true
+      ? []
+      : chips
+          .filter(
+            (c) =>
+              (c.band === "red" || c.band === "destroyed") &&
+              fatalSet.has((c.word ?? "").trim().toLowerCase()),
+          )
+          .map((c) => c.word);
 
   return {
     designator: contact.designator,
@@ -711,7 +714,8 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     moving: contact.moving,
     readsDead: contact.reads_dead === true,
     ageS: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)),
-    stalePlot: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
+    stalePlot:
+      contact.reads_dead !== true && Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
     hitPercent: frame.lock_percent ?? bestWeaponPercent,
     bestWeaponId,
     bestWeaponPercent,

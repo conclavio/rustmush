@@ -1553,4 +1553,29 @@ describe("groundCombatTactics", () => {
     );
     expect(dryAlerts.find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
   });
+
+  it("Wave HE: locked wreck dossier suppresses stalePlot and criticalVitals", () => {
+    const baseContact = makeFrame().contacts[0]!;
+    const wreckDossier = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "BA",
+        scan_tables: [["front", "left", "right", "engine"]],
+        contacts: [
+          {
+            ...baseContact,
+            designator: "BA",
+            reads_dead: true,
+            age_s: 18,
+            age_ms: 18_000,
+            fatal: ["engine"],
+            condition: { table: 0, bands: "gggd", age_ms: 1000 },
+          },
+        ],
+      }),
+    );
+    expect(wreckDossier).not.toBeNull();
+    expect(wreckDossier?.readsDead).toBe(true);
+    expect(wreckDossier?.stalePlot).toBe(false);
+    expect(wreckDossier?.criticalVitals).toEqual([]);
+  });
 });
