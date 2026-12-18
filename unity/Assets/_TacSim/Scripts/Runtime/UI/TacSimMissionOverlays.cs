@@ -980,6 +980,18 @@ namespace TacSim.UI
             _spaceCombatLogText.text = sb.ToString();
         }
         public void CycleSpaceSalvoForTests() => CycleSpaceTorpedoSalvo();
+        public string GetSpaceMountRowLabelForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count) return string.Empty;
+            var slot = _spaceMountRowPool[index];
+            return slot.Root != null && slot.Root.activeSelf && slot.Label != null ? (slot.Label.text ?? string.Empty) : string.Empty;
+        }
+        public bool IsSpaceMountRowInteractableForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count) return false;
+            var slot = _spaceMountRowPool[index];
+            return slot.Root != null && slot.Root.activeSelf && slot.PrimaryButton != null && slot.PrimaryButton.interactable;
+        }
         public bool ClickSpaceMountRowForTests(int index)
         {
             if (index < 0 || index >= _spaceMountRowPool.Count) return false;
@@ -3060,7 +3072,7 @@ namespace TacSim.UI
             _spaceFireCard.SetActive(false);
         }
 
-        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m, bool isBestMount = false)
+        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m, bool isBestMount = false, bool suppressAtLockEffect = false)
         {
             if (m == null) return string.Empty;
             string famLabel = m.Family switch
@@ -3102,12 +3114,15 @@ namespace TacSim.UI
                     });
 
             string atLock = string.Empty;
-            if (m.DamageAtLock >= 0 && m.FlightMsAtLock >= 0)
-                atLock = $" · <b>{m.DamageAtLock} DMG</b> · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
-            else if (m.DamageAtLock >= 0)
-                atLock = $" · <b>{m.DamageAtLock} DMG</b>";
-            else if (m.FlightMsAtLock >= 0)
-                atLock = $" · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
+            if (!suppressAtLockEffect)
+            {
+                if (m.DamageAtLock >= 0 && m.FlightMsAtLock >= 0)
+                    atLock = $" · <b>{m.DamageAtLock} DMG</b> · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
+                else if (m.DamageAtLock >= 0)
+                    atLock = $" · <b>{m.DamageAtLock} DMG</b>";
+                else if (m.FlightMsAtLock >= 0)
+                    atLock = $" · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
+            }
 
             string bestTag = isBestMount ? "<color=#FFD166><b>[BEST]</b></color> " : string.Empty;
             string safeId = MushProtocol.EscapeUnityRichText((m.Id ?? string.Empty).ToUpperInvariant());
@@ -3529,9 +3544,10 @@ namespace TacSim.UI
             if (_spaceDoctrineSilentBg != null)
                 _spaceDoctrineSilentBg.color = silentRunLive ? new Color(0.14f, 0.54f, 0.68f) : new Color(0.14f, 0.28f, 0.42f);
 
+            bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out _);
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotBtn != null)
-                _spaceBeamSlotBtn.interactable = !beamReadiness.IsBlocked;
+                _spaceBeamSlotBtn.interactable = !beamReadiness.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceBeamSlotLabel != null)
             {
                 _spaceBeamSlotLabel.text = beamReadiness.TotalLasers > 0 && !string.IsNullOrEmpty(beamReadiness.BadgeLabel)
@@ -3578,9 +3594,9 @@ namespace TacSim.UI
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
             if (_spaceRailgunSlotBtn != null)
-                _spaceRailgunSlotBtn.interactable = !spinalInv.IsBlocked;
+                _spaceRailgunSlotBtn.interactable = !spinalInv.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceTorpedoSlotBtn != null)
-                _spaceTorpedoSlotBtn.interactable = !torpInv.IsBlocked;
+                _spaceTorpedoSlotBtn.interactable = !torpInv.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceRailgunSlotLabel != null)
             {
                 _spaceRailgunSlotLabel.text = spinalInv.HasSpinal && !string.IsNullOrEmpty(spinalInv.BadgeLabel)
@@ -3641,7 +3657,6 @@ namespace TacSim.UI
                     ? $"LEAD {leadBrg:000}° {(leadPit >= 0 ? "+" : "")}{leadPit}° ({leadFlightSec:0.0}s)"
                     : "LEAD NOSE";
             var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
-            bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out _);
             if (_spaceAlphaStrikeBtn != null)
                 _spaceAlphaStrikeBtn.interactable = hasLock && !lockIsNonThreatForAlpha && alphaSummary.ReadyOffensiveCount > 0;
             if (_spaceAlphaStrikeLabel != null)
@@ -3692,17 +3707,17 @@ namespace TacSim.UI
                 var slot = _spaceMountRowPool[i];
                 bool isBest = !string.IsNullOrEmpty(bestMountId) &&
                               string.Equals(m.Id, bestMountId, StringComparison.OrdinalIgnoreCase);
-                slot.Label.text = FormatSpaceMountRowSummary(m, isBest);
-                slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
-                slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
                 bool isOffensiveFire =
                     !string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                slot.Label.text = FormatSpaceMountRowSummary(m, isBest, suppressAtLockEffect: isOffensiveFire && lockIsNonThreatForAlpha);
+                slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
+                slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
                 bool fireBlocked =
                     m.State == "down" ||
                     m.State == "empty" ||
                     m.Rounds == 0 ||
-                    (isOffensiveFire && (m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
+                    (isOffensiveFire && (lockIsNonThreatForAlpha || m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
                 if (slot.PrimaryButton != null)
                     slot.PrimaryButton.interactable = !fireBlocked;
                 if (slot.ModeToggleButton != null)

@@ -35772,5 +35772,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHT_SpaceFireControlSlotsMountDeckAndDamagePreviewNonThreatParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHTTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                overlays.SetHelmSeatedVisible(true);
+
+                // 1. Locked friendly ship disables [3] BEAM, [4] RAILGUN, [5] TORPEDO & offensive mount rows,
+                //    suppresses offensive DMG/FLIGHT preview, while keeping defensive PDC mount interactable
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_ht"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_ht"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ht"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""ally_ht"",
+                        ""lock"": { ""id"": ""ally_ht"", ""label"": ""Escort"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_ht"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 85 },
+                            { ""id"": ""rail_ht"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8, ""damage"": 140, ""flight_ms"": 3200 },
+                            { ""id"": ""tube_ht"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 },
+                            { ""id"": ""pdc_ht"", ""family"": ""point_defence"", ""state"": ""ready"", ""rounds"": 120, ""rounds_max"": 200 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+
+                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "[3] BEAM must disable on locked friendly");
+                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "[4] RAILGUN must disable on locked friendly");
+                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "[5] TORPEDO must disable on locked friendly");
+                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(0), "Offensive laser mount row must disable on locked friendly");
+                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(1), "Offensive railgun mount row must disable on locked friendly");
+                Assert.IsFalse(overlays.IsSpaceMountRowInteractableForTests(2), "Offensive torpedo mount row must disable on locked friendly");
+                Assert.IsTrue(overlays.IsSpaceMountRowInteractableForTests(3), "Defensive PDC mount row must remain interactable on locked friendly");
+                StringAssert.DoesNotContain("85 DMG", overlays.GetSpaceMountRowLabelForTests(0));
+                StringAssert.DoesNotContain("140 DMG", overlays.GetSpaceMountRowLabelForTests(1));
+
+                // 2. Switching lock to hostile restores fire slots, offensive mount rows, and DMG/FLIGHT preview
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ht"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_ht"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ht"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ht"",
+                        ""lock"": { ""id"": ""raider_ht"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_ht"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 85 },
+                            { ""id"": ""rail_ht"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8, ""damage"": 140, ""flight_ms"": 3200 },
+                            { ""id"": ""tube_ht"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 },
+                            { ""id"": ""pdc_ht"", ""family"": ""point_defence"", ""state"": ""ready"", ""rounds"": 120, ""rounds_max"": 200 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceMountRowInteractableForTests(0));
+                StringAssert.Contains("85 DMG", overlays.GetSpaceMountRowLabelForTests(0));
+                StringAssert.Contains("140 DMG", overlays.GetSpaceMountRowLabelForTests(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

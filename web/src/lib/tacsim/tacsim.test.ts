@@ -12230,4 +12230,104 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HT: Space Bridge disables Fire Beam, Fire Railgun, Launch Torpedo & offensive mount rows and hides offensive damage preview on friendly/derelict locks", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 791,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "ally_ht",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ally_ht", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "raider_ht", label: "Corsair", kind: "ship", relation: "hostile", x_km: 15, y_km: 0, z_km: 0 },
+      ],
+    };
+    const mounts = [
+      { id: "laser_ht", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
+      { id: "rail_ht", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8, damage: 140, flight_ms: 3200 },
+      { id: "tube_ht", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+      { id: "pdc_ht", family: "point_defence", state: "ready", ready_in_ms: 0, rounds: 120, rounds_max: 200 },
+    ];
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "ally_ht",
+        lock: { id: "ally_ht", label: "Escort", range_m: 12000, facet: "rear" },
+        mounts,
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Friendly lock disables Fire Beam, Fire Railgun, Launch Torpedo, and offensive mount rows while preserving PDC mount
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
+    const mountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
+    expect(mountBtns).toHaveLength(4);
+    expect(mountBtns[0]!.disabled).toBe(true);
+    expect(mountBtns[1]!.disabled).toBe(true);
+    expect(mountBtns[2]!.disabled).toBe(true);
+    expect(mountBtns[3]!.disabled).toBe(false);
+    expect(document.querySelectorAll(".m-effect")).toHaveLength(0);
+
+    // 2. Hostile lock re-enables offensive fire controls and restores damage preview
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_ht",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ally_ht", label: "Escort", kind: "ship", relation: "friendly", x_km: 12, y_km: 0, z_km: 0 },
+        { id: "raider_ht", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 15, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_ht",
+        lock: { id: "raider_ht", label: "Corsair", range_m: 15000, facet: "rear" },
+        mounts,
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(false);
+    const hostileMountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
+    expect(hostileMountBtns[0]!.disabled).toBe(false);
+    expect(hostileMountBtns[1]!.disabled).toBe(false);
+    expect(document.querySelectorAll(".m-effect").length).toBeGreaterThanOrEqual(2);
+
+    deck.unmount();
+  });
 });

@@ -2746,17 +2746,21 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceBeamReadiness.isBlocked}
-                  data-blocked={spaceBeamReadiness.isBlocked ? "true" : "false"}
-                  title={spaceBeamReadiness.isBlocked
-                    ? spaceBeamReadiness.offenseLasers === 0
-                      ? "All lasers on Defense mode (+tac/pdc offense)"
-                      : spaceBeamReadiness.badgeLabel === "Far"
-                        ? "Target past beam reach"
-                        : spaceBeamReadiness.badgeLabel === "Hot"
-                          ? "Offensive beam lasers too hot"
-                          : "Offensive beam lasers offline"
-                    : "Fire beam laser"}
+                  disabled={spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat}
+                  data-blocked={spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  title={lockedOrbitalNonThreat
+                    ? lockedOrbitalRole === "friendly"
+                      ? "Friendly target locked — beam fire blocked"
+                      : "Salvage derelict locked — beam fire blocked"
+                    : spaceBeamReadiness.isBlocked
+                      ? spaceBeamReadiness.offenseLasers === 0
+                        ? "All lasers on Defense mode (+tac/pdc offense)"
+                        : spaceBeamReadiness.badgeLabel === "Far"
+                          ? "Target past beam reach"
+                          : spaceBeamReadiness.badgeLabel === "Hot"
+                            ? "Offensive beam lasers too hot"
+                            : "Offensive beam lasers offline"
+                      : "Fire beam laser"}
                   onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button
                 >
                 {#if spaceBeamReadiness.badgeLabel}
@@ -2769,18 +2773,22 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceSpinalInventory.isBlocked}
+                  disabled={spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat}
                   data-dry={spaceSpinalInventory.isDry ? "true" : "false"}
-                  data-blocked={spaceSpinalInventory.isBlocked ? "true" : "false"}
-                  title={spaceSpinalInventory.isDry
-                    ? "Spinal railgun magazine is dry"
-                    : spaceSpinalInventory.isBlocked
-                      ? spaceSpinalInventory.statusSuffix === "Hot"
-                        ? "Spinal railgun too hot"
-                        : spaceSpinalInventory.statusSuffix === "Far"
-                          ? "Target past railgun reach"
-                          : "Spinal railgun offline"
-                      : "Fire spinal railgun"}
+                  data-blocked={spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  title={lockedOrbitalNonThreat
+                    ? lockedOrbitalRole === "friendly"
+                      ? "Friendly target locked — railgun fire blocked"
+                      : "Salvage derelict locked — railgun fire blocked"
+                    : spaceSpinalInventory.isDry
+                      ? "Spinal railgun magazine is dry"
+                      : spaceSpinalInventory.isBlocked
+                        ? spaceSpinalInventory.statusSuffix === "Hot"
+                          ? "Spinal railgun too hot"
+                          : spaceSpinalInventory.statusSuffix === "Far"
+                            ? "Target past railgun reach"
+                            : "Spinal railgun offline"
+                        : "Fire spinal railgun"}
                   onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button
                 >
                 {#if spaceSpinalInventory.badgeLabel}
@@ -2814,18 +2822,22 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceTorpedoInventory.isBlocked}
+                    disabled={spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat}
                     data-dry={spaceTorpedoInventory.isDry ? "true" : "false"}
-                    data-blocked={spaceTorpedoInventory.isBlocked ? "true" : "false"}
-                    title={spaceTorpedoInventory.isDry
-                      ? "Torpedo magazines are dry"
-                      : spaceTorpedoInventory.isBlocked
-                        ? spaceTorpedoInventory.statusSuffix === "Hot"
-                          ? "Torpedo tubes too hot"
-                          : spaceTorpedoInventory.statusSuffix === "Far"
-                            ? "Target past torpedo reach"
-                            : "Torpedo tubes offline"
-                        : `Launch x${torpedoSalvoCount} torpedo salvo`}
+                    data-blocked={spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                    title={lockedOrbitalNonThreat
+                      ? lockedOrbitalRole === "friendly"
+                        ? "Friendly target locked — torpedo launch blocked"
+                        : "Salvage derelict locked — torpedo launch blocked"
+                      : spaceTorpedoInventory.isDry
+                        ? "Torpedo magazines are dry"
+                        : spaceTorpedoInventory.isBlocked
+                          ? spaceTorpedoInventory.statusSuffix === "Hot"
+                            ? "Torpedo tubes too hot"
+                            : spaceTorpedoInventory.statusSuffix === "Far"
+                              ? "Target past torpedo reach"
+                              : "Torpedo tubes offline"
+                          : `Launch x${torpedoSalvoCount} torpedo salvo`}
                     onclick={() =>
                       sendTacCmd(
                         buildTorpedoSalvoCommand(
@@ -3421,10 +3433,12 @@
                   {@const cdPct = computeMountCooldownPct(m)}
                   {@const isOffensiveFire = m.family !== "point_defence" && m.mode !== "defense"}
                   {@const isZeroMag = m.rounds !== null && m.rounds <= 0}
+                  {@const mountNonThreatBlocked = isOffensiveFire && lockedOrbitalNonThreat}
                   {@const mountFireBlocked =
                     m.state === "down" ||
                     m.state === "empty" ||
                     isZeroMag ||
+                    mountNonThreatBlocked ||
                     (isOffensiveFire &&
                       (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"))}
                   <div
@@ -3446,9 +3460,13 @@
                         ? `${m.id} is offline`
                         : isZeroMag || m.state === "empty"
                           ? `${m.id} magazine is empty`
-                          : mountFireBlocked
-                            ? `${m.id}: ${formatMountStateLabel(m)}`
-                            : primaryCmd}
+                          : mountNonThreatBlocked
+                            ? lockedOrbitalRole === "friendly"
+                              ? "Friendly target locked — offensive fire blocked"
+                              : "Salvage derelict locked — offensive fire blocked"
+                            : mountFireBlocked
+                              ? `${m.id}: ${formatMountStateLabel(m)}`
+                              : primaryCmd}
                       disabled={mountFireBlocked}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >
@@ -3458,7 +3476,7 @@
                       <span class="m-id">{m.id}</span>
                       <span class="m-meta">{formatMountMeta(m)}</span>
                       <span class="m-state">{formatMountStateLabel(m)}</span>
-                      {#if effect}
+                      {#if effect && !mountNonThreatBlocked}
                         <span class="m-effect">{effect}</span>
                       {/if}
                     </button>
