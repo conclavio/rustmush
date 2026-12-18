@@ -39,6 +39,8 @@
     buildCombatBurnCommand,
     buildLaserModeToggleCommand,
     buildMineContestCommand,
+    buildMineDronesCommand,
+    buildMineStakeCommand,
     buildMountPrimaryCommand,
     buildProgradeSlewCommand,
     buildRollManeuverCommand,
@@ -83,6 +85,7 @@
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
     pickNearestHostileOrbitalContact,
+    pickNextOrbitalRock,
     pickNextOrbitalTarget,
     resolveSpaceBridgeHotkey,
     sortOrbitalContacts,
@@ -1886,6 +1889,23 @@
   const orbitalCollar = $derived(
     computeOrbitalMiningCollarState(app.tacsim.spaceFire, app.picture?.spaceHolotankData),
   );
+  const orbitalNextRock = $derived(
+    orbitalCollar
+      ? pickNextOrbitalRock(app.tacsim.spaceFire, app.picture?.spaceHolotankData, orbitalCollar.rockId)
+      : null,
+  );
+  const orbitalHoldTelemetry = $derived.by(() => {
+    const st =
+      app.tacsim.ambient?.ownStowage ??
+      app.tacsim.ambient?.stowage ??
+      app.tacsim.trade?.stowage ??
+      null;
+    if (!st || !st.cargoMaxKg || st.cargoMaxKg <= 0) return null;
+    const maxT = Math.round(st.cargoMaxKg / 1000);
+    const usedT = Math.floor(Math.max(0, st.cargoKg) / 1000);
+    const freeT = Math.max(0, maxT - usedT);
+    return { usedT, maxT, freeT, isFull: freeT <= 0 };
+  });
   const bestReadyMountId = $derived(
     pickBestReadySpaceMountId(
       app.tacsim.spaceFire.mounts,
@@ -2400,48 +2420,148 @@
                 {#if orbitalCollar.relSpeedMps !== null}
                   {" "}· {orbitalCollar.relSpeedMps.toFixed(1)} m/s
                 {/if}
+                {#if !orbitalCollar.matched && orbitalCollar.approachEtaSeconds !== null}
+                  {" "}· ETA {orbitalCollar.approachEtaSeconds >= 60 ? `${Math.floor(orbitalCollar.approachEtaSeconds / 60)}m ${orbitalCollar.approachEtaSeconds % 60}s` : `${orbitalCollar.approachEtaSeconds}s`}
+                {/if}
               </span>
               <span class="oc-status">{orbitalCollar.statusLabel}</span>
+              {#if orbitalCollar.activeDrones > 0}
+                <span class="oc-pill drones">Drones: {orbitalCollar.activeDrones}</span>
+              {/if}
+              {#if orbitalCollar.laserActive}
+                <span class="oc-pill laser">Laser On</span>
+              {/if}
+              {#if orbitalHoldTelemetry}
+                <span class="oc-pill hold" class:full={orbitalHoldTelemetry.isFull}>
+                  {orbitalHoldTelemetry.isFull
+                    ? `Hold Full (${orbitalHoldTelemetry.usedT}/${orbitalHoldTelemetry.maxT}t)`
+                    : `Hold: ${orbitalHoldTelemetry.freeT}/${orbitalHoldTelemetry.maxT}t free`}
+                </span>
+              {/if}
             </div>
             <div class="oc-bar-wrap" aria-label="collar envelope progress">
               <div class="oc-bar-fill" style="width: {orbitalCollar.progressPct}%"></div>
             </div>
-            <button
-              type="button"
-              class="oc-cta"
-              class:ready={!spaceHullWrecked && !dockingActive && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
-              aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
-              disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched)}
-              data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
-              title={spaceHullWrecked
-                ? "Hull wrecked — systems offline"
-                : dockingActive
-                  ? "6-DOF docking approach active — abort dock first"
-                  : spaceBurnDry && !orbitalCollar.matched
-                    ? "Out of propellant (0 m/s dV)"
-                    : orbitalCollar.primaryActionCmd}
-              data-collar-state={orbitalCollar.matched
-                ? "matched"
-                : orbitalCollar.inEnvelope
-                  ? "collar"
-                  : "approach"}
-              onclick={() => sendTacCmd(orbitalCollar.primaryActionCmd)}
-            >
-              {orbitalCollar.primaryActionLabel}
-            </button>
-            <button
-              type="button"
-              class="qbtn"
-              disabled={spaceHullWrecked || dockingActive}
-              title={spaceHullWrecked
-                ? "Hull wrecked — comms offline"
-                : dockingActive
-                  ? "6-DOF docking approach active — abort dock first"
-                  : "Contest Registry claim on this rock"}
-              onclick={() => sendTacCmd(buildMineContestCommand(orbitalCollar.rockId))}
-            >
-              Contest Claim
-            </button>
+            <div class="oc-actions">
+              <button
+                type="button"
+                class="oc-cta"
+                class:ready={!spaceHullWrecked && !dockingActive && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+                aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
+                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched)}
+                data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — systems offline"
+                  : dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : spaceBurnDry && !orbitalCollar.matched
+                      ? "Out of propellant (0 m/s dV)"
+                      : orbitalCollar.primaryActionCmd}
+                data-collar-state={orbitalCollar.matched
+                  ? "matched"
+                  : orbitalCollar.inEnvelope
+                    ? "collar"
+                    : "approach"}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched)) {
+                    sendTacCmd(orbitalCollar.primaryActionCmd);
+                  }
+                }}
+              >
+                {orbitalCollar.primaryActionLabel}
+              </button>
+              {#if orbitalCollar.matched && !orbitalCollar.laserActive}
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — mining systems offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : buildMineDronesCommand(orbitalCollar.rockId, 1)}
+                  onclick={() => {
+                    if (!spaceHullWrecked && !dockingActive) {
+                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1));
+                    }
+                  }}
+                >
+                  Launch Drones
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="qbtn"
+                disabled={spaceHullWrecked || dockingActive}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — scanners offline"
+                  : dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : "+mine/ping"}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive) {
+                    sendTacCmd("+mine/ping");
+                  }
+                }}
+              >
+                Ping Rocks
+              </button>
+              {#if orbitalNextRock}
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : orbitalNextRock.approachCmd}
+                  onclick={() => {
+                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry) {
+                      sendTacCmd(orbitalNextRock.approachCmd);
+                    }
+                  }}
+                >
+                  Next Rock: {orbitalNextRock.rockId}
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="qbtn"
+                disabled={spaceHullWrecked || dockingActive}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — comms offline"
+                  : dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : buildMineStakeCommand(orbitalCollar.rockId)}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive) {
+                    sendTacCmd(buildMineStakeCommand(orbitalCollar.rockId));
+                  }
+                }}
+              >
+                Stake Claim
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                disabled={spaceHullWrecked || dockingActive}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — comms offline"
+                  : dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : "Contest Registry claim on this rock"}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive) {
+                    sendTacCmd(buildMineContestCommand(orbitalCollar.rockId));
+                  }
+                }}
+              >
+                Contest Claim
+              </button>
+            </div>
           </div>
         {/if}
 
@@ -6618,6 +6738,41 @@
     border-color: rgb(52 211 153 / 85%);
     background: rgb(16 128 84 / 92%);
     color: #ecfdf5;
+  }
+
+  .oc-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .oc-pill {
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.06rem 0.38rem;
+    border-radius: 999px;
+    border: 1px solid rgb(56 189 248 / 45%);
+    background: rgb(12 34 52 / 86%);
+    color: #bae6fd;
+  }
+
+  .oc-pill.drones {
+    border-color: rgb(251 191 36 / 55%);
+    background: rgb(88 54 12 / 78%);
+    color: #fef3c7;
+  }
+
+  .oc-pill.laser {
+    border-color: rgb(52 211 153 / 65%);
+    background: rgb(12 74 52 / 82%);
+    color: #a7f3d0;
+  }
+
+  .oc-pill.hold.full {
+    border-color: rgb(248 113 113 / 75%);
+    background: rgb(127 29 29 / 84%);
+    color: #fee2e2;
   }
 
   /* Wave L: In-Transit Living Bridge Relay Lag & Activity Quick-Drawer */

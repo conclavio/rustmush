@@ -924,6 +924,7 @@ export interface OrbitalMiningCollarState {
   rockLabel: string;
   rangeM: number | null;
   relSpeedMps: number | null;
+  approachEtaSeconds: number | null;
   matched: boolean;
   laserActive: boolean;
   activeDrones: number;
@@ -1005,6 +1006,10 @@ export function computeOrbitalMiningCollarState(
   const inRange = matched || (rangeM !== null && rangeM <= 2000);
   const speedOk = matched || relSpeedMps === null || relSpeedMps < 5;
   const inEnvelope = inRange && speedOk;
+  const approachEtaSeconds =
+    !matched && rangeM !== null && rangeM > 2000 && relSpeedMps !== null && relSpeedMps >= 1
+      ? Math.max(1, Math.round((rangeM - 2000) / relSpeedMps))
+      : null;
 
   const progressPct = matched
     ? 100
@@ -1038,6 +1043,7 @@ export function computeOrbitalMiningCollarState(
     rockLabel,
     rangeM,
     relSpeedMps,
+    approachEtaSeconds,
     matched,
     laserActive,
     activeDrones,
@@ -2212,6 +2218,115 @@ export function buildAutopilotCommand(dest: string | null | undefined): string {
 export function buildMineContestCommand(rockId: string | null | undefined): string {
   const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
   return clean ? `+mine/contest ${clean}` : "+mine/status";
+}
+
+/** Wave LW: Builds a `+mine/stake <rock>` command to stake a Registry claim on an orbital rock. */
+export function buildMineStakeCommand(rockId: string | null | undefined): string {
+  const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
+  return clean ? `+mine/stake ${clean}` : "+mine/status";
+}
+
+/** Wave LW: Builds a `+mine/drones <rock> <count>` command to deploy collector drones on a matched rock. */
+export function buildMineDronesCommand(rockId: string | null | undefined, count = 1): string {
+  const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
+  const qty = Math.max(1, Math.trunc(count || 1));
+  return clean ? `+mine/drones ${clean} ${qty}` : "+mine/status";
+}
+
+export interface NextOrbitalRockTarget {
+  rockId: string;
+  rockLabel: string;
+  rangeM: number | null;
+  totalRocks: number;
+  approachCmd: string;
+}
+
+/**
+ * Wave LW: Collects unique orbital asteroid rocks from holotank & cockpit radar contacts,
+ * sorted nearest first, and returns the next rock to cycle past `currentRockId`.
+ */
+export function pickNextOrbitalRock(
+  spaceFire: SpaceFireSnapshot,
+  holotankData: unknown,
+  currentRockId: string | null | undefined,
+): NextOrbitalRockTarget | null {
+  const byId = new Map<string, { id: string; label: string; rangeM: number | null }>();
+
+  const root = asObj(holotankData);
+  const clusterObj = asObj(root?.["cluster"]);
+  const rocksArr = Array.isArray(root?.["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  for (const item of rocksArr) {
+    const rk = asObj(item);
+    if (!rk) continue;
+    const rawId =
+      typeof rk["id"] === "string"
+        ? rk["id"]
+        : typeof rk["letter"] === "string"
+          ? rk["letter"]
+          : "";
+    const id = rawId.trim().toUpperCase();
+    if (!id || byId.has(id)) continue;
+    const label =
+      typeof rk["label"] === "string" && rk["label"].trim().length > 0
+        ? rk["label"].trim()
+        : `Rock ${id}`;
+    let rangeM: number | null = null;
+    if (typeof rk["range_m"] === "number" && Number.isFinite(rk["range_m"])) {
+      rangeM = Math.max(0, Math.round(rk["range_m"]));
+    } else if (typeof rk["range_km"] === "number" && Number.isFinite(rk["range_km"])) {
+      rangeM = Math.max(0, Math.round(rk["range_km"] * 1000));
+    } else if (
+      typeof rk["x_km"] === "number" &&
+      typeof rk["y_km"] === "number" &&
+      Number.isFinite(rk["x_km"]) &&
+      Number.isFinite(rk["y_km"])
+    ) {
+      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0;
+      rangeM = Math.max(0, Math.round(Math.hypot(rk["x_km"], rk["y_km"], zKm) * 1000));
+    }
+    byId.set(id, { id, label, rangeM });
+  }
+
+  for (const c of spaceFire.cockpitContacts ?? []) {
+    if (c.kind !== "rock" || !c.id) continue;
+    const id = c.id.trim().toUpperCase();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, label: c.label || `Rock ${id}`, rangeM: null });
+  }
+
+  const rocks = [...byId.values()].sort((a, b) => {
+    const ra = a.rangeM ?? Number.MAX_SAFE_INTEGER;
+    const rb = b.rangeM ?? Number.MAX_SAFE_INTEGER;
+    if (ra !== rb) return ra - rb;
+    return a.id.localeCompare(b.id);
+  });
+
+  if (rocks.length === 0) return null;
+  const cur = (currentRockId ?? "").trim().toUpperCase();
+  if (rocks.length === 1) {
+    if (rocks[0]!.id === cur) return null;
+    const only = rocks[0]!;
+    return {
+      rockId: only.id,
+      rockLabel: only.label,
+      rangeM: only.rangeM,
+      totalRocks: 1,
+      approachCmd: `+helm/approach ${only.id}`,
+    };
+  }
+  const idx = rocks.findIndex((r) => r.id === cur);
+  const next = rocks[idx >= 0 ? (idx + 1) % rocks.length : 0]!;
+  return {
+    rockId: next.id,
+    rockLabel: next.label,
+    rangeM: next.rangeM,
+    totalRocks: rocks.length,
+    approachCmd: `+helm/approach ${next.id}`,
+  };
 }
 
 export type OrbitalContactFilter = "all" | "hostile" | "ships" | "rocks" | "derelicts";

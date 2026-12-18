@@ -2106,5 +2106,119 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLW_SpaceAsteroidMiningCollarDronesHoldAndNextRockCycle()
+        {
+            var rootGo = new GameObject("WaveLWSpaceMiningTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var spaceGo = new GameObject("WaveLWSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#301"", ""hull_name"": ""Belt Jack"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 60000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 30000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 60 }
+                            ]
+                        }
+                    }
+                }"));
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""rocks"": [
+                        { ""id"": ""A"", ""x_km"": 1.5, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""D"", ""x_km"": 4.0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""x_km"": 7.5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true,
+                    ""hull_pct"": 95,
+                    ""delta_v_mps"": 320,
+                    ""mining"": { ""approaching_rock"": ""A"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, null, "A", null, 5000.0, 30.0);
+
+                // 1. Approaching rock A shows ETA (3000m / 30m/s = 100s = 1m 40s), Hold free, hides Drones until matched, and Next Rock cycles to D
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarVisible);
+                StringAssert.Contains("ETA 1m 40s", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Hold: 40/100t free", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesVisible);
+                Assert.IsTrue(hud.Overlays.IsSpaceNextRockInteractable);
+                StringAssert.Contains("NEXT: D", hud.Overlays.SpaceNextRockLabelForTests);
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += c => emitted.Add(c);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceNextRockForTests());
+                CollectionAssert.Contains(emitted, "space:rock:D");
+
+                // 2. Matched to rock A with 2 active drones surfaces Drones: 2 and interactable Collar DRONES CTA
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true,
+                    ""hull_pct"": 95,
+                    ""delta_v_mps"": 320,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.2);
+
+                StringAssert.Contains("Drones: 2", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarDronesVisible);
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarDronesInteractable);
+                emitted.Clear();
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarDronesForTests());
+                CollectionAssert.Contains(emitted, "space:mine_drones");
+
+                // 3. Full cargo hold shows HOLD FULL warning on Collar HUD
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#301"", ""hull_name"": ""Belt Jack"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 30000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 100 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.2);
+                StringAssert.Contains("HOLD FULL (100/100t)", hud.Overlays.OrbitalCollarSnapshot);
+
+                // 4. Wrecked hull disables both Collar DRONES and Zero-G NEXT ROCK buttons
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true,
+                    ""hull_pct"": 0,
+                    ""delta_v_mps"": 320,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.2);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
+                Assert.IsFalse(hud.Overlays.IsSpaceNextRockInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
