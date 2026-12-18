@@ -1874,9 +1874,10 @@ namespace TacSim.Space
         private void SyncPdcDefenseRingVisual(float deltaTime)
         {
             if (_pdcDefenseRing == null) return;
-            if (IsHullWrecked)
+            if (IsHullWrecked || IsDockingActive)
             {
                 if (_pdcDefenseRing.enabled) _pdcDefenseRing.enabled = false;
+                _pdcDefenseRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("PdcDefenseRingMat", new Color(0.28f, 0.88f, 1.0f, 0.72f));
                 return;
             }
             bool flash = Time.time <= _pdcFlashExpireTime;
@@ -2799,6 +2800,7 @@ namespace TacSim.Space
 
         public void TriggerMiningLaser(string rockId = null, float durationSec = 4.2f)
         {
+            if (IsHullWrecked || IsDockingActive) return;
             if (!string.IsNullOrWhiteSpace(rockId)) SelectedRockId = rockId.Trim().ToUpperInvariant();
             Transform target = ResolveExactTarget(SelectedRockId);
             if (target == null || PlayerShipTransform == null || _activeBeamRenderer == null) return;
@@ -2842,9 +2844,22 @@ namespace TacSim.Space
             }
         }
 
+        private void ExtinguishOwnWeaponAndMiningVfx()
+        {
+            StopMiningLaser();
+            _torpProgress = -1f;
+            if (_activeTorpedoVisual != null)
+                _activeTorpedoVisual.gameObject.SetActive(false);
+            _pdcFlashExpireTime = 0f;
+            SyncPdcDefenseRingVisual(0f);
+        }
+
         public void TriggerNavalWeaponVfx(string weaponKind, string targetDesignator = null)
         {
             string wk = (weaponKind ?? "beam").ToLowerInvariant();
+            bool isImpact = wk.Contains("impact") || wk.Contains("kill");
+            if (!isImpact && (IsHullWrecked || IsDockingActive))
+                return;
             if (wk.Contains("pdc"))
             {
                 _pdcFlashExpireTime = Time.time + 1.4f;
@@ -3474,6 +3489,11 @@ namespace TacSim.Space
                 }
             }
 
+            if (IsHullWrecked || IsDockingActive)
+            {
+                ExtinguishOwnWeaponAndMiningVfx();
+            }
+
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
@@ -3647,6 +3667,7 @@ namespace TacSim.Space
             _tapeSubmittedAwaitingServer = false;
             GuidanceAssistEnabled = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(true);
+            ExtinguishOwnWeaponAndMiningVfx();
             SyncBowDockingCameraPose();
             SyncLockedAspectIndicator();
             UpdateDrivePlume();
@@ -3658,6 +3679,7 @@ namespace TacSim.Space
             _tapeSubmittedAwaitingServer = false;
             LastDockingCorridorDangerAlert = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
+            SyncPdcDefenseRingVisual(0f);
             SyncLockedAspectIndicator();
             UpdateDrivePlume();
         }

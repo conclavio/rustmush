@@ -5474,5 +5474,98 @@ describe("interactive cockpit controls", () => {
     expect(dryChip!.disabled).toBe(true);
     expect(dryChip!.title).toBe("cannon out of ammo");
   });
+
+  it("Wave LT: Ground Cockpit suppresses Volley overheat-risk chrome on cold reactor or friendly lock, and guards disabled alert/motor clicks", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = vi.mocked(app.helm);
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
+    const hotWeapon = { ...baseWeapon, id: "beam", ready: true, ready_in_ms: 0, heat_per_shot: 30, rounds: 10, rounds_max: 10 };
+
+    // 0. Online hostile lock with high heat flags overheat-risk
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      heat: { heat: 80, max: 100, overheated: false },
+      weapons: [hotWeapon],
+    });
+    await tick();
+    const volleyHot = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyHot.disabled).toBe(false);
+    expect(volleyHot.classList.contains("overheat-risk")).toBe(true);
+    expect(volleyHot.getAttribute("data-overheat-risk")).toBe("true");
+
+    // 1. Cold reactor suppresses Volley overheat-risk styling and shows reactor tooltip on Hold Here
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      armed: true,
+      heat: { heat: 80, max: 100, overheated: false },
+      weapons: [hotWeapon],
+      motor: { goal: "B", outcome: null },
+    });
+    await tick();
+
+    const volleyCold = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyCold.disabled).toBe(true);
+    expect(volleyCold.classList.contains("overheat-risk")).toBe(false);
+    expect(volleyCold.getAttribute("data-overheat-risk")).toBeNull();
+
+    const holdHereCold = screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement;
+    expect(holdHereCold.disabled).toBe(true);
+    expect(holdHereCold.title).toBe("Reactor offline — click Startup");
+
+    // 2. Online reactor with friendly target locked suppresses Volley overheat-risk chrome
+    const baseContact = (raw.contacts as Array<Record<string, unknown>>)[0]!;
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      heat: { heat: 80, max: 100, overheated: false },
+      lock_designator: "A2",
+      contacts: [
+        ...(raw.contacts as Array<Record<string, unknown>>),
+        {
+          ...baseContact,
+          designator: "A2",
+          party: raw.party ?? "R",
+          relation: "friendly",
+          friendly: true,
+          reads_dead: false,
+        },
+      ],
+      weapons: [hotWeapon],
+    });
+    await tick();
+
+    const volleyAlly = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyAlly.disabled).toBe(true);
+    expect(volleyAlly.classList.contains("overheat-risk")).toBe(false);
+    expect(volleyAlly.getAttribute("data-overheat-risk")).toBeNull();
+
+    // 3. Disabled ground alert button (already holding fire & stopped while overheated) emits zero commands on click
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      weapons_free: false,
+      speed_kph: 0,
+      heat: { heat: 95, max: 100, overheated: true },
+      weapons: [hotWeapon],
+    });
+    await tick();
+
+    const alertBtn = document.querySelector(".alert-action-btn") as HTMLButtonElement | null;
+    expect(alertBtn).not.toBeNull();
+    expect(alertBtn!.disabled).toBe(true);
+    helmMock.mockClear();
+    await fireEvent.click(alertBtn!);
+    expect(helmMock).not.toHaveBeenCalled();
+  });
 });
 

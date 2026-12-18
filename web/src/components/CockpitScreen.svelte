@@ -2441,8 +2441,18 @@
             type="button"
             class="inline-btn"
             disabled={motionBlocked}
-            title="Stop and hold position"
-            onclick={() => app.helm("drive hold")}>Hold Here</button
+            title={frame.wreck
+              ? "Vehicle destroyed"
+              : powerNotOnline
+                ? powerStarting
+                  ? "Reactor starting"
+                  : "Reactor offline — click Startup"
+                : frame.immobile
+                  ? "Drivetrain disabled"
+                  : "Stop and hold position"}
+            onclick={() => {
+              if (!motionBlocked) app.helm("drive hold");
+            }}>Hold Here</button
           >
         {/if}
         {#if groundMotorStatus.canRelease}
@@ -2450,8 +2460,10 @@
             type="button"
             class="inline-btn"
             disabled={frame.wreck}
-            title="Release autopilot drive"
-            onclick={() => app.helm("drive off")}>Release Drive</button
+            title={frame.wreck ? "Vehicle destroyed" : "Release autopilot drive"}
+            onclick={() => {
+              if (!frame.wreck) app.helm("drive off");
+            }}>Release Drive</button
           >
         {/if}
       {/if}
@@ -2588,12 +2600,18 @@
                 type="button"
                 class="inline-btn alert-action-btn"
                 disabled={frame.wreck || ventAlreadyIdle || stopAlreadyIdle}
-                title={ventAlreadyIdle
-                  ? "Already holding fire and stopped"
-                  : stopAlreadyIdle
-                    ? "Already stopped"
-                    : alert.actionCommands.join(" + ")}
-                onclick={() => runAlertCommands(alert.actionCommands)}>{alert.actionLabel}</button
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : ventAlreadyIdle
+                    ? "Already holding fire and stopped"
+                    : stopAlreadyIdle
+                      ? "Already stopped"
+                      : alert.actionCommands.join(" + ")}
+                onclick={() => {
+                  if (!frame.wreck && !ventAlreadyIdle && !stopAlreadyIdle) {
+                    runAlertCommands(alert.actionCommands);
+                  }
+                }}>{alert.actionLabel}</button
               >
             {/if}
           </div>
@@ -2993,10 +3011,10 @@
             <button
               type="button"
               class="inline-btn volley-btn"
-              class:ready-volley={!frame.wreck && !powerNotOnline && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0}
-              class:overheat-risk={!frame.wreck && thermalTelemetry?.volleyWouldOverheat}
+              class:ready-volley={!frame.wreck && !powerNotOnline && frame.armed !== false && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0}
+              class:overheat-risk={!frame.wreck && !powerNotOnline && frame.armed !== false && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0 && thermalTelemetry?.volleyWouldOverheat}
               data-ready-count={weaponsReadiness?.ready ?? 0}
-              data-overheat-risk={!frame.wreck && thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
+              data-overheat-risk={!frame.wreck && !powerNotOnline && frame.armed !== false && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0 && thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
               disabled={frame.wreck ||
                 powerNotOnline ||
                 frame.armed === false ||

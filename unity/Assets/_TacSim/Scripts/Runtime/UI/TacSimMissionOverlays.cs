@@ -3482,6 +3482,12 @@ namespace TacSim.UI
                     if (_spaceAimNoseBtn != null) _spaceAimNoseBtn.interactable = false;
                     if (_spaceLeadNoseBtn != null) _spaceLeadNoseBtn.interactable = false;
                     if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
+                    if (_spaceAdvisoryBtn != null)
+                    {
+                        _boundSpaceAdvisoryCmd = string.Empty;
+                        _spaceAdvisoryBtn.interactable = false;
+                        _spaceAdvisoryBtn.gameObject.SetActive(false);
+                    }
                     ActiveSpaceVectorAlignmentSnapshot = string.Empty;
                     IsSpaceAimNoseAligned = false;
                     IsSpaceLeadNoseAligned = false;
@@ -3776,7 +3782,7 @@ namespace TacSim.UI
                         if (!hullWrecked)
                         {
                             float ownSpeedMps = _space.ShipSpeedMps > 0.5f ? _space.ShipSpeedMps : _space.OwnVelocityUnityMps.magnitude;
-                            string burnEndurance = hasBurnDv
+                            string burnEndurance = !dockingActiveEarly && hasBurnDv
                                 ? TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps)
                                 : string.Empty;
                             if (!string.IsNullOrEmpty(burnEndurance))
@@ -8600,8 +8606,6 @@ namespace TacSim.UI
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
 
-            bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
-            IsArenaVolleyOverheatRisk = volleyHot;
             ArenaContactState lockedWreckCt = null;
             bool hasLockedDeckCt = !string.IsNullOrEmpty(s.LockedDesignator) &&
                 _arena != null &&
@@ -8611,10 +8615,13 @@ namespace TacSim.UI
             bool lockedTargetIsFriendly = hasLockedDeckCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedWreckCt);
             bool lockedTargetIsNeutral = hasLockedDeckCt && !lockedTargetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedWreckCt);
             bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly || lockedTargetIsNeutral;
+            bool volleyCanFire = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable;
+            bool volleyHot = volleyCanFire && wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
+            IsArenaVolleyOverheatRisk = volleyHot;
             if (_fireMainBtn != null)
-                _fireMainBtn.interactable = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _fireMainBtn.interactable = volleyCanFire && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
-                _hullVolleyBtn.interactable = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _hullVolleyBtn.interactable = volleyCanFire && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)
             {
                 _hullVolleyLabel.text = arenaUnarmed
@@ -8625,9 +8632,11 @@ namespace TacSim.UI
             }
             if (_hullVolleyBg != null)
             {
-                _hullVolleyBg.color = volleyHot
-                    ? new Color(0.76f, 0.18f, 0.16f)
-                    : (wpnReady > 0 ? new Color(0.58f, 0.30f, 0.14f) : new Color(0.24f, 0.20f, 0.20f));
+                _hullVolleyBg.color = !volleyCanFire
+                    ? new Color(0.24f, 0.20f, 0.20f)
+                    : (volleyHot
+                        ? new Color(0.76f, 0.18f, 0.16f)
+                        : (wpnReady > 0 ? new Color(0.58f, 0.30f, 0.14f) : new Color(0.24f, 0.20f, 0.20f)));
             }
 
             bool hasLock = !string.IsNullOrEmpty(s.LockedDesignator);
@@ -8701,13 +8710,15 @@ namespace TacSim.UI
                 {
                     slot.Background.color = outOfAmmo
                         ? new Color(0.32f, 0.14f, 0.16f)
-                        : (fit.WouldOverheat || fit.Fit == WeaponRangeFitKind.OutOfRange
-                            ? new Color(0.46f, 0.18f, 0.14f)
-                            : (isBestSlot
-                                ? new Color(0.14f, 0.56f, 0.34f)
-                                : (w.ArmedSlot > 0
-                                    ? new Color(0.16f, 0.38f, 0.54f)
-                                    : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f)))));
+                        : ((s.IsWreck || powerNotOnline)
+                            ? new Color(0.16f, 0.18f, 0.22f)
+                            : (fit.WouldOverheat || fit.Fit == WeaponRangeFitKind.OutOfRange
+                                ? new Color(0.46f, 0.18f, 0.14f)
+                                : (isBestSlot
+                                    ? new Color(0.14f, 0.56f, 0.34f)
+                                    : (w.ArmedSlot > 0
+                                        ? new Color(0.16f, 0.38f, 0.54f)
+                                        : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f))))));
                 }
                 if (slot.CooldownFill != null)
                 {

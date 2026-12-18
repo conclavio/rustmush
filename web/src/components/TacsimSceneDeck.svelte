@@ -2728,7 +2728,7 @@
                 {#if spaceBurnEndurance}
                   <span
                     class="sv-pill"
-                    class:warn={spaceBurnEndurance.low}
+                    class:warn={!spaceHullWrecked && !dockingActive && spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
                   {@const burnCutIdle =
@@ -2765,8 +2765,11 @@
                       : spaceVitals.pdcMode === "AUTO"
                         ? "Switch point defense to manual lasers (+tac/pdc point)"
                         : "Enable automatic point defense (+tac/pdc auto)"}
-                    onclick={() =>
-                      sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto")}
+                    onclick={() => {
+                      if (!spaceHullWrecked) {
+                        sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto");
+                      }
+                    }}
                     >PDC {spaceVitals.pdcMode === "AUTO"
                       ? "Auto"
                       : spaceVitals.pdcMode === "OFF"
@@ -2807,7 +2810,9 @@
                     title={spaceHullWrecked
                       ? "Hull wrecked — EMCON offline"
                       : `Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
-                    onclick={() => onCmd(`+helm/emcon ${nextEmcon}`)}
+                    onclick={() => {
+                      if (!spaceHullWrecked) onCmd(`+helm/emcon ${nextEmcon}`);
+                    }}
                     >Emcon: {emNorm.charAt(0).toUpperCase() + emNorm.slice(1)}</button
                   >
                 {/if}
@@ -2842,7 +2847,9 @@
                     title={spaceHullWrecked
                       ? "Hull wrecked — EMCON offline"
                       : spaceEmconAdvisory.actionCommand}
-                    onclick={() => onCmd(spaceEmconAdvisory.actionCommand)}
+                    onclick={() => {
+                      if (!spaceHullWrecked) onCmd(spaceEmconAdvisory.actionCommand);
+                    }}
                     >{spaceEmconAdvisory.actionLabel}</button
                   >
                 {/if}

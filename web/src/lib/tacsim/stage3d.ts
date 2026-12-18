@@ -3590,8 +3590,18 @@ export class TacsimStage3D {
   ): void {
     this.lastHolotankHullWrecked = hullWrecked;
     this.lastHolotankDockingActive = dockingActive;
-    if (this.orbitalPlumeMesh && (hullWrecked || dockingActive)) {
-      this.orbitalPlumeMesh.visible = false;
+    if (hullWrecked || dockingActive) {
+      if (this.orbitalPlumeMesh) {
+        this.orbitalPlumeMesh.visible = false;
+      }
+      this.orbitalWeaponPulseRemainingSec = 0;
+      this.holotankWeaponPulseRemainingSec = 0;
+      this.orbitalPdcPulseRemainingSec = 0;
+      this.holotankPdcPulseRemainingSec = 0;
+      if (this.orbitalWeaponBeamMesh) this.orbitalWeaponBeamMesh.visible = false;
+      if (this.holotankBeamMesh) this.holotankBeamMesh.visible = false;
+      if (this.orbitalPdcRingMesh) this.orbitalPdcRingMesh.visible = false;
+      if (this.holotankPdcRingMesh) this.holotankPdcRingMesh.visible = false;
     }
     if (!this.holotankContactsGroup) return;
     const clampedProg = voyageTransit
@@ -4740,7 +4750,10 @@ export class TacsimStage3D {
     if (this.orbitalWeaponPulseRemainingSec > 0) {
       this.orbitalWeaponPulseRemainingSec = Math.max(0, this.orbitalWeaponPulseRemainingSec - dt);
       if (this.orbitalWeaponBeamMesh) {
-        this.orbitalWeaponBeamMesh.visible = this.orbitalWeaponPulseRemainingSec > 0;
+        this.orbitalWeaponBeamMesh.visible =
+          !this.lastHolotankHullWrecked &&
+          !this.lastHolotankDockingActive &&
+          this.orbitalWeaponPulseRemainingSec > 0;
         const mat = this.orbitalWeaponBeamMesh.material as THREE.MeshBasicMaterial;
         mat.opacity = Math.min(0.95, this.orbitalWeaponPulseRemainingSec * 1.4);
       }
@@ -4748,7 +4761,10 @@ export class TacsimStage3D {
     if (this.orbitalPdcPulseRemainingSec > 0) {
       this.orbitalPdcPulseRemainingSec = Math.max(0, this.orbitalPdcPulseRemainingSec - dt);
       if (this.orbitalPdcRingMesh) {
-        this.orbitalPdcRingMesh.visible = this.orbitalPdcPulseRemainingSec > 0;
+        this.orbitalPdcRingMesh.visible =
+          !this.lastHolotankHullWrecked &&
+          !this.lastHolotankDockingActive &&
+          this.orbitalPdcPulseRemainingSec > 0;
         this.orbitalPdcRingMesh.rotation.z += dt * 2.4;
         const mat = this.orbitalPdcRingMesh.material as THREE.MeshBasicMaterial;
         mat.opacity = Math.min(0.75, this.orbitalPdcPulseRemainingSec * 0.7);
@@ -5332,7 +5348,10 @@ export class TacsimStage3D {
     if (this.holotankWeaponPulseRemainingSec > 0) {
       this.holotankWeaponPulseRemainingSec = Math.max(0, this.holotankWeaponPulseRemainingSec - dt);
       if (this.holotankBeamMesh) {
-        const alive = this.holotankWeaponPulseRemainingSec > 0;
+        const alive =
+          !this.lastHolotankHullWrecked &&
+          !this.lastHolotankDockingActive &&
+          this.holotankWeaponPulseRemainingSec > 0;
         this.holotankBeamMesh.visible = alive;
         if (alive) {
           const remain = Math.max(
@@ -5347,7 +5366,10 @@ export class TacsimStage3D {
     if (this.holotankPdcPulseRemainingSec > 0) {
       this.holotankPdcPulseRemainingSec = Math.max(0, this.holotankPdcPulseRemainingSec - dt);
       if (this.holotankPdcRingMesh) {
-        const alive = this.holotankPdcPulseRemainingSec > 0;
+        const alive =
+          !this.lastHolotankHullWrecked &&
+          !this.lastHolotankDockingActive &&
+          this.holotankPdcPulseRemainingSec > 0;
         this.holotankPdcRingMesh.visible = alive;
         if (alive) {
           const remain = Math.max(0, Math.min(1, this.holotankPdcPulseRemainingSec / 1.2));
@@ -5677,6 +5699,9 @@ export class TacsimStage3D {
 
   /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, PDC shield ring, or impact plasma burst on the orbital stage and Bridge 3D Holo-Tank. */
   triggerOrbitalWeaponPulse(kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact", isKill = false): void {
+    if (kind !== "impact" && (this.lastHolotankHullWrecked || this.lastHolotankDockingActive)) {
+      return;
+    }
     const holoTarget =
       this.holotankLockedPos && this.holotankLockedPos.length() > 0.015
         ? this.holotankLockedPos
