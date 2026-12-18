@@ -95,19 +95,44 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
             crate::bug_reports::BUG_REPORT_BODY_LIMIT_BYTES,
         ));
     let (bug_report_submit, bug_limiter_gc) = rate_limit(bug_report_submit, &state.config);
-    let combined_limiter_gc: Option<LimiterGc> = match (limiter_gc, bug_limiter_gc) {
-        (Some(a), Some(b)) => Some(Box::new(move || {
-            a();
-            b();
-        })),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
+
+    let content_pr_submit = Router::new()
+        .route(
+            "/api/content-studio/pr",
+            post(crate::content_pr::submit_content_pr),
+        )
+        .layer(DefaultBodyLimit::max(
+            crate::content_pr::CONTENT_PR_BODY_LIMIT_BYTES,
+        ));
+    let (content_pr_submit, content_pr_limiter_gc) = rate_limit(content_pr_submit, &state.config);
+
+    let mut gcs: Vec<LimiterGc> = Vec::new();
+    if let Some(gc) = limiter_gc {
+        gcs.push(gc);
+    }
+    if let Some(gc) = bug_limiter_gc {
+        gcs.push(gc);
+    }
+    if let Some(gc) = content_pr_limiter_gc {
+        gcs.push(gc);
+    }
+    let combined_limiter_gc: Option<LimiterGc> = if gcs.is_empty() {
+        None
+    } else {
+        Some(Box::new(move || {
+            for gc in &gcs {
+                gc();
+            }
+        }))
     };
 
     let mut http_ops = Router::new()
         .route("/healthz", get(healthz))
         .route("/api/client-downloads", get(downloads::client_downloads))
+        .route(
+            "/api/content-studio/repo-status",
+            get(crate::content_pr::repo_status),
+        )
         .route(
             "/api/bug-reports",
             get(crate::bug_reports::list_bug_reports),
@@ -127,6 +152,7 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
     }
     let mut non_upgrade = auth_routes
         .merge(bug_report_submit)
+        .merge(content_pr_submit)
         .merge(http_ops)
         .fallback(assets::static_handler);
     let req_timeout = Duration::from_millis(state.config.request_timeout_ms);

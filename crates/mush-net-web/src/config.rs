@@ -115,6 +115,21 @@ pub struct WebConfig {
     /// reports on `GET /api/bug-reports` and `POST /api/bug-reports/{id}/ack`
     /// (can also be provided via `RUSTMUSH_BUG_POLL_TOKEN`). Never logged.
     pub bug_reports_poll_token: Option<String>,
+    /// Optional path to a local git checkout of the repository for the Content
+    /// Studio source-tree PR coordinator (`GET /api/content-studio/repo-status`,
+    /// `POST /api/content-studio/pr`). Opt-in and disabled by default (`None`);
+    /// can also be provided via `RUSTMUSH_CONTENT_REPO_DIR`.
+    pub content_studio_repo_dir: Option<PathBuf>,
+    /// Optional secret bearer token authorizing Content Studio source-tree PR
+    /// requests (can also be provided via `RUSTMUSH_CONTENT_PR_TOKEN`). Never
+    /// logged; both repo dir and token must be set to enable the endpoint.
+    pub content_studio_pr_token: Option<String>,
+    /// Default base branch targeted by Content Studio PR worktrees (default `"main"`).
+    pub content_studio_pr_base_branch: String,
+    /// When `true`, `POST /api/content-studio/pr` (with `dry_run: false`) pushes
+    /// the created `content-studio/*` branch to `origin` and opens a GitHub PR
+    /// via `gh pr create`. Default `false` (local isolated branch commit only).
+    pub content_studio_pr_push: bool,
     /// Optional explicit commit SHA override for `/api/client-downloads` matching
     /// (primarily for tests; production reads the embedded `web/dist/.commit`).
     #[serde(skip)]
@@ -154,6 +169,10 @@ impl Default for WebConfig {
             client_downloads_url_base: "/downloads/clients".to_string(),
             bug_reports_dir: None,
             bug_reports_poll_token: None,
+            content_studio_repo_dir: None,
+            content_studio_pr_token: None,
+            content_studio_pr_base_branch: "main".to_string(),
+            content_studio_pr_push: false,
             server_commit: None,
             asset_pack: None,
         }

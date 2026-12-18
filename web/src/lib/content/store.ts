@@ -2,7 +2,14 @@
 // the staff Content Studio (doc 34 cut CS.0a, D-34-1, D-34-2, D-34-5, D-34-6).
 import type { JsonValue } from "../proto";
 
-export type StudioSubTab = "stations" | "npcs" | "quests" | "units" | "components" | "corridor";
+export type StudioSubTab =
+  | "stations"
+  | "npcs"
+  | "quests"
+  | "units"
+  | "components"
+  | "corridor"
+  | "workspace";
 
 export interface PortCatalogEntry {
   id: string;

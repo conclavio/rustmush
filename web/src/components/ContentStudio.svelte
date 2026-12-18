@@ -13,6 +13,11 @@
   import NpcStudio from "./NpcStudio.svelte";
   import QuestStudio from "./QuestStudio.svelte";
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
+  import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
+  import {
+    ContentWorkspace,
+    type StagedWorkspaceFile,
+  } from "$lib/content/workspace-pr";
   import {
     type CatalogData,
     DocumentHistory,
@@ -33,8 +38,13 @@
   let repoPath = $state<string>("crew/ceres.json");
   let latchedVersion = $state<number | null>(null);
   let retired = $state<boolean>(false);
+  let baselineJson = $state<JsonValue | null>(null);
   let documentJson = $state<JsonValue | null>(null);
   let rawEditorText = $state<string>("");
+
+  const workspace = new ContentWorkspace();
+  let stagedFiles = $state<StagedWorkspaceFile[]>([]);
+  let checkingAll = $state<boolean>(false);
 
   let loading = $state<boolean>(false);
   let checking = $state<boolean>(false);
@@ -88,6 +98,21 @@
 
   async function loadPack(id: string): Promise<void> {
     if (!rpc) return;
+    const staged = workspace.get(id);
+    if (staged) {
+      selectedPackId = staged.id;
+      repoPath = staged.repoPath;
+      latchedVersion = staged.latchedVersion;
+      retired = false;
+      baselineJson = staged.baselineDoc;
+      documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
+      rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
+      computedDigest = staged.digest;
+      refusals = [...staged.refusals];
+      history.clear();
+      syncHistoryFlags();
+      return;
+    }
     loading = true;
     errorMessage = "";
     statusMessage = "";
@@ -103,11 +128,22 @@
       repoPath = res.repo_path;
       latchedVersion = res.latched_version;
       retired = res.retired;
+      baselineJson = JSON.parse(JSON.stringify(res.content)) as JsonValue;
       documentJson = res.content;
       rawEditorText = JSON.stringify(res.content, null, 2);
       history.clear();
       syncHistoryFlags();
     }
+  }
+
+  function syncWorkspaceSnapshot(): void {
+    stagedFiles = workspace.list();
+  }
+
+  function stageCompanionEdit(packId: string, path: string, nextDoc: JsonValue): void {
+    const existing = workspace.get(packId);
+    workspace.stageEdit(packId, path, existing?.baselineDoc ?? null, nextDoc, existing?.latchedVersion ?? null);
+    syncWorkspaceSnapshot();
   }
 
   function syncHistoryFlags(): void {
@@ -130,6 +166,10 @@
     documentJson = nextDoc;
     rawEditorText = JSON.stringify(nextDoc, null, 2);
     errorMessage = "";
+    if (selectedPackId) {
+      workspace.stageEdit(selectedPackId, repoPath, baselineJson, nextDoc, latchedVersion);
+      syncWorkspaceSnapshot();
+    }
     syncHistoryFlags();
   }
 
@@ -142,6 +182,10 @@
       }
       documentJson = parsed;
       errorMessage = "";
+      if (selectedPackId) {
+        workspace.stageEdit(selectedPackId, repoPath, baselineJson, parsed, latchedVersion);
+        syncWorkspaceSnapshot();
+      }
       syncHistoryFlags();
     } catch (err) {
       errorMessage = err instanceof Error ? `JSON syntax: ${err.message}` : "Invalid JSON";
@@ -196,6 +240,61 @@
           ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
           : `Validated ${res.repo_path}`;
       }
+      workspace.markChecked(
+        res.id,
+        res.repo_path,
+        res.pack,
+        res.digest,
+        res.refusals,
+        res.cascade,
+      );
+      syncWorkspaceSnapshot();
+    }
+  }
+
+  async function checkAllStaged(): Promise<void> {
+    if (!rpc) return;
+    const files = workspace.list();
+    if (files.length === 0) return;
+    checkingAll = true;
+    errorMessage = "";
+    let okCount = 0;
+    let errCount = 0;
+    for (const file of files) {
+      const res = await rpc.request({
+        op: "check",
+        id: file.id,
+        content: file.currentDoc,
+        live_check: true,
+      });
+      if (res.status === "checked") {
+        workspace.markChecked(
+          res.id,
+          res.repo_path,
+          res.pack,
+          res.digest,
+          res.refusals,
+          res.cascade,
+        );
+        if (res.refusals.length === 0) okCount++;
+        else errCount++;
+      } else if (res.status === "error") {
+        errCount++;
+        errorMessage = res.message;
+      }
+    }
+    checkingAll = false;
+    syncWorkspaceSnapshot();
+    statusMessage = `Batch Check complete: ${okCount} signed, ${errCount} refused.`;
+  }
+
+  function revertStagedFile(packId: string): void {
+    const removed = workspace.revert(packId);
+    syncWorkspaceSnapshot();
+    if (removed && packId === selectedPackId && removed.baselineDoc) {
+      documentJson = JSON.parse(JSON.stringify(removed.baselineDoc)) as JsonValue;
+      rawEditorText = JSON.stringify(documentJson, null, 2);
+      statusMessage = `Reverted ${removed.repoPath}.`;
     }
   }
 
@@ -299,6 +398,16 @@
         onclick={() => selectSubTab("corridor")}
       >
         Corridor &amp; Relays
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subTab === "workspace"}
+        class="pill"
+        class:active={subTab === "workspace"}
+        onclick={() => (subTab = "workspace")}
+      >
+        Workspace &amp; PR ({stagedFiles.length})
       </button>
     </div>
 
@@ -408,6 +517,21 @@
           {catalog}
           {rpc}
           onChange={applyStructuredEdit}
+          onCompanionChange={stageCompanionEdit}
+          onStatus={(msg) => (statusMessage = msg)}
+          onError={(msg) => (errorMessage = msg)}
+        />
+      {:else if subTab === "workspace"}
+        <WorkspacePrDrawer
+          {stagedFiles}
+          {checkingAll}
+          onCheckAll={checkAllStaged}
+          onSelectFile={(id) => void loadPack(id)}
+          onRevertFile={revertStagedFile}
+          onToggleHistorical={(id, preserve) => {
+            workspace.setPreserveHistorical(id, preserve);
+            syncWorkspaceSnapshot();
+          }}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />

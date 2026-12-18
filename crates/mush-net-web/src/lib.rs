@@ -74,6 +74,7 @@ mod assets;
 mod auth;
 mod bug_reports;
 mod config;
+mod content_pr;
 mod downloads;
 mod hooks;
 mod ip;

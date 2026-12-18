@@ -1,0 +1,313 @@
+// Source-tree PR Coordinator, unified line diff generator, HTTP client for
+// `/api/content-studio/repo-status` & `/api/content-studio/pr`, and offline PR
+// patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Threading.Tasks;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class UnifiedDiffResult
+    {
+        public string RepoPath = string.Empty;
+        public int Added;
+        public int Removed;
+        public string UnifiedText = string.Empty;
+    }
+
+    public sealed class ContentRepoStatus
+    {
+        public bool Enabled;
+        public string BaseBranch = "main";
+        public string HeadSha = string.Empty;
+        public bool PushEnabled;
+        public bool GhAvailable;
+        public readonly List<string> Allowlist = new List<string>();
+        public readonly List<string> OpenStudioBranches = new List<string>();
+
+        public static ContentRepoStatus Parse(JsonNode node)
+        {
+            var st = new ContentRepoStatus();
+            if (node == null || !node.IsObject) return st;
+            st.Enabled = node.Bool("enabled", false);
+            st.BaseBranch = node.Str("base_branch", "main");
+            st.HeadSha = node.Str("head_sha", string.Empty);
+            st.PushEnabled = node.Bool("push_enabled", false);
+            st.GhAvailable = node.Bool("gh_available", false);
+            ContentStudioCatalog.ReadStringList(node["allowlist"], st.Allowlist);
+            ContentStudioCatalog.ReadStringList(node["open_studio_branches"], st.OpenStudioBranches);
+            return st;
+        }
+    }
+
+    public sealed class ContentPrResponse
+    {
+        public bool Ok;
+        public bool DryRun;
+        public string Branch = string.Empty;
+        public string BaseBranch = "main";
+        public string BaseSha = string.Empty;
+        public string CommitSha = string.Empty;
+        public string Diff = string.Empty;
+        public bool DiffTruncated;
+        public bool Pushed;
+        public string PrUrl = string.Empty;
+        public string NextCommand = string.Empty;
+        public string Error = string.Empty;
+        public readonly List<string> FilesChanged = new List<string>();
+
+        public static ContentPrResponse Parse(JsonNode node)
+        {
+            var r = new ContentPrResponse();
+            if (node == null || !node.IsObject)
+            {
+                r.Error = "Empty response from PR coordinator.";
+                return r;
+            }
+            if (node.ContainsKey("error") && !node["error"].IsNull)
+            {
+                r.Ok = false;
+                r.Error = node.Str("error", "PR coordinator returned an error.");
+                return r;
+            }
+            r.Ok = node.Bool("ok", false);
+            r.DryRun = node.Bool("dry_run", false);
+            r.Branch = node.Str("branch", string.Empty);
+            r.BaseBranch = node.Str("base_branch", "main");
+            r.BaseSha = node.Str("base_sha", string.Empty);
+            r.CommitSha = node.Str("commit_sha", string.Empty);
+            r.Diff = node.Str("diff", string.Empty);
+            r.DiffTruncated = node.Bool("diff_truncated", false);
+            r.Pushed = node.Bool("pushed", false);
+            r.PrUrl = node.Str("pr_url", string.Empty);
+            r.NextCommand = node.Str("next_command", string.Empty);
+            ContentStudioCatalog.ReadStringList(node["files_changed"], r.FilesChanged);
+            return r;
+        }
+    }
+
+    public static class TacSimContentPrCoordinator
+    {
+        private static readonly HttpClient SharedHttp = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+
+        public static string FullRepoPath(string repoPath)
+        {
+            string trimmed = (repoPath ?? string.Empty).Trim();
+            if (trimmed.StartsWith("crates/tacsim/content/", StringComparison.Ordinal) ||
+                trimmed.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal))
+            {
+                return trimmed;
+            }
+            return "crates/tacsim/content/" + trimmed;
+        }
+
+        public static string DeriveHttpBaseUrl(string wsOrHttpUrl)
+        {
+            if (string.IsNullOrWhiteSpace(wsOrHttpUrl))
+                return "http://127.0.0.1:8080";
+            string url = wsOrHttpUrl.Trim();
+            if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+                url = "https://" + url.Substring(6);
+            else if (url.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+                url = "http://" + url.Substring(5);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
+                return "http://127.0.0.1:8080";
+            string portPart = parsed.IsDefaultPort ? string.Empty : ":" + parsed.Port;
+            return $"{parsed.Scheme}://{parsed.Host}{portPart}";
+        }
+
+        public static UnifiedDiffResult ComputeUnifiedDiff(string beforeText, string afterText, string repoPath, int contextLines = 3)
+        {
+            string[] a = SplitLines(beforeText);
+            string[] b = SplitLines(afterText);
+
+            int prefix = 0;
+            while (prefix < a.Length && prefix < b.Length && string.Equals(a[prefix], b[prefix], StringComparison.Ordinal))
+                prefix++;
+
+            int suffix = 0;
+            while (suffix < a.Length - prefix &&
+                   suffix < b.Length - prefix &&
+                   string.Equals(a[a.Length - 1 - suffix], b[b.Length - 1 - suffix], StringComparison.Ordinal))
+            {
+                suffix++;
+            }
+
+            int midALen = a.Length - prefix - suffix;
+            int midBLen = b.Length - prefix - suffix;
+            if (midALen == 0 && midBLen == 0)
+            {
+                return new UnifiedDiffResult
+                {
+                    RepoPath = repoPath ?? string.Empty,
+                    Added = 0,
+                    Removed = 0,
+                    UnifiedText = string.Empty,
+                };
+            }
+
+            var sb = new StringBuilder();
+            string full = FullRepoPath(repoPath);
+            sb.AppendLine("--- a/" + full);
+            sb.AppendLine("+++ b/" + full);
+            sb.AppendLine($"@@ -{prefix + 1},{midALen} +{prefix + 1},{midBLen} @@");
+
+            int ctxStart = Math.Max(0, prefix - contextLines);
+            for (int i = ctxStart; i < prefix; i++)
+                sb.AppendLine(" " + a[i]);
+
+            int added = 0;
+            int removed = 0;
+
+            if ((long)midALen * midBLen <= 160000L)
+            {
+                int[,] dp = new int[midALen + 1, midBLen + 1];
+                for (int i = midALen - 1; i >= 0; i--)
+                {
+                    for (int j = midBLen - 1; j >= 0; j--)
+                    {
+                        if (string.Equals(a[prefix + i], b[prefix + j], StringComparison.Ordinal))
+                            dp[i, j] = dp[i + 1, j + 1] + 1;
+                        else
+                            dp[i, j] = Math.Max(dp[i + 1, j], dp[i, j + 1]);
+                    }
+                }
+                int x = 0, y = 0;
+                while (x < midALen && y < midBLen)
+                {
+                    if (string.Equals(a[prefix + x], b[prefix + y], StringComparison.Ordinal))
+                    {
+                        sb.AppendLine(" " + a[prefix + x]);
+                        x++;
+                        y++;
+                    }
+                    else if (dp[x + 1, y] >= dp[x, y + 1])
+                    {
+                        sb.AppendLine("-" + a[prefix + x]);
+                        removed++;
+                        x++;
+                    }
+                    else
+                    {
+                        sb.AppendLine("+" + b[prefix + y]);
+                        added++;
+                        y++;
+                    }
+                }
+                while (x < midALen) { sb.AppendLine("-" + a[prefix + x]); removed++; x++; }
+                while (y < midBLen) { sb.AppendLine("+" + b[prefix + y]); added++; y++; }
+            }
+            else
+            {
+                for (int i = 0; i < midALen; i++) { sb.AppendLine("-" + a[prefix + i]); removed++; }
+                for (int j = 0; j < midBLen; j++) { sb.AppendLine("+" + b[prefix + j]); added++; }
+            }
+
+            int tailCount = Math.Min(contextLines, suffix);
+            for (int i = 0; i < tailCount; i++)
+                sb.AppendLine(" " + a[a.Length - suffix + i]);
+
+            return new UnifiedDiffResult
+            {
+                RepoPath = repoPath ?? string.Empty,
+                Added = added,
+                Removed = removed,
+                UnifiedText = sb.ToString().TrimEnd(),
+            };
+        }
+
+        public static JsonNode BuildPrRequestPayload(
+            ContentWorkspaceChangeSet workspace,
+            string branchSlug,
+            string title,
+            string body,
+            string baseBranch,
+            bool dryRun)
+        {
+            var req = JsonNode.NewObject();
+            req["branch_slug"] = JsonNode.FromString(string.IsNullOrWhiteSpace(branchSlug) ? "content-update" : branchSlug.Trim());
+            req["title"] = JsonNode.FromString(string.IsNullOrWhiteSpace(title) ? "feat(content): Content Studio update" : title.Trim());
+            req["body"] = JsonNode.FromString(string.IsNullOrWhiteSpace(body) ? "Authored in Unity Content Studio." : body.Trim());
+            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            req["dry_run"] = JsonNode.FromBool(dryRun);
+
+            var filesArr = JsonNode.NewArray();
+            if (workspace != null)
+            {
+                var staged = workspace.GetAllFiles();
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc == null) continue;
+                    var item = JsonNode.NewObject();
+                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
+                    item["content"] = JsonNode.FromString(f.CurrentDoc.ToPrettyJson() + "\n");
+                    filesArr.Add(item);
+                }
+            }
+            req["files"] = filesArr;
+            return req;
+        }
+
+        public static string BuildOfflineBundleJson(
+            ContentWorkspaceChangeSet workspace,
+            string branchSlug,
+            string title,
+            string body,
+            string baseBranch)
+        {
+            var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
+            payload["schema"] = JsonNode.FromLong(1);
+            return payload.ToPrettyJson() + "\n";
+        }
+
+        public static async Task<ContentRepoStatus> FetchRepoStatusAsync(string httpBaseUrl, string bearerToken)
+        {
+            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/repo-status";
+            using (var msg = new HttpRequestMessage(HttpMethod.Get, url))
+            {
+                if (!string.IsNullOrWhiteSpace(bearerToken))
+                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
+                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
+                {
+                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var parsed = JsonNode.Parse(raw);
+                    return ContentRepoStatus.Parse(parsed);
+                }
+            }
+        }
+
+        public static async Task<ContentPrResponse> SubmitPrAsync(string httpBaseUrl, string bearerToken, JsonNode requestPayload)
+        {
+            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/pr";
+            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
+            {
+                if (!string.IsNullOrWhiteSpace(bearerToken))
+                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
+                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
+                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
+                {
+                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var parsed = JsonNode.Parse(raw);
+                    return ContentPrResponse.Parse(parsed);
+                }
+            }
+        }
+
+        private static string[] SplitLines(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return Array.Empty<string>();
+            string norm = text.Replace("\r\n", "\n");
+            if (norm.EndsWith("\n", StringComparison.Ordinal))
+                norm = norm.Substring(0, norm.Length - 1);
+            return norm.Length == 0 ? Array.Empty<string>() : norm.Split('\n');
+        }
+    }
+}
