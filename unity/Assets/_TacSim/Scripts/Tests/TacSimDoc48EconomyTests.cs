@@ -3346,5 +3346,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveML_FiledSailingPlanPnlForecastAndLiveBulletinLoopQueuer()
+        {
+            var rootGo = new GameObject("WaveMLSailingPlanPnlTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 25, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#995"", ""hull_name"": ""Loop Freighter"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                // 1. Feed filed 3-leg sailing plan (buy 20 metals @ Ceres -> depart stickney -> sell 20 metals @ Stickney)
+                trade.IngestServerLine("Sailing plan for Loop Freighter (rev 2, active):", 1f, out _);
+                trade.IngestServerLine("  1. buy metals 20 — next", 1f, out _);
+                trade.IngestServerLine("  2. depart stickney — pending", 1f, out _);
+                trade.IngestServerLine("  3. sell metals 20 — pending", 1f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+
+                // P/L forecast: Buy 20*200 = 4,000cr -> Sell 20*300 = 6,000cr (Est. +2,000cr net across 3 legs)
+                StringAssert.Contains("Plan Forecast: Buy ~4000cr -> Sell ~6000cr (Est. +2000cr net across 3 legs)", hud.SailingPlanPnlSnapshot);
+
+                // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs + +ship/orders
+                Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
+                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
+                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
+                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
+                CollectionAssert.Contains(emitted, "+ship/orders");
+
+                // 3. Wrecked hull disables Queue Top Loop button
+                var spaceGo = new GameObject("WaveMLSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.IsFalse(hud.IsTopBulletinLoopInteractable);
+                Assert.AreEqual("Hull Wrecked", hud.TopBulletinLoopLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
