@@ -470,7 +470,7 @@
   }
 
   function runAlertCommands(commands?: string[]): void {
-    if (!commands) return;
+    if (!commands || frame?.wreck) return;
     for (const cmd of commands) {
       app.helm(cmd);
     }
@@ -782,7 +782,15 @@
       {
         id: "combat.stop",
         label: "All Stop",
-        title: "speed 0",
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : frame.immobile
+            ? "Vehicle immobilized"
+            : powerNotOnline
+              ? powerStarting
+                ? "Reactor starting"
+                : "Reactor offline — startup required"
+              : "speed 0",
         disabled: motionBlocked,
         onTrigger: () => app.focusComposer("speed 0"),
       },
@@ -844,6 +852,7 @@
   );
 
   function applySpeedPreset(kph: number): void {
+    if (motionBlocked) return;
     const clamped = Math.max(-reverseKph, Math.min(maxKph, Math.round(kph)));
     sliderKph = clamped;
     app.helm(speedLine(clamped));
@@ -861,6 +870,7 @@
   });
 
   function onSpeedSlider(ev: Event): void {
+    if (motionBlocked) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (!Number.isFinite(raw)) return;
     const clamped = Math.max(-reverseKph, Math.min(maxKph, Math.round(raw)));
@@ -2431,18 +2441,20 @@
             {#if frame.detachment.wilco_command}
               <button
                 type="button"
-                class:active={frame.detachment.my_order?.response === "wilco"}
-                aria-pressed={frame.detachment.my_order?.response === "wilco"}
+                class:active={!frame.wreck && frame.detachment.my_order?.response === "wilco"}
+                aria-pressed={!frame.wreck && frame.detachment.my_order?.response === "wilco"}
                 disabled={frame.wreck || frame.detachment.my_order?.response === "wilco"}
+                title={frame.wreck ? "Vehicle destroyed" : frame.detachment.wilco_command}
                 onclick={() => app.helm(frame!.detachment!.wilco_command!)}>WILCO</button
               >
             {/if}
             {#if frame.detachment.negative_command}
               <button
                 type="button"
-                class:active={frame.detachment.my_order?.response === "negative"}
-                aria-pressed={frame.detachment.my_order?.response === "negative"}
+                class:active={!frame.wreck && frame.detachment.my_order?.response === "negative"}
+                aria-pressed={!frame.wreck && frame.detachment.my_order?.response === "negative"}
                 disabled={frame.wreck || frame.detachment.my_order?.response === "negative"}
+                title={frame.wreck ? "Vehicle destroyed" : frame.detachment.negative_command}
                 onclick={() => app.helm(frame!.detachment!.negative_command!)}>NEGATIVE</button
               >
             {/if}
@@ -2731,13 +2743,15 @@
                   weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.dry === weaponsReadiness.total)}
-                title={fireRuleArmed
-                  ? `FIRE ${fireRuleWeapon} OFF`
-                  : weaponsReadiness !== null &&
-                      weaponsReadiness.total > 0 &&
-                      weaponsReadiness.dry === weaponsReadiness.total
-                    ? "All weapons out of ammo"
-                    : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : fireRuleArmed
+                    ? `FIRE ${fireRuleWeapon} OFF`
+                    : weaponsReadiness !== null &&
+                        weaponsReadiness.total > 0 &&
+                        weaponsReadiness.dry === weaponsReadiness.total
+                      ? "All weapons out of ammo"
+                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
@@ -2774,11 +2788,13 @@
                   class:active={!frame.wreck && effectiveFireRuleOdds === pct}
                   aria-pressed={!frame.wreck && effectiveFireRuleOdds === pct}
                   disabled={frame.wreck || belowFloor || (!fireRuleArmed && isAllWeaponsDry())}
-                  title={belowFloor
-                    ? `Below match Compact floor (${compactOddsFloorPct}%)`
-                    : !fireRuleArmed && isAllWeaponsDry()
-                      ? "All weapons out of ammo"
-                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                  title={frame.wreck
+                    ? "Vehicle destroyed"
+                    : belowFloor
+                      ? `Below match Compact floor (${compactOddsFloorPct}%)`
+                      : !fireRuleArmed && isAllWeaponsDry()
+                        ? "All weapons out of ammo"
+                        : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}
@@ -2787,9 +2803,9 @@
               type="button"
               class="inline-btn volley-btn"
               class:ready-volley={!frame.wreck && !powerNotOnline && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0}
-              class:overheat-risk={thermalTelemetry?.volleyWouldOverheat}
+              class:overheat-risk={!frame.wreck && thermalTelemetry?.volleyWouldOverheat}
               data-ready-count={weaponsReadiness?.ready ?? 0}
-              data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
+              data-overheat-risk={!frame.wreck && thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
               disabled={frame.wreck ||
                 powerNotOnline ||
                 lockedDossier?.readsDead === true ||
@@ -2797,19 +2813,23 @@
                 (weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.ready === 0)}
-              title={powerNotOnline
-                ? powerStarting
-                  ? "Reactor starting"
-                  : "Reactor offline — click Startup"
-                : lockedTargetFriendly
-                  ? "Friendly target locked — volley blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — volley blocked"
-                    : thermalTelemetry?.volleyWouldOverheat
-                    ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
-                    : weaponsReadiness && weaponsReadiness.total > 0
-                      ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
-                      : "FIRE ALL"}
+              title={frame.wreck
+                ? "Vehicle destroyed"
+                : powerNotOnline
+                  ? powerStarting
+                    ? "Reactor starting"
+                    : "Reactor offline — click Startup"
+                  : lockedDossier?.readsDead
+                    ? "Locked target is wrecked"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — volley blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — volley blocked"
+                        : thermalTelemetry?.volleyWouldOverheat
+                          ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
+                          : weaponsReadiness && weaponsReadiness.total > 0
+                            ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
+                            : "FIRE ALL"}
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
             {#if weaponsReadiness}
@@ -2865,19 +2885,21 @@
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
                   ? `--cooldown-pct: ${Math.min(100, Math.max(10, Math.round((weapon.ready_in_ms / 5000) * 100)))}%`
                   : undefined}
-                title={powerNotOnline
-                  ? powerStarting
-                    ? "Reactor starting"
-                    : "Reactor offline — click Startup"
-                  : fit.outOfAmmo
-                    ? `${weapon.id} out of ammo`
-                    : lockedDossier?.readsDead
-                      ? "Locked target is wrecked"
-                      : lockedTargetFriendly
-                        ? "Friendly target locked — fire blocked"
-                        : lockedTargetNeutral
-                          ? "Neutral target locked — fire blocked"
-                          : `FIRE ${weapon.id}`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : fit.outOfAmmo
+                      ? `${weapon.id} out of ammo`
+                      : lockedDossier?.readsDead
+                        ? "Locked target is wrecked"
+                        : lockedTargetFriendly
+                          ? "Friendly target locked — fire blocked"
+                          : lockedTargetNeutral
+                            ? "Neutral target locked — fire blocked"
+                            : `FIRE ${weapon.id}`}
                 onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
               {#if isBestWeapon}
@@ -2921,11 +2943,13 @@
                 aria-pressed={!frame.wreck && weapon.armed !== null}
                 disabled={frame.wreck || (!weapon.armed && fit.outOfAmmo)}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
-                title={weapon.armed
-                  ? `MIND RULE ${weapon.armed.slot} OFF`
-                  : fit.outOfAmmo
-                    ? `${weapon.id} out of ammo`
-                    : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : weapon.armed
+                    ? `MIND RULE ${weapon.armed.slot} OFF`
+                    : fit.outOfAmmo
+                      ? `${weapon.id} out of ammo`
+                      : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
                 onclick={() => toggleWeaponArm(weapon)}
                 >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${effectiveFireRuleOdds}%`}</button
               >
@@ -3009,12 +3033,12 @@
                   <button
                     type="button"
                     class="event-pill clickable"
-                    class:locked-ev={evLocked}
-                    aria-pressed={evLocked}
+                    class:locked-ev={!frame.wreck && evLocked}
+                    aria-pressed={!frame.wreck && evLocked}
                     disabled={frame.wreck || evLocked}
                     data-tone={ev.tone}
                     data-designator={evDesig}
-                    title={evLocked ? `${evDesig} already locked` : `LOCK ${evDesig}`}
+                    title={frame.wreck ? "Vehicle destroyed" : evLocked ? `${evDesig} already locked` : `LOCK ${evDesig}`}
                     aria-label={`Lock ${evDesig} from ${ev.tag} event`}
                     onclick={() => app.helm(`LOCK ${evDesig}`)}
                     ><strong>{ev.tag}</strong> {ev.summary}</button

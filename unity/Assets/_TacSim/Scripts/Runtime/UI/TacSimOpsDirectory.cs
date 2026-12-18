@@ -131,10 +131,18 @@ namespace TacSim.UI
         public int HighlightedQuestPresenceRowCount { get; private set; }
         public string FirstPresenceRowLabel => _presPool.Count > 0 && _presPool[0].Root.activeSelf && _presPool[0].Label != null ? _presPool[0].Label.text : string.Empty;
         public string FirstPresenceRowButtonLabel => _presPool.Count > 0 && _presPool[0].Root.activeSelf && _presPool[0].TalkButtonLabel != null ? _presPool[0].TalkButtonLabel.text : string.Empty;
+        public string ModalMetaSnapshot => _modalMetaText != null ? _modalMetaText.text : string.Empty;
         public string OpsSummarySnapshot => _opsSummaryText != null ? _opsSummaryText.text : string.Empty;
         public bool IsArenaScanOpsInteractable => _arenaScanOpsBtn != null && _arenaScanOpsBtn.gameObject.activeSelf && _arenaScanOpsBtn.interactable;
         public bool IsSpaceOpsActionsVisible => _spaceOpsActionsRow != null && _spaceOpsActionsRow.activeSelf;
         public bool IsSpaceCutThrustOpsInteractable => _spaceCutThrustOpsBtn != null && _spaceCutThrustOpsBtn.gameObject.activeSelf && _spaceCutThrustOpsBtn.interactable;
+        public bool IsSpaceOpsActionInteractableForTests(int index)
+        {
+            if (_spaceOpsActionsRow == null || !_spaceOpsActionsRow.activeSelf || index < 0 || index >= _spaceOpsButtons.Count)
+                return false;
+            var btn = _spaceOpsButtons[index];
+            return btn != null && btn.gameObject.activeSelf && btn.interactable;
+        }
         public bool ClickSpaceOpsActionForTests(int index)
         {
             if (_spaceOpsActionsRow == null || !_spaceOpsActionsRow.activeSelf || index < 0 || index >= _spaceOpsButtons.Count)
@@ -271,19 +279,32 @@ namespace TacSim.UI
                 row.TrailButton = CreateButton(go.transform, "3D TRAIL", new Color(0.14f, 0.36f, 0.52f), () =>
                 {
                     if (string.IsNullOrEmpty(row.BoundId)) return;
-                    SetOpen(false);
                     if (row.BoundIsSpaceContact)
                     {
+                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (_space.HasDeltaV && _space.DeltaVMps <= 0)))
+                            return;
+                        SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
                             OnCommandRequested?.Invoke($"+helm/match {safeId}");
                     }
                     else if (row.BoundIsArenaSpot)
                     {
+                        if (_arena?.State != null && _arena.State.IsWreck)
+                            return;
+                        SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
                             OnArenaActionRequested?.Invoke($"{ResolveArenaAllOrderPrefix()}advance {safeSpot}");
                     }
-                    else if (row.BoundIsShip) OnPlotShipCompartmentRequested?.Invoke(row.BoundId, false);
-                    else OnPlotStationRoomRequested?.Invoke(row.BoundId, false);
+                    else if (row.BoundIsShip)
+                    {
+                        SetOpen(false);
+                        OnPlotShipCompartmentRequested?.Invoke(row.BoundId, false);
+                    }
+                    else
+                    {
+                        SetOpen(false);
+                        OnPlotStationRoomRequested?.Invoke(row.BoundId, false);
+                    }
                 });
                 row.TrailButtonLabel = row.TrailButton.GetComponentInChildren<Text>();
                 SetRect(row.TrailButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-194f, 4f), new Vector2(-102f, -4f));
@@ -291,19 +312,32 @@ namespace TacSim.UI
                 row.WalkButton = CreateButton(go.transform, "WALK", new Color(0.14f, 0.48f, 0.38f), () =>
                 {
                     if (string.IsNullOrEmpty(row.BoundId)) return;
-                    SetOpen(false);
                     if (row.BoundIsSpaceContact)
                     {
+                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (row.BoundIsSpaceRock && _space.HasDeltaV && _space.DeltaVMps <= 0)))
+                            return;
+                        SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
                             OnCommandRequested?.Invoke(row.BoundIsSpaceRock ? $"+helm/approach {safeId}" : $"+tac/lock {safeId}");
                     }
                     else if (row.BoundIsArenaSpot)
                     {
+                        if (_arena != null && ((_arena.State != null && (_arena.State.IsWreck || _arena.State.Immobile)) || _arena.IsPowerNotOnline))
+                            return;
+                        SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
                             OnArenaActionRequested?.Invoke($"drive {safeSpot}");
                     }
-                    else if (row.BoundIsShip) OnPlotShipCompartmentRequested?.Invoke(row.BoundId, true);
-                    else OnPlotStationRoomRequested?.Invoke(row.BoundId, true);
+                    else if (row.BoundIsShip)
+                    {
+                        SetOpen(false);
+                        OnPlotShipCompartmentRequested?.Invoke(row.BoundId, true);
+                    }
+                    else
+                    {
+                        SetOpen(false);
+                        OnPlotStationRoomRequested?.Invoke(row.BoundId, true);
+                    }
                 });
                 row.WalkButtonLabel = row.WalkButton.GetComponentInChildren<Text>();
                 SetRect(row.WalkButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-8f, -4f));
@@ -428,10 +462,26 @@ namespace TacSim.UI
             shlg.childControlHeight = true;
             shlg.childForceExpandWidth = true;
             shlg.childForceExpandHeight = true;
-            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "TACTICAL SCAN", new Color(0.14f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("+tac/scan")));
-            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC AUTO", new Color(0.18f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+tac/pdc auto")));
-            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC POINT", new Color(0.46f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc point")));
-            _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke("+helm/thrust 0"));
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "TACTICAL SCAN", new Color(0.14f, 0.44f, 0.52f), () =>
+            {
+                if (_space != null && _space.IsHullWrecked) return;
+                OnCommandRequested?.Invoke("+tac/scan");
+            }));
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC AUTO", new Color(0.18f, 0.42f, 0.36f), () =>
+            {
+                if (_space != null && _space.IsHullWrecked) return;
+                OnCommandRequested?.Invoke("+tac/pdc auto");
+            }));
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC POINT", new Color(0.46f, 0.24f, 0.18f), () =>
+            {
+                if (_space != null && _space.IsHullWrecked) return;
+                OnCommandRequested?.Invoke("+tac/pdc point");
+            }));
+            _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () =>
+            {
+                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
+                OnCommandRequested?.Invoke("+helm/thrust 0");
+            });
             _spaceOpsButtons.Add(_spaceCutThrustOpsBtn);
             _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "HELM STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+helm/status")));
             _spaceOpsActionsRow.SetActive(false);
@@ -690,8 +740,17 @@ namespace TacSim.UI
             }
             else if (inSpaceContacts)
             {
-                if (_modalMetaText != null) _modalMetaText.text = "ORBITAL SECTOR CONTACTS";
+                bool spaceWrecked = _space.IsHullWrecked;
+                bool spaceDocking = _space.IsDockingActive;
                 bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+                if (_modalMetaText != null)
+                {
+                    string metaTags =
+                        (spaceWrecked ? " [HULL WRECKED]" : string.Empty) +
+                        (spaceDocking ? " [DOCKING]" : string.Empty) +
+                        (!spaceWrecked && dryDv ? " [0 dV]" : string.Empty);
+                    _modalMetaText.text = $"ORBITAL SECTOR CONTACTS{metaTags}";
+                }
                 double pdcRangeKm = _space.PdcRangeKm;
                 var blips = _space.RadarBlips;
                 for (int i = 0; i < blips.Count && used < MaxDirectoryRows; i++)
@@ -714,7 +773,7 @@ namespace TacSim.UI
                                 ? "<color=#FF6655>[HOSTILE]</color>"
                                 : (b.IsFriendly ? "<color=#66CCFF>[ALLY]</color>" : "<color=#AACCEE>[SHIP]</color>")));
                     string lbl = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(b.Label) ? safeId : b.Label);
-                    bool inPdc = !b.IsRock && !b.IsDerelict && !b.IsFriendly && pdcRangeKm > 0.0 && b.RangeKm <= pdcRangeKm;
+                    bool inPdc = !spaceWrecked && !b.IsRock && !b.IsDerelict && !b.IsFriendly && pdcRangeKm > 0.0 && b.RangeKm <= pdcRangeKm;
                     string pdcTag = inPdc ? " <color=#FF7755>[IN PDC]</color>" : string.Empty;
                     string closeTag = b.HasClosingSpeed && b.ClosingMps != 0
                         ? (b.ClosingMps > 0 ? $" · +{b.ClosingMps}m/s" : $" · {b.ClosingMps}m/s")
@@ -727,8 +786,8 @@ namespace TacSim.UI
                         : (b.IsHostile ? new Color(0.18f, 0.09f, 0.12f, 0.92f) : new Color(0.07f, 0.12f, 0.19f, 0.92f));
                     if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "MATCH";
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
-                    row.TrailButton.interactable = !dryDv;
-                    row.WalkButton.interactable = !b.IsRock || !dryDv;
+                    row.TrailButton.interactable = !spaceWrecked && !spaceDocking && !dryDv;
+                    row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || !dryDv);
                     row.Root.SetActive(true);
                 }
             }
@@ -1028,11 +1087,22 @@ namespace TacSim.UI
                               string.Equals(_lastRoomView.Atlas.Entry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase);
 
             bool inSpaceHelm = !inArena && _activeStage == TacSimActiveStage.ShipHelmSeated && _space != null;
+            bool spaceWrecked = inSpaceHelm && _space.IsHullWrecked;
+            bool spaceDocking = inSpaceHelm && _space.IsDockingActive;
             if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby && !inSpaceHelm);
             if (_arenaOpsActionsRow != null) _arenaOpsActionsRow.SetActive(inArena || inSimLobby);
             if (_spaceOpsActionsRow != null) _spaceOpsActionsRow.SetActive(inSpaceHelm);
-            if (_spaceCutThrustOpsBtn != null)
-                _spaceCutThrustOpsBtn.interactable = inSpaceHelm && _space.ThrottlePermille > 0;
+            for (int i = 0; i < _spaceOpsButtons.Count; i++)
+            {
+                var btn = _spaceOpsButtons[i];
+                if (btn == null) continue;
+                if (btn == _spaceCutThrustOpsBtn)
+                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.ThrottlePermille > 0;
+                else if (i <= 2)
+                    btn.interactable = inSpaceHelm && !spaceWrecked;
+                else
+                    btn.interactable = inSpaceHelm;
+            }
             if (_arenaScanOpsBtn != null)
             {
                 _arenaScanOpsBtn.gameObject.SetActive(inArena);
@@ -1053,7 +1123,9 @@ namespace TacSim.UI
                     ? $" · {ti.LineOfSightStatus} LOS"
                     : (ti.HasTargetSample ? " · CLEAR LOS" : string.Empty);
 
-                sb.AppendLine("<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL</b></color>");
+                sb.AppendLine(st.IsWreck
+                    ? "<color=#FF6655><b>ACTIVE ARENA BATTLEFIELD INTEL [WRECKED]</b></color>"
+                    : "<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL</b></color>");
                 sb.AppendFormat("• MATCH #{0} — <b>{1}</b> ({2})  |  RED {3} vs BLUE {4}\n",
                     st.MatchId,
                     MushProtocol.EscapeUnityRichText(st.Callsign ?? "R1"),
@@ -1113,7 +1185,7 @@ namespace TacSim.UI
                     string lkName = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label);
                     double rangeKm = lk.RangeM / 1000.0;
                     bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
-                    bool inPdc = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool inPdc = !_space.IsHullWrecked && !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     string pdcTag = inPdc ? " [IN PDC]" : string.Empty;
                     string rolePart = lockNonThreat
                         ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
@@ -1142,7 +1214,11 @@ namespace TacSim.UI
                             : $" · Torps {tubes.ReadyTubeCount}/{tubes.TubeCount}"))
                     : string.Empty;
 
-                sb.AppendLine("<color=#66DDFF><b>ACTIVE NAVAL COMBAT INTEL</b></color>");
+                string navalStatusTags =
+                    (_space.IsHullWrecked ? " <color=#FF6655><b>[HULL WRECKED]</b></color>" : string.Empty) +
+                    (_space.IsDockingActive ? " <color=#66DDFF><b>[DOCKING]</b></color>" : string.Empty) +
+                    (!_space.IsHullWrecked && _space.HasDeltaV && _space.DeltaVMps <= 0 ? " <color=#FFBB44><b>[0 dV]</b></color>" : string.Empty);
+                sb.AppendLine($"<color=#66DDFF><b>ACTIVE NAVAL COMBAT INTEL</b></color>{navalStatusTags}");
                 sb.AppendFormat("• Hull <b>{0}%</b> · Heat <b>{1}%</b> · dV <b>{2}</b>  |  EMCON <b>{3}</b> · PDC <b>{4}</b>\n",
                     _space.HullIntegrityPct, heatPct, dvStr,
                     MushProtocol.EscapeUnityRichText(emconStr),
