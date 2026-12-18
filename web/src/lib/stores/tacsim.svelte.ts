@@ -41,6 +41,11 @@ import {
   isValidHullDbref,
 } from "../tacsim/economy";
 import {
+  mergeSimHistoryReplays,
+  parseSimHistoryMatchLines,
+  type SimHistoryReplayEntry,
+} from "../tacsim/groundCombatTactics";
+import {
   areRoomsConnectedWithinHops,
   buildFallbackDray,
   buildFallbackFreeport,
@@ -321,6 +326,8 @@ export class TacsimPortStore {
   spaceAutopilotDest = $state<string | null>(null);
   /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
   spaceBridgeSeat = $state<string | null>(null);
+  /** Wave HZ: Recent arena match replay pills parsed from authoritative `SIM HISTORY` Sys lines. */
+  recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
     seq: number;
     kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact";
@@ -535,6 +542,7 @@ export class TacsimPortStore {
     this.spaceTowTarget = null;
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
+    this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.actorSpeech = {};
@@ -881,6 +889,10 @@ export class TacsimPortStore {
       this.spaceTowTarget = towLockMatch[1];
     } else if (/tow line and collar clamp released|no active tow line/i.test(trimmed)) {
       this.spaceTowTarget = null;
+    }
+    const simHist = parseSimHistoryMatchLines(line);
+    if (simHist.length > 0) {
+      this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {

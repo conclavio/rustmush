@@ -36375,5 +36375,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHZ_SimLobbyBayAiCapOwnMindAndHistoryReplayParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHZ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var cmds = new System.Collections.Generic.List<string>();
+                overlays.OnCommandRequested += c => cmds.Add(c);
+
+                // 1. Ship Sim Bay (max 3v3 AI): disables 4v4 & 6v6 buttons and clamps quick presets to sim ai 3
+                arena.IsShipSimBay = true;
+                arena.ShipSimMaxAi = 3;
+                overlays.ShowArenaLobbyModal(true);
+
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(0));
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(1));
+                Assert.IsFalse(overlays.IsLobbyAiFillInteractableForTests(2), "4v4 AI button must be disabled on 3v3 ship sim bay");
+                Assert.IsFalse(overlays.IsLobbyAiFillInteractableForTests(3), "6v6 AI button must be disabled on 3v3 ship sim bay");
+
+                cmds.Clear();
+                overlays.ApplyLobbyQuickPreset(6, "hold");
+                CollectionAssert.AreEqual(new[] { "sim ai 3", "sim mode hold" }, cmds);
+
+                // 2. Own-slot MY MIND cycler emits sim mind Standard profile <Profile> and wraps back to sim mind none
+                Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
+                cmds.Clear();
+                overlays.ClickLobbyOwnMindCycleForTests();
+                Assert.AreEqual("MY MIND: LINE", overlays.LobbyOwnMindLabelSnapshot);
+                CollectionAssert.AreEqual(new[] { "sim mind Standard profile Line" }, cmds);
+                for (int step = 0; step < TacSim.Arena.TacSimGroundCombatTactics.SimDoctrineProfiles.Length - 1; step++)
+                    overlays.ClickLobbyOwnMindCycleForTests();
+                cmds.Clear();
+                overlays.ClickLobbyOwnMindCycleForTests();
+                Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
+                CollectionAssert.AreEqual(new[] { "sim mind none" }, cmds);
+
+                // 3. SIM HISTORY replay ingestion sorts newest-first (capped at 4) and displays inside Ship Sim Bay when no debrief occupies the slot
+                overlays.IngestSimHistoryOutput(
+                    "  #42  red wins  3m12s  4 v 4\n" +
+                    "  #41  blue wins [hold]  5m02s  4 v 4\n" +
+                    "  #40  red wins  2m10s  2 v 2\n" +
+                    "  #39  draw  4m00s  2 v 2\n");
+                overlays.IngestSimHistoryOutput("  #45  blue wins [hold]  3m30s  3 v 3\n");
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.AreEqual(4, overlays.RecentReplayPillCount);
+                Assert.IsTrue(overlays.IsLobbyReplayBoxVisible);
+                cmds.Clear();
+                Assert.IsTrue(overlays.ClickRecentReplayPillForTests(0));
+                CollectionAssert.AreEqual(new[] { "sim replay 45" }, cmds);
+
+                // 4. OOC Simulator Center re-enables 4v4/6v6 and renders US spelling CENTER:
+                arena.IsShipSimBay = false;
+                overlays.ShowArenaLobbyModal(true);
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(2));
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(3));
+                StringAssert.Contains("CENTER:", overlays.LobbySummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

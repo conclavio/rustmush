@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
+import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 function makeApp(
@@ -4496,5 +4497,67 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(mindRow).getByRole("button", { name: "My Slot" }));
     await fireEvent.click(within(mindRow).getByRole("button", { name: "Sniper" }));
     expect(onCmd).toHaveBeenCalledWith("sim mind Standard profile Sniper");
+  });
+
+  it("Wave HZ: Ship Sim Bay shows 3v3 AI fill, clamps preset labels, highlights active AI fill, and launches Recent Replays from SIM HISTORY", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sim");
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      hasShipSim: true,
+      shipSimRigName: "Engineering Sim Rig",
+      simAiFill: 3,
+    };
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      simulator: {
+        isShipSim: true,
+        rigName: "Engineering Sim Rig",
+        hullName: "Dray",
+        relayDelayS: 0,
+        relaySummary: null,
+        activeDrill: null,
+        myTeam: "red",
+        myUnit: "line_tank",
+        maxPods: 2,
+        maxAiPerSide: 3,
+        matchState: "idle",
+        aiFill: 3,
+        slots: [],
+        tournaments: [],
+        lastDebrief: null,
+      },
+    };
+    const realStore = new TacsimPortStore({
+      hasPanel: () => false,
+      subscribePanel: () => false,
+      sendCommand: () => {},
+      selfCharacterId: () => null,
+    });
+    realStore.observeSys("  #42  red wins  3m12s  3 v 3");
+    realStore.observeSys("  #45  blue wins [hold]  2m40s  3 v 3");
+    app.tacsim.recentSimReplays = realStore.recentSimReplays;
+
+    render(TacsimPortModals, { props: { app, onCmd } });
+
+    const aiRow = screen.getByRole("group", { name: "simulator ai fill and core class" });
+    const ai3Btn = within(aiRow).getByRole("button", { name: "3v3" });
+    expect(ai3Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(within(aiRow).queryByRole("button", { name: "4v4" })).toBeNull();
+    expect(within(aiRow).queryByRole("button", { name: "6v6" })).toBeNull();
+
+    const lifeRow = screen.getByRole("group", { name: "simulator quick presets and lifecycle" });
+    expect(within(lifeRow).getByRole("button", { name: "3v3 Skirmish" })).toBeTruthy();
+    expect(within(lifeRow).getByRole("button", { name: "3v3 Hold" })).toBeTruthy();
+
+    const replayRow = screen.getByRole("group", { name: "recent match replays" });
+    const replayBtns = within(replayRow).getAllByRole("button");
+    expect(replayBtns[0]!.textContent).toBe("Replay #45 (HOLD)");
+    expect(replayBtns[1]!.textContent).toBe("Replay #42 (RED)");
+
+    await fireEvent.click(replayBtns[0]!);
+    expect(onCmd).toHaveBeenCalledWith("sim replay 45");
+    expect(app.tacsim.closeModal).toHaveBeenCalled();
   });
 });
