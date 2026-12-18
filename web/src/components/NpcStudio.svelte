@@ -23,6 +23,11 @@
     buildNpcNetworkGraph,
     computeNpcByteBudgets,
   } from "$lib/content/quest-npc-graph";
+  import {
+    assembleNpcPromptPreview,
+    probeNpcDialogue,
+    syncRecommendedCommands,
+  } from "$lib/content/npc-dialogue-sim";
 
   let {
     documentJson,
@@ -45,6 +50,8 @@
   let roleFilter = $state<NpcRoleFilter>("all");
   let selectedEntryId = $state<string>("");
   let showRosterGraph = $state<boolean>(true);
+  let probeQuery = $state<string>("What schedules or berths do you know?");
+  let showAssembledPrompt = $state<boolean>(false);
   let assistBrief = $state<string>(
     "Create a new crew member who specializes in maintenance/repair, based on ceres, heavily experienced",
   );
@@ -66,6 +73,14 @@
     npcs.find((n) => n.entryId === selectedEntryId) ?? npcs[0] ?? null,
   );
   const activeNpcBudgets = $derived(computeNpcByteBudgets(activeNpc));
+  const activePromptPreview = $derived(
+    activeNpc ? assembleNpcPromptPreview(activeNpc, lorePools) : null,
+  );
+  const activeProbeResult = $derived(
+    activeNpc && probeQuery.trim()
+      ? probeNpcDialogue(activeNpc, lorePools, probeQuery)
+      : null,
+  );
 
   const activeLorePool = $derived<LorePoolEditorModel | null>(
     lorePools.find((l) => l.entryId === selectedEntryId) ??
@@ -1100,6 +1115,63 @@
             </button>
           {/each}
         </div>
+
+        {#if activePromptPreview}
+          <div class="sim-box" aria-label="Character dialogue prompt and probe simulator">
+            <div class="sim-head">
+              <strong>
+                Prompt &amp; Dialogue Simulator (~{activePromptPreview.estimatedTokens} / {activePromptPreview.tierTokenCap} tokens · {activePromptPreview.attachedLoreCount} lore lines)
+              </strong>
+              <div class="sim-actions">
+                {#if activePromptPreview.missingCommands.length > 0}
+                  <button
+                    type="button"
+                    class="small-btn"
+                    onclick={() =>
+                      commitNpc({
+                        ...activeNpc,
+                        commandRefs: syncRecommendedCommands(activeNpc),
+                      })}
+                  >
+                    Sync Commands ({activePromptPreview.missingCommands.join(", ")})
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="small-btn"
+                  onclick={() => (showAssembledPrompt = !showAssembledPrompt)}
+                >
+                  {showAssembledPrompt ? "Hide Prompt" : "Inspect System Prompt"}
+                </button>
+              </div>
+            </div>
+            {#if activePromptPreview.warnings.length > 0}
+              <div class="sim-warns">
+                {#each activePromptPreview.warnings as w, idx (idx)}
+                  <span class="over-budget">{w}</span>
+                {/each}
+              </div>
+            {/if}
+            <div class="probe-row">
+              <input
+                type="text"
+                class="assist-input"
+                aria-label="Dialogue probe question"
+                placeholder="Type a player question to probe knows, lore, guardrails, and fallback..."
+                bind:value={probeQuery}
+              />
+            </div>
+            {#if activeProbeResult}
+              <div class="probe-out">
+                <span class="probe-badge">{activeProbeResult.verdict}</span>
+                <span>{activeProbeResult.simulatedReply}</span>
+              </div>
+            {/if}
+            {#if showAssembledPrompt}
+              <pre class="prompt-pre">{activePromptPreview.assembledPrompt}</pre>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </div>
   </div>
@@ -1348,5 +1420,57 @@
   }
   .budget-fill.over-fill {
     background: #f85149;
+  }
+  .sim-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .sim-head,
+  .sim-actions,
+  .probe-row,
+  .probe-out {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .probe-out {
+    justify-content: flex-start;
+    padding: 5px 7px;
+    background: #161b22;
+    border-radius: 4px;
+    color: #c9d1d9;
+  }
+  .probe-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(88, 166, 255, 0.2);
+    color: #79c0ff;
+    font-weight: 600;
+    font-size: 10px;
+  }
+  .sim-warns {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .prompt-pre {
+    margin: 0;
+    padding: 6px;
+    background: #090c10;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    max-height: 150px;
+    overflow-y: auto;
+    font-size: 10.5px;
+    color: #9fb3c8;
   }
 </style>

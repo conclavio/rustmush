@@ -23,6 +23,7 @@
     buildCheckpointFlow,
     buildQuestDagLayout,
   } from "$lib/content/quest-npc-graph";
+  import { analyzeQuestPacing } from "$lib/content/npc-dialogue-sim";
 
   let {
     packId,
@@ -57,6 +58,7 @@
     quests.find((q) => q.entryId === selectedEntryId) ?? quests[0] ?? null,
   );
   const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
+  const questPacing = $derived(analyzeQuestPacing(activeQuest));
 
   const giverMeta = $derived(
     activeQuest
@@ -793,6 +795,25 @@
               </label>
             </div>
           {/each}
+          <div class="pacing-box" aria-label="Quest pacing and duration estimator">
+            <div class="pacing-head">
+              <strong>
+                Quest Pacing Score: {questPacing.pacingScore}% · Est. Duration ~{questPacing.estimatedMinutes} min · {questPacing.distinctStations} station(s) · {questPacing.distinctRooms} room(s)
+              </strong>
+            </div>
+            <div class="pacing-mix">
+              {#each Object.entries(questPacing.objectiveMix) as [k, count] (k)}
+                <span class="flow-node">{k}: {count}</span>
+              {/each}
+            </div>
+            {#if questPacing.warnings.length > 0}
+              <div class="pacing-warns">
+                {#each questPacing.warnings as w, idx (idx)}
+                  <span class="pacing-warn">{w}</span>
+                {/each}
+              </div>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -1010,5 +1031,31 @@
   .flow-arrow {
     color: #58a6ff;
     font-weight: 700;
+  }
+  .pacing-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 9px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .pacing-head,
+  .pacing-mix {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pacing-warns {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pacing-warn {
+    color: #ff7b72;
+    font-size: 10.5px;
   }
 </style>

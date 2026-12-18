@@ -42,6 +42,8 @@ namespace TacSim.UI
         public GameObject Root => _root;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
+        public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -193,7 +195,8 @@ namespace TacSim.UI
                 : $"Warnings ({dag.Warnings.Count}): {dag.Warnings[0]}");
             if (active != null)
             {
-                tel.Append($"Selected: {active.Title} ({active.EntryId})  |  Giver: {active.Npc}  |  Steps: {active.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints}");
+                LastQuestPacingReport = TacSimNpcDialogueSimModel.AnalyzeQuestPacing(active);
+                tel.Append($"Selected: {active.Title} ({active.EntryId})  |  Giver: {active.Npc}  |  Steps: {active.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints}  |  Pacing {LastQuestPacingReport.PacingScore}% (~{LastQuestPacingReport.EstimatedMinutes:0.#} min)");
             }
             _telemetryText.text = tel.ToString();
 
@@ -272,7 +275,8 @@ namespace TacSim.UI
             if (active != null)
             {
                 var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);
-                tel.Append($"Selected {active.Name} ({active.Role})  |  ");
+                LastNpcPromptPreview = TacSimNpcDialogueSimModel.AssemblePromptPreview(active);
+                tel.Append($"Selected {active.Name} ({active.Role})  |  Prompt ~{LastNpcPromptPreview.EstimatedTokens}/{LastNpcPromptPreview.TierTokenCap} tok  |  ");
                 for (int i = 0; i < budgets.Count; i++)
                 {
                     if (i > 0) tel.Append("  |  ");
