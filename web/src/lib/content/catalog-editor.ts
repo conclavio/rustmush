@@ -1,13 +1,18 @@
-// Pure data models, ballistics curve preview, Dray / Dray-P stowage density
-// calculator, and JSON patchers for Cut CS.3 — Components, Tools, Hardware,
-// Goods & Resources Studio (doc 34 §5.1).
+// Pure data models, ballistics dispersion cone & hit-probability curves,
+// sensor/ECM detection profiles, space mount/fit telemetry, industry recipe
+// BOM & margin calculator, workshop tariff & cab template editors, mining tool
+// calculators, and Dray / Dray-P stowage density calculator for the
+// Content Studio Components & Industry Workbench.
 import type { JsonValue } from "../proto";
+import type { GoodCatalogEntry } from "./store";
 
 export type ComponentDocShape =
   | "rules_pack"
   | "goods_table"
   | "resource_table"
   | "tool_def"
+  | "workshop_tariff"
+  | "cab_templates"
   | "unknown";
 
 export interface WeaponBandPreview {
@@ -16,17 +21,118 @@ export interface WeaponBandPreview {
   dispersionMrad: number;
   dispersionRadiusM: number;
   flightTimeS: number;
+  hitProbTankPct?: number;
 }
 
 export interface WeaponBallisticsSummary {
   maxRangeM: number;
   roundsPerMinute: number;
+  heatPerMinute: number;
   bands: WeaponBandPreview[];
+}
+
+export interface DispersionConeGeometry {
+  upperPath: string;
+  lowerPath: string;
+  conePolygon: string;
+  maxDispersionM: number;
+  ticks: Array<{
+    bandIndex: number;
+    x: number;
+    upperY: number;
+    lowerY: number;
+    maxRangeM: number;
+    dispersionRadiusM: number;
+    hitProbPct: number;
+  }>;
+}
+
+export interface SensorTerrainPoint {
+  terrain: string;
+  movingRangeM: number;
+  stoppedRangeM: number;
+  movingPermille: number;
+  stoppedPermille: number;
+}
+
+export interface SensorProfileSummary {
+  isJammer: boolean;
+  maxRangeM: number;
+  shareRangeM: number;
+  maxAttenuation: number;
+  classifyAfterS: number;
+  seesWrecks: boolean;
+  jammingRadiusM: number;
+  jammingAttenuation: number;
+  jammingSignaturePct: number;
+  terrainPoints: SensorTerrainPoint[];
+}
+
+export type SpaceMountFamilyKind =
+  | "tubes"
+  | "laser"
+  | "spinal"
+  | "point_defence"
+  | "unknown";
+
+export interface SpaceMountSummary {
+  familyKind: SpaceMountFamilyKind;
+  params: Record<string, unknown>;
+  headline: string;
+  secondary: string;
+}
+
+export interface RecipeLineCost {
+  commodity: string;
+  units: number;
+  unitPriceCr: number;
+  lineTotalCr: number;
+  known: boolean;
+}
+
+export interface RecipeEconomicsSummary {
+  inputs: RecipeLineCost[];
+  outputs: RecipeLineCost[];
+  inputCostCr: number;
+  outputValueCr: number;
+  grossMarginCr: number;
+  marginPct: number;
+  workUnits: number;
+  valuePerWorkUnitCr: number;
+  unknownCommodities: string[];
+}
+
+export interface WorkshopTariffPreview {
+  repairPointCr: number;
+  repairPointSec: number;
+  reconstructSectionCr: number;
+  reconstructSectionHours: number;
+  repairComponentCr: number;
+  repairComponentHours: number;
+  replaceComponentCr: number;
+  replaceComponentHours: number;
+  ammoRoundCr: number;
+  rearmHours: number;
+  minMult: number;
+  maxMult: number;
+  refitMinCr: number;
+  refitMaxCr: number;
+  exceedsBayCeiling: boolean;
+}
+
+export interface ToolRoleSummary {
+  roleKind: "drill" | "battery" | "scanner" | "unknown";
+  params: Record<string, unknown>;
+  highlights: string[];
 }
 
 export interface HoldStowageSummary {
   drayMaxUnits: number;
-  drayLimitingFactor: "mass (weighs out)" | "volume (cubes out)" | "incompatible hold" | "tank/locker";
+  drayLimitingFactor:
+    | "mass (weighs out)"
+    | "volume (cubes out)"
+    | "incompatible hold"
+    | "tank/locker";
   drayPMaxUnits: number;
   drayPLimitingFactor: "mass (weighs out)" | "volume (cubes out)" | "tank/locker";
 }
@@ -47,20 +153,44 @@ function asRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
+function cloneObj(doc: JsonValue): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+}
+
 export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShape {
   const root = asRecord(doc);
   if (root.manifest && root.entries) return "rules_pack";
   if (Array.isArray(root.goods) && Array.isArray(root.measures)) return "goods_table";
   if (Array.isArray(root.resources)) return "resource_table";
   if (typeof root.id === "string" && root.role) return "tool_def";
+  if (root.tariff && typeof root.tariff === "object" && !Array.isArray(root.tariff)) {
+    return "workshop_tariff";
+  }
+  if (root.templates && typeof root.templates === "object" && !Array.isArray(root.templates)) {
+    return "cab_templates";
+  }
   return "unknown";
 }
 
-/** Compute weapon range bands, 1σ dispersion radius, flight time, and RPM. */
+/**
+ * 2D Rayleigh circular hit probability against a nominal vehicle target radius (default 2.5 m).
+ * `P(r <= R) = 1 - exp(-R^2 / (2 * sigma^2))`.
+ */
+export function computeCircularHitProbPct(
+  dispersionRadiusM: number,
+  targetRadiusM = 2.5,
+): number {
+  if (dispersionRadiusM <= 0.01) return 100;
+  const prob = 1 - Math.exp(-(targetRadiusM * targetRadiusM) / (2 * dispersionRadiusM * dispersionRadiusM));
+  return Math.max(1, Math.min(100, Math.round(prob * 100)));
+}
+
+/** Compute weapon range bands, 1σ dispersion radius, flight time, RPM, and heat/min. */
 export function computeWeaponBallistics(weaponDef: JsonValue): WeaponBallisticsSummary {
   const def = asRecord(weaponDef);
   const cycleMs = Math.max(1000, typeof def.cycle_ms === "number" ? def.cycle_ms : 6000);
   const burst = Math.max(1, typeof def.burst_rounds === "number" ? def.burst_rounds : 1);
+  const heatPerShot = typeof def.heat_per_shot === "number" ? Math.max(0, def.heat_per_shot) : 0;
   const speedCms =
     typeof def.muzzle_speed_cms === "number" && def.muzzle_speed_cms > 0
       ? def.muzzle_speed_cms
@@ -85,8 +215,344 @@ export function computeWeaponBallistics(weaponDef: JsonValue): WeaponBallisticsS
   });
 
   const maxRangeM = bands.length > 0 ? (bands[bands.length - 1]?.maxRangeM ?? 0) : 0;
-  const roundsPerMinute = Number(((60_000 / cycleMs) * burst).toFixed(1));
-  return { maxRangeM, roundsPerMinute, bands };
+  const cyclesPerMinute = 60_000 / cycleMs;
+  const roundsPerMinute = Number((cyclesPerMinute * burst).toFixed(1));
+  const heatPerMinute = Number((cyclesPerMinute * heatPerShot).toFixed(1));
+  return { maxRangeM, roundsPerMinute, heatPerMinute, bands };
+}
+
+/** Compute SVG geometry for a 1-sigma weapon dispersion cone across range bands. */
+export function computeDispersionConeGeometry(
+  summary: WeaponBallisticsSummary,
+  width = 460,
+  height = 140,
+): DispersionConeGeometry {
+  const padL = 34;
+  const padR = 24;
+  const padY = 18;
+  const plotW = Math.max(40, width - padL - padR);
+  const midY = height / 2;
+  const halfH = Math.max(12, height / 2 - padY);
+  const maxRange = Math.max(100, summary.maxRangeM);
+  const maxDisp = Math.max(
+    1,
+    ...summary.bands.map((b) => b.dispersionRadiusM),
+  );
+
+  const upperPts: Array<[number, number]> = [[padL, midY]];
+  const lowerPts: Array<[number, number]> = [[padL, midY]];
+  const ticks: DispersionConeGeometry["ticks"] = [];
+
+  for (const b of summary.bands) {
+    const x = padL + (b.maxRangeM / maxRange) * plotW;
+    const dy = (b.dispersionRadiusM / maxDisp) * halfH;
+    const upperY = Number((midY - dy).toFixed(1));
+    const lowerY = Number((midY + dy).toFixed(1));
+    const xFixed = Number(x.toFixed(1));
+    upperPts.push([xFixed, upperY]);
+    lowerPts.push([xFixed, lowerY]);
+    ticks.push({
+      bandIndex: b.bandIndex,
+      x: xFixed,
+      upperY,
+      lowerY,
+      maxRangeM: b.maxRangeM,
+      dispersionRadiusM: b.dispersionRadiusM,
+      hitProbPct: computeCircularHitProbPct(b.dispersionRadiusM),
+    });
+  }
+
+  const fmt = (pts: Array<[number, number]>) =>
+    pts.map(([x, y]) => `${x},${y}`).join(" ");
+  const polygonPts = [...upperPts, ...lowerPts.slice().reverse()];
+
+  return {
+    upperPath: fmt(upperPts),
+    lowerPath: fmt(lowerPts),
+    conePolygon: fmt(polygonPts),
+    maxDispersionM: Number(maxDisp.toFixed(2)),
+    ticks,
+  };
+}
+
+/** Compute sensor sight detection profile across terrain classes or ECM jamming bubble stats. */
+export function computeSensorProfile(sensorDef: JsonValue): SensorProfileSummary {
+  const def = asRecord(sensorDef);
+  const maxRangeCells = typeof def.max_range_cells === "number" ? def.max_range_cells : 0;
+  const shareRangeCells = typeof def.share_range_cells === "number" ? def.share_range_cells : 0;
+  const maxAttenuation = typeof def.max_attenuation === "number" ? def.max_attenuation : 0;
+  const classifyAfterMs = typeof def.classify_after_ms === "number" ? def.classify_after_ms : 0;
+  const jamming = asRecord(def.jamming);
+  const hasJamming =
+    typeof jamming.radius_cells === "number" && jamming.radius_cells > 0;
+  const maxRangeM = maxRangeCells * 10;
+  const shareRangeM = shareRangeCells * 10;
+  const jammingRadiusM = hasJamming ? Number(jamming.radius_cells) * 10 : 0;
+  const jammingAttenuation = hasJamming ? Number(jamming.attenuation_cost ?? 0) : 0;
+  const jammingSignaturePct = hasJamming
+    ? Math.round((Number(jamming.signature_permille ?? 1000) / 1000) * 100)
+    : 100;
+
+  const rawSig = Array.isArray(def.signature) ? def.signature : [];
+  const terrainPoints: SensorTerrainPoint[] = rawSig.map((row) => {
+    const r = asRecord(row);
+    const movingPermille = Number(r.moving_permille ?? 1000);
+    const stoppedPermille = Number(r.stopped_permille ?? 1000);
+    return {
+      terrain: String(r.class ?? "ground"),
+      movingPermille,
+      stoppedPermille,
+      movingRangeM: Math.round((maxRangeM * movingPermille) / 1000),
+      stoppedRangeM: Math.round((maxRangeM * stoppedPermille) / 1000),
+    };
+  });
+
+  return {
+    isJammer: hasJamming && terrainPoints.length === 0,
+    maxRangeM,
+    shareRangeM,
+    maxAttenuation,
+    classifyAfterS: Number((classifyAfterMs / 1000).toFixed(1)),
+    seesWrecks: Boolean(def.sees_wrecks),
+    jammingRadiusM,
+    jammingAttenuation,
+    jammingSignaturePct,
+    terrainPoints,
+  };
+}
+
+/** Extract family metadata and tactical headline from a `space_mount` entry def. */
+export function parseSpaceMountSummary(mountDef: JsonValue): SpaceMountSummary {
+  const def = asRecord(mountDef);
+  const family = asRecord(def.family);
+  if (family.tubes && typeof family.tubes === "object") {
+    const p = asRecord(family.tubes);
+    const salvo = Number(p.salvo ?? 1);
+    const dmg = Number(p.warhead_damage ?? 0);
+    const reloadS = (Number(p.reload_ms ?? 8000) / 1000).toFixed(1);
+    const dvKms = (Number(p.dv_mps ?? 0) / 1000).toFixed(1);
+    const accelG = (Number(p.accel_mps2 ?? 0) / 9.81).toFixed(1);
+    return {
+      familyKind: "tubes",
+      params: p,
+      headline: `Salvo ${salvo} × ${dmg} dmg (${salvo * dmg} alpha) · Reload ${reloadS} s`,
+      secondary: `Torpedo envelope: ${dvKms} km/s delta-V @ ${accelG} g`,
+    };
+  }
+  if (family.laser && typeof family.laser === "object") {
+    const p = asRecord(family.laser);
+    const baseDmg = Number(p.base_damage ?? 0);
+    const halfKm = (Number(p.falloff_half_m ?? 25000) / 1000).toFixed(0);
+    const maxKm = (Number(p.max_range_m ?? 100000) / 1000).toFixed(0);
+    const defKm = (Number(p.defence_range_m ?? 45000) / 1000).toFixed(0);
+    return {
+      familyKind: "laser",
+      params: p,
+      headline: `${baseDmg} close dmg · 50% falloff @ ${halfKm} km · Max ${maxKm} km`,
+      secondary: `Missile defense envelope ${defKm} km · Heat ${Number(p.heat_per_shot_permille ?? 0)} permille/shot`,
+    };
+  }
+  if (family.spinal && typeof family.spinal === "object") {
+    const p = asRecord(family.spinal);
+    const muzzleKms = (Number(p.muzzle_mps ?? 12000) / 1000).toFixed(1);
+    const maxM = Number(p.max_range_m ?? 250000);
+    const muzzleMps = Math.max(1, Number(p.muzzle_mps ?? 12000));
+    const maxFlightS = (maxM / muzzleMps).toFixed(1);
+    const cycleS = (Number(p.cycle_ms ?? 6000) / 1000).toFixed(1);
+    return {
+      familyKind: "spinal",
+      params: p,
+      headline: `${Number(p.round_damage ?? 0)} dmg @ ${muzzleKms} km/s · Cycle ${cycleS} s`,
+      secondary: `Max range ${(maxM / 1000).toFixed(0)} km (flight ${maxFlightS} s) · Heat ${Number(p.heat_per_shot_permille ?? 0)} permille`,
+    };
+  }
+  if (family.point_defence && typeof family.point_defence === "object") {
+    const p = asRecord(family.point_defence);
+    const cycleMs = Math.max(100, Number(p.cycle_ms ?? 500));
+    const dmgBurst = Number(p.damage_per_burst ?? 50);
+    const dps = Math.round((1000 / cycleMs) * dmgBurst);
+    const envKm = (Number(p.envelope_m ?? 4000) / 1000).toFixed(1);
+    return {
+      familyKind: "point_defence",
+      params: p,
+      headline: `${dmgBurst} dmg / ${cycleMs} ms burst (${dps} DPS) · Envelope ${envKm} km`,
+      secondary: `${Number(p.burst_rounds ?? 50)} rounds/burst · Stops 100-integrity torpedo in ${Math.ceil(100 / Math.max(1, dmgBurst))} bursts`,
+    };
+  }
+  return {
+    familyKind: "unknown",
+    params: {},
+    headline: "Custom mount family",
+    secondary: "",
+  };
+}
+
+/**
+ * Compute Bill-of-Materials input cost, output market value, gross margin, and
+ * value added per work unit for an industry `recipe` entry using `catalog.goods`.
+ */
+export function computeRecipeEconomics(
+  recipeDef: JsonValue,
+  goodsCatalog: readonly GoodCatalogEntry[] = [],
+): RecipeEconomicsSummary {
+  const def = asRecord(recipeDef);
+  const priceMap = new Map<string, number>();
+  for (const g of goodsCatalog) {
+    priceMap.set(g.id, Number(g.reference_major ?? 0));
+  }
+
+  const unknownCommodities: string[] = [];
+  const mapLines = (raw: unknown): RecipeLineCost[] => {
+    const arr = Array.isArray(raw) ? raw : [];
+    return arr.map((item) => {
+      const o = asRecord(item);
+      const commodity = String(o.commodity ?? "");
+      const units = Number(o.units ?? 0);
+      const known = priceMap.has(commodity);
+      if (!known && commodity && !unknownCommodities.includes(commodity)) {
+        unknownCommodities.push(commodity);
+      }
+      const unitPriceCr = known ? (priceMap.get(commodity) ?? 0) : 0;
+      return {
+        commodity,
+        units,
+        unitPriceCr,
+        lineTotalCr: Number((units * unitPriceCr).toFixed(2)),
+        known,
+      };
+    });
+  };
+
+  const inputs = mapLines(def.inputs);
+  const outputs = mapLines(def.outputs);
+  const inputCostCr = Number(
+    inputs.reduce((sum, l) => sum + l.lineTotalCr, 0).toFixed(2),
+  );
+  const outputValueCr = Number(
+    outputs.reduce((sum, l) => sum + l.lineTotalCr, 0).toFixed(2),
+  );
+  const grossMarginCr = Number((outputValueCr - inputCostCr).toFixed(2));
+  const marginPct =
+    inputCostCr > 0
+      ? Number(((grossMarginCr / inputCostCr) * 100).toFixed(1))
+      : outputValueCr > 0
+        ? 100
+        : 0;
+  const workUnits = Math.max(1, Number(def.work_units ?? 1));
+  const valuePerWorkUnitCr = Number((grossMarginCr / workUnits).toFixed(1));
+
+  return {
+    inputs,
+    outputs,
+    inputCostCr,
+    outputValueCr,
+    grossMarginCr,
+    marginPct,
+    workUnits,
+    valuePerWorkUnitCr,
+    unknownCommodities,
+  };
+}
+
+/** Compute human-readable credit and IC-hour schedule from `market/workshop_tariff.json`. */
+export function computeWorkshopTariffPreview(doc: JsonValue): WorkshopTariffPreview {
+  const root = asRecord(doc);
+  const t = asRecord(root.tariff);
+  const repairPointCr = Number(t.cost_per_structural_point_repair ?? 100) / 100;
+  const repairPointSec = Number(t.duration_ic_per_structural_point_repair ?? 36);
+  const reconstructSectionCr = Number(t.base_cost_reconstruct_section ?? 80000) / 100;
+  const reconstructSectionHours = Number(
+    (Number(t.base_duration_ic_reconstruct_section ?? 28800) / 3600).toFixed(2),
+  );
+  const repairComponentCr = Number(t.cost_repair_component ?? 20000) / 100;
+  const repairComponentHours = Number(
+    (Number(t.duration_ic_repair_component ?? 7200) / 3600).toFixed(2),
+  );
+  const replaceComponentCr = Number(t.labor_cost_replace_component ?? 40000) / 100;
+  const replaceComponentHours = Number(
+    (Number(t.duration_ic_replace_component ?? 14400) / 3600).toFixed(2),
+  );
+  const ammoRoundCr = Number(t.cost_per_ammo_round ?? 25) / 100;
+  const rearmHours = Number(
+    (Number(t.duration_ic_rearm_component ?? 1800) / 3600).toFixed(2),
+  );
+  const minMult = Number(t.min_multiplier_permille ?? 500) / 1000;
+  const maxMult = Number(t.max_multiplier_permille ?? 2000) / 1000;
+  const refitMinCr = Number((replaceComponentCr * minMult).toFixed(2));
+  const refitMaxCr = Number((replaceComponentCr * maxMult).toFixed(2));
+
+  return {
+    repairPointCr,
+    repairPointSec,
+    reconstructSectionCr,
+    reconstructSectionHours,
+    repairComponentCr,
+    repairComponentHours,
+    replaceComponentCr,
+    replaceComponentHours,
+    ammoRoundCr,
+    rearmHours,
+    minMult,
+    maxMult,
+    refitMinCr,
+    refitMaxCr,
+    exceedsBayCeiling: refitMaxCr > 1000,
+  };
+}
+
+/** Extract summary metrics for a standalone mining tool JSON (`tools/*.json`). */
+export function computeToolRoleSummary(doc: JsonValue): ToolRoleSummary {
+  const root = asRecord(doc);
+  const role = asRecord(root.role);
+  if (role.drill && typeof role.drill === "object") {
+    const p = asRecord(role.drill);
+    const cycleMin = Number((Number(p.cycle_s ?? 1800) / 60).toFixed(1));
+    const yieldObj = asRecord(p.yield_t);
+    const richPerHr = Number(
+      (((Number(yieldObj.rich ?? 3) * 3600) / Math.max(60, Number(p.cycle_s ?? 1800)))).toFixed(2),
+    );
+    return {
+      roleKind: "drill",
+      params: p,
+      highlights: [
+        `Cycle: ${cycleMin} min · Draw: ${Number(p.energy_cu ?? 0)} cu · Rock factor: ${Number(p.rock_factor ?? 1)}`,
+        `Yield (lean/fair/rich): ${Number(yieldObj.lean ?? 0)} / ${Number(yieldObj.fair ?? 0)} / ${Number(yieldObj.rich ?? 0)} t (${richPerHr} t/hr rich)`,
+      ],
+    };
+  }
+  if (role.battery && typeof role.battery === "object") {
+    const p = asRecord(role.battery);
+    const cap = Number(p.capacity_cu ?? 100000);
+    const reserve = Math.round((cap * Number(p.reserve_permille ?? 50)) / 1000);
+    const usable = Math.max(0, cap - reserve);
+    const regolithCostPerKm = Number(p.drive_cu_per_nominal_cell ?? 15) * 1.5 * 100;
+    const maxKm = regolithCostPerKm > 0 ? Number((usable / regolithCostPerKm).toFixed(1)) : 0;
+    const rechargeHours = Number(
+      (cap / Math.max(1, Number(p.bay_recharge_cu_per_ic_hour ?? 50000))).toFixed(2),
+    );
+    return {
+      roleKind: "battery",
+      params: p,
+      highlights: [
+        `Usable charge: ${usable.toLocaleString()} cu (reserve ${reserve.toLocaleString()} cu) · Full bay charge: ${rechargeHours} IC hr`,
+        `Regolith range: ~${maxKm} km (${Math.round(regolithCostPerKm)} cu/km) · ~${Math.floor(usable / 2000)} drill cycles`,
+      ],
+    };
+  }
+  if (role.scanner && typeof role.scanner === "object") {
+    const p = asRecord(role.scanner);
+    const scanSide = Number(p.scan_radius_cells ?? 48) * 2 + 1;
+    const soundSide = Number(p.sound_radius_cells ?? 16) * 2 + 1;
+    return {
+      roleKind: "scanner",
+      params: p,
+      highlights: [
+        `Surface scan: ${scanSide}×${scanSide} cells (${Number(p.scan_s ?? 600) / 60} min, ${Number(p.scan_cu ?? 1000)} cu)`,
+        `Deep sounding: ${soundSide}×${soundSide} cells (${Number(p.sound_s ?? 1200) / 60} min, ${Number(p.sound_cu ?? 2000)} cu)`,
+      ],
+    };
+  }
+  return { roleKind: "unknown", params: {}, highlights: [] };
 }
 
 /**
@@ -141,7 +607,7 @@ export function updateRulesPackEntryDef(
   entryId: string,
   nextDef: JsonValue,
 ): JsonValue {
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const existing = asRecord(entries[entryId]);
   entries[entryId] = {
@@ -152,13 +618,270 @@ export function updateRulesPackEntryDef(
   return clone as JsonValue;
 }
 
+/** Update a single weapon range band (`max_range_cm`, `dispersion_mrad`). */
+export function updateWeaponBand(
+  doc: JsonValue,
+  entryId: string,
+  bandIdx: number,
+  patch: { max_range_cm?: number; dispersion_mrad?: number },
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const bands = Array.isArray(def.bands) ? [...def.bands] : [];
+  if (bandIdx >= 0 && bandIdx < bands.length) {
+    bands[bandIdx] = { ...asRecord(bands[bandIdx]), ...patch };
+  }
+  entries[entryId] = { ...entry, def: { ...def, bands } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Append a new range band to a weapon entry. */
+export function addWeaponBand(doc: JsonValue, entryId: string): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const bands = Array.isArray(def.bands) ? [...def.bands] : [];
+  const prev = bands.length > 0 ? asRecord(bands[bands.length - 1]) : null;
+  const nextRangeCm = prev ? Number(prev.max_range_cm ?? 100000) + 100000 : 100000;
+  const nextDisp = prev ? Number(prev.dispersion_mrad ?? 3) + 3 : 3;
+  bands.push({ max_range_cm: nextRangeCm, dispersion_mrad: nextDisp });
+  entries[entryId] = { ...entry, def: { ...def, bands } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Remove a range band from a weapon entry (keeps at least 1 band). */
+export function removeWeaponBand(
+  doc: JsonValue,
+  entryId: string,
+  bandIdx: number,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const bands = Array.isArray(def.bands) ? [...def.bands] : [];
+  if (bands.length <= 1 || bandIdx < 0 || bandIdx >= bands.length) return doc;
+  bands.splice(bandIdx, 1);
+  entries[entryId] = { ...entry, def: { ...def, bands } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Patch a `space_mount` family block (`tubes`, `laser`, `spinal`, `point_defence`). */
+export function updateSpaceMountFamily(
+  doc: JsonValue,
+  entryId: string,
+  familyKind: SpaceMountFamilyKind,
+  patch: Record<string, unknown>,
+): JsonValue {
+  if (familyKind === "unknown") return doc;
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const family = asRecord(def.family);
+  const current = asRecord(family[familyKind]);
+  entries[entryId] = {
+    ...entry,
+    def: {
+      ...def,
+      family: {
+        ...family,
+        [familyKind]: { ...current, ...patch },
+      },
+    },
+  };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Add, patch, or remove a mount slot inside a `space_fit` entry. */
+export function addSpaceFitMount(
+  doc: JsonValue,
+  entryId: string,
+  mountSpec: { id: string; mount: string; magazine?: number; modes?: string[]; mode?: string },
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
+  mounts.push(mountSpec);
+  entries[entryId] = { ...entry, def: { ...def, mounts } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+export function updateSpaceFitMount(
+  doc: JsonValue,
+  entryId: string,
+  mountIndex: number,
+  patch: Record<string, unknown>,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
+  if (mountIndex >= 0 && mountIndex < mounts.length) {
+    mounts[mountIndex] = { ...asRecord(mounts[mountIndex]), ...patch };
+  }
+  entries[entryId] = { ...entry, def: { ...def, mounts } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+export function removeSpaceFitMount(
+  doc: JsonValue,
+  entryId: string,
+  mountIndex: number,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
+  if (mountIndex >= 0 && mountIndex < mounts.length) {
+    mounts.splice(mountIndex, 1);
+  }
+  entries[entryId] = { ...entry, def: { ...def, mounts } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Update an input or output line in an industry `recipe` entry. */
+export function updateRecipeLine(
+  doc: JsonValue,
+  entryId: string,
+  side: "inputs" | "outputs",
+  lineIndex: number,
+  patch: { commodity?: string; units?: number },
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
+  if (lineIndex >= 0 && lineIndex < lines.length) {
+    lines[lineIndex] = { ...asRecord(lines[lineIndex]), ...patch };
+  }
+  entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+export function addRecipeLine(
+  doc: JsonValue,
+  entryId: string,
+  side: "inputs" | "outputs",
+  commodity: string,
+  units = 1,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
+  lines.push({ commodity, units: Math.max(1, units) });
+  entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+export function removeRecipeLine(
+  doc: JsonValue,
+  entryId: string,
+  side: "inputs" | "outputs",
+  lineIndex: number,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
+  if (lineIndex >= 0 && lineIndex < lines.length) {
+    lines.splice(lineIndex, 1);
+  }
+  entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
+  clone.entries = entries;
+  return clone as JsonValue;
+}
+
+/** Patch a field in `market/workshop_tariff.json`. */
+export function updateWorkshopTariff(
+  doc: JsonValue,
+  patch: Record<string, number>,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const tariff = asRecord(clone.tariff);
+  clone.tariff = { ...tariff, ...patch };
+  return clone as JsonValue;
+}
+
+/** Patch logistics fields on a cab template inside `industry/cab_templates.json`. */
+export function updateCabTemplateLogistics(
+  doc: JsonValue,
+  templateKey: string,
+  patch: { berths?: number; occupant_allowance_kg?: number; payload_ceiling_kg?: number },
+): JsonValue {
+  const clone = cloneObj(doc);
+  const templates = asRecord(clone.templates);
+  const tmpl = asRecord(templates[templateKey]);
+  const logi = asRecord(tmpl.logistics);
+  templates[templateKey] = {
+    ...tmpl,
+    logistics: { ...logi, ...patch },
+  };
+  clone.templates = templates;
+  return clone as JsonValue;
+}
+
+/** Toggle a unit ID inside a cab template's `applies[]` list. */
+export function toggleCabTemplateUnit(
+  doc: JsonValue,
+  templateKey: string,
+  unitId: string,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const templates = asRecord(clone.templates);
+  const tmpl = asRecord(templates[templateKey]);
+  const applies = Array.isArray(tmpl.applies) ? [...(tmpl.applies as string[])] : [];
+  const idx = applies.indexOf(unitId);
+  if (idx >= 0) applies.splice(idx, 1);
+  else applies.push(unitId);
+  templates[templateKey] = { ...tmpl, applies };
+  clone.templates = templates;
+  return clone as JsonValue;
+}
+
+/** Patch a numeric parameter inside a mining tool's `role.<roleKey>` object. */
+export function updateToolRoleParams(
+  doc: JsonValue,
+  roleKey: string,
+  patch: Record<string, unknown>,
+): JsonValue {
+  const clone = cloneObj(doc);
+  const role = asRecord(clone.role);
+  const inner = asRecord(role[roleKey]);
+  clone.role = {
+    ...role,
+    [roleKey]: { ...inner, ...patch },
+  };
+  return clone as JsonValue;
+}
+
 /** Update a single good row inside `market/goods.json`. */
 export function updateGoodRow(
   doc: JsonValue,
   goodId: string,
   patch: Record<string, unknown>,
 ): JsonValue {
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const clone = cloneObj(doc);
   const goods = Array.isArray(clone.goods) ? clone.goods : [];
   clone.goods = goods.map((item) => {
     const g = asRecord(item);

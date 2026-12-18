@@ -574,7 +574,7 @@
           onStatus={(msg) => (statusMessage = msg)}
         />
       {:else if subTab === "components"}
-        <CatalogStudio {documentJson} onChange={applyStructuredEdit} />
+        <CatalogStudio {documentJson} {catalog} onChange={applyStructuredEdit} />
       {:else if subTab === "corridor"}
         <CorridorStudio {documentJson} {catalog} onChange={applyStructuredEdit} />
       {/if}

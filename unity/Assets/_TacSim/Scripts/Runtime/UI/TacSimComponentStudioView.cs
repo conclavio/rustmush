@@ -1,0 +1,570 @@
+// Procedural UGUI Visual Component, Ballistics, Space Mount/Fit, Industry BOM,
+// Workshop Tariff, Cab Template & Stowage Workbench mounted inside
+// TacSimContentStudioModal's Components tab (Content Studio PR 6).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TacSim.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    public sealed class TacSimComponentStudioView
+    {
+        private const int MaxBars = 8;
+
+        private readonly GameObject _root;
+        private readonly Font _font;
+        private readonly Action<JsonNode, string> _onCommitDoc;
+
+        private Text _headerText;
+        private Text _telemetryText;
+        private Text _chartTitleText;
+        private Text _detailText;
+        private Transform _chartArea;
+        private readonly List<GameObject> _barRows = new List<GameObject>();
+        private readonly List<Text> _barLabels = new List<Text>();
+        private readonly List<RectTransform> _barFillRects = new List<RectTransform>();
+        private readonly List<Image> _barFillImages = new List<Image>();
+        private readonly List<Text> _barValues = new List<Text>();
+
+        private Button _actionBtn1;
+        private Button _actionBtn2;
+        private Button _actionBtn3;
+        private Button _actionBtn4;
+        private Text _actionLbl1;
+        private Text _actionLbl2;
+        private Text _actionLbl3;
+        private Text _actionLbl4;
+
+        private JsonNode _doc;
+        private string _entryId = string.Empty;
+        private ContentStudioCatalog _catalog;
+        private ComponentDocShape _shape = ComponentDocShape.Unknown;
+
+        public GameObject Root => _root;
+        public ComponentDocShape CurrentShape => _shape;
+        public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        public int ActiveBarCount { get; private set; }
+
+        public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
+        {
+            _font = font;
+            _onCommitDoc = onCommitDoc;
+            _root = CreatePanel(parent, "ComponentStudioView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
+            BuildUi();
+            _root.SetActive(false);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog)
+        {
+            _doc = doc;
+            _entryId = entryId ?? string.Empty;
+            _catalog = catalog ?? ContentStudioCatalog.Empty();
+            _shape = TacSimContentStudioModel.DetectComponentDocShape(doc);
+
+            var bars = new List<(string label, float pct, string value, Color color)>();
+            if (_doc == null || !_doc.IsObject)
+            {
+                if (_headerText != null) _headerText.text = "Select a component, space mount/fit, recipe, tariff, or goods pack.";
+                if (_telemetryText != null) _telemetryText.text = string.Empty;
+                if (_detailText != null) _detailText.text = string.Empty;
+                RenderBars(bars);
+                return;
+            }
+
+            switch (_shape)
+            {
+                case ComponentDocShape.RulesPack:
+                    RenderRulesPack(bars);
+                    break;
+                case ComponentDocShape.GoodsTable:
+                    RenderGoodsTable(bars);
+                    break;
+                case ComponentDocShape.WorkshopTariff:
+                    RenderWorkshopTariff(bars);
+                    break;
+                case ComponentDocShape.CabTemplates:
+                    RenderCabTemplates(bars);
+                    break;
+                case ComponentDocShape.ToolDef:
+                    RenderToolDef(bars);
+                    break;
+                case ComponentDocShape.ResourceTable:
+                    RenderResourceTable(bars);
+                    break;
+                default:
+                    if (_headerText != null) _headerText.text = "Component Document";
+                    if (_telemetryText != null) _telemetryText.text = "Use Raw JSON to inspect this document shape.";
+                    if (_detailText != null) _detailText.text = string.Empty;
+                    SetActionLabels("Action 1", "Action 2", "Action 3", "Action 4");
+                    break;
+            }
+
+            RenderBars(bars);
+        }
+
+        public void TriggerAction(int slot)
+        {
+            if (_doc == null || !_doc.IsObject) return;
+
+            if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject && !string.IsNullOrEmpty(_entryId))
+            {
+                var entry = _doc["entries"][_entryId];
+                if (!entry.IsObject) return;
+                string kind = entry.Str("kind", string.Empty);
+                if (kind == "weapon")
+                {
+                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddWeaponBand(_doc, _entryId), $"Added weapon range band to {_entryId}.");
+                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWeaponCycleMs(_doc, _entryId, -1000L), $"Reduced cycle_ms on {_entryId}.");
+                    else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWeaponCycleMs(_doc, _entryId, 1000L), $"Increased cycle_ms on {_entryId}.");
+                    else if (slot == 4)
+                    {
+                        var def = entry["def"].Clone();
+                        def["heat_per_shot"] = JsonNode.FromLong(def.Long("heat_per_shot", 0L) + 5L);
+                        _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, _entryId, def), $"Adjusted heat_per_shot on {_entryId}.");
+                    }
+                    return;
+                }
+                if (kind == "recipe")
+                {
+                    string defaultGood = _catalog.Goods.Count > 0 ? _catalog.Goods[0].Id : "structural_alloys";
+                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "inputs", defaultGood, 1), $"Added BOM input {defaultGood} to {_entryId}.");
+                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "outputs", defaultGood, 1), $"Added BOM output {defaultGood} to {_entryId}.");
+                    else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, -1), $"Reduced work_units on {_entryId}.");
+                    else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, 1), $"Increased work_units on {_entryId}.");
+                    return;
+                }
+                if (kind == "space_fit")
+                {
+                    int curMounts = entry["def"]["mounts"].IsArray ? entry["def"]["mounts"].Count : 0;
+                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, $"pdc_{curMounts + 1}", "tacsim.space_mount.rotary_pd", 2000), $"Mounted rotary PD on {_entryId}.");
+                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, $"laser_{curMounts + 1}", "tacsim.space_mount.turret_laser", 0), $"Mounted turret laser on {_entryId}.");
+                    else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, 2), $"Increased decoys on {_entryId}.");
+                    else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, -1), $"Reduced decoys on {_entryId}.");
+                    return;
+                }
+            }
+            else if (_shape == ComponentDocShape.GoodsTable && !string.IsNullOrEmpty(_entryId))
+            {
+                if (slot == 1 || slot == 2)
+                {
+                    double mult = slot == 1 ? 1.1 : 0.9;
+                    var next = TacSimContentStudioModel.UpdateGoodRow(_doc, _entryId, row =>
+                    {
+                        double cur = row.Double("reference_major", 100.0);
+                        row["reference_major"] = JsonNode.FromDouble(Math.Max(1.0, Math.Round(cur * mult)));
+                    });
+                    _onCommitDoc?.Invoke(next, $"Adjusted reference price for {_entryId}.");
+                }
+                else if (slot == 3 || slot == 4)
+                {
+                    double delta = slot == 3 ? 100.0 : -100.0;
+                    var next = TacSimContentStudioModel.UpdateGoodRow(_doc, _entryId, row =>
+                    {
+                        if (!row["measures"].IsObject) row["measures"] = JsonNode.NewObject();
+                        double cur = row["measures"].Double("si.mass_kg", 1000.0);
+                        row["measures"]["si.mass_kg"] = JsonNode.FromDouble(Math.Max(10.0, cur + delta));
+                    });
+                    _onCommitDoc?.Invoke(next, $"Adjusted mass_kg for {_entryId}.");
+                }
+            }
+            else if (_shape == ComponentDocShape.WorkshopTariff)
+            {
+                if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWorkshopTariffField(_doc, "labor_cost_replace_component", 5000L, 1000L), "Increased refit labor tariff by 50 cr.");
+                else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWorkshopTariffField(_doc, "labor_cost_replace_component", -5000L, 1000L), "Reduced refit labor tariff by 50 cr.");
+                else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWorkshopTariffField(_doc, "cost_per_structural_point_repair", 25L, 10L), "Increased structural repair tariff by 0.25 cr/pt.");
+                else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustWorkshopTariffField(_doc, "max_multiplier_permille", 100L, 1000L), "Increased max tariff multiplier by 0.1x.");
+            }
+            else if (_shape == ComponentDocShape.CabTemplates && !string.IsNullOrEmpty(_entryId))
+            {
+                if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "berths", 1L, 1L), $"Increased berths on {_entryId}.");
+                else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "berths", -1L, 1L), $"Reduced berths on {_entryId}.");
+                else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", 50L, 50L), $"Increased payload ceiling on {_entryId}.");
+                else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", -50L, 50L), $"Reduced payload ceiling on {_entryId}.");
+            }
+        }
+
+        private void RenderRulesPack(List<(string label, float pct, string value, Color color)> bars)
+        {
+            if (!_doc["entries"].IsObject) return;
+            var entry = !string.IsNullOrEmpty(_entryId) ? _doc["entries"][_entryId] : null;
+            if (entry == null || !entry.IsObject)
+            {
+                foreach (var kv in _doc["entries"].AsObject())
+                {
+                    _entryId = kv.Key;
+                    entry = kv.Value;
+                    break;
+                }
+            }
+            if (entry == null || !entry.IsObject) return;
+
+            string kind = entry.Str("kind", "entry");
+            var def = entry["def"];
+            string label = def.Str("label", _entryId);
+            _headerText.text = $"{label} ({_entryId})  [{kind}]";
+
+            if (kind == "weapon")
+            {
+                var bal = TacSimContentStudioModel.ComputeWeaponBallistics(def);
+                double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
+                _telemetryText.text =
+                    $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
+                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms  |  Burst: {def.Int("burst_rounds", 1)}";
+                _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
+                double maxDisp = 1.0;
+                for (int i = 0; i < bal.Bands.Count; i++)
+                    if (bal.Bands[i].DispersionRadiusM > maxDisp) maxDisp = bal.Bands[i].DispersionRadiusM;
+                for (int i = 0; i < bal.Bands.Count && i < MaxBars; i++)
+                {
+                    var b = bal.Bands[i];
+                    int hitPct = TacSimComponentStudioModel.ComputeCircularHitProbPct(b.DispersionRadiusM);
+                    float ratio = (float)(b.DispersionRadiusM / maxDisp);
+                    bars.Add(($"Band {b.BandIndex} ({b.MaxRangeM:0}m)", ratio, $"1s={b.DispersionRadiusM:0.##}m | {hitPct}% hit | {b.FlightTimeS:0.##}s", new Color(0.28f, 0.62f, 0.94f)));
+                }
+                _detailText.text = def.Str("note", "Use the action buttons below to append range bands or tune cycle time and heat.");
+                SetActionLabels("Add Band", "Cycle -1s", "Cycle +1s", "Heat +5");
+            }
+            else if (kind == "sensor")
+            {
+                var prof = TacSimComponentStudioModel.ComputeSensorProfile(def);
+                if (prof.IsJammer)
+                {
+                    _telemetryText.text = $"ECM Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%";
+                    _chartTitleText.text = "JAMMING ATTENUATION & SIGNATURE REDUCTION";
+                    bars.Add(("Bubble Radius", Math.Min(1f, prof.JammingRadiusM / 120f), $"{prof.JammingRadiusM} m", new Color(0.84f, 0.44f, 0.24f)));
+                    bars.Add(("Attenuation", Math.Min(1f, prof.JammingAttenuation / 60f), $"+{prof.JammingAttenuation}", new Color(0.86f, 0.64f, 0.22f)));
+                    bars.Add(("Signature", Math.Min(1f, prof.JammingSignaturePct / 100f), $"{prof.JammingSignaturePct}%", new Color(0.26f, 0.72f, 0.46f)));
+                }
+                else
+                {
+                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s";
+                    _chartTitleText.text = "TERRAIN DETECTION RANGE PROFILE (MOVING / STOPPED)";
+                    for (int i = 0; i < prof.TerrainPoints.Count && i < MaxBars; i++)
+                    {
+                        var tp = prof.TerrainPoints[i];
+                        float ratio = prof.MaxRangeM > 0 ? (float)tp.StoppedRangeM / prof.MaxRangeM : 0f;
+                        bars.Add((tp.Terrain, ratio, $"{tp.MovingRangeM}m / {tp.StoppedRangeM}m", new Color(0.28f, 0.74f, 0.68f)));
+                    }
+                }
+                _detailText.text = def.Str("note", string.Empty);
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "space_mount")
+            {
+                var ms = TacSimComponentStudioModel.ParseSpaceMountSummary(def);
+                _telemetryText.text = $"{ms.Headline}\n{ms.Secondary}";
+                _chartTitleText.text = $"SPACE MOUNT FAMILY: {ms.FamilyKind}";
+                bars.Add((ms.FamilyKind, 0.85f, ms.Headline, new Color(0.56f, 0.44f, 0.92f)));
+                _detailText.text = def.Str("note", string.Empty);
+                SetActionLabels("Mount", "Mount", "Mount", "Mount");
+            }
+            else if (kind == "space_fit")
+            {
+                var mounts = def["mounts"].AsArray();
+                int mCount = mounts != null ? mounts.Count : 0;
+                _telemetryText.text = $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}";
+                _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
+                if (mounts != null)
+                {
+                    for (int i = 0; i < mounts.Count && i < MaxBars; i++)
+                    {
+                        var m = mounts[i];
+                        string mag = m.ContainsKey("magazine") ? $"mag {m.Int("magazine", 0)}" : m.Str("mode", "beam");
+                        bars.Add((m.Str("id", $"m{i}"), 0.75f, $"{m.Str("mount", string.Empty)} ({mag})", new Color(0.32f, 0.68f, 0.88f)));
+                    }
+                }
+                _detailText.text = def.Str("note", "Add hardpoints or tune decoy countermeasures below.");
+                SetActionLabels("Add PD", "Add Laser", "Decoys +2", "Decoys -1");
+            }
+            else if (kind == "recipe")
+            {
+                var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, _catalog.Goods);
+                _telemetryText.text =
+                    $"Input Cost: {econ.InputCostCr:0.##} cr  ->  Output Value: {econ.OutputValueCr:0.##} cr  |  Margin: {econ.GrossMarginCr:+0.##;-0.##;0} cr ({econ.MarginPct:0.#}%)\n" +
+                    $"Work Units: {econ.WorkUnits} IC hr  |  Value / Work Unit: {econ.ValuePerWorkUnitCr:0.#} cr  |  Lots: {def.Str("output_lots", "pooled")}";
+                _chartTitleText.text = "RECIPE BILL OF MATERIALS & MARGIN BREAKDOWN";
+                double maxVal = Math.Max(1.0, Math.Max(econ.InputCostCr, econ.OutputValueCr));
+                bars.Add(("Input Cost", (float)(econ.InputCostCr / maxVal), $"{econ.InputCostCr:0.##} cr ({econ.Inputs.Count} lines)", new Color(0.84f, 0.56f, 0.20f)));
+                bars.Add(("Output Value", (float)(econ.OutputValueCr / maxVal), $"{econ.OutputValueCr:0.##} cr ({econ.Outputs.Count} lines)", new Color(0.24f, 0.74f, 0.42f)));
+                for (int i = 0; i < econ.Inputs.Count && bars.Count < MaxBars; i++)
+                {
+                    var l = econ.Inputs[i];
+                    bars.Add(($"In: {l.Commodity}", (float)Math.Min(1.0, l.LineTotalCr / maxVal), $"{l.Units:0.#} x {l.UnitPriceCr:0.#} = {l.LineTotalCr:0.#} cr", new Color(0.45f, 0.54f, 0.68f)));
+                }
+                _detailText.text = econ.UnknownCommodities.Count > 0
+                    ? "Unpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
+                    : "All inputs and outputs matched catalog reference prices.";
+                SetActionLabels("Add Input", "Add Output", "Work -1", "Work +1");
+            }
+            else
+            {
+                _telemetryText.text = $"Entry kind: {kind}  |  Label: {label}";
+                _chartTitleText.text = "COMPONENT ENTRY OVERVIEW";
+                if (kind == "plant")
+                {
+                    double massKg = def.Double("mass_kg", 0.0);
+                    bars.Add(("Dry Mass", (float)Math.Min(1.0, massKg / 60000.0), $"{massKg / 1000.0:0.##} t ({massKg:0} kg)", new Color(0.32f, 0.68f, 0.88f)));
+                }
+                _detailText.text = def.Str("note", string.Empty);
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+        }
+
+        private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var goods = _doc["goods"].AsArray();
+            if (goods == null || goods.Count == 0) return;
+            JsonNode good = goods[0];
+            for (int i = 0; i < goods.Count; i++)
+            {
+                if (string.Equals(goods[i].Str("id", string.Empty), _entryId, StringComparison.Ordinal))
+                {
+                    good = goods[i];
+                    break;
+                }
+            }
+            _entryId = good.Str("id", string.Empty);
+            double massKg = good["measures"].IsObject ? good["measures"].Double("si.mass_kg", 1000.0) : 1000.0;
+            double volL = good["measures"].IsObject ? good["measures"].Double("si.volume_l", 1000.0) : 1000.0;
+            double price = good.Double("reference_major", 100.0);
+            string stow = good.Str("stowage", "stow.bulk");
+            var calc = TacSimContentStudioModel.ComputeHoldStowage(massKg, volL, stow);
+            _headerText.text = $"{good.Str("label", _entryId)} ({_entryId})  [{stow}]";
+            _telemetryText.text =
+                $"Reference Price: {price:0.##} cr/{good.Str("quote_unit", "t")}  |  Unit Mass: {massKg:0.#} kg  |  Volume: {volL:0.#} L\n" +
+                $"Dray: {calc.DrayMaxUnits} ({calc.DrayLimitingFactor})  |  Dray-P: {calc.DrayPMaxUnits} ({calc.DrayPLimitingFactor})";
+            _chartTitleText.text = "DRAY & DRAY-P HOLD UTILIZATION";
+            bars.Add(("Dray Mass", (float)Math.Min(1.0, (calc.DrayMaxUnits * massKg) / 100000.0), $"{calc.DrayMaxUnits * massKg / 1000.0:0.#} / 100 t", new Color(0.28f, 0.62f, 0.94f)));
+            bars.Add(("Dray Volume", (float)Math.Min(1.0, (calc.DrayMaxUnits * volL) / 120000.0), $"{calc.DrayMaxUnits * volL / 1000.0:0.#} / 120 m3", new Color(0.84f, 0.56f, 0.20f)));
+            bars.Add(("Dray-P Mass", (float)Math.Min(1.0, (calc.DrayPMaxUnits * massKg) / 86000.0), $"{calc.DrayPMaxUnits * massKg / 1000.0:0.#} / 86 t", new Color(0.24f, 0.74f, 0.42f)));
+            bars.Add(("Dray-P Vol", (float)Math.Min(1.0, (calc.DrayPMaxUnits * volL) / 103200.0), $"{calc.DrayPMaxUnits * volL / 1000.0:0.#} / 103.2 m3", new Color(0.56f, 0.44f, 0.92f)));
+            _detailText.text = $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr";
+            SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
+        }
+
+        private void RenderWorkshopTariff(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var prev = TacSimComponentStudioModel.ComputeWorkshopTariffPreview(_doc);
+            _headerText.text = prev.ExceedsBayCeiling
+                ? "Workshop Tariff Schedule  [EXCEEDS 1,000 cr BAY CEILING]"
+                : "Workshop Tariff Schedule  [Within 1,000 cr Bay Ceiling]";
+            _telemetryText.text =
+                $"Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr\n" +
+                $"Structural: {prev.RepairPointCr:0.##} cr/pt ({prev.RepairPointSec}s)  |  Rebuild: {prev.ReconstructSectionCr:0.#} cr  |  Ammo: {prev.AmmoRoundCr:0.##} cr/rd";
+            _chartTitleText.text = "WORKSHOP TARIFF SCHEDULE VS 1,000 CR CEILING";
+            bars.Add(("Component Rep", (float)Math.Min(1.0, prev.RepairComponentCr / 1000.0), $"{prev.RepairComponentCr:0.#} cr ({prev.RepairComponentHours:0.#}h)", new Color(0.28f, 0.62f, 0.94f)));
+            bars.Add(("Refit Base", (float)Math.Min(1.0, prev.ReplaceComponentCr / 1000.0), $"{prev.ReplaceComponentCr:0.#} cr ({prev.ReplaceComponentHours:0.#}h)", new Color(0.24f, 0.74f, 0.42f)));
+            bars.Add(("Refit Max", (float)Math.Min(1.0, prev.RefitMaxCr / 1000.0), $"{prev.RefitMaxCr:0.#} cr ({prev.MaxMult:0.#}x)", prev.ExceedsBayCeiling ? new Color(0.88f, 0.28f, 0.28f) : new Color(0.84f, 0.56f, 0.20f)));
+            bars.Add(("Rebuild Sec", (float)Math.Min(1.0, prev.ReconstructSectionCr / 1000.0), $"{prev.ReconstructSectionCr:0.#} cr ({prev.ReconstructSectionHours:0.#}h)", new Color(0.56f, 0.44f, 0.92f)));
+            _detailText.text = _doc.Str("note", string.Empty);
+            SetActionLabels("Refit +50cr", "Refit -50cr", "Repair +0.25", "Max Mult +0.1x");
+        }
+
+        private void RenderCabTemplates(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var templates = _doc["templates"].AsObject();
+            if (templates == null || templates.Count == 0) return;
+            JsonNode tmpl = null;
+            if (!string.IsNullOrEmpty(_entryId) && templates.TryGetValue(_entryId, out JsonNode found))
+                tmpl = found;
+            if (tmpl == null)
+            {
+                foreach (var kv in templates)
+                {
+                    _entryId = kv.Key;
+                    tmpl = kv.Value;
+                    break;
+                }
+            }
+            if (tmpl == null) return;
+            var logi = tmpl["logistics"];
+            int appliesCount = tmpl["applies"].IsArray ? tmpl["applies"].Count : 0;
+            _headerText.text = $"Cab Template: {_entryId}  ({appliesCount} units)";
+            _telemetryText.text =
+                $"Berths: {logi.Int("berths", 1)}  |  Occupant Allowance: {logi.Int("occupant_allowance_kg", 100)} kg  |  Payload Ceiling: {logi.Int("payload_ceiling_kg", 220)} kg";
+            _chartTitleText.text = "CAB TEMPLATE COVERAGE & LOGISTICS";
+            bars.Add(("Applied Units", (float)Math.Min(1.0, appliesCount / 12.0), $"{appliesCount} designs", new Color(0.28f, 0.62f, 0.94f)));
+            bars.Add(("Payload Cap", (float)Math.Min(1.0, logi.Double("payload_ceiling_kg", 220.0) / 500.0), $"{logi.Int("payload_ceiling_kg", 220)} kg", new Color(0.24f, 0.74f, 0.42f)));
+            var sb = new StringBuilder("Applies to: ");
+            if (tmpl["applies"].IsArray)
+            {
+                for (int i = 0; i < tmpl["applies"].Count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(tmpl["applies"][i].AsString());
+                }
+            }
+            _detailText.text = sb.ToString();
+            SetActionLabels("Berths +1", "Berths -1", "Payload +50kg", "Payload -50kg");
+        }
+
+        private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var summary = TacSimComponentStudioModel.ComputeToolRoleSummary(_doc);
+            _headerText.text = $"Mining Tool: {_doc.Str("label", _doc.Str("id", "tool"))}  [{summary.RoleKind}]";
+            _telemetryText.text = string.Join("\n", summary.Highlights);
+            _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
+            for (int i = 0; i < summary.Highlights.Count && i < MaxBars; i++)
+                bars.Add(($"Metric {i + 1}", 0.72f, summary.Highlights[i], new Color(0.28f, 0.74f, 0.68f)));
+            _detailText.text = _doc.Str("note", string.Empty);
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderResourceTable(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var list = _doc["resources"].AsArray();
+            int count = list != null ? list.Count : 0;
+            _headerText.text = $"Mineral Resource Table ({count} definitions)";
+            _telemetryText.text = "Use the entry list on the left or Raw JSON to inspect resource codes and families.";
+            _chartTitleText.text = "RESOURCE DEFINITIONS";
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count && i < MaxBars; i++)
+                    bars.Add((list[i].Str("code", $"R{i}"), 0.65f, $"{list[i].Str("label", string.Empty)} [{list[i].Str("family", string.Empty)}]", new Color(0.32f, 0.62f, 0.88f)));
+            }
+            _detailText.text = string.Empty;
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void BuildUi()
+        {
+            _headerText = CreateText(_root.transform, "Component & Industry Studio", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            var telBg = CreatePanel(_root.transform, "TelemetryBox", new Vector2(0f, 0.76f), new Vector2(1f, 1f), new Vector2(0f, 2f), new Vector2(0f, -28f), new Color(0.03f, 0.06f, 0.11f, 0.96f), TacSimUiTheme.ChromeKind.Input);
+            _telemetryText = CreateText(telBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.92f, 0.96f));
+            SetRect(_telemetryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+
+            var chartBg = CreatePanel(_root.transform, "VisualBarChart", new Vector2(0f, 0.28f), new Vector2(1f, 0.75f), Vector2.zero, Vector2.zero, new Color(0.02f, 0.05f, 0.09f, 0.98f), TacSimUiTheme.ChromeKind.Card);
+            _chartTitleText = CreateText(chartBg.transform, "VISUAL METRICS", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.78f, 0.96f));
+            SetRect(_chartTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -22f), new Vector2(-8f, -2f));
+            _chartArea = CreatePanel(chartBg.transform, "BarsContainer", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 8f), new Vector2(-8f, -26f), Color.clear).transform;
+
+            var ctrlBg = CreatePanel(_root.transform, "ComponentControls", new Vector2(0f, 0f), new Vector2(1f, 0.27f), Vector2.zero, Vector2.zero, new Color(0.04f, 0.07f, 0.12f, 0.95f), TacSimUiTheme.ChromeKind.Input);
+            _detailText = CreateText(ctrlBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.82f, 0.88f, 0.96f));
+            SetRect(_detailText.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 2f), new Vector2(-8f, -4f));
+
+            _actionBtn1 = AddChip(ctrlBg.transform, "Action 1", 0.01f, 0.24f, () => TriggerAction(1), out _actionLbl1);
+            _actionBtn2 = AddChip(ctrlBg.transform, "Action 2", 0.255f, 0.485f, () => TriggerAction(2), out _actionLbl2);
+            _actionBtn3 = AddChip(ctrlBg.transform, "Action 3", 0.50f, 0.73f, () => TriggerAction(3), out _actionLbl3);
+            _actionBtn4 = AddChip(ctrlBg.transform, "Action 4", 0.745f, 0.99f, () => TriggerAction(4), out _actionLbl4);
+        }
+
+        private void SetActionLabels(string l1, string l2, string l3, string l4)
+        {
+            if (_actionLbl1 != null) _actionLbl1.text = l1;
+            if (_actionLbl2 != null) _actionLbl2.text = l2;
+            if (_actionLbl3 != null) _actionLbl3.text = l3;
+            if (_actionLbl4 != null) _actionLbl4.text = l4;
+        }
+
+        private void RenderBars(List<(string label, float pct, string value, Color color)> bars)
+        {
+            ActiveBarCount = Math.Min(bars.Count, MaxBars);
+            while (_barRows.Count < ActiveBarCount)
+            {
+                var row = CreatePanel(_chartArea, "BarRow_" + _barRows.Count, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+                var lbl = CreateText(row.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.86f, 0.96f));
+                SetRect(lbl.rectTransform, new Vector2(0f, 0f), new Vector2(0.26f, 1f), Vector2.zero, Vector2.zero);
+
+                var track = CreatePanel(row.transform, "Track", new Vector2(0.27f, 0.22f), new Vector2(0.68f, 0.78f), Vector2.zero, Vector2.zero, new Color(0.08f, 0.12f, 0.18f, 1f));
+                var fillGo = CreatePanel(track.transform, "Fill", new Vector2(0f, 0f), new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero, new Color(0.28f, 0.62f, 0.94f, 1f));
+
+                var val = CreateText(row.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleRight, new Color(0.84f, 0.90f, 0.96f));
+                SetRect(val.rectTransform, new Vector2(0.69f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+
+                _barRows.Add(row);
+                _barLabels.Add(lbl);
+                _barFillRects.Add(fillGo.GetComponent<RectTransform>());
+                _barFillImages.Add(fillGo.GetComponent<Image>());
+                _barValues.Add(val);
+            }
+
+            float slotH = 1f / Math.Max(1, ActiveBarCount);
+            for (int i = 0; i < _barRows.Count; i++)
+            {
+                bool active = i < ActiveBarCount;
+                _barRows[i].SetActive(active);
+                if (!active) continue;
+                var b = bars[i];
+                float y1 = 1f - i * slotH;
+                float y0 = Math.Max(0f, y1 - slotH);
+                SetRect(_barRows[i].GetComponent<RectTransform>(), new Vector2(0f, y0), new Vector2(1f, y1), new Vector2(0f, 2f), new Vector2(0f, -2f));
+                _barLabels[i].text = b.label;
+                float clamped = Mathf.Clamp(b.pct, 0.04f, 1f);
+                SetRect(_barFillRects[i], new Vector2(0f, 0f), new Vector2(clamped, 1f), Vector2.zero, Vector2.zero);
+                _barFillImages[i].color = b.color;
+                _barValues[i].text = b.value;
+            }
+        }
+
+        private Button AddChip(Transform parent, string label, float x0, float x1, Action onClick, out Text lblText)
+        {
+            var btn = CreateButton(parent, label, new Color(0.14f, 0.24f, 0.34f), onClick);
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(x0, 0.06f), new Vector2(x1, 0.34f), Vector2.zero, Vector2.zero);
+            lblText = btn.GetComponentInChildren<Text>();
+            if (lblText != null) lblText.fontSize = 11;
+            return btn;
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = oMin;
+            rt.offsetMax = oMax;
+        }
+
+        private static GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg, TacSimUiTheme.ChromeKind kind = TacSimUiTheme.ChromeKind.Panel)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            SetRect(rt, aMin, aMax, oMin, oMax);
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg, kind);
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string text, int size, FontStyle style, TextAnchor align, Color color)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.text = text;
+            t.fontSize = size;
+            t.fontStyle = style;
+            t.alignment = align;
+            t.color = color;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            var btn = go.AddComponent<Button>();
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true, accent: false);
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var txt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
+            return btn;
+        }
+    }
+}

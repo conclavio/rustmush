@@ -95,6 +95,7 @@ namespace TacSim.UI
         public string BannerText => _bannerText != null ? _bannerText.text : string.Empty;
         public TacSimStationLayoutView StationLayoutView => _stationLayoutView;
         public TacSimUnitDesignerView UnitDesignerView => _unitDesignerView;
+        public TacSimComponentStudioView ComponentStudioView => _componentStudioView;
 
         public event Action<ContentStudioCatalog> OnCatalogUpdated;
         public event Action<string, JsonNode> OnDocumentLoaded;
@@ -155,6 +156,7 @@ namespace TacSim.UI
         private GameObject _structuredPanel;
         private TacSimStationLayoutView _stationLayoutView;
         private TacSimUnitDesignerView _unitDesignerView;
+        private TacSimComponentStudioView _componentStudioView;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -339,10 +341,12 @@ namespace TacSim.UI
         {
             bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
             bool showUnitDesigner = !ShowRawJson && ActiveTab == ContentStudioTab.Units && ActiveDocument != null;
+            bool showComponentStudio = !ShowRawJson && ActiveTab == ContentStudioTab.Components && ActiveDocument != null;
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
             if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner);
+            if (_componentStudioView != null) _componentStudioView.SetVisible(showComponentStudio);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio);
         }
 
         // ---- Server RPC Requests ----
@@ -1282,6 +1286,17 @@ namespace TacSim.UI
                     RefreshBanner();
                 });
 
+            // Visual Component, Ballistics, Space Mount/Fit & Industry BOM View (Components tab)
+            _componentStudioView = new TacSimComponentStudioView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                });
+
             _windowRoot.SetActive(false);
             RefreshAllViews();
         }
@@ -1450,6 +1465,25 @@ namespace TacSim.UI
                             string lbl = kv.Value["def"].IsObject ? kv.Value["def"].Str("label", kv.Key) : kv.Key;
                             items.Add((kv.Key, $"{lbl} [{kv.Value.Str("kind", "entry")}]"));
                         }
+                    }
+                    else if (shape == ComponentDocShape.CabTemplates && ActiveDocument["templates"].IsObject)
+                    {
+                        foreach (var kv in ActiveDocument["templates"].AsObject())
+                            items.Add((kv.Key, $"{kv.Key} [cab template]"));
+                    }
+                    else if (shape == ComponentDocShape.WorkshopTariff)
+                    {
+                        items.Add(("tariff", "Workshop Tariff Schedule"));
+                    }
+                    else if (shape == ComponentDocShape.ToolDef)
+                    {
+                        items.Add((ActiveDocument.Str("id", "tool"), ActiveDocument.Str("label", "Mining Tool")));
+                    }
+                    else if (shape == ComponentDocShape.ResourceTable && ActiveDocument["resources"].IsArray)
+                    {
+                        var resArr = ActiveDocument["resources"].AsArray();
+                        for (int i = 0; i < resArr.Count; i++)
+                            items.Add((resArr[i].Str("id", string.Empty), $"{resArr[i].Str("code", string.Empty)} - {resArr[i].Str("label", string.Empty)}"));
                     }
                 }
                 else
@@ -1636,6 +1670,11 @@ namespace TacSim.UI
 
                 case ContentStudioTab.Components:
                 {
+                    if (_componentStudioView != null)
+                    {
+                        _componentStudioView.Refresh(ActiveDocument, SelectedEntryId, Catalog);
+                        return;
+                    }
                     var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);
                     if (shape == ComponentDocShape.GoodsTable && ActiveDocument["goods"].IsArray)
                     {
