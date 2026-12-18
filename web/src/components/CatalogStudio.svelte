@@ -31,6 +31,10 @@
     updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
   import { buildSupplyChainGraph } from "$lib/content/supply-chain-graph";
+  import {
+    analyzeMindScript,
+    buildMindStarterTemplate,
+  } from "$lib/content/mind-script-editor";
 
   let {
     documentJson,
@@ -2037,6 +2041,171 @@
       </div>
       <p class="card-sub">{String(tool.note ?? "")}</p>
     </div>
+  {:else if shape === "mind_script" && documentJson && typeof documentJson === "object"}
+    {@const mindDoc = documentJson as Record<string, unknown>}
+    {@const sourceText = String(mindDoc.source ?? "")}
+    {@const analysis = analyzeMindScript(sourceText)}
+    <div class="inspector-pane">
+      <div class="inspector-head">
+        <h4>
+          Tactical Mind Script (<code>{String(mindDoc.repo_path ?? "minds/custom.rhai")}</code>)
+        </h4>
+        <span class="kind-pill accent">
+          Recommended: {analysis.recommendedClass === "exceeds" ? "Exceeds Class III" : `Class ${analysis.recommendedClass}`}
+        </span>
+      </div>
+
+      <div class="calc-box">
+        <div class="calc-head">
+          <strong>
+            Static Analysis: {analysis.lineCount} lines · {analysis.byteCount} B · ~{analysis.estimatedOps} ops/think · {analysis.loopCount} loop(s) · {analysis.branchCount} branch(es)
+          </strong>
+          <div class="mind-template-btns">
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("picket") } as JsonValue)}
+            >
+              Picket Template
+            </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("escort") } as JsonValue)}
+            >
+              Escort Template
+            </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("miner") } as JsonValue)}
+            >
+              Miner Template
+            </button>
+          </div>
+        </div>
+
+        <div class="bar-list">
+          {#each analysis.coreFits as tier (tier.coreClass)}
+            <div class="bar-row">
+              <span class="bar-label">{tier.label}</span>
+              <div class="bar-track">
+                <div
+                  class="bar-fill"
+                  class:good={tier.fits && tier.utilizationPct <= 75}
+                  class:warn={!tier.fits || tier.utilizationPct > 75}
+                  style={`width: ${Math.min(100, Math.round(tier.utilizationPct))}%`}
+                ></div>
+              </div>
+              <span class="bar-val">
+                {tier.utilizationPct}% of {tier.opsCeiling} ops ({tier.tickIntervalS}s)
+              </span>
+            </div>
+          {/each}
+        </div>
+
+        {#if analysis.apiCalls.length > 0}
+          <div class="mind-chip-row">
+            <span class="card-sub">Host calls:</span>
+            {#each analysis.apiCalls as api (api)}
+              <span class="band-pill">{api}()</span>
+            {/each}
+          </div>
+        {/if}
+        {#if analysis.traceTags.length > 0}
+          <div class="mind-chip-row">
+            <span class="card-sub">Trace tags:</span>
+            {#each analysis.traceTags as tag (tag)}
+              <span class="band-pill">{tag}</span>
+            {/each}
+          </div>
+        {/if}
+        {#if analysis.warnings.length > 0}
+          <div class="mind-warns">
+            {#each analysis.warnings as w, idx (idx)}
+              <div class="supply-warn">{w}</div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <label class="field-label">
+        <span>Rhai Source (server compiles via standard sandbox on Check &amp; Sign)</span>
+        <textarea
+          class="rhai-editor"
+          rows="16"
+          spellcheck="false"
+          aria-label="Rhai tactical mind script editor"
+          value={sourceText}
+          oninput={(e) =>
+            onChange({
+              ...mindDoc,
+              source: (e.currentTarget as HTMLTextAreaElement).value,
+            } as JsonValue)}
+        ></textarea>
+      </label>
+    </div>
+  {:else if shape === "mind_manifest" && documentJson && typeof documentJson === "object"}
+    {@const man = documentJson as Record<string, unknown>}
+    <div class="inspector-pane">
+      <div class="inspector-head">
+        <h4>Mind Doctrine Manifest: {String(man.name ?? "Unnamed")}</h4>
+        <span class="kind-pill accent">Class {String(man.rated_class ?? "I")}</span>
+      </div>
+      <div class="field-grid">
+        <label class="field-label">
+          <span>Doctrine Name</span>
+          <input
+            type="text"
+            value={String(man.name ?? "")}
+            oninput={(e) =>
+              onChange({ ...man, name: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
+          />
+        </label>
+        <label class="field-label">
+          <span>Role</span>
+          <input
+            type="text"
+            value={String(man.role ?? "combat")}
+            oninput={(e) =>
+              onChange({ ...man, role: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
+          />
+        </label>
+        <label class="field-label">
+          <span>Rated Core Class</span>
+          <select
+            value={String(man.rated_class ?? "I")}
+            onchange={(e) => {
+              const cls = (e.currentTarget as HTMLSelectElement).value;
+              const ceiling = cls === "III" ? 4500 : cls === "II" ? 3000 : 1500;
+              onChange({ ...man, rated_class: cls, ops_ceiling: ceiling } as JsonValue);
+            }}
+          >
+            <option value="I">Class I (1,500 ops)</option>
+            <option value="II">Class II (3,000 ops)</option>
+            <option value="III">Class III (4,500 ops)</option>
+          </select>
+        </label>
+        <label class="field-label">
+          <span>Ops Ceiling</span>
+          <input
+            type="number"
+            min="250"
+            max="4500"
+            step="250"
+            value={Number(man.ops_ceiling ?? 1500)}
+            oninput={(e) =>
+              onChange({
+                ...man,
+                ops_ceiling: Math.max(250, Number((e.currentTarget as HTMLInputElement).value) || 250),
+              } as JsonValue)}
+          />
+        </label>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -2314,5 +2483,30 @@
   }
   .supply-recipe-node {
     cursor: pointer;
+  }
+  .mind-template-btns,
+  .mind-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .mind-warns {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rhai-editor {
+    width: 100%;
+    box-sizing: border-box;
+    background: #090c10;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.45;
+    resize: vertical;
   }
 </style>

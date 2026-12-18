@@ -462,6 +462,24 @@ namespace TacSim.UI
                 goods));
         }
 
+        public bool CloneActiveDocument(string newSlug, string newLabel = "")
+        {
+            if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return false;
+            var res = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                ActiveDocument,
+                SelectedDocumentId,
+                SelectedRepoPath,
+                newSlug,
+                newLabel);
+            ApplyWizardResult(res);
+            return true;
+        }
+
+        public string BuildWorkspacePrMarkdownSummary()
+        {
+            return TacSimSemanticDiffModel.BuildPrMarkdownSummary(Workspace.GetAllFiles());
+        }
+
         private void TriggerQuickWizardForActiveTab()
         {
             int n = Workspace.Count + 1;
@@ -1876,7 +1894,9 @@ namespace TacSim.UI
                     string beforeStr = activeStaged.BaselinePrettyJson ?? string.Empty;
                     string afterStr = activeStaged.CurrentPrettyJson;
                     var diff = TacSimContentPrCoordinator.ComputeUnifiedDiff(beforeStr, afterStr, activeStaged.RepoPath);
-                    sb.AppendLine($"Diff ({activeStaged.RepoPath}): +{diff.Added} / -{diff.Removed} lines");
+                    var baseNode = !string.IsNullOrEmpty(beforeStr) ? JsonNode.Parse(beforeStr) : null;
+                    var sem = TacSimSemanticDiffModel.Compute(baseNode, activeStaged.CurrentDoc, 24);
+                    sb.AppendLine($"Diff ({activeStaged.RepoPath}): +{diff.Added} / -{diff.Removed} lines  |  Semantic: +{sem.AddedCount} / ~{sem.ChangedCount} / -{sem.RemovedCount}");
                     diffText = string.IsNullOrEmpty(diff.UnifiedText) ? afterStr : diff.UnifiedText;
                 }
                 _inspectorSummaryText.text = sb.ToString().TrimEnd();

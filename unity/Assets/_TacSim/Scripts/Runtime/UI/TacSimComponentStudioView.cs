@@ -49,6 +49,7 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
+        public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -101,6 +102,9 @@ namespace TacSim.UI
                 case ComponentDocShape.ResourceTable:
                     RenderResourceTable(bars);
                     break;
+                case ComponentDocShape.MindScript:
+                    RenderMindScript(bars);
+                    break;
                 default:
                     if (_headerText != null) _headerText.text = "Component Document";
                     if (_telemetryText != null) _telemetryText.text = "Use Raw JSON to inspect this document shape.";
@@ -115,6 +119,18 @@ namespace TacSim.UI
         public void TriggerAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
+
+            if (_shape == ComponentDocShape.MindScript)
+            {
+                string tmpl = slot == 1 ? "picket" : slot == 2 ? "escort" : slot == 3 ? "miner" : string.Empty;
+                if (!string.IsNullOrEmpty(tmpl))
+                {
+                    var next = _doc.Clone();
+                    next["source"] = JsonNode.FromString(TacSimMindScriptModel.BuildStarterTemplate(tmpl));
+                    _onCommitDoc?.Invoke(next, $"Applied {tmpl} Rhai mind template.");
+                }
+                return;
+            }
 
             if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject && !string.IsNullOrEmpty(_entryId))
             {
@@ -437,6 +453,33 @@ namespace TacSim.UI
             }
             _detailText.text = string.Empty;
             SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
+        {
+            string source = _doc.Str("source", string.Empty);
+            string repoPath = _doc.Str("repo_path", "minds/custom.rhai");
+            var analysis = TacSimMindScriptModel.Analyze(source);
+            LastMindAnalysis = analysis;
+            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)}]";
+            _telemetryText.text =
+                $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Loops: {analysis.LoopCount}  |  Branches: {analysis.BranchCount}\n" +
+                $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}";
+            _chartTitleText.text = "CORE CLASS OP-BUDGET UTILIZATION";
+            for (int i = 0; i < analysis.CoreFits.Count; i++)
+            {
+                var fit = analysis.CoreFits[i];
+                Color col = fit.Fits && fit.UtilizationPct <= 75.0
+                    ? new Color(0.24f, 0.74f, 0.42f)
+                    : fit.Fits
+                        ? new Color(0.84f, 0.56f, 0.20f)
+                        : new Color(0.88f, 0.28f, 0.28f);
+                bars.Add((fit.Label, (float)Math.Min(1.0, fit.UtilizationPct / 100.0), $"{fit.UtilizationPct:0.#}% of {fit.OpsCeiling} ops ({fit.TickIntervalS:0.##}s)", col));
+            }
+            _detailText.text = analysis.Warnings.Count > 0
+                ? "Warnings: " + string.Join(" | ", analysis.Warnings)
+                : "Valid `fn think(v, c)` hook; ready for server sandbox Check & Sign.";
+            SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Inspect");
         }
 
         private void BuildUi()

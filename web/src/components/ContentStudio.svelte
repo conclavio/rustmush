@@ -19,6 +19,7 @@
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
   import StudioWizardModal from "./StudioWizardModal.svelte";
   import type { WizardResult } from "$lib/content/studio-wizards";
+  import { cloneDocumentWithNewSlug } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
     fullRepoPath,
@@ -69,6 +70,29 @@
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
   let showWizard = $state<boolean>(false);
+  let showCloneBar = $state<boolean>(false);
+  let cloneSlug = $state<string>("");
+  let cloneLabel = $state<string>("");
+
+  function submitCloneActive(): void {
+    if (!documentJson || !selectedPackId) return;
+    const slug = cloneSlug.trim();
+    if (!slug) {
+      errorMessage = "Enter a target slug to clone this document.";
+      return;
+    }
+    const res = cloneDocumentWithNewSlug(
+      documentJson,
+      selectedPackId,
+      repoPath,
+      slug,
+      cloneLabel,
+    );
+    handleWizardGenerate(res);
+    showCloneBar = false;
+    cloneSlug = "";
+    cloneLabel = "";
+  }
 
   const history = new DocumentHistory<JsonValue>();
   let canUndo = $state<boolean>(false);
@@ -505,6 +529,13 @@
         <button type="button" onclick={() => (showWizard = !showWizard)}>
           {showWizard ? "Close Wizard" : "New Content Wizard"}
         </button>
+        <button
+          type="button"
+          disabled={!documentJson}
+          onclick={() => (showCloneBar = !showCloneBar)}
+        >
+          {showCloneBar ? "Cancel Clone" : "Clone Active"}
+        </button>
         <button type="button" onclick={undoEdit} disabled={!canUndo} title="Undo">Undo</button>
         <button type="button" onclick={redoEdit} disabled={!canRedo} title="Redo">Redo</button>
         <button type="button" onclick={() => void checkAndSign()} disabled={checking || loading}>
@@ -554,6 +585,26 @@
       onGenerate={handleWizardGenerate}
       onClose={() => (showWizard = false)}
     />
+  {/if}
+  {#if showCloneBar && documentJson}
+    <div class="inworld-bar" role="region" aria-label="Clone active document bar">
+      <span class="muted">Clone <code>{repoPath}</code> as:</span>
+      <input
+        type="text"
+        class="clone-in"
+        placeholder="new_slug (e.g. corvette_escort)"
+        bind:value={cloneSlug}
+      />
+      <input
+        type="text"
+        class="clone-in"
+        placeholder="Optional display label"
+        bind:value={cloneLabel}
+      />
+      <button type="button" class="primary" onclick={submitCloneActive}>
+        Stage Cloned File
+      </button>
+    </div>
   {/if}
 
   {#if errorMessage}
@@ -922,5 +973,15 @@
 
   .muted {
     color: var(--muted, #8892b0);
+  }
+
+  .clone-in {
+    background: #0d1117;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.18rem 0.45rem;
+    font: inherit;
+    min-width: 150px;
   }
 </style>
