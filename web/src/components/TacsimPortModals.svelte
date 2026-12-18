@@ -95,6 +95,7 @@
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
     evaluateSailingTripEconomics,
+    evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
     filterTournamentRows,
@@ -2627,7 +2628,17 @@
               {#if priceChartGeo}
                 <div class="chart-card" aria-label="24-week graphical price chart">
                   <div class="chart-head">
-                    <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                    <div class="chart-title-group">
+                      <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                      {#if parsedHistory.signalLabel}
+                        <span
+                          class="hist-signal {parsedHistory.signalKind}"
+                          aria-label="24-week market price signal"
+                        >
+                          {parsedHistory.signalLabel}
+                        </span>
+                      {/if}
+                    </div>
                     <div class="chart-legend">
                       <span class="leg ask">● Ask ({parsedHistory.latestAsk})</span>
                       <span class="leg bid">● Bid ({parsedHistory.latestBid})</span>
@@ -2670,12 +2681,28 @@
                 <div class="spark-card">
                   <span class="muted">House Ask Trend ({parsedHistory.goodLabel ?? historyGood})</span>
                   <div class="spark-line ask">{parsedHistory.askSparkline}</div>
-                  <span class="muted">Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}</span>
+                  <span class="muted">
+                    Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}
+                    {#if parsedHistory.askAvgMajor !== null}
+                      · 24w Avg: <strong>{parsedHistory.askAvgMajor.toFixed(2)} cr</strong>
+                      {#if parsedHistory.askVsAvgPct !== null}
+                        ({parsedHistory.askVsAvgPct >= 0 ? "+" : ""}{Math.round(parsedHistory.askVsAvgPct)}%)
+                      {/if}
+                    {/if}
+                  </span>
                 </div>
                 <div class="spark-card">
                   <span class="muted">House Bid Trend ({parsedHistory.goodLabel ?? historyGood})</span>
                   <div class="spark-line bid">{parsedHistory.bidSparkline}</div>
-                  <span class="muted">Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}</span>
+                  <span class="muted">
+                    Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}
+                    {#if parsedHistory.bidAvgMajor !== null}
+                      · 24w Avg: <strong>{parsedHistory.bidAvgMajor.toFixed(2)} cr</strong>
+                      {#if parsedHistory.bidVsAvgPct !== null}
+                        ({parsedHistory.bidVsAvgPct >= 0 ? "+" : ""}{Math.round(parsedHistory.bidVsAvgPct)}%)
+                      {/if}
+                    {/if}
+                  </span>
                 </div>
               </div>
               <div class="rows">
@@ -3986,10 +4013,30 @@
                 <h3>Port Works — Milling, Munitions & Core Modules</h3>
                 <div class="rows">
                   {#each WORKS_RECIPES as r (r.id)}
+                    {@const margin = evaluateWorksRecipeMargin(r, app.tacsim.trade, app.tacsim.trade.stowage)}
                     <div class="lrow">
                       <div class="lmeta">
                         <strong>{r.label}</strong>
                         <span class="muted">{r.inputsSummary} → {r.outputSummary}</span>
+                        {#if margin && (margin.hasOutputValuation || margin.inputsReadyInHold || margin.holdProgressText || margin.inputValueMinor > 0)}
+                          <div class="works-margin-row" aria-label={`refining margin for ${r.id}`}>
+                            {#if margin.inputsReadyInHold}
+                              <span class="works-pill ready">Inputs Ready</span>
+                            {:else if margin.holdProgressText}
+                              <span class="works-pill partial">{margin.holdProgressText}</span>
+                            {/if}
+                            {#if margin.hasOutputValuation}
+                              <span class="works-pill {margin.valueAddMinor >= 0 ? 'pos' : 'neg'}">
+                                {margin.valueAddMinor >= 0 ? "+" : "−"}{formatMinorCredits(Math.abs(margin.valueAddMinor))} value-add
+                              </span>
+                              <span class="muted">
+                                ({formatMinorCredits(margin.inputValueMinor)} in → {formatMinorCredits(margin.outputValueMinor)} @ {margin.bestSellPortName})
+                              </span>
+                            {:else if margin.inputValueMinor > 0}
+                              <span class="muted">Est. inputs ~{formatMinorCredits(margin.inputValueMinor)}</span>
+                            {/if}
+                          </div>
+                        {/if}
                       </div>
                       <div class="lact">
                         <button type="button" class="ghost sm" onclick={() => onCmd(`+works/quote ${r.id}`)}>
@@ -9241,6 +9288,72 @@
     gap: 0.5rem;
     flex-wrap: wrap;
     font-size: 0.8rem;
+  }
+
+  .chart-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .hist-signal {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.12rem 0.42rem;
+    border-radius: 999px;
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    color: #bae6fd;
+    background: rgba(14, 116, 144, 0.25);
+  }
+
+  .hist-signal.buy {
+    border-color: rgba(52, 211, 153, 0.65);
+    color: #6ee7b7;
+    background: rgba(6, 78, 59, 0.48);
+  }
+
+  .hist-signal.sell {
+    border-color: rgba(251, 191, 36, 0.65);
+    color: #fde68a;
+    background: rgba(120, 53, 15, 0.48);
+  }
+
+  .works-margin-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+  }
+
+  .works-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.08rem 0.35rem;
+    border-radius: 4px;
+  }
+
+  .works-pill.ready,
+  .works-pill.pos {
+    color: #6ee7b7;
+    background: rgba(6, 78, 59, 0.48);
+    border: 1px solid rgba(52, 211, 153, 0.5);
+  }
+
+  .works-pill.partial {
+    color: #fde68a;
+    background: rgba(120, 53, 15, 0.42);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+  }
+
+  .works-pill.neg {
+    color: #fca5a5;
+    background: rgba(127, 29, 29, 0.42);
+    border: 1px solid rgba(248, 113, 113, 0.45);
   }
 
   .chart-legend {

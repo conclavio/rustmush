@@ -2031,6 +2031,236 @@ namespace TacSim.World
             return true;
         }
 
+        public struct WorksRecipeMarginSummary
+        {
+            public string RecipeId;
+            public string Label;
+            public string OutputGoodSlug;
+            public int OutputQty;
+            public long InputValueMinor;
+            public long OutputValueMinor;
+            public long ValueAddMinor;
+            public bool HasOutputValuation;
+            public string BestSellPortName;
+            public bool InputsReadyInHold;
+            public bool HasPartialInputsInHold;
+            public string HoldReadinessText;
+        }
+
+        private static readonly (string id, string label, (string slug, int qty)[] inputs, string outSlug, int outQty)[] CanonicalWorksRefiningRecipes =
+        {
+            ("metals", "Mill Metals", new[] { ("metal_ore", 10) }, "metals", 4),
+            ("carbon_feedstock", "Carbon Feedstock", new[] { ("carbon_ore", 5) }, "carbon_feedstock", 4),
+            ("volatiles", "Ice Milling", new[] { ("ice_ore", 20) }, "volatiles", 8),
+            ("structural_alloys", "Alloy Refining", new[] { ("metals", 5) }, "structural_alloys", 4),
+            ("fittings", "Fittings Batch", new[] { ("structural_alloys", 5), ("carbon_ore", 1) }, "industrial_parts", 5)
+        };
+
+        private int GetHoldQuantityForSlug(string goodSlug)
+        {
+            if (string.IsNullOrWhiteSpace(goodSlug) || CargoLots == null) return 0;
+            int total = 0;
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
+                string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                if (string.Equals(slug, goodSlug, StringComparison.Ordinal))
+                    total += lot.Quantity;
+            }
+            return total;
+        }
+
+        private long ResolveWorksInputUnitPriceMinor(string goodSlug)
+        {
+            if (string.IsNullOrWhiteSpace(goodSlug)) return 0L;
+            long bestAsk = 0L;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && (bestAsk == 0L || price < bestAsk))
+                        bestAsk = price;
+                }
+            }
+            if (bestAsk > 0L) return bestAsk;
+
+            var quotes = GetBulletinQuotesForGood(goodSlug);
+            if (quotes != null)
+            {
+                long bestBulletinBid = 0L;
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null) continue;
+                    if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
+                    {
+                        if (bestAsk == 0L || q.BestAskMinor.Value < bestAsk)
+                            bestAsk = q.BestAskMinor.Value;
+                    }
+                    if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
+                    {
+                        if (q.BestBidMinor.Value > bestBulletinBid)
+                            bestBulletinBid = q.BestBidMinor.Value;
+                    }
+                }
+                if (bestAsk > 0L) return bestAsk;
+                if (bestBulletinBid > 0L) return bestBulletinBid;
+            }
+
+            switch (goodSlug)
+            {
+                case "metal_ore": return 7000L;
+                case "carbon_ore": return 6000L;
+                case "ice_ore": return 3500L;
+                case "strategic_ore": return 70000L;
+                case "metals": return 24000L;
+                case "volatiles": return 12000L;
+                case "carbon_feedstock": return 15000L;
+                case "structural_alloys": return 38000L;
+                case "industrial_parts": return 52000L;
+                case "instrument_boards": return 75000L;
+                default: return 0L;
+            }
+        }
+
+        private long ResolveWorksOutputBestSellMinor(string goodSlug, out string bestPortName)
+        {
+            bestPortName = string.Empty;
+            if (string.IsNullOrWhiteSpace(goodSlug)) return 0L;
+
+            if (TryGetBestBulletinBid(goodSlug, out var bQuote, excludeCurrentPort: false) &&
+                bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
+            {
+                bestPortName = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : FormatArrivalPortDisplayName(bQuote.PortId);
+                return bQuote.BestBidMinor.Value;
+            }
+
+            long bestLocalBid = 0L;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || !row.IsWantedBid || row.Quantity <= 0) continue;
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (string.Equals(g, goodSlug, StringComparison.Ordinal) && price > bestLocalBid)
+                        bestLocalBid = price;
+                }
+            }
+            if (bestLocalBid > 0L)
+            {
+                bestPortName = !string.IsNullOrEmpty(ActiveVenue) ? FormatArrivalPortDisplayName(ActiveVenue) : "Local Port";
+                return bestLocalBid;
+            }
+
+            switch (goodSlug)
+            {
+                case "metals": bestPortName = "Stickney Yards"; return 28000L;
+                case "carbon_feedstock": bestPortName = "Stickney Yards"; return 18000L;
+                case "volatiles": bestPortName = "Stickney Yards"; return 15000L;
+                case "structural_alloys": bestPortName = "Ceres Freeport"; return 45000L;
+                case "industrial_parts": bestPortName = "Ceres Freeport"; return 60000L;
+                case "instrument_boards": bestPortName = "Ceres Freeport"; return 85000L;
+                default: return 0L;
+            }
+        }
+
+        /// <summary>
+        /// Wave ME: Evaluates refining/milling input value, hold input readiness, best output sell
+        /// value across ports (preferring live Daily Bulletins), and net refining value-add for a
+        /// canonical Port Works commodity recipe.
+        /// </summary>
+        public bool TryEvaluateWorksRecipeMargin(string recipeId, out WorksRecipeMarginSummary summary)
+        {
+            summary = default;
+            if (string.IsNullOrWhiteSpace(recipeId)) return false;
+            string key = recipeId.Trim().ToLowerInvariant();
+            for (int i = 0; i < CanonicalWorksRefiningRecipes.Length; i++)
+            {
+                var def = CanonicalWorksRefiningRecipes[i];
+                if (!string.Equals(def.id, key, StringComparison.Ordinal)) continue;
+
+                long inputTotal = 0L;
+                bool allReady = true;
+                bool anyInHold = false;
+                string firstShortfall = string.Empty;
+                for (int k = 0; k < def.inputs.Length; k++)
+                {
+                    var inp = def.inputs[k];
+                    long unit = ResolveWorksInputUnitPriceMinor(inp.slug);
+                    inputTotal += unit * inp.qty;
+                    int held = GetHoldQuantityForSlug(inp.slug);
+                    if (held > 0) anyInHold = true;
+                    if (held < inp.qty)
+                    {
+                        allReady = false;
+                        if (held > 0 && string.IsNullOrEmpty(firstShortfall))
+                            firstShortfall = $"Hold {held}/{inp.qty} {inp.slug.Replace('_', ' ')}";
+                    }
+                }
+
+                long outUnit = ResolveWorksOutputBestSellMinor(def.outSlug, out string bestPort);
+                long outTotal = outUnit > 0L ? outUnit * def.outQty : 0L;
+                string holdTxt = allReady
+                    ? "READY IN HOLD"
+                    : firstShortfall;
+
+                summary = new WorksRecipeMarginSummary
+                {
+                    RecipeId = def.id,
+                    Label = def.label,
+                    OutputGoodSlug = def.outSlug,
+                    OutputQty = def.outQty,
+                    InputValueMinor = inputTotal,
+                    OutputValueMinor = outTotal,
+                    ValueAddMinor = outUnit > 0L ? (outTotal - inputTotal) : 0L,
+                    HasOutputValuation = outUnit > 0L,
+                    BestSellPortName = bestPort,
+                    InputsReadyInHold = allReady,
+                    HasPartialInputsInHold = anyInHold && !allReady,
+                    HoldReadinessText = holdTxt
+                };
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Wave ME: Returns the ranked list of canonical Port Works refining margins, prioritizing
+        /// recipes whose inputs are already ready in the ship hold, then highest positive value-add.
+        /// </summary>
+        public List<WorksRecipeMarginSummary> GetTopWorksRefiningMargins()
+        {
+            var list = new List<WorksRecipeMarginSummary>(CanonicalWorksRefiningRecipes.Length);
+            for (int i = 0; i < CanonicalWorksRefiningRecipes.Length; i++)
+            {
+                if (TryEvaluateWorksRecipeMargin(CanonicalWorksRefiningRecipes[i].id, out var m))
+                    list.Add(m);
+            }
+            list.Sort((a, b) =>
+            {
+                if (a.InputsReadyInHold != b.InputsReadyInHold)
+                    return a.InputsReadyInHold ? -1 : 1;
+                if (a.HasPartialInputsInHold != b.HasPartialInputsInHold)
+                    return a.HasPartialInputsInHold ? -1 : 1;
+                int cmp = b.ValueAddMinor.CompareTo(a.ValueAddMinor);
+                if (cmp != 0) return cmp;
+                return string.Compare(a.Label, b.Label, StringComparison.Ordinal);
+            });
+            return list;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
