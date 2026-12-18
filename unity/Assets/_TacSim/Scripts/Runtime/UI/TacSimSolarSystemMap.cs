@@ -36,6 +36,11 @@ namespace TacSim.UI
         public bool IsClusterAutopilotInteractable => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf && _clusterAutopilotBtn.interactable;
         public string ClusterAutopilotButtonLabelSnapshot => _clusterAutopilotBtnLbl != null ? _clusterAutopilotBtnLbl.text : string.Empty;
         public bool TriggerClusterAutopilotForTests() => TriggerSelectedClusterAutopilot();
+        public string ClusterLicenseStatusSnapshot { get; private set; } = string.Empty;
+        public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
+        public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
+        public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
+        public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
         public bool LastOrreryHasQuestDestinationRing { get; private set; }
@@ -89,6 +94,10 @@ namespace TacSim.UI
         private Image _clusterAutopilotBtnImg;
         private Text _clusterAutopilotBtnLbl;
         private string _activeClusterAutopilotCmd = string.Empty;
+        private Button _clusterLicenseBtn;
+        private Image _clusterLicenseBtnImg;
+        private Text _clusterLicenseBtnLbl;
+        private string _activeClusterLicenseCmd = string.Empty;
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private Button _questFocusBtn;
         private Text _questFocusBtnLbl;
@@ -329,6 +338,11 @@ namespace TacSim.UI
             _clusterAutopilotBtnImg = _clusterAutopilotBtn.GetComponent<Image>();
             _clusterAutopilotBtnLbl = _clusterAutopilotBtn.GetComponentInChildren<Text>();
             _clusterAutopilotBtn.gameObject.SetActive(false);
+
+            _clusterLicenseBtn = CreateButton(actRow2.transform, "CHECK LICENSE", new Color(0.18f, 0.42f, 0.52f), () => TriggerClusterLicenseAction());
+            _clusterLicenseBtnImg = _clusterLicenseBtn.GetComponent<Image>();
+            _clusterLicenseBtnLbl = _clusterLicenseBtn.GetComponentInChildren<Text>();
+            _clusterLicenseBtn.gameObject.SetActive(false);
 
             RefreshToggleHighlights();
             RedrawOrreryTexture();
@@ -1080,6 +1094,83 @@ namespace TacSim.UI
                     ? new Color(0.56f, 0.42f, 0.12f)
                     : new Color(0.24f, 0.22f, 0.20f);
             }
+            RefreshClusterLicenseReadiness();
+        }
+
+        private ParsedAccountStanding ResolveClusterLicenseStanding()
+        {
+            return _boundTradeState != null
+                ? TacSimEconomyParsers.ParseAccountStandingLines(_boundTradeState.AccountStandingLines)
+                : new ParsedAccountStanding();
+        }
+
+        private void RefreshClusterLicenseReadiness()
+        {
+            _activeClusterLicenseCmd = string.Empty;
+            ClusterLicenseStatusSnapshot = string.Empty;
+            if (_cachedClusters.Count == 0)
+            {
+                if (_clusterLicenseBtn != null) _clusterLicenseBtn.gameObject.SetActive(false);
+                return;
+            }
+
+            var standing = ResolveClusterLicenseStanding();
+            bool showBtn = true;
+            bool interactable = true;
+            string btnLabel = "CHECK LICENSE";
+            Color btnCol = new Color(0.16f, 0.40f, 0.52f);
+
+            if (!standing.HasLicense)
+            {
+                ClusterLicenseStatusSnapshot = "License: Unchecked (+license)";
+                _activeClusterLicenseCmd = "+license";
+                btnLabel = "CHECK LICENSE";
+            }
+            else if (string.Equals(standing.LicenseState, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                string daysPart = standing.LicenseDaysLeft > 0 ? $" ({standing.LicenseDaysLeft}d left)" : string.Empty;
+                ClusterLicenseStatusSnapshot = $"License: Active{daysPart}";
+                showBtn = false;
+            }
+            else if (string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase))
+            {
+                ClusterLicenseStatusSnapshot = $"License: Grace — {standing.LicenseDetail}";
+                _activeClusterLicenseCmd = "+license/buy go";
+                btnLabel = "RENEW LICENSE";
+                btnCol = new Color(0.58f, 0.42f, 0.10f);
+            }
+            else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))
+            {
+                ClusterLicenseStatusSnapshot = $"License: Suspended — {standing.LicenseDetail}";
+                interactable = false;
+                btnLabel = "LICENSE SUSPENDED";
+                btnCol = new Color(0.42f, 0.16f, 0.16f);
+            }
+            else
+            {
+                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "Required";
+                ClusterLicenseStatusSnapshot = $"License: {badge} (2,500cr / 168d)";
+                _activeClusterLicenseCmd = "+license/buy go";
+                btnLabel = "BUY LICENSE (2500cr)";
+                btnCol = new Color(0.56f, 0.24f, 0.14f);
+            }
+
+            if (_clusterLicenseBtn != null)
+            {
+                _clusterLicenseBtn.gameObject.SetActive(showBtn);
+                _clusterLicenseBtn.interactable = showBtn && interactable;
+                if (_clusterLicenseBtnLbl != null) _clusterLicenseBtnLbl.text = btnLabel;
+                if (_clusterLicenseBtnImg != null) _clusterLicenseBtnImg.color = btnCol;
+            }
+        }
+
+        public bool TriggerClusterLicenseAction()
+        {
+            RefreshClusterLicenseReadiness();
+            if (!IsClusterLicenseButtonVisible || !IsClusterLicenseButtonInteractable || string.IsNullOrEmpty(_activeClusterLicenseCmd))
+                return false;
+            OnCommandRequested?.Invoke(_activeClusterLicenseCmd);
+            return true;
         }
 
         public bool TriggerSelectedClusterAutopilot()
@@ -1307,9 +1398,24 @@ namespace TacSim.UI
                     string dockNote = IsShipDockedForClusterAutopilot()
                         ? " <color=#FFBB55>(Undock first to autopilot)</color>"
                         : $" <color=#55EE99>({MushProtocol.EscapeUnityRichText(cl.AutopilotCommand)})</color>";
+                    string licLine = string.Empty;
+                    RefreshClusterLicenseReadiness();
+                    if (!string.IsNullOrEmpty(ClusterLicenseStatusSnapshot))
+                    {
+                        var st = ResolveClusterLicenseStanding();
+                        string licColor = !st.HasLicense
+                            ? "#88CCEE"
+                            : string.Equals(st.LicenseState, "active", StringComparison.OrdinalIgnoreCase)
+                                ? "#55EE99"
+                                : string.Equals(st.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
+                                    ? "#FFDD66"
+                                    : "#FF7766";
+                        licLine = $"<color={licColor}><b>Prospecting {MushProtocol.EscapeUnityRichText(ClusterLicenseStatusSnapshot)}</b></color>\n";
+                    }
                     clusterDossierBlock =
                         $"<color=#FFDD55><b>[ORBITAL CLUSTER] {MushProtocol.EscapeUnityRichText(cl.Label.ToUpperInvariant())}</b></color> ({MushProtocol.EscapeUnityRichText(cl.Zone)} · {MushProtocol.EscapeUnityRichText(cl.TenureSummary)} · Rocks {MushProtocol.EscapeUnityRichText(cl.RockComposition)})\n" +
-                        $"<color=#66EECC><b>Top Ore:</b></color> {MushProtocol.EscapeUnityRichText(cl.TopOreLabel)} <b>{crPerT:0}cr/t</b> @ {MushProtocol.EscapeUnityRichText(cl.BestPortLabel)} · Full Hold ({cl.FreeHoldTonnes}t): ~<b>{holdCr:0}cr</b>{dockNote}\n";
+                        $"<color=#66EECC><b>Top Ore:</b></color> {MushProtocol.EscapeUnityRichText(cl.TopOreLabel)} <b>{crPerT:0}cr/t</b> @ {MushProtocol.EscapeUnityRichText(cl.BestPortLabel)} · Full Hold ({cl.FreeHoldTonnes}t): ~<b>{holdCr:0}cr</b>{dockNote}\n" +
+                        licLine;
                     break;
                 }
             }

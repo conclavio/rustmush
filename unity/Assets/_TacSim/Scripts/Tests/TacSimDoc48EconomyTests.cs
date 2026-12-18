@@ -4696,5 +4696,116 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNA_SpaceMiningProspectingLicenseReadinessOnSolarMapAndOrbitalCollar()
+        {
+            var rootGo = new GameObject("WaveNALicenseTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var mapCmds = new List<string>();
+                var overlayCmds = new List<string>();
+                hud.SolarMap.OnCommandRequested += cmd => mapCmds.Add(cmd);
+                hud.Overlays.OnCommandRequested += cmd => overlayCmds.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#996"", ""hull_name"": ""Belt Skiff"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 40, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true }
+                        ],
+                        ""routes"": []
+                    }
+                }")));
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+
+                var spaceGo = new GameObject("WaveNASpace");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.996"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+
+                // 1. Unchecked standing -> Check License button emits +license / space:license_check
+                Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
+                Assert.AreEqual("CHECK LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                StringAssert.Contains("License: Unchecked", hud.SolarMap.DossierSnapshot);
+                Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
+                Assert.AreEqual("+license", mapCmds[mapCmds.Count - 1]);
+
+                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
+                Assert.AreEqual("CHECK LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                StringAssert.Contains("License: Unchecked", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
+                Assert.AreEqual("space:license_check", overlayCmds[overlayCmds.Count - 1]);
+
+                // 2. No prospecting license -> Buy License emits +license/buy go / space:license_buy
+                trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
+                Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
+
+                Assert.AreEqual("BUY LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                StringAssert.Contains("2,500cr", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
+                Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
+
+                // 3. Suspended license -> visible but disabled
+                trade.IngestServerLine("The Freeport Registry has suspended your prospecting license, account #42.", 2f, out _);
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
+                Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonInteractable);
+                Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
+                Assert.IsTrue(hud.Overlays.IsSpaceLicenseButtonVisible);
+                Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonInteractable);
+                Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
+
+                // 4. Active license -> hides action buttons and shows Active status on both surfaces
+                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).", 3f, out _);
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+                Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
+                StringAssert.Contains("License: Active (140d left)", hud.SolarMap.DossierSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceLicenseButtonVisible);
+                StringAssert.Contains("License: Active (140d)", hud.Overlays.OrbitalCollarSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
