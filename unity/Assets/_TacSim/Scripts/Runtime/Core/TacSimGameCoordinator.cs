@@ -1792,13 +1792,15 @@ namespace TacSim.Core
             if (string.IsNullOrEmpty(cmd)) return;
 
             ExecutePlayerCommand(cmd);
-            string callout = actionKey == "torp"
-                ? $"TORPEDO SALVO x{salvo} LAUNCHED [F2]"
-                : (actionKey == "railgun"
-                    ? "SPINAL RAILGUN FIRED [F3]"
-                    : (actionKey == "pdc"
-                        ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC POINT DEFENSE [P]")
-                        : "TACTICAL SCAN PING [R]"));
+            string callout = actionKey == "beam"
+                ? "BEAM LASER FIRED [F1]"
+                : (actionKey == "torp"
+                    ? $"TORPEDO SALVO x{salvo} LAUNCHED [F2]"
+                    : (actionKey == "railgun"
+                        ? "SPINAL RAILGUN FIRED [F3]"
+                        : (actionKey == "pdc"
+                            ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC POINT DEFENSE [P]")
+                            : "TACTICAL SCAN PING [R]")));
             Color col = actionKey == "pdc"
                 ? new Color(0.35f, 0.92f, 1f, 1f)
                 : (actionKey == "scan" ? new Color(0.55f, 0.95f, 0.78f, 1f) : new Color(1f, 0.56f, 0.30f, 1f));
