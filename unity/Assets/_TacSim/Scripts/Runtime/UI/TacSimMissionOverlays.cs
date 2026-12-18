@@ -7894,6 +7894,9 @@ namespace TacSim.UI
         private void HandleMindPostureClick(string postureWord)
         {
             if (_arena == null || _arena.State?.IsWreck == true) return;
+            var mind = _arena.State?.Mind;
+            if (mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase)))
+                return;
             _arena.SetHullPosture(postureWord);
         }
 
@@ -7967,9 +7970,13 @@ namespace TacSim.UI
             {
                 bool isCur = string.Equals(kv.Key, curPosture, StringComparison.OrdinalIgnoreCase);
                 if (kv.Value.bg != null)
-                    kv.Value.bg.color = isCur ? new Color(0.48f, 0.36f, 0.14f) : new Color(0.14f, 0.22f, 0.32f);
+                {
+                    kv.Value.bg.color = (s.IsWreck || mindOnRom)
+                        ? new Color(0.16f, 0.20f, 0.28f)
+                        : (isCur ? new Color(0.48f, 0.36f, 0.14f) : new Color(0.14f, 0.22f, 0.32f));
+                }
                 if (kv.Value.btn != null)
-                    kv.Value.btn.interactable = !s.IsWreck && !isCur;
+                    kv.Value.btn.interactable = !s.IsWreck && !mindOnRom && !isCur;
             }
 
             if (_rulesToggleBtnLabel != null)

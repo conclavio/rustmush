@@ -5408,5 +5408,71 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(dryAssault);
     expect(helmMock).not.toHaveBeenCalled();
   });
+
+  it("Wave LS: Ground Cockpit disables Hull Posture when mind is on ROM, hides dossier range advice on cold/dry hulls, and shows out-of-ammo weapon chip tooltip", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = vi.mocked(app.helm);
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
+
+    // 1. Mind on ROM disables Return/Guard/Hold Position, clears aria-pressed, and blocks MIND POSTURE emission
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      posture: "return",
+      mind: {
+        name: "Aegis",
+        class: "0",
+        core: "rom",
+        off: true,
+        active: 0,
+        profiles: ["Assault", "Defend"],
+        sealed_rules: [],
+        channels: [],
+      },
+    });
+    await tick();
+
+    const retBtn = screen.getByRole("button", { name: "Return" }) as HTMLButtonElement;
+    const guardBtn = screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement;
+    const holdBtn = screen.getByRole("button", { name: "Hold Position" }) as HTMLButtonElement;
+    expect(retBtn.disabled).toBe(true);
+    expect(retBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(guardBtn.disabled).toBe(true);
+    expect(guardBtn.title).toContain("Mind is on ROM");
+    expect(holdBtn.disabled).toBe(true);
+
+    helmMock.mockClear();
+    await fireEvent.click(guardBtn);
+    expect(helmMock).not.toHaveBeenCalled();
+
+    // 2. Cold reactor hides dossier-range-advice
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      lock_designator: "BA",
+      lock_range_m: 450,
+    });
+    await tick();
+    expect(document.querySelector(".dossier-range-advice")).toBeNull();
+
+    // 3. Online reactor with one dry weapon shows "<id> out of ammo" tooltip on the disabled odds chip, and all-dry hides range advice
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      lock_designator: "BA",
+      lock_range_m: 450,
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+    });
+    await tick();
+    expect(document.querySelector(".dossier-range-advice")).toBeNull();
+    const dryChip = document.querySelector(".wpn-odds-chip.dry") as HTMLButtonElement | null;
+    expect(dryChip).not.toBeNull();
+    expect(dryChip!.disabled).toBe(true);
+    expect(dryChip!.title).toBe("cannon out of ammo");
+  });
 });
 

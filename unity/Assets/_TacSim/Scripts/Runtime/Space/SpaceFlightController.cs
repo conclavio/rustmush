@@ -1288,16 +1288,21 @@ namespace TacSim.Space
                         Mathf.Cos(_cruisePulseClock * 17f) * vib,
                         0f);
                 }
+                bool depAllowPlume = !IsHullWrecked && !IsDockingActive;
                 if (_mainDrivePlume != null)
                 {
-                    _mainDrivePlume.gameObject.SetActive(true);
-                    float pulse = 0.92f + 0.14f * Mathf.Sin(_cruisePulseClock * 18f);
-                    _mainDrivePlume.localScale = new Vector3(1.9f * pulse, (4.2f + p * 2.1f) * pulse, 1.9f * pulse);
+                    _mainDrivePlume.gameObject.SetActive(depAllowPlume);
+                    if (depAllowPlume)
+                    {
+                        float pulse = 0.92f + 0.14f * Mathf.Sin(_cruisePulseClock * 18f);
+                        _mainDrivePlume.localScale = new Vector3(1.9f * pulse, (4.2f + p * 2.1f) * pulse, 1.9f * pulse);
+                    }
                 }
                 if (_particlePlumeInstance != null)
                 {
-                    _particlePlumeInstance.gameObject.SetActive(true);
-                    _particlePlumeInstance.localScale = Vector3.one * (1.15f + p * 0.35f);
+                    _particlePlumeInstance.gameObject.SetActive(depAllowPlume);
+                    if (depAllowPlume)
+                        _particlePlumeInstance.localScale = Vector3.one * (1.15f + p * 0.35f);
                 }
 
                 if (DeparturePhaseProgress01 >= 1f)
@@ -1335,18 +1340,23 @@ namespace TacSim.Space
                         _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
                 }
 
-                // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach)
+                // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach; suppressed when wrecked or docking)
+                bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive;
                 float pulseAmp = phase == OrbitalBurnPhase.FlipTurnover ? 0.03f : 0.08f;
                 if (_mainDrivePlume != null && ThrottlePermille <= 5f)
                 {
-                    _mainDrivePlume.gameObject.SetActive(true);
-                    float pulse = Mathf.Max(0.15f, (0.94f + pulseAmp * Mathf.Sin(_cruisePulseClock * 4.5f)) * plumeScaleMul);
-                    _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
+                    _mainDrivePlume.gameObject.SetActive(cruiseAllowPlume);
+                    if (cruiseAllowPlume)
+                    {
+                        float pulse = Mathf.Max(0.15f, (0.94f + pulseAmp * Mathf.Sin(_cruisePulseClock * 4.5f)) * plumeScaleMul);
+                        _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
+                    }
                 }
                 if (_particlePlumeInstance != null && ThrottlePermille <= 5f)
                 {
-                    _particlePlumeInstance.gameObject.SetActive(true);
-                    _particlePlumeInstance.localScale = Vector3.one * (0.82f * plumeScaleMul);
+                    _particlePlumeInstance.gameObject.SetActive(cruiseAllowPlume);
+                    if (cruiseAllowPlume)
+                        _particlePlumeInstance.localScale = Vector3.one * (0.82f * plumeScaleMul);
                 }
                 float rockSpeedMul = approaching ? 0.35f : 1.0f;
                 for (int i = 0; i < _sceneryRocks.Count; i++)
@@ -3586,7 +3596,7 @@ namespace TacSim.Space
 
         private void UpdateDrivePlume()
         {
-            bool burning = !IsHullWrecked && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
+            bool burning = !IsHullWrecked && !IsDockingActive && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
             float effectiveThrottle = ThrottlePermille > 5f
                 ? ThrottlePermille
                 : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));
@@ -3624,6 +3634,7 @@ namespace TacSim.Space
                     OnDockingEndedByServer?.Invoke(outcome);
                 }
                 SyncLockedAspectIndicator();
+                UpdateDrivePlume();
                 return;
             }
             string sid = dockingFeed.Str("session_id", string.Empty);
@@ -3638,6 +3649,7 @@ namespace TacSim.Space
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(true);
             SyncBowDockingCameraPose();
             SyncLockedAspectIndicator();
+            UpdateDrivePlume();
         }
 
         public void StopDockingSession()
@@ -3647,6 +3659,7 @@ namespace TacSim.Space
             LastDockingCorridorDangerAlert = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
             SyncLockedAspectIndicator();
+            UpdateDrivePlume();
         }
 
         private void Update()
