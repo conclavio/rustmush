@@ -430,7 +430,8 @@ namespace TacSim.Space
             string actionKey,
             string lockedShipId,
             int salvoCount,
-            bool shiftHeld)
+            bool shiftHeld,
+            string currentPdcMode = null)
         {
             switch ((actionKey ?? string.Empty).Trim().ToLowerInvariant())
             {
@@ -443,7 +444,12 @@ namespace TacSim.Space
                 case "scan":
                     return "+tac/scan";
                 case "pdc":
-                    return shiftHeld ? "+tac/pdc auto" : "+tac/pdc point";
+                    if (shiftHeld) return "+tac/pdc auto";
+                    if (!string.IsNullOrWhiteSpace(currentPdcMode))
+                        return string.Equals(currentPdcMode.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase)
+                            ? "+tac/pdc point"
+                            : "+tac/pdc auto";
+                    return "+tac/pdc point";
                 default:
                     return string.Empty;
             }

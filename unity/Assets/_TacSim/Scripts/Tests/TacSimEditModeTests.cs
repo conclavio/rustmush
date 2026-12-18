@@ -38116,5 +38116,138 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIT_GroundHotkeysShiftFShiftNXAndSpacePdcToggleParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIT_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                var spaceCmds = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += spaceCmds.Add;
+
+                // 1. Space [P] PDC hotkey toggles cleanly from PdcModeLabel (AUTO -> point, POINT -> auto)
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""pdc_mode"": ""AUTO"", ""emcon"": ""combat"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                spaceCmds.Clear();
+                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                CollectionAssert.AreEqual(new[] { "+tac/pdc point" }, spaceCmds);
+                Assert.AreEqual("PDC POINT DEFENSE [P]", coord.Hud.FloatingCallouts.LastShownText);
+
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""pdc_mode"": ""POINT"", ""emcon"": ""combat"",
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                spaceCmds.Clear();
+                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
+                Assert.AreEqual("PDC AUTO ENGAGED [P]", coord.Hud.FloatingCallouts.LastShownText);
+
+                spaceCmds.Clear();
+                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: true);
+                CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
+                Assert.AreEqual("PDC AUTO ENGAGED [SHIFT+P]", coord.Hud.FloatingCallouts.LastShownText);
+
+                // 2. Ground Arena hotkeys: Shift+N detachment NEGATIVE, Y switch-to-WILCO, Shift+F auto-fire with dry guard, X All Stop
+                var arena = coord.ArenaStage;
+                var arenaCmds = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += v => arenaCmds.Add(v);
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // Keybind Help arena card documents [F/Shift+F] and [Y/Shift+N]
+                StringAssert.Contains("[F/Shift+F]", coord.Hud.KeybindHelp.ArenaKeybindCardSnapshot);
+                StringAssert.Contains("[Y/Shift+N]", coord.Hud.KeybindHelp.ArenaKeybindCardSnapshot);
+
+                // Pending detachment order: Shift+N sends NegativeCommand; no fallback to scan
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 229, ""seated"": true, ""callsign"": ""R2"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons_free"": false, ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""rules"": [],
+                    ""detachment"": {
+                        ""id"": ""1"", ""revision"": ""1"", ""term"": ""1"", ""leader_slot"": 1,
+                        ""all_order_prefill"": ""ORDER DT:1:1:1 ALL "",
+                        ""slots"": [
+                            { ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:1:1:1 1 "" },
+                            { ""slot"": 2, ""callsign"": ""R2"", ""pilot"": ""Wing"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:1:1:1 2 "" }
+                        ],
+                        ""wilco_command"": ""WILCO DT:1:1 7"", ""negative_command"": ""NEGATIVE DT:1:1 7"",
+                        ""my_order"": { ""sequence"": ""7"", ""from"": ""R1"", ""objective"": ""HOLD B"", ""response"": null }
+                    }
+                }"));
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N, shiftHeld: true), "Shift+N must send detachment negative");
+                CollectionAssert.AreEqual(new[] { "NEGATIVE DT:1:1 7" }, arenaCmds);
+
+                // Already responded negative: repeat Shift+N must return false and NOT scan; Y switches to WILCO
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 229, ""seated"": true, ""callsign"": ""R2"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons_free"": false, ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""rules"": [],
+                    ""detachment"": {
+                        ""id"": ""1"", ""revision"": ""1"", ""term"": ""1"", ""leader_slot"": 1,
+                        ""all_order_prefill"": ""ORDER DT:1:1:1 ALL "",
+                        ""slots"": [
+                            { ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:1:1:1 1 "" },
+                            { ""slot"": 2, ""callsign"": ""R2"", ""pilot"": ""Wing"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:1:1:1 2 "" }
+                        ],
+                        ""wilco_command"": ""WILCO DT:1:1 7"", ""negative_command"": ""NEGATIVE DT:1:1 7"",
+                        ""my_order"": { ""sequence"": ""7"", ""from"": ""R1"", ""objective"": ""HOLD B"", ""response"": ""negative"" }
+                    }
+                }"));
+                arenaCmds.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N, shiftHeld: true), "Repeat Shift+N must block and never fall through to scan");
+                Assert.AreEqual(0, arenaCmds.Count);
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Y), "Y must allow switching from negative to wilco");
+                CollectionAssert.AreEqual(new[] { "WILCO DT:1:1 7" }, arenaCmds);
+
+                // Shift+F arms auto-fire when weapons have ammo, and X sends speed 0 when online/mobile
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Shift+F must arm auto-fire");
+                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60" }, arenaCmds);
+
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.X), "X must send speed 0 when online & mobile");
+                CollectionAssert.AreEqual(new[] { "speed 0" }, arenaCmds);
+
+                // Dry unarmed chassis blocks Shift+F; cold/immobile blocks X; dry WITH armed rule still allows Shift+F disarm
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 229, ""seated"": true, ""callsign"": ""R2"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""weapons_free"": true, ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 }],
+                    ""rules"": []
+                }"));
+                arenaCmds.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Unarmed Shift+F must block when all weapons are dry");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.X), "X must block when reactor is cold");
+                Assert.AreEqual(0, arenaCmds.Count);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 229, ""seated"": true, ""callsign"": ""R2"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons_free"": true, ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 }],
+                    ""rules"": [{ ""slot"": 2, ""action"": ""fire"", ""text"": ""FIRE ALL WHEN odds >= 60"" }]
+                }"));
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Armed Shift+F must still disarm even when dry");
+                CollectionAssert.AreEqual(new[] { "MIND RULE 2 OFF" }, arenaCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

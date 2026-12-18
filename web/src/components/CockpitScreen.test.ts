@@ -4118,5 +4118,60 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByLabelText("weapons free weapon") as HTMLSelectElement).disabled).toBe(false);
     expect((screen.getByLabelText("weapons free odds") as HTMLInputElement).disabled).toBe(false);
   });
+
+  it("Wave IT: Ground Combat Action Bar disables ECM / EMCON when chassis has no ECM pod and reflects Active/Standby when mounted", async () => {
+    const { cockpit, app } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+
+    // Chassis with no ECM pod (ecm: null): ECM / EMCON slot must disable with "No ECM" badge
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      ecm: null,
+    });
+    await tick();
+    const bar = screen.getByLabelText("ground combat action bar");
+    const noEcmBtn = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("ECM / EMCON"),
+    ) as HTMLButtonElement | undefined;
+    expect(noEcmBtn).toBeDefined();
+    expect(noEcmBtn!.disabled).toBe(true);
+    expect(noEcmBtn!.textContent).toContain("No ECM");
+
+    // Mounted ECM pod off: enabled with Standby badge, prefills "emcon on"
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      ecm: "off",
+    });
+    await tick();
+    const offBtn = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("ECM / EMCON"),
+    ) as HTMLButtonElement;
+    expect(offBtn.disabled).toBe(false);
+    expect(offBtn.textContent).toContain("Standby");
+    vi.mocked(app.focusComposer).mockClear();
+    await fireEvent.click(offBtn);
+    expect(app.focusComposer).toHaveBeenCalledWith("emcon on");
+
+    // Mounted ECM pod on: enabled with Active badge, prefills "emcon off"
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      ecm: "on",
+    });
+    await tick();
+    const onBtn = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("ECM / EMCON"),
+    ) as HTMLButtonElement;
+    expect(onBtn.disabled).toBe(false);
+    expect(onBtn.textContent).toContain("Active");
+    vi.mocked(app.focusComposer).mockClear();
+    await fireEvent.click(onBtn);
+    expect(app.focusComposer).toHaveBeenCalledWith("emcon off");
+  });
 });
 

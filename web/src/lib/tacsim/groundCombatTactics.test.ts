@@ -60,7 +60,7 @@ import {
   summarizeSensorForces,
   summarizeStandingOrder,
 } from "./groundCombatTactics";
-import type { ArenaMap, CockpitContact, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
+import { listLiveHostileContacts, type ArenaMap, type CockpitContact, type CockpitFrame, type CockpitNotice, type CockpitWeapon } from "$lib/cockpit";
 
 function makeWeapon(overrides: Partial<CockpitWeapon> = {}): CockpitWeapon {
   return {
@@ -1836,5 +1836,62 @@ describe("groundCombatTactics", () => {
       actionLabel: "Next Hostile (B2)",
       actionCommands: ["LOCK B2"],
     });
+  });
+
+  it("Wave IT: neutral contacts are excluded from hostile lock cycling, best-target, threat, rear, crippled, hostile filter, and unlocked visor optics", () => {
+    const base = makeFrame();
+    const proto = base.contacts[0]!;
+    const neutralContact: CockpitContact = {
+      ...proto,
+      designator: "N1",
+      party: "N",
+      friendly: false,
+      relation: "neutral",
+      reads_dead: false,
+      range_m: 60,
+      bearing_deg: 90,
+      relative_deg: 150,
+      aspect: "rear",
+      condition: { table: 0, bands: "rrd", age_ms: 0 },
+      odds: [{ weapon: "cannon", percent: 95, p_permille: 950 }],
+    };
+    const hostileContact: CockpitContact = {
+      ...proto,
+      designator: "B2",
+      party: "B",
+      friendly: false,
+      relation: "hostile",
+      reads_dead: false,
+      range_m: 240,
+      bearing_deg: 10,
+      relative_deg: 10,
+      aspect: "front",
+      condition: { table: 0, bands: "grg", age_ms: 0 },
+      odds: [{ weapon: "cannon", percent: 72, p_permille: 720 }],
+    };
+    const contacts = [neutralContact, hostileContact];
+
+    expect(listLiveHostileContacts(contacts).map((c) => c.designator)).toEqual(["B2"]);
+    expect(pickBestHostileContact(contacts)?.designator).toBe("B2");
+    expect(evaluateClosestThreatAdvisory(contacts)?.designator).toBe("B2");
+    expect(evaluateExposedRearOpportunity(contacts)).toBeNull();
+    expect(evaluateCrippledFinishOpportunity(contacts)?.designator).toBe("B2");
+    expect(
+      filterAndSortContactRows(
+        [{ designator: "N1" }, { designator: "B2" }],
+        contacts,
+        "hostile",
+        "default",
+      ).map((r) => r.designator),
+    ).toEqual(["B2"]);
+
+    const unlockedVisor = evaluateGroundVisorRangefinder(
+      makeFrame({
+        lock_designator: null,
+        contacts,
+      }),
+    );
+    expect(unlockedVisor?.rangefinderLabel).toContain("B2");
+    expect(unlockedVisor?.rangefinderLabel).not.toContain("N1");
   });
 });

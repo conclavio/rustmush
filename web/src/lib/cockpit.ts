@@ -2488,6 +2488,7 @@ export function listLiveHostileContacts(contacts: readonly CockpitContact[]): Co
       !c.friendly &&
       c.relation !== "own" &&
       c.relation !== "friend" &&
+      c.relation !== "neutral" &&
       c.reads_dead !== true,
   );
 }

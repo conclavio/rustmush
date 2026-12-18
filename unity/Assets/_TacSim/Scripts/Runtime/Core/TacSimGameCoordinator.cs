@@ -1794,7 +1794,8 @@ namespace TacSim.Core
             }
             int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
             string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;
-            string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(actionKey, lockId, salvo, shiftHeld);
+            string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(
+                actionKey, lockId, salvo, shiftHeld, SpaceStage.PdcModeLabel);
             if (string.IsNullOrEmpty(cmd)) return;
 
             ExecutePlayerCommand(cmd);
@@ -1805,7 +1806,9 @@ namespace TacSim.Core
                     : (actionKey == "railgun"
                         ? "SPINAL RAILGUN FIRED [F3]"
                         : (actionKey == "pdc"
-                            ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC POINT DEFENSE [P]")
+                            ? (string.Equals(cmd, "+tac/pdc auto", StringComparison.OrdinalIgnoreCase)
+                                ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC AUTO ENGAGED [P]")
+                                : "PDC POINT DEFENSE [P]")
                             : "TACTICAL SCAN PING [R]")));
             Color col = actionKey == "pdc"
                 ? new Color(0.35f, 0.92f, 1f, 1f)
