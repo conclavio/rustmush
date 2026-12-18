@@ -515,7 +515,7 @@ namespace TacSim.UI
                     return true;
                 }
 
-                if (_arena?.State?.Immobile == true)
+                if (_arena?.State?.Immobile == true || _arena?.IsPowerNotOnline == true)
                     return false;
 
                 var grid = _arena.TerrainGrid;

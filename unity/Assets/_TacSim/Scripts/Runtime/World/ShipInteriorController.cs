@@ -2138,7 +2138,7 @@ namespace TacSim.World
         private static bool IsTorpedoOutbound(JsonNode torp, double obsXKm, double obsYKm, double obsZKm)
         {
             if (torp == null || !torp.IsObject) return false;
-            if (IsFriendlyRelation(torp.Str("relation", string.Empty)))
+            if (torp.Bool("friendly", false) || IsFriendlyRelation(torp.Str("relation", torp.Str("iff", string.Empty))))
                 return true;
             if (torp.ContainsKey("target_x_km") || torp.ContainsKey("target_y_km") || torp.ContainsKey("target_z_km"))
             {
@@ -2364,7 +2364,7 @@ namespace TacSim.World
                     double distKm = Math.Sqrt((cx - obsXKm) * (cx - obsXKm) + (cy - obsYKm) * (cy - obsYKm) + (cz - obsZKm) * (cz - obsZKm));
                     Vector3 blipPos = MapToHoloDisc(cx, cy, cz);
                     string kind = c.Str("kind", "ship");
-                    string rel = c.Str("relation", "neutral");
+                    string rel = c.Str("relation", c.Str("iff", "neutral"));
                     bool isRock = string.Equals(kind, "asteroid", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "rock", StringComparison.OrdinalIgnoreCase);
                     bool isDerelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
                     bool isInlineTorp = c.Bool("torpedo", false) || string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "missile", StringComparison.OrdinalIgnoreCase);
@@ -2390,7 +2390,10 @@ namespace TacSim.World
                     }
                     else
                     {
-                        bool isFriendlyShip = IsFriendlyRelation(rel);
+                        bool isHostileShip = !isDerelict && !isRock &&
+                                             (rel.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                              rel.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0);
+                        bool isFriendlyShip = !isHostileShip && (c.Bool("friendly", false) || IsFriendlyRelation(rel));
                         Material m = isDerelict
                             ? derelictMat
                             : (isRock
@@ -2399,12 +2402,12 @@ namespace TacSim.World
                                     ? friendlyMat
                                     : (isLocked
                                         ? lockedMat
-                                        : (string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase) ? hostileMat : friendlyMat))));
+                                        : (isHostileShip ? hostileMat : friendlyMat))));
                         CreateHoloSphere(_holotankBlipsRoot, blipPos, isLocked ? 0.10f : 0.08f, m, clickableId: cid, isSolar: false, isRock: isRock, stemMat: stemMat);
                         if (!string.IsNullOrEmpty(rawId)) _holoContactLocalPositions[rawId] = blipPos;
                         if (!string.IsNullOrEmpty(cid)) _holoContactLocalPositions[cid] = blipPos;
                         plottedContacts++;
-                        if (!isRock && !isDerelict && string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase))
+                        if (isHostileShip)
                             plottedHostiles++;
                         if (isLocked && !hasLockedBlip)
                         {

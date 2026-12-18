@@ -373,7 +373,7 @@ namespace TacSim.Arena
             if (c == null) return false;
             if (c.Friendly) return true;
             string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-            return rel == "friend" || rel == "friendly" || rel == "own";
+            return rel == "friend" || rel == "friendly" || rel == "own" || rel == "ally";
         }
 
         public static List<GroundCombatAlertItem> EvaluateGroundCombatAlerts(ArenaCockpitState s)

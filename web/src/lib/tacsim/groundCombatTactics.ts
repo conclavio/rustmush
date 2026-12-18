@@ -343,7 +343,13 @@ export function isFriendlyGroundContact(
 ): boolean {
   if (!contact) return false;
   const rel = (contact.relation ?? "").trim().toLowerCase();
-  return contact.friendly === true || rel === "friend" || rel === "friendly" || rel === "own";
+  return (
+    contact.friendly === true ||
+    rel === "friend" ||
+    rel === "friendly" ||
+    rel === "own" ||
+    rel === "ally"
+  );
 }
 
 /**
@@ -2161,7 +2167,7 @@ export function evaluateGroundForceBalance(
   for (const c of contacts) {
     if (c.reads_dead === true) continue;
     const rel = (c.relation ?? "").toLowerCase();
-    if (c.friendly || rel === "friend" || rel === "own") {
+    if (isFriendlyGroundContact(c)) {
       allies += 1;
     } else if (rel === "hostile" || (!c.friendly && rel !== "neutral" && rel !== "unknown")) {
       hostiles += 1;
@@ -2554,7 +2560,7 @@ export function evaluateGroundVisorRangefinder(
     rangefinderLabel = parts.join(" · ");
   } else {
     const liveHostiles = frame.contacts.filter(
-      (c) => !c.reads_dead && !c.friendly && c.relation !== "friend" && c.relation !== "own",
+      (c) => !c.reads_dead && !isFriendlyGroundContact(c),
     );
     if (liveHostiles.length > 0) {
       let nearest = liveHostiles[0]!;
