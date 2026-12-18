@@ -1,0 +1,29 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import StudioWizardModal from "./StudioWizardModal.svelte";
+
+describe("StudioWizardModal.svelte", () => {
+  it("generates a new station + companion cast bundle on submit", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
+
+    expect(screen.getByLabelText("New Content Creation Wizard")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.repoPath).toContain("atlas/neighborhood.");
+    expect(res.companions).toHaveLength(1);
+  });
+
+  it("switches to Ship / Unit domain and generates a unit pack", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Ship / Unit" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.repoPath).toContain("units/");
+  });
+});

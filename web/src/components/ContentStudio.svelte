@@ -16,6 +16,8 @@
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
+  import StudioWizardModal from "./StudioWizardModal.svelte";
+  import type { WizardResult } from "$lib/content/studio-wizards";
   import {
     ContentWorkspace,
     type StagedWorkspaceFile,
@@ -64,6 +66,7 @@
   let liveIncrementExport = $state<boolean>(false);
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
+  let showWizard = $state<boolean>(false);
 
   const history = new DocumentHistory<JsonValue>();
   let canUndo = $state<boolean>(false);
@@ -85,6 +88,28 @@
     subTab = target.tab;
     void loadPack(target.packId);
     statusMessage = `Jumped from live world to ${target.label} (${target.subtitle}).`;
+  }
+
+  function handleWizardGenerate(res: WizardResult): void {
+    workspace.stageEdit(res.primary.id, res.primary.repoPath, null, res.primary.doc, null);
+    for (const comp of res.companions) {
+      workspace.stageEdit(comp.id, comp.repoPath, null, comp.doc, null);
+    }
+    syncWorkspaceSnapshot();
+    subTab = res.primary.tab;
+    selectedPackId = res.primary.id;
+    repoPath = res.primary.repoPath;
+    latchedVersion = null;
+    retired = false;
+    baselineJson = null;
+    documentJson = res.primary.doc;
+    rawEditorText = JSON.stringify(res.primary.doc, null, 2);
+    history.clear();
+    canUndo = false;
+    canRedo = false;
+    showWizard = false;
+    statusMessage = res.summary;
+    errorMessage = "";
   }
 
   onMount(() => {
@@ -465,6 +490,9 @@
       {/if}
 
       <div class="actions">
+        <button type="button" onclick={() => (showWizard = !showWizard)}>
+          {showWizard ? "Close Wizard" : "New Content Wizard"}
+        </button>
         <button type="button" onclick={undoEdit} disabled={!canUndo} title="Undo">Undo</button>
         <button type="button" onclick={redoEdit} disabled={!canRedo} title="Redo">Redo</button>
         <button type="button" onclick={() => void checkAndSign()} disabled={checking || loading}>
@@ -508,6 +536,13 @@
       </div>
     {/if}
   </div>
+
+  {#if showWizard}
+    <StudioWizardModal
+      onGenerate={handleWizardGenerate}
+      onClose={() => (showWizard = false)}
+    />
+  {/if}
 
   {#if errorMessage}
     <div class="banner error" role="alert">{errorMessage}</div>

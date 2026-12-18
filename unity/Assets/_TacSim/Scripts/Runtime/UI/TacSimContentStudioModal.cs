@@ -388,6 +388,56 @@ namespace TacSim.UI
             SelectTab(ContentStudioTab.Workspace);
         }
 
+        public void ApplyWizardResult(WizardResult result)
+        {
+            if (result == null || result.Primary == null || result.Primary.Doc == null) return;
+            Workspace.StageEdit(result.Primary.Id, result.Primary.RepoPath, null, result.Primary.Doc);
+            for (int i = 0; i < result.Companions.Count; i++)
+            {
+                var c = result.Companions[i];
+                if (c != null && c.Doc != null)
+                    Workspace.StageEdit(c.Id, c.RepoPath, null, c.Doc);
+            }
+            ActiveTab = result.Primary.Tab;
+            SelectedDocumentId = result.Primary.Id;
+            SelectedRepoPath = result.Primary.RepoPath;
+            LatchedVersion = null;
+            IsRetired = false;
+            BaselineDocument = null;
+            ActiveDocument = result.Primary.Doc.Clone();
+            SelectedEntryId = string.Empty;
+            History.Clear();
+            ErrorMessage = string.Empty;
+            StatusMessage = result.Summary;
+            RefreshAllViews();
+        }
+
+        public void CreateNewStationFromWizard(string slug = "vesta_outpost", string name = "Vesta Outpost", string archetype = "orbital_hub", int decks = 2)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewStationDraft(slug, name, archetype, decks, true));
+        }
+
+        public void CreateNewUnitFromWizard(string slug = "clipper_mk1", string label = "Clipper Fast Hauler", string archetype = "corvette")
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewUnitDraft(slug, label, archetype));
+        }
+
+        public void CreateNewComponentFromWizard(string slug = "rail_75", string label = "75 mm railgun", string archetype = "weapon")
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewComponentDraft(slug, label, archetype));
+        }
+
+        private void TriggerQuickWizardForActiveTab()
+        {
+            int n = Workspace.Count + 1;
+            if (ActiveTab == ContentStudioTab.Units)
+                CreateNewUnitFromWizard("custom_ship_" + n, "Custom Ship " + n, "corvette");
+            else if (ActiveTab == ContentStudioTab.Components)
+                CreateNewComponentFromWizard("custom_weapon_" + n, "Custom Weapon " + n, "weapon");
+            else
+                CreateNewStationFromWizard("custom_station_" + n, "Custom Station " + n, "orbital_hub", 2);
+        }
+
         private void Sync3DPreview()
         {
             if (!_preview3D.IsEnabled) return;
@@ -1295,6 +1345,9 @@ namespace TacSim.UI
             _preview3DBtn = CreateButton(_windowRoot.transform, "3D: Off", new Color(0.18f, 0.28f, 0.42f), Toggle3DPreview);
             SetRect(_preview3DBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-216f, -34f), new Vector2(-122f, -8f));
             _preview3DBtnLabel = _preview3DBtn.GetComponentInChildren<Text>();
+
+            var wizardBtn = CreateButton(_windowRoot.transform, "New Wizard", new Color(0.16f, 0.36f, 0.24f), TriggerQuickWizardForActiveTab);
+            SetRect(wizardBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-334f, -34f), new Vector2(-222f, -8f));
 
             // Sub-tab bar
             var tabBar = CreatePanel(_windowRoot.transform, "SubTabBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -70f), new Vector2(-12f, -40f), Color.clear);
