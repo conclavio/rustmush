@@ -33482,5 +33482,116 @@ namespace TacSim.Tests
             StringAssert.Contains("EMPTY", rowSummary);
             StringAssert.DoesNotContain("READY", rowSummary);
         }
+
+        [Test]
+        public void WaveGS_GroundBestWeaponPrefersReadyAndGuardsCyclingFireControls()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGS_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+
+                // 1. Cycling higher-odds cannon vs ready lower-odds coax_laser: FIRE BEST must pick ready coax_laser
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 98, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 82,
+                    ""heat"": { ""heat"": 20, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 3200, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] },
+                        { ""id"": ""coax_laser"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 0, ""percent"": 65, ""heat_per_shot"": 10, ""bands_cm"": [15000, 35000, 50000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"", ""band"": ""effective"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("coax_laser", overlays.BoundTargetBestWeaponIdSnapshot,
+                    "Ready in-range coax_laser must beat cycling cannon for BEST WPN");
+                Assert.IsTrue(overlays.IsTargetFireBestInteractable);
+                Assert.AreEqual("FIRE BEST", overlays.TargetFireBestButtonLabelSnapshot);
+                emitted.Clear();
+                Assert.IsTrue(overlays.ClickFireBestLockedTargetForTests());
+                CollectionAssert.AreEqual(new[] { "fire coax_laser" }, emitted);
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G),
+                    "G volley hotkey must succeed while at least one weapon is ready");
+
+                // 2. All weapons cycling: FIRE BEST disables with WAIT countdown and G volley hotkey blocks
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 98, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 82,
+                    ""heat"": { ""heat"": 20, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 3200, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] },
+                        { ""id"": ""coax_laser"", ""ready"": false, ""ready_in_ms"": 1500, ""rounds"": 0, ""rounds_max"": 0, ""percent"": 65, ""heat_per_shot"": 10, ""bands_cm"": [15000, 35000, 50000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"", ""band"": ""effective"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("cannon", overlays.BoundTargetBestWeaponIdSnapshot);
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable, "FIRE BEST must disable when all in-range weapons are cycling");
+                Assert.AreEqual("WAIT 3.2s", overlays.TargetFireBestButtonLabelSnapshot);
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G),
+                    "G volley hotkey must block when zero weapons are ready");
+                Assert.AreEqual(0, emitted.Count);
+
+                // 3. Ready weapon would overheat -> FIRE BEST HOT warning label; all dry -> DRY disabled; all OOR -> OOR disabled
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 98, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 82,
+                    ""heat"": { ""heat"": 90, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"", ""band"": ""effective"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsTargetFireBestInteractable);
+                Assert.AreEqual("FIRE BEST HOT", overlays.TargetFireBestButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 98, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 900, ""lock_percent"": 0,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 0, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 900, ""bearing_deg"": 45, ""aspect"": ""front"", ""band"": ""far"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable, "All out-of-range weapons must disable FIRE BEST");
+                Assert.AreEqual("OOR", overlays.TargetFireBestButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 98, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 0,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"", ""band"": ""effective"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable, "All-dry loadout must disable FIRE BEST");
+                Assert.AreEqual("DRY", overlays.TargetFireBestButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

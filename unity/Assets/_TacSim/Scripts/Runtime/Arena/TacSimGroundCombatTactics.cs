@@ -46,6 +46,9 @@ namespace TacSim.Arena
         public int HitPercent;
         public WeaponRangeFitKind RangeFit;
         public string RangeShortBadge;
+        public bool Ready;
+        public int ReadyInMs;
+        public bool WouldOverheat;
     }
 
     public struct GroundCombatAlertItem
@@ -250,13 +253,27 @@ namespace TacSim.Arena
                 var fit = EvaluateWeaponFit(w, lockRangeM, currentHeat, maxHeat, overheated);
                 if (fit.Fit == WeaponRangeFitKind.OutOfRange) continue;
 
-                if (!best.Found || w.HitPercent > best.HitPercent)
+                bool better = !best.Found;
+                if (!better)
+                {
+                    if (w.Ready != best.Ready)
+                        better = w.Ready;
+                    else if (w.HitPercent != best.HitPercent)
+                        better = w.HitPercent > best.HitPercent;
+                    else if (!w.Ready && w.ReadyInMs < best.ReadyInMs)
+                        better = true;
+                }
+
+                if (better)
                 {
                     best.Found = true;
                     best.WeaponId = w.Id ?? string.Empty;
                     best.HitPercent = w.HitPercent;
                     best.RangeFit = fit.Fit;
                     best.RangeShortBadge = fit.ShortBadge;
+                    best.Ready = w.Ready;
+                    best.ReadyInMs = Math.Max(0, w.ReadyInMs);
+                    best.WouldOverheat = fit.WouldOverheat;
                 }
             }
             return best;

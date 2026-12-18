@@ -82,6 +82,9 @@ export interface LockedTargetDossier {
   bestWeaponId: string | null;
   bestWeaponPercent: number | null;
   bestWeaponRangeLabel: string | null;
+  bestWeaponReady?: boolean | null;
+  bestWeaponReadyInMs?: number;
+  bestWeaponWouldOverheat?: boolean;
   rangeAdvice?: string | null;
   rangeAdviceTone?: "optimal" | "close" | null;
   fatalSections: string[];
@@ -635,8 +638,13 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   let bestWeaponId: string | null = null;
   let bestWeaponPercent: number | null = null;
   let bestWeaponRangeLabel: string | null = null;
+  let bestWeaponReady: boolean | null = null;
+  let bestWeaponReadyInMs = 0;
+  let bestWeaponWouldOverheat = false;
+  const knownWeaponIds = new Set<string>();
 
   for (const w of frame.weapons) {
+    knownWeaponIds.add(w.id);
     const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
     if (outOfAmmo) continue;
     const oddsEntry = contact.odds.find((o) => o.weapon === w.id);
@@ -644,17 +652,35 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     if (pct === null) continue;
     const fit = evaluateWeaponFit(w, rangeM, frame.heat);
     if (fit.rangeFit === "out_of_range") continue;
-    if (bestWeaponPercent === null || pct > bestWeaponPercent) {
+    const isReady = w.ready;
+    const readyMs = Math.max(0, w.ready_in_ms);
+    let better = bestWeaponId === null;
+    if (!better) {
+      if (isReady !== bestWeaponReady) {
+        better = isReady;
+      } else if (bestWeaponPercent === null || pct !== bestWeaponPercent) {
+        better = bestWeaponPercent === null || pct > bestWeaponPercent;
+      } else if (!isReady && readyMs < bestWeaponReadyInMs) {
+        better = true;
+      }
+    }
+    if (better) {
       bestWeaponId = w.id;
       bestWeaponPercent = pct;
       bestWeaponRangeLabel = fit.rangeLabel;
+      bestWeaponReady = isReady;
+      bestWeaponReadyInMs = readyMs;
+      bestWeaponWouldOverheat = fit.wouldOverheat;
     }
   }
 
   if (bestWeaponId === null && contact.odds.length > 0) {
-    const sorted = [...contact.odds].sort((a, b) => b.percent - a.percent);
-    bestWeaponId = sorted[0]!.weapon;
-    bestWeaponPercent = sorted[0]!.percent;
+    const unknownOdds = contact.odds.filter((o) => !knownWeaponIds.has(o.weapon));
+    if (unknownOdds.length > 0) {
+      const sorted = [...unknownOdds].sort((a, b) => b.percent - a.percent);
+      bestWeaponId = sorted[0]!.weapon;
+      bestWeaponPercent = sorted[0]!.percent;
+    }
   }
 
   const chips = scanChips(contact, frame.scan_tables);
@@ -688,6 +714,9 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     bestWeaponId,
     bestWeaponPercent,
     bestWeaponRangeLabel,
+    bestWeaponReady,
+    bestWeaponReadyInMs,
+    bestWeaponWouldOverheat,
     rangeAdvice: advice?.label ?? null,
     rangeAdviceTone: advice?.tone ?? null,
     fatalSections: contact.fatal ?? [],

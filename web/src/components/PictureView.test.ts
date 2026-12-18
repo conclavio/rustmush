@@ -1196,4 +1196,23 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dock.helm).toHaveBeenCalledWith("+helm/dock abort");
     dock.unmount();
   });
+
+  it("Wave GS: g volley hotkey blocks while all weapons are cycling and emits FIRE ALL once a weapon is ready", async () => {
+    const f = fixtureFrame();
+    f.weapons = f.weapons.map((w) => ({ ...w, ready: false, ready_in_ms: 2500 }));
+    const mounted = mount(f);
+    await tick();
+    mounted.helm.mockClear();
+    await fireEvent.keyDown(mounted.frame, { key: "g" });
+    expect(mounted.helm).not.toHaveBeenCalled();
+    mounted.unmount();
+
+    const readyFrame = fixtureFrame();
+    const mountedReady = mount(readyFrame);
+    await tick();
+    mountedReady.helm.mockClear();
+    await fireEvent.keyDown(mountedReady.frame, { key: "g" });
+    expect(mountedReady.helm).toHaveBeenCalledWith("FIRE ALL");
+    mountedReady.unmount();
+  });
 });

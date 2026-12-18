@@ -998,6 +998,21 @@ namespace TacSim.Arena
             return true;
         }
 
+        private bool HasNoReadyArenaWeapon()
+        {
+            if (State == null || State.Weapons == null || State.Weapons.Count == 0)
+                return false;
+            for (int i = 0; i < State.Weapons.Count; i++)
+            {
+                var w = State.Weapons[i];
+                if (w == null) continue;
+                bool dry = w.RoundsMax > 0 && w.Rounds <= 0;
+                if (w.Ready && !dry)
+                    return false;
+            }
+            return true;
+        }
+
         public bool HandleArenaCombatHotkey(KeyCode key)
         {
             if (KeyboardSuspended) return false;
@@ -1040,7 +1055,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || AreAllArenaWeaponsDry()) return false;
+                    if (wrecked || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:

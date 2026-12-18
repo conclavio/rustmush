@@ -3113,5 +3113,58 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("Wave GS: target dossier prefers ready secondary over cycling primary and disables Fire Best / Fire Locked when all weapons cycle or run dry", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+
+    // 1. Cannon cycling (62%) vs ready coax machine_gun in range (21%): dossier recommends ready machine_gun
+    cockpit.applyFrame({
+      ...raw,
+      lock_range_m: 300,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: false, ready_in_ms: 3400, rounds: 14, rounds_max: 20, percent: 62, bands_cm: [100_000, 300_000] },
+        { ...weapons[1]!, id: "machine_gun", ready: true, ready_in_ms: 0, rounds: 380, rounds_max: 500, percent: 21, bands_cm: [40_000] },
+      ],
+    });
+    await tick();
+    const fireMg = screen.getByRole("button", { name: "Fire machine_gun" }) as HTMLButtonElement;
+    expect(fireMg.disabled).toBe(false);
+    expect(fireMg.getAttribute("data-ready")).toBe("true");
+    await fireEvent.click(fireMg);
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun");
+
+    // 2. All weapons cycling: Fire Best and Fire Locked both disable cleanly
+    cockpit.applyFrame({
+      ...raw,
+      lock_range_m: 300,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: false, ready_in_ms: 3400, rounds: 14, rounds_max: 20, percent: 62, bands_cm: [100_000, 300_000] },
+        { ...weapons[1]!, id: "machine_gun", ready: false, ready_in_ms: 1200, rounds: 380, rounds_max: 500, percent: 21, bands_cm: [40_000] },
+      ],
+    });
+    await tick();
+    const fireCannon = screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement;
+    const fireLocked = screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement;
+    expect(fireCannon.disabled).toBe(true);
+    expect(fireCannon.getAttribute("data-ready")).toBe("false");
+    expect(fireLocked.disabled).toBe(true);
+    expect(fireLocked.title).toBe("All weapons cycling");
+
+    // 3. All weapons dry: Fire Locked disables with ammo message and no dry Fire Best button is resurrected
+    cockpit.applyFrame({
+      ...raw,
+      lock_range_m: 300,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 20, percent: 62, bands_cm: [100_000, 300_000] },
+        { ...weapons[1]!, id: "machine_gun", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 500, percent: 21, bands_cm: [40_000] },
+      ],
+    });
+    await tick();
+    expect(screen.queryByRole("button", { name: "Fire cannon" })).toBeNull();
+    expect(fireLocked.disabled).toBe(true);
+    expect(fireLocked.title).toBe("All weapons out of ammo");
+  });
 });
 
