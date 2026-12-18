@@ -794,7 +794,7 @@ namespace TacSim.Arena
         public bool FlankLockedTarget(int deltaDeg)
         {
             if (TryGetLockedContact(out var ct) && ct != null &&
-                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)))
                 return false;
             return SteerRelativeToLockedTarget(deltaDeg);
         }
@@ -804,7 +804,7 @@ namespace TacSim.Arena
             if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline || !TryGetLockedContactBearingDeg(out float bearingDeg))
                 return false;
             if (TryGetLockedContact(out var ct) && ct != null &&
-                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)))
                 return false;
             TacSimGroundCombatTactics.BuildGroundEvadeBreakCommands(bearingDeg, State.MaxSpeedKph, out _, out _);
             bool turned = SteerRelativeToLockedTarget(180);
@@ -837,7 +837,7 @@ namespace TacSim.Arena
             if (State == null || State.IsWreck || string.IsNullOrEmpty(State.LockedDesignator))
                 return false;
             if (TryGetLockedContact(out var ct) && ct != null &&
-                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)))
+                (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)))
                 return false;
             if (!MushProtocol.TryValidateSafeCommandToken(State.LockedDesignator, out string safeDesig))
                 return false;
@@ -1067,10 +1067,12 @@ namespace TacSim.Arena
             bool powerNotOnline = IsPowerNotOnline;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
             bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
+            bool lockedTargetNeutral = lockedCt != null && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
+            bool lockedTargetNonFireable = lockedTargetWrecked || lockedTargetFriendly || lockedTargetNeutral;
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || powerNotOnline || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1117,7 +1119,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || powerNotOnline || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -3369,11 +3371,13 @@ namespace TacSim.Arena
             }
 
             bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(cs);
+            bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(cs);
+            bool isNonHostile = isFriendly || isNeutral;
             rig.SetDamageState(cs.HealthWord, cs.IsWreck);
             if (!cs.IsWreck)
             {
                 float? contactAimYaw = null;
-                if (!isFriendly)
+                if (!isNonHostile)
                 {
                     Vector3 ownWorld = PlayerRig?.Root != null
                         ? PlayerRig.Root.transform.position
@@ -3388,7 +3392,9 @@ namespace TacSim.Arena
             {
                 bool locked = string.Equals(State.LockedDesignator, cs.Designator, StringComparison.OrdinalIgnoreCase);
                 string lockMark = locked
-                    ? (isFriendly ? "<color=#66CCFF>>> ALLY LOCK <<</color>\n" : "<color=#FFEE44>>> LOCKED <<</color>\n")
+                    ? (isFriendly
+                        ? "<color=#66CCFF>>> ALLY LOCK <<</color>\n"
+                        : (isNeutral ? "<color=#B0D4EA>>> NEUTRAL LOCK <<</color>\n" : "<color=#FFEE44>>> LOCKED <<</color>\n"))
                     : string.Empty;
                 var sb = new System.Text.StringBuilder(72);
                 sb.Append(lockMark).Append(safeDesig).Append(" [").Append(safeClass).Append("] ").Append((int)cs.RangeM).Append('m');
@@ -3398,7 +3404,7 @@ namespace TacSim.Arena
                 }
                 else
                 {
-                    if (!isFriendly && cs.HitOddsPct > 0)
+                    if (!isNonHostile && cs.HitOddsPct > 0)
                     {
                         string oddsHex = cs.HitOddsPct >= 70 ? "#55FF88" : (cs.HitOddsPct >= 40 ? "#FFCC44" : "#FF6655");
                         sb.Append(" · <color=").Append(oddsHex).Append('>').Append(cs.HitOddsPct).Append("%</color>");
@@ -3406,7 +3412,7 @@ namespace TacSim.Arena
                     if (!string.IsNullOrEmpty(cs.Aspect))
                     {
                         string aspUp = MushProtocol.EscapeUnityRichText(cs.Aspect.Replace("_", " ").Trim().ToUpperInvariant());
-                        if (!isFriendly && string.Equals(cs.Aspect, "rear", StringComparison.OrdinalIgnoreCase))
+                        if (!isNonHostile && string.Equals(cs.Aspect, "rear", StringComparison.OrdinalIgnoreCase))
                             sb.Append(" · <color=#FFDD55>").Append(aspUp).Append("</color>");
                         else
                             sb.Append(" · ").Append(aspUp);
@@ -3817,7 +3823,7 @@ namespace TacSim.Arena
                     var ct = State.Contacts[i];
                     if (ct != null && string.Equals(ct.Designator, safeDesig, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct))
+                        if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct))
                             return false;
                         break;
                     }
@@ -3963,7 +3969,7 @@ namespace TacSim.Arena
                     continue;
                 }
                 float? contactAimYaw = null;
-                if (!TacSimGroundCombatTactics.IsFriendlyContact(cs))
+                if (!TacSimGroundCombatTactics.IsFriendlyContact(cs) && !TacSimGroundCombatTactics.IsNeutralContact(cs))
                 {
                     Vector3 toOwn = ownWorld - rig.Root.transform.position;
                     if (toOwn.sqrMagnitude > 1f)
@@ -4118,14 +4124,19 @@ namespace TacSim.Arena
                     ArenaContactState aimLockedCt = null;
                     bool hasLiveAimLock = TryGetLockedContact(out aimLockedCt) && !aimLockedCt.IsWreck;
                     bool aimLockedFriendly = hasLiveAimLock && TacSimGroundCombatTactics.IsFriendlyContact(aimLockedCt);
+                    bool aimLockedNeutral = hasLiveAimLock && !aimLockedFriendly && TacSimGroundCombatTactics.IsNeutralContact(aimLockedCt);
                     Color aimCol = aimLockedFriendly
                         ? new Color(0.38f, 0.80f, 1.0f, 0.68f)
-                        : (hasLiveAimLock
-                            ? new Color(1.0f, 0.44f, 0.22f, 0.72f)
-                            : new Color(1.0f, 0.82f, 0.28f, 0.56f));
+                        : (aimLockedNeutral
+                            ? new Color(0.68f, 0.84f, 0.94f, 0.64f)
+                            : (hasLiveAimLock
+                                ? new Color(1.0f, 0.44f, 0.22f, 0.72f)
+                                : new Color(1.0f, 0.82f, 0.28f, 0.56f)));
                     _playerTurretAimLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        aimLockedFriendly ? "ArenaTurretAimAllyMat" : "ArenaTurretAimMat",
-                        aimLockedFriendly ? new Color(0.38f, 0.80f, 1.0f, 0.68f) : new Color(1.0f, 0.80f, 0.26f, 0.68f));
+                        aimLockedFriendly ? "ArenaTurretAimAllyMat" : (aimLockedNeutral ? "ArenaTurretAimNeutralMat" : "ArenaTurretAimMat"),
+                        aimLockedFriendly
+                            ? new Color(0.38f, 0.80f, 1.0f, 0.68f)
+                            : (aimLockedNeutral ? new Color(0.68f, 0.84f, 0.94f, 0.64f) : new Color(1.0f, 0.80f, 0.26f, 0.68f)));
                     _playerTurretAimLine.startColor = aimCol;
                     _playerTurretAimLine.endColor = aimCol;
                     const int AimPts = 10;
@@ -4255,6 +4266,7 @@ namespace TacSim.Arena
                 tgtLocalForIntel.z);
 
             bool lockedIsFriendly = hasLiveLock && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
+            bool lockedIsNeutral = hasLiveLock && !lockedIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
 
             if (_arenaLockBeam != null)
             {
@@ -4264,12 +4276,18 @@ namespace TacSim.Arena
                         ? (CurrentTerrainIntel.IsLineOfSightObstructed
                             ? new Color(0.36f, 0.74f, 0.92f, 0.44f)
                             : new Color(0.36f, 0.82f, 1.0f, 0.72f))
-                        : (CurrentTerrainIntel.IsLineOfSightObstructed
-                            ? new Color(1.0f, 0.72f, 0.20f, 0.42f)
-                            : new Color(1.0f, 0.30f, 0.20f, 0.72f));
+                        : (lockedIsNeutral
+                            ? (CurrentTerrainIntel.IsLineOfSightObstructed
+                                ? new Color(0.60f, 0.74f, 0.84f, 0.44f)
+                                : new Color(0.68f, 0.84f, 0.94f, 0.68f))
+                            : (CurrentTerrainIntel.IsLineOfSightObstructed
+                                ? new Color(1.0f, 0.72f, 0.20f, 0.42f)
+                                : new Color(1.0f, 0.30f, 0.20f, 0.72f)));
                     _arenaLockBeam.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        lockedIsFriendly ? "ArenaLockBeamAllyMat" : "ArenaLockBeamMat",
-                        lockedIsFriendly ? new Color(0.36f, 0.82f, 1.0f, 0.68f) : new Color(1.0f, 0.32f, 0.20f, 0.65f));
+                        lockedIsFriendly ? "ArenaLockBeamAllyMat" : (lockedIsNeutral ? "ArenaLockBeamNeutralMat" : "ArenaLockBeamMat"),
+                        lockedIsFriendly
+                            ? new Color(0.36f, 0.82f, 1.0f, 0.68f)
+                            : (lockedIsNeutral ? new Color(0.68f, 0.84f, 0.94f, 0.66f) : new Color(1.0f, 0.32f, 0.20f, 0.65f)));
                     _arenaLockBeam.startColor = beamCol;
                     _arenaLockBeam.endColor = beamCol;
                     _arenaLockBeam.SetPosition(0, ownPos + Vector3.up * 2.4f);
@@ -4288,9 +4306,11 @@ namespace TacSim.Arena
                 {
                     Color ringCol = lockedIsFriendly
                         ? new Color(0.36f, 0.82f, 1.0f, 0.85f)
-                        : new Color(1.0f, 0.72f, 0.18f, 0.82f);
+                        : (lockedIsNeutral
+                            ? new Color(0.68f, 0.84f, 0.94f, 0.82f)
+                            : new Color(1.0f, 0.72f, 0.18f, 0.82f));
                     _lockedTargetGroundRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                        lockedIsFriendly ? "ArenaLockGroundRingAllyMat" : "ArenaLockGroundRingMat",
+                        lockedIsFriendly ? "ArenaLockGroundRingAllyMat" : (lockedIsNeutral ? "ArenaLockGroundRingNeutralMat" : "ArenaLockGroundRingMat"),
                         ringCol);
                     _lockedTargetGroundRing.startColor = ringCol;
                     _lockedTargetGroundRing.endColor = ringCol;

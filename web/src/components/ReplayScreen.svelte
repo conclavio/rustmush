@@ -172,8 +172,9 @@
     ) {
       return;
     }
-    const hasTimeline = !live && doc !== null && doc.end_ms > 0;
-    if (ev.key === "Tab" && doc !== null && doc.roster.length > 1) {
+    if (doc === null) return;
+    const hasTimeline = !live && doc.end_ms > 0;
+    if (ev.key === "Tab" && doc.roster.length > 1) {
       ev.preventDefault();
       stepFocusUnit(ev.shiftKey ? -1 : 1);
     } else if (ev.key === "v" || ev.key === "V") {
@@ -316,7 +317,7 @@
     for (const u of observer.units) {
       if (u.flags.includes("w")) continue;
       if (u.team === "red") redAlive += 1;
-      else blueAlive += 1;
+      else if (u.team === "blue") blueAlive += 1;
     }
     return { redAlive, blueAlive };
   });
@@ -332,16 +333,24 @@
   });
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
   const prevHighlightMs = $derived(
-    !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, -1) : null,
+    !live && doc !== null && doc.end_ms > 0
+      ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, -1)
+      : null,
   );
   const nextHighlightMs = $derived(
-    !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1) : null,
+    !live && doc !== null && doc.end_ms > 0
+      ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1)
+      : null,
   );
   const prevWreckMs = $derived(
-    !live && doc !== null ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, -1) : null,
+    !live && doc !== null && doc.end_ms > 0
+      ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, -1)
+      : null,
   );
   const nextWreckMs = $derived(
-    !live && doc !== null ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, 1) : null,
+    !live && doc !== null && doc.end_ms > 0
+      ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, 1)
+      : null,
   );
   const shotRows = $derived(
     !live && doc !== null ? listReplayShotRows(doc, app.replay.cursorMs, shotFilter, app.replay.focus) : [],
@@ -470,6 +479,7 @@
   }
 
   function jumpDeltaMs(deltaMs: number): void {
+    if (app.replay.endMs <= 0) return;
     const target = Math.max(0, Math.min(app.replay.endMs, app.replay.cursorMs + deltaMs));
     app.replay.seek(target);
   }
@@ -490,6 +500,7 @@
   }
 
   function onScrub(ev: Event): void {
+    if (app.replay.endMs <= 0) return;
     const value = Number((ev.currentTarget as HTMLInputElement).value);
     app.replay.seek(Number.isFinite(value) ? value : 0);
   }

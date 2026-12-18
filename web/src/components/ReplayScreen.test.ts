@@ -760,4 +760,71 @@ describe("ReplayScreen mounted live", () => {
     expect(vActive.defaultPrevented).toBe(true);
     expect(screen.getByRole("button", { name: "tactical" }).getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave JB: excludes neutral observer units from Blue tally, ignores waiting-state hotkeys, and disables highlight/wreck jumps on zero-duration replays", async () => {
+    // 1. Waiting state (doc === null) ignores hotkeys cleanly without preventing default
+    const waiting = mount();
+    const waitV = new KeyboardEvent("keydown", { key: "v", cancelable: true });
+    window.dispatchEvent(waitV);
+    expect(waitV.defaultPrevented).toBe(false);
+
+    // 2. Live observer excludes wrecked units and non-red/blue neutral entries from Blue alive tally
+    waiting.replay.applyObserver(
+      {
+        schema: { id: "arena.observer", version: 1, retain: "latest" },
+        match: 12,
+        now_ms: 45_000,
+        tempo: "engaged",
+        floor_ms: null,
+        in_flight: 0,
+        units: [
+          ["R1", "R", 6, 4, 90, 401, "p"],
+          ["B1", "B", 20, 14, 270, 402, "p"],
+          ["B2", "B", 18, 12, 270, 404, "pw"],
+        ],
+      },
+      5,
+      0,
+    );
+    waiting.replay.observer = {
+      ...waiting.replay.observer!,
+      units: [
+        ...waiting.replay.observer!.units,
+        {
+          callsign: "N1",
+          team: "neutral" as unknown as "red",
+          cell: [12, 10],
+          heading_deg: 0,
+          id: 403,
+          flags: "p",
+        },
+      ],
+    };
+    waiting.replay.applyMap(read("cockpit", "arena_map.json"));
+    await tick();
+    expect(screen.getByLabelText("live observer team tally").textContent).toContain("Red 1 vs Blue 1");
+    expect(screen.getByLabelText("live observer team tally").textContent).toContain("Tied");
+
+    // 3. Zero-duration replay with stray events still disables prev/next highlight and wreck jump buttons
+    waiting.replay.applyObserver({ watching: false }, 6, 0);
+    waiting.replay.applyGrid(read("replay", "replay_window.json"), 7);
+    const rawDoc = read("replay", "replay.json");
+    waiting.replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 0,
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [[0, [[10, 10, 90], [18, 10, 270]]]],
+      shots: [[500, 0, 1, "hit"]],
+      destroyed: [[500, 1]],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "previous combat highlight" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "next combat highlight" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "previous wreck" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "next wreck" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -487,6 +487,7 @@ namespace TacSim.Arena
             }
             bool lockedIsWreck = lockedContact != null && lockedContact.IsWreck;
             bool lockedIsFriendly = IsFriendlyContact(lockedContact);
+            bool lockedIsNeutral = !lockedIsFriendly && IsNeutralContact(lockedContact);
             bool allWeaponsDry = s.Weapons != null && s.Weapons.Count > 0;
             if (allWeaponsDry)
             {
@@ -506,6 +507,7 @@ namespace TacSim.Arena
                 !string.IsNullOrEmpty(s.LockedDesignator) &&
                 !lockedIsWreck &&
                 !lockedIsFriendly &&
+                !lockedIsNeutral &&
                 !allWeaponsDry &&
                 !s.Overheated &&
                 ((s.Weapons != null && s.Weapons.Count > 0) || (s.Rules != null && s.Rules.Count > 0)))
@@ -575,7 +577,34 @@ namespace TacSim.Arena
                     NextTargetDesignator = nextLiveDesig
                 });
             }
-            else if (lockedContact != null && !lockedIsFriendly)
+            else if (lockedIsNeutral && lockedContact != null)
+            {
+                string nextLiveDesig = string.Empty;
+                float bestNextRange = float.PositiveInfinity;
+                if (s.Contacts != null)
+                {
+                    for (int ci = 0; ci < s.Contacts.Count; ci++)
+                    {
+                        var ct = s.Contacts[ci];
+                        if (ct == null || IsFriendlyContact(ct) || IsNeutralContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (ct.RangeM < bestNextRange)
+                        {
+                            bestNextRange = ct.RangeM;
+                            nextLiveDesig = ct.Designator;
+                        }
+                    }
+                }
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "locked_neutral",
+                    IsDanger = false,
+                    Label = "NEUTRAL LOCKED",
+                    Detail = $"{lockedContact.Designator} NEUTRAL",
+                    NextTargetDesignator = nextLiveDesig
+                });
+            }
+            else if (lockedContact != null && !lockedIsFriendly && !lockedIsNeutral)
             {
                 int ageS = lockedContact.AgeMs / 1000;
                 if (ageS >= 10)
@@ -855,7 +884,7 @@ namespace TacSim.Arena
                     var ct = s.Contacts[ci];
                     if (ct != null && string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (ct.IsWreck || IsFriendlyContact(ct))
+                        if (ct.IsWreck || IsFriendlyContact(ct) || IsNeutralContact(ct))
                             return empty;
                         break;
                     }
@@ -1126,7 +1155,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || IsNeutralContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
                 string cls = (c.ClassLabel ?? string.Empty).Trim().ToLowerInvariant();
                 bool isUnid = rel == "unknown" || string.IsNullOrEmpty(cls) || cls == "unknown" || cls == "unidentified";
