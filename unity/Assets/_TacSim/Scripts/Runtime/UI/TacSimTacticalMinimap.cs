@@ -1321,7 +1321,7 @@ namespace TacSim.UI
                 string inTorpPart = _space != null && _space.IncomingTorpedoCount > 0
                     ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
-                string burnPart = !spaceWrecked && _space != null && _space.OwnBurnGLoad >= 0.05f
+                string burnPart = !spaceWrecked && !spaceDocking && _space != null && _space.OwnBurnGLoad >= 0.05f
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 string wreckPart = spaceWrecked ? " [WRECK]" : string.Empty;
@@ -1371,8 +1371,8 @@ namespace TacSim.UI
                     LastSpaceMinimapHasOwnVelocityVector = true;
                 }
 
-                // Own-ship live thrust/burn vector (amber-orange) when accelerating (suppressed on wrecked hull)
-                if (!spaceWrecked)
+                // Own-ship live thrust/burn vector (amber-orange) when accelerating (suppressed on wrecked hull or active docking)
+                if (!spaceWrecked && !spaceDocking)
                 {
                     float axRight = _space.OwnAccelUnityMps2.x;
                     float ayUp = _space.OwnAccelUnityMps2.z;
@@ -1452,7 +1452,7 @@ namespace TacSim.UI
                 Color32 lockAccentCol = b.IsDerelict
                     ? new Color32(52, 211, 153, 255)
                     : (b.IsFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
-                if (!spaceWrecked && blipLocked)
+                if (!spaceWrecked && !spaceDocking && blipLocked)
                 {
                     DrawLine(center, px, lockAccentCol);
                     LastSpaceMinimapHasLockLine = true;
@@ -1497,7 +1497,7 @@ namespace TacSim.UI
                     LastSpaceMinimapTorpedoTrajectoryCount++;
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
-                if (!spaceWrecked && blipLocked)
+                if (!spaceWrecked && !spaceDocking && blipLocked)
                     DrawCircleOutline(px, 6.5f, lockAccentCol);
 
                 if (!b.IsTorpedo && !string.IsNullOrEmpty(b.Id))

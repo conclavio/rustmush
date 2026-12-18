@@ -930,4 +930,40 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
     expect(document.querySelector(".mm-blip-lock")).toBeNull();
   });
+
+  it("Wave LQ: Orbital Radar suppresses burn G-load, acceleration vector, lock tether, and lock ring during active 6-DOF docking", async () => {
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "raider_lq",
+      orbitalLockFacet: "rear",
+      orbitalHolotank: {
+        range_km: 50,
+        pdc_range_km: 15,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, ax_mps2: 18, ay_mps2: 0, az_mps2: 0 },
+          { id: "raider_lq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        ],
+      },
+      onCmd: vi.fn(),
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: false } });
+    await tick();
+    expect(document.querySelector(".mm-burn-hdr")).not.toBeNull();
+    expect(document.querySelector(".mm-own-accel")).not.toBeNull();
+    expect(document.querySelector(".mm-lock-line")).not.toBeNull();
+    expect(document.querySelector(".mm-blip-lock")).not.toBeNull();
+
+    await view.rerender({ ...baseProps, orbitalDockingActive: true });
+    await tick();
+    expect(document.querySelector(".mm-burn-hdr")).toBeNull();
+    expect(document.querySelector(".mm-own-accel")).toBeNull();
+    expect(document.querySelector(".mm-lock-line")).toBeNull();
+    expect(document.querySelector(".mm-blip-lock")).toBeNull();
+  });
 });

@@ -7511,7 +7511,8 @@ namespace TacSim.UI
         private void HandleArenaEmergencyVentClick()
         {
             if (_arena?.State?.IsWreck == true) return;
-            OnArenaCockpitVerbRequested?.Invoke("fire hold");
+            if (_arena?.State == null || _arena.State.Armed)
+                OnArenaCockpitVerbRequested?.Invoke("fire hold");
             if (_arena?.State == null || (!_arena.State.Immobile && !_arena.IsPowerNotOnline))
                 OnArenaCockpitVerbRequested?.Invoke("speed 0");
         }
@@ -7557,8 +7558,11 @@ namespace TacSim.UI
                 _arenaCriticalAlertText.text = sb.ToString();
             if (_arenaVentBtn != null)
             {
+                bool alertPowerNotOnline = _arena != null && _arena.IsPowerNotOnline;
+                bool canHoldFire = s.Armed && s.WeaponsFree;
+                bool canStopDrive = !s.Immobile && !alertPowerNotOnline && Mathf.Abs(s.SpeedKph) >= 1f;
                 _arenaVentBtn.gameObject.SetActive(anyVent);
-                _arenaVentBtn.interactable = anyVent && !s.IsWreck && (s.WeaponsFree || Mathf.Abs(s.SpeedKph) >= 1f);
+                _arenaVentBtn.interactable = anyVent && !s.IsWreck && (canHoldFire || canStopDrive);
             }
             if (_arenaAlertStartupBtn != null)
             {

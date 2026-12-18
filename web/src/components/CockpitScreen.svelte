@@ -2569,11 +2569,11 @@
             {#if alert.actionLabel && alert.actionCommands}
               {@const ventAlreadyIdle =
                 (alert.id === "overheat" || alert.id === "heat_critical") &&
-                frame.weapons_free === false &&
-                Math.abs(frame.speed_kph) < 1}
+                (frame.armed === false || frame.weapons_free === false) &&
+                (frame.immobile || powerNotOnline || Math.abs(frame.speed_kph) < 1)}
               {@const stopAlreadyIdle =
                 alert.id === "movement_blocked" &&
-                (frame.immobile || Math.abs(frame.speed_kph) < 1)}
+                (frame.immobile || powerNotOnline || Math.abs(frame.speed_kph) < 1)}
               <button
                 type="button"
                 class="inline-btn alert-action-btn"

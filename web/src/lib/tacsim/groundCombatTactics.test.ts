@@ -2260,4 +2260,44 @@ describe("groundCombatTactics", () => {
     );
     expect(dryHold?.holdFire).toBe(false);
   });
+
+  it("Wave LQ: evaluateGroundCombatAlerts suppresses Path Blocked when cold and omits FIRE HOLD from Vent on unarmed hulls", () => {
+    const coldBlocked = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "off",
+        blocked: true,
+        immobile: false,
+        armed: false,
+        weapons: [],
+        heat: { heat: 95, max: 100, overheated: true },
+      }),
+    );
+    expect(coldBlocked.find((a) => a.id === "movement_blocked")).toBeUndefined();
+    const coldUnarmedOverheat = coldBlocked.find((a) => a.id === "overheat");
+    expect(coldUnarmedOverheat).toBeDefined();
+    expect(coldUnarmedOverheat?.actionCommands).toBeUndefined();
+
+    const mobileUnarmedHot = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        blocked: false,
+        immobile: false,
+        armed: false,
+        weapons: [],
+        heat: { heat: 95, max: 100, overheated: true },
+      }),
+    );
+    const unarmedOverheat = mobileUnarmedHot.find((a) => a.id === "overheat");
+    expect(unarmedOverheat?.actionLabel).toBe("Vent (Stop)");
+    expect(unarmedOverheat?.actionCommands).toEqual(["SPEED 0 QUIET"]);
+
+    const onlineBlocked = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        blocked: true,
+        immobile: false,
+      }),
+    );
+    expect(onlineBlocked.find((a) => a.id === "movement_blocked")).toBeDefined();
+  });
 });
