@@ -52,6 +52,9 @@ namespace TacSim.UI
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
+        public StudioRaidersReport LastRaidersReport { get; private set; }
+        public StudioProvingScenariosReport LastScenariosReport { get; private set; }
+        public StudioPicketCastReport LastPicketReport { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -106,6 +109,15 @@ namespace TacSim.UI
                     break;
                 case ComponentDocShape.MindScript:
                     RenderMindScript(bars);
+                    break;
+                case ComponentDocShape.RaidersTable:
+                    RenderRaidersTable(bars);
+                    break;
+                case ComponentDocShape.ProvingScenarios:
+                    RenderProvingScenarios(bars);
+                    break;
+                case ComponentDocShape.PicketCast:
+                    RenderPicketCast(bars);
                     break;
                 default:
                     if (_headerText != null) _headerText.text = "Component Document";
@@ -369,6 +381,59 @@ namespace TacSim.UI
                 _detailText.text = def.Str("note", string.Empty);
                 SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
             }
+        }
+
+        private void RenderRaidersTable(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimEncounterStudioModel.AnalyzeRaiders(_doc);
+            LastRaidersReport = rep;
+            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties)";
+            _telemetryText.text = rep.Parties.Count > 0
+                ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 cells"
+                : "No frontier raider parties authored.";
+            _chartTitleText.text = "RAIDER PARTY RESOLVE & HULL ROSTER";
+            for (int i = 0; i < rep.Parties.Count && bars.Count < MaxBars; i++)
+            {
+                var p = rep.Parties[i];
+                bars.Add((p.Label, p.ResolvePermille / 1000f, $"{p.UnitCount} hulls | resolve {p.ResolvePermille}/1000 | ramp {p.RampChebyshevDist}c", p.RampValid ? new Color(0.84f, 0.56f, 0.20f) : new Color(0.84f, 0.25f, 0.25f)));
+            }
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All frontier raider parties pass ramp and hull checks.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderProvingScenarios(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimEncounterStudioModel.AnalyzeProvingScenarios(_doc);
+            LastScenariosReport = rep;
+            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios)";
+            _telemetryText.text = rep.Scenarios.Count > 0
+                ? $"Primary Scenario: {rep.Scenarios[0].Name} ({rep.Scenarios[0].Mode}) | Red {rep.Scenarios[0].RedCount} vs Blue {rep.Scenarios[0].BlueCount} | Range {rep.Scenarios[0].EngagementDistanceM} m"
+                : "No proving scenarios authored.";
+            _chartTitleText.text = "SCENARIO FORCE COUNT & ENGAGEMENT RANGE";
+            for (int i = 0; i < rep.Scenarios.Count && bars.Count < MaxBars; i++)
+            {
+                var s = rep.Scenarios[i];
+                bars.Add((s.Name, Math.Min(1f, s.EngagementDistanceM / 1000f), $"{s.RedCount}v{s.BlueCount} | {s.EngagementDistanceM} m ({s.Mode})", s.SymmetryDelta == 0 ? new Color(0.28f, 0.62f, 0.94f) : new Color(0.84f, 0.56f, 0.20f)));
+            }
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All proving scenarios are balanced.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderPicketCast(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc);
+            LastPicketReport = rep;
+            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls)";
+            _telemetryText.text =
+                $"Initial Range: {rep.InitialRangeKm:0.#} km  |  Closing: {rep.ClosingSpeedMs:0.#} m/s  |  Closest Approach: {rep.ClosestApproachKm:0.##} km in {rep.TimeToClosestApproachS:0}s";
+            _chartTitleText.text = "ORBITAL ACTOR SPEEDS & DOCTRINE DIGESTS";
+            for (int i = 0; i < rep.Actors.Count && bars.Count < MaxBars; i++)
+            {
+                var a = rep.Actors[i];
+                bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({(a.DigestValid ? "OK" : "BAD SHA")})", a.DigestValid ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.25f, 0.25f)));
+            }
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All actor and drone doctrine SHA-256 digests are valid.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
         }
 
         private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)

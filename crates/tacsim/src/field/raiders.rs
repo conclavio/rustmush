@@ -220,7 +220,7 @@ pub fn raiders() -> Result<Vec<RaiderDef>, String> {
 }
 
 /// [`raiders`]' checks over any text.
-fn parse(json: &str) -> Result<Vec<RaiderDef>, String> {
+pub(crate) fn parse(json: &str) -> Result<Vec<RaiderDef>, String> {
     let file: RaidersFile =
         serde_json::from_str(json).map_err(|error| format!("raiders: {error}"))?;
     if file.schema != 5 {

@@ -15,6 +15,9 @@ export type ComponentDocShape =
   | "cab_templates"
   | "mind_script"
   | "mind_manifest"
+  | "raiders_table"
+  | "proving_scenarios"
+  | "picket_cast"
   | "unknown";
 
 export interface WeaponBandPreview {
@@ -176,6 +179,21 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
   }
   if (typeof root.name === "string" && typeof root.ops_ceiling === "number") {
     return "mind_manifest";
+  }
+  if (Array.isArray(root.raiders)) {
+    return "raiders_table";
+  }
+  if (Array.isArray(root.scenarios) && root.chassis && typeof root.chassis === "object") {
+    return "proving_scenarios";
+  }
+  if (
+    root.corvette &&
+    root.raider &&
+    root.interdictor &&
+    typeof root.corvette === "object" &&
+    typeof root.raider === "object"
+  ) {
+    return "picket_cast";
   }
   return "unknown";
 }

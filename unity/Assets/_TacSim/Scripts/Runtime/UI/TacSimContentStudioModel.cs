@@ -27,7 +27,10 @@ namespace TacSim.UI
         ToolDef = 4,
         MindScript = 5,
         WorkshopTariff = 6,
-        CabTemplates = 7
+        CabTemplates = 7,
+        RaidersTable = 8,
+        ProvingScenarios = 9,
+        PicketCast = 10
     }
 
     public sealed class StudioPortEntry
@@ -1729,6 +1732,12 @@ namespace TacSim.UI
                 return ComponentDocShape.WorkshopTariff;
             if (doc["templates"].IsObject)
                 return ComponentDocShape.CabTemplates;
+            if (doc["raiders"].IsArray)
+                return ComponentDocShape.RaidersTable;
+            if (doc["scenarios"].IsArray && doc["chassis"].IsObject)
+                return ComponentDocShape.ProvingScenarios;
+            if (doc["corvette"].IsObject && doc["raider"].IsObject && doc["interdictor"].IsObject)
+                return ComponentDocShape.PicketCast;
             return ComponentDocShape.Unknown;
         }
 
