@@ -39427,5 +39427,114 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJJ_SpaceLockedAspectNonThreatAndCockpitFallbackRadarBearing()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJJ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+
+                // 1. 3D locked aspect indicator hides offensive strike-band plate and labels [SALVAGE HULK]/[FRIENDLY] on non-threat locks
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jj"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_jj"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 4, ""z_km"": 0 },
+                        { ""id"": ""escort_jj"", ""label"": ""Vanguard"", ""relation"": ""friendly"", ""x_km"": 6, ""y_km"": -4, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_jj"",
+                        ""lock"": { ""id"": ""raider_jj"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""laser_jj"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                Assert.IsTrue(space.IsLockAspectSectorPlateActive, "Hostile lock must display 3D strike-band aspect plate");
+                StringAssert.Contains("[REAR BAND]", space.LockAspectLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_jj"",
+                        ""lock"": { ""id"": ""hulk_jj"", ""label"": ""Drifter"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""laser_jj"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                Assert.IsFalse(space.IsLockAspectSectorPlateActive, "Derelict lock must hide offensive strike-band plate");
+                StringAssert.Contains("[SALVAGE HULK]", space.LockAspectLabelSnapshot);
+                StringAssert.DoesNotContain("BAND", space.LockAspectLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""escort_jj"",
+                        ""lock"": { ""id"": ""escort_jj"", ""label"": ""Vanguard"", ""range_m"": 7200, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_jj"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                Assert.IsFalse(space.IsLockAspectSectorPlateActive, "Friendly lock must hide offensive strike-band plate");
+                StringAssert.Contains("[FRIENDLY]", space.LockAspectLabelSnapshot);
+                StringAssert.DoesNotContain("BAND", space.LockAspectLabelSnapshot);
+
+                // 2. Cockpit-only fallback contacts project bearing 0 -> +X (North) and bearing 90 -> +Y (East),
+                //    honor range_m, and classify inline missile/torpedo:true + friendly:true into radar blips and counts
+                space.ResetSessionState();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""contacts"": [
+                        { ""id"": ""north_jj"", ""label"": ""North Ship"", ""relation"": ""hostile"", ""bearing_deg"": 0, ""pitch_deg"": 0, ""range_m"": 12000 },
+                        { ""id"": ""east_jj"", ""label"": ""East Ship"", ""relation"": ""neutral"", ""bearing_deg"": 90, ""pitch_deg"": 0, ""range_km"": 20 },
+                        { ""id"": ""msl_in"", ""label"": ""Incoming Msl"", ""kind"": ""missile"", ""torpedo"": true, ""relation"": ""hostile"", ""bearing_deg"": 0, ""pitch_deg"": 0, ""range_km"": 8, ""tti_s"": 11 },
+                        { ""id"": ""torp_out"", ""label"": ""Own Salvo"", ""kind"": ""ship"", ""torpedo"": true, ""friendly"": true, ""bearing_deg"": 90, ""pitch_deg"": 0, ""range_km"": 10, ""tti_s"": 18 }
+                    ],
+                    ""fire"": { ""mounts"": [] }
+                }"));
+
+                bool foundNorth = false, foundEast = false, foundInTorp = false, foundOutTorp = false;
+                for (int i = 0; i < space.RadarBlips.Count; i++)
+                {
+                    var b = space.RadarBlips[i];
+                    if (b.Id == "north_jj")
+                    {
+                        foundNorth = true;
+                        Assert.AreEqual(12.0, b.OffsetXKm, 0.05, "Bearing 0 must project onto bubble +X (radar North)");
+                        Assert.AreEqual(0.0, b.OffsetYKm, 0.05, "Bearing 0 must have zero bubble Y offset");
+                    }
+                    else if (b.Id == "east_jj")
+                    {
+                        foundEast = true;
+                        Assert.AreEqual(0.0, b.OffsetXKm, 0.05, "Bearing 90 must have zero bubble X offset");
+                        Assert.AreEqual(20.0, b.OffsetYKm, 0.05, "Bearing 90 must project onto bubble +Y (radar East)");
+                    }
+                    else if (b.Id == "msl_in")
+                    {
+                        foundInTorp = true;
+                        Assert.IsTrue(b.IsTorpedo && b.IsHostile && !b.IsFriendly);
+                    }
+                    else if (b.Id == "torp_out")
+                    {
+                        foundOutTorp = true;
+                        Assert.IsTrue(b.IsTorpedo && b.IsFriendly && !b.IsHostile);
+                    }
+                }
+                Assert.IsTrue(foundNorth && foundEast && foundInTorp && foundOutTorp, "All cockpit fallback ships and inline torpedoes must appear in RadarBlips");
+                Assert.AreEqual(1, space.IncomingTorpedoCount);
+                Assert.AreEqual(1, space.OutboundTorpedoCount);
+                Assert.AreEqual(8.0, space.NearestIncomingTorpedoKm, 0.05);
+                Assert.AreEqual(2, space.LiveTorpedoCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

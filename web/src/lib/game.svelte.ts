@@ -3206,7 +3206,11 @@ export class GameApp {
               cockpitRel === "friendly" ||
               cockpitRel === "ally" ||
               cockpitRel === "own";
-        const lockNonThreat = lockIsDerelict || lockIsFriendly || lockedContact?.isRock === true;
+        const lockNonThreat =
+          lockIsDerelict ||
+          lockIsFriendly ||
+          lockedContact?.isRock === true ||
+          lockedCockpitContact?.kind === "rock";
         if (!lockNonThreat && !beamsBlocked) {
           combatItems.push({
             command: `+tac/beam ${lockId}`,

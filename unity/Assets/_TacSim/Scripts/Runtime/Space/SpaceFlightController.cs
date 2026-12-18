@@ -207,6 +207,10 @@ namespace TacSim.Space
         public double NearestIncomingTorpedoKm { get; private set; } = -1.0;
         public int OutboundTorpedoCount { get; private set; }
         public int MinOutboundTorpedoTtiSeconds { get; private set; } = -1;
+        public bool IsLockAspectSectorPlateActive =>
+            _lockAspectSectorPlate != null && _lockAspectSectorPlate.gameObject.activeInHierarchy;
+        public string LockAspectLabelSnapshot =>
+            _lockAspectLabel != null ? _lockAspectLabel.text : string.Empty;
 
         public bool TryGetLockedContactClosingSpeedMps(out int closingMps)
         {
@@ -3261,14 +3265,21 @@ namespace TacSim.Space
                         if (!MushProtocol.TryValidateSafeCommandToken(rawCid, out string cid)) continue;
                         string kind = c.Str("kind", "ship");
                         string label = c.Str("label", cid);
-                        if (string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase))
+                        bool isTorp = c.Bool("torpedo", false) ||
+                                      string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(kind, "missile", StringComparison.OrdinalIgnoreCase);
+                        if (isTorp)
                         {
-                            if (!allowFallbackTorps) continue;
-                            string torpRel = c.Str("relation", "hostile");
-                            bool isFriendlyTorp = torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            if (!allowFallbackTorps || _liveTorpedoMarkers.ContainsKey(cid)) continue;
+                            string torpRel = c.Str("relation", c.Str("iff", "hostile"));
+                            bool isFriendlyTorp = c.Bool("friendly", false) ||
+                                                  torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                   torpRel.IndexOf("own", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                   torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0;
                             int tti = c.Int("tti_s", -1);
+                            double torpRangeKm = c.ContainsKey("range_km")
+                                ? Math.Max(0.0, c.Double("range_km", 0.0))
+                                : (c.ContainsKey("range_m") ? Math.Max(0.0, c.Double("range_m", 0.0) / 1000.0) : -1.0);
                             if (isFriendlyTorp)
                             {
                                 OutboundTorpedoCount++;
@@ -3280,9 +3291,42 @@ namespace TacSim.Space
                                 IncomingTorpedoCount++;
                                 if (tti >= 0 && (MinTorpedoTtiSeconds < 0 || tti < MinTorpedoTtiSeconds))
                                     MinTorpedoTtiSeconds = tti;
+                                if (torpRangeKm >= 0.0)
+                                {
+                                    if (NearestIncomingTorpedoKm < 0.0 || torpRangeKm < NearestIncomingTorpedoKm)
+                                        NearestIncomingTorpedoKm = torpRangeKm;
+                                    if (PdcRangeKm > 0.05 && torpRangeKm <= PdcRangeKm)
+                                        IncomingTorpedoesInPdcRange++;
+                                }
                             }
                             Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
-                            UpsertLiveTorpedoMarker(cid, tti >= 0 ? $"{label} ({tti}s)" : label, pos, OrbitalStageOrigin, isFriendlyTorp);
+                            string torpDisplay = tti >= 0 ? $"{label} ({tti}s)" : label;
+                            UpsertLiveTorpedoMarker(cid, torpDisplay, pos, OrbitalStageOrigin, isFriendlyTorp);
+                            int tBrg = (((int)Math.Round(c.Double("bearing_deg", 0.0)) % 360) + 360) % 360;
+                            int tPit = Math.Max(-90, Math.Min(90, (int)Math.Round(c.Double("pitch_deg", 0.0))));
+                            double tApproxKm = torpRangeKm > 0.0 ? Math.Max(0.1, torpRangeKm) : 15.0;
+                            double tBrgRad = tBrg * Math.PI / 180.0;
+                            double tPitRad = tPit * Math.PI / 180.0;
+                            double tHorizKm = tApproxKm * Math.Cos(tPitRad);
+                            _radarBlips.Add(new OrbitalRadarBlip(
+                                cid,
+                                torpDisplay,
+                                tHorizKm * Math.Cos(tBrgRad),
+                                tHorizKm * Math.Sin(tBrgRad),
+                                tApproxKm,
+                                isRock: false,
+                                isHostile: !isFriendlyTorp,
+                                isFriendly: isFriendlyTorp,
+                                isTorpedo: true,
+                                isLocked: false,
+                                hasClosingSpeed: false,
+                                closingMps: 0,
+                                accelMps2: 0f,
+                                hasBearingPitch: true,
+                                bearingDeg: tBrg,
+                                pitchDeg: tPit,
+                                isDerelict: false,
+                                offsetZKm: tApproxKm * Math.Sin(tPitRad)));
                         }
                         else if (allowFallbackShips)
                         {
@@ -3305,10 +3349,16 @@ namespace TacSim.Space
                             bool burning = c.Bool("burning", false);
                             int brg = (((int)Math.Round(c.Double("bearing_deg", 0.0)) % 360) + 360) % 360;
                             int pit = Math.Max(-90, Math.Min(90, (int)Math.Round(c.Double("pitch_deg", 0.0))));
-                            double approxKm = c.ContainsKey("range_km") ? Math.Max(0.1, c.Double("range_km", 25.0)) : 25.0;
+                            double approxKm = c.ContainsKey("range_km")
+                                ? Math.Max(0.1, c.Double("range_km", 25.0))
+                                : (c.ContainsKey("range_m") ? Math.Max(0.1, c.Double("range_m", 25000.0) / 1000.0) : 25.0);
                             double brgRad = brg * Math.PI / 180.0;
-                            double offX = approxKm * Math.Sin(brgRad);
-                            double offY = approxKm * Math.Cos(brgRad);
+                            double pitRad = pit * Math.PI / 180.0;
+                            double horizKm = approxKm * Math.Cos(pitRad);
+                            // Bubble axes: +x = bearing 0° (radar up), +y = bearing 90° (radar right), +z = elevation up
+                            double offX = horizKm * Math.Cos(brgRad);
+                            double offY = horizKm * Math.Sin(brgRad);
+                            double offZ = approxKm * Math.Sin(pitRad);
                             _radarBlips.Add(new OrbitalRadarBlip(
                                 cid,
                                 label,
@@ -3326,7 +3376,8 @@ namespace TacSim.Space
                                 hasBearingPitch: true,
                                 bearingDeg: brg,
                                 pitchDeg: pit,
-                                isDerelict: derelict));
+                                isDerelict: derelict,
+                                offsetZKm: offZ));
                             if (ctLocked)
                                 LockedContactId = cid;
                         }
@@ -3426,36 +3477,45 @@ namespace TacSim.Space
             string facet = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.Facet)
                 ? ActiveLock.Facet
                 : "front";
+            bool lockNonThreat = IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
 
             if (_lockAspectSectorPlate != null)
             {
-                switch (facet)
+                if (lockNonThreat)
                 {
-                    case "rear":
-                        _lockAspectSectorPlate.localPosition = new Vector3(0f, 0.35f, -12.5f);
-                        _lockAspectSectorPlate.localRotation = Quaternion.identity;
-                        _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
-                        break;
-                    case "left":
-                        _lockAspectSectorPlate.localPosition = new Vector3(-12.5f, 0.35f, 0f);
-                        _lockAspectSectorPlate.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                        _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
-                        break;
-                    case "right":
-                        _lockAspectSectorPlate.localPosition = new Vector3(12.5f, 0.35f, 0f);
-                        _lockAspectSectorPlate.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                        _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
-                        break;
-                    case "top":
-                        _lockAspectSectorPlate.localPosition = new Vector3(0f, 6.4f, 0f);
-                        _lockAspectSectorPlate.localRotation = Quaternion.identity;
-                        _lockAspectSectorPlate.localScale = new Vector3(9.0f, 0.65f, 9.0f);
-                        break;
-                    default: // "front"
-                        _lockAspectSectorPlate.localPosition = new Vector3(0f, 0.35f, 12.5f);
-                        _lockAspectSectorPlate.localRotation = Quaternion.identity;
-                        _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
-                        break;
+                    _lockAspectSectorPlate.gameObject.SetActive(false);
+                }
+                else
+                {
+                    _lockAspectSectorPlate.gameObject.SetActive(true);
+                    switch (facet)
+                    {
+                        case "rear":
+                            _lockAspectSectorPlate.localPosition = new Vector3(0f, 0.35f, -12.5f);
+                            _lockAspectSectorPlate.localRotation = Quaternion.identity;
+                            _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
+                            break;
+                        case "left":
+                            _lockAspectSectorPlate.localPosition = new Vector3(-12.5f, 0.35f, 0f);
+                            _lockAspectSectorPlate.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                            _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
+                            break;
+                        case "right":
+                            _lockAspectSectorPlate.localPosition = new Vector3(12.5f, 0.35f, 0f);
+                            _lockAspectSectorPlate.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                            _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
+                            break;
+                        case "top":
+                            _lockAspectSectorPlate.localPosition = new Vector3(0f, 6.4f, 0f);
+                            _lockAspectSectorPlate.localRotation = Quaternion.identity;
+                            _lockAspectSectorPlate.localScale = new Vector3(9.0f, 0.65f, 9.0f);
+                            break;
+                        default: // "front"
+                            _lockAspectSectorPlate.localPosition = new Vector3(0f, 0.35f, 12.5f);
+                            _lockAspectSectorPlate.localRotation = Quaternion.identity;
+                            _lockAspectSectorPlate.localScale = new Vector3(9.5f, 1.4f, 1.6f);
+                            break;
+                    }
                 }
             }
 
@@ -3467,8 +3527,17 @@ namespace TacSim.Space
                         ? $"{ActiveLock.RangeM / 1000f:0.0} KM"
                         : $"{ActiveLock.RangeM} M";
                     string lbl = string.IsNullOrEmpty(ActiveLock.Label) ? ActiveLock.ShipId : ActiveLock.Label;
+                    string aspectTag = lockNonThreat
+                        ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
+                        : $"{facet.ToUpperInvariant()} BAND";
                     _lockAspectLabel.text = MushProtocolLiteEscape(
-                        $"LOCK: {lbl.ToUpperInvariant()} · {rangeStr} · [{facet.ToUpperInvariant()} BAND]");
+                        $"LOCK: {lbl.ToUpperInvariant()} · {rangeStr} · [{aspectTag}]");
+                }
+                else if (lockNonThreat)
+                {
+                    string roleTag = lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY";
+                    _lockAspectLabel.text = MushProtocolLiteEscape(
+                        $"LOCK: {lockTargetId.ToUpperInvariant()} · [{roleTag}]");
                 }
                 else
                 {

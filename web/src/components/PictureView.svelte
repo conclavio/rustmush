@@ -377,6 +377,15 @@
         frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0),
     ),
   );
+  const glassWpnState = $derived<"offline" | "dry" | "hold" | "ready">(
+    frame?.wreck || powerNotOnline
+      ? "offline"
+      : allWeaponsDry
+        ? "dry"
+        : frame?.weapons_free === false
+          ? "hold"
+          : "ready",
+  );
   const visorArmorQuads = $derived(
     spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
   );
@@ -445,6 +454,7 @@
     const rel = cockpitMatch.relation.trim().toLowerCase();
     return (
       cockpitMatch.kind === "derelict" ||
+      cockpitMatch.kind === "rock" ||
       rel === "friend" ||
       rel === "friendly" ||
       rel === "ally" ||
@@ -1382,8 +1392,8 @@
           <button
             type="button"
             class="toggle wf-btn"
-            class:armed={fireRuleArmed}
-            aria-pressed={fireRuleArmed}
+            class:armed={fireRuleArmed && !frame.wreck}
+            aria-pressed={fireRuleArmed && !frame.wreck}
             disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
             title={fireRuleArmed
               ? `FIRE ${fireRuleWeapon} OFF`
@@ -1429,26 +1439,28 @@
               <button
                 type="button"
                 class="toggle zoom-btn wpn-slot-btn"
-                class:armed={w.ready && !isDry && !powerNotOnline && !lockedContactNonFireable}
+                class:armed={w.ready && !frame.wreck && !isDry && !powerNotOnline && !lockedContactNonFireable}
                 class:danger={isDry}
                 disabled={frame.wreck || powerNotOnline || isDry || lockedContactNonFireable}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
-                title={powerNotOnline
-                  ? powerStarting
-                    ? "Reactor starting"
-                    : "Reactor offline — click Startup"
-                  : isDry
-                    ? `${w.id} is out of ammo`
-                    : lockedContactWrecked
-                      ? "Locked target is wrecked"
-                      : lockedContactFriendly
-                        ? "Friendly target locked — fire blocked"
-                        : lockedContactNeutral
-                          ? "Neutral target locked — fire blocked"
-                          : isCycling
-                          ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
-                          : `Fire ${w.id} (Shift+${idx + 1})`}
+                title={frame.wreck
+                  ? "Hull wrecked — weapons offline"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : isDry
+                      ? `${w.id} is out of ammo`
+                      : lockedContactWrecked
+                        ? "Locked target is wrecked"
+                        : lockedContactFriendly
+                          ? "Friendly target locked — fire blocked"
+                          : lockedContactNeutral
+                            ? "Neutral target locked — fire blocked"
+                            : isCycling
+                              ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
+                              : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
@@ -1753,7 +1765,7 @@
         onpointerup={onCanvasPointerUp}
         onpointercancel={onCanvasPointerUp}
       ></canvas>
-      {#if viewKind === "cockpit" && glassOn}
+      {#if spaceMode === null && viewKind === "cockpit" && glassOn}
         <div
           class="cockpit-glass-overlay"
           class:power-off={powerCold}
@@ -1976,7 +1988,14 @@
                   cx="604"
                   cy="16"
                   r="2.8"
-                  fill={frame?.weapons_free === false ? "#d99b26" : "#49b6ff"}
+                  data-wpn-state={glassWpnState}
+                  fill={glassWpnState === "offline"
+                    ? "#566374"
+                    : glassWpnState === "dry"
+                      ? "#f05252"
+                      : glassWpnState === "hold"
+                        ? "#d99b26"
+                        : "#49b6ff"}
                 />
                 <text x="611" y="19" fill="#9fb0c6">WPN</text>
 

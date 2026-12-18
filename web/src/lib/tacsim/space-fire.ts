@@ -42,7 +42,7 @@ export interface SpaceMiningState {
 export interface SpaceCockpitContactRow {
   id: string;
   label: string;
-  kind: "ship" | "derelict" | "torpedo";
+  kind: "ship" | "derelict" | "torpedo" | "rock";
   relation: string;
   locked: boolean;
   burning: boolean;
@@ -383,8 +383,16 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
         rawKind === "derelict" || c["derelict"] === true || c["disabled"] === true;
       const isTorpedoContact =
         c["torpedo"] === true || rawKind === "torpedo" || rawKind === "missile";
-      const kind: "ship" | "derelict" | "torpedo" =
-        isDerelictContact ? "derelict" : isTorpedoContact ? "torpedo" : "ship";
+      const isRockContact =
+        c["rock"] === true || rawKind === "rock" || rawKind === "asteroid";
+      const kind: "ship" | "derelict" | "torpedo" | "rock" =
+        isDerelictContact
+          ? "derelict"
+          : isTorpedoContact
+            ? "torpedo"
+            : isRockContact
+              ? "rock"
+              : "ship";
       const label =
         typeof c["label"] === "string" && c["label"].trim().length > 0 ? c["label"].trim() : id;
       const relation =
