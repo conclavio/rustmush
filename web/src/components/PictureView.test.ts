@@ -1813,4 +1813,30 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).toHaveBeenCalledWith("+tac/scan");
     sp.unmount();
   });
+
+  it("Wave JP: wrecked ship hull (hull_pct: 0) blocks PictureView space order hotkeys z/x/c/r/p", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      fire: {
+        lock_id: "raider_jp",
+        mounts: [
+          { id: "laser_jp", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_jp", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
+          { id: "tube_jp", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+
+    sp.helm.mockClear();
+    for (const key of ["z", "x", "c", "r", "p", "P"]) {
+      await fireEvent.keyDown(sp.frame, { key });
+    }
+    expect(sp.helm).not.toHaveBeenCalled();
+    sp.unmount();
+  });
 });

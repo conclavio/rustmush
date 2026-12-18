@@ -13602,4 +13602,68 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JP: wrecked ship hull disables 60 Hz Dock action slot, badges Tactical slot Wreck, and blocks window Tab/space combat hotkeys", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 801,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      lock: "raider_jp",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jp", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "raider_jp2", label: "Raider Two", kind: "ship", relation: "hostile", x_km: 18, y_km: 4, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      fire: {
+        lock_id: "raider_jp",
+        lock: { id: "raider_jp", label: "Corsair", range_m: 10_000, facet: "rear" },
+        mounts: [
+          { id: "laser_jp", family: "laser", mode: "offense", state: "ready" },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const actionBar = screen.getByLabelText("unified context action bar");
+    const dockSlot = within(actionBar).getByRole("button", { name: /60 Hz Dock/i }) as HTMLButtonElement;
+    expect(dockSlot.disabled).toBe(true);
+    const tacSlot = within(actionBar).getByRole("button", { name: /Tactical/i });
+    expect(tacSlot.textContent).toContain("Wreck");
+
+    onCmd.mockClear();
+    for (const key of ["Tab", " ", "f", "t", "r", "p", "g"]) {
+      await fireEvent.keyDown(window, { key });
+    }
+    expect(onCmd).not.toHaveBeenCalled();
+
+    deck.unmount();
+  });
 });

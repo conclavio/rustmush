@@ -3152,7 +3152,12 @@ export class GameApp {
     } else if (
       this.tacsim.seatedAtBridgeHelm &&
       !this.tacsim.ambient.docked &&
-      !this.tacsim.ambient.settledPad
+      !this.tacsim.ambient.settledPad &&
+      !(
+        this.tacsim.spaceFire.hullPct !== null &&
+        Number.isFinite(this.tacsim.spaceFire.hullPct) &&
+        this.tacsim.spaceFire.hullPct <= 0
+      )
     ) {
       const sf = this.tacsim.spaceFire;
       const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;

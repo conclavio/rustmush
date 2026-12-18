@@ -40005,5 +40005,67 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJP_WreckedShipHullGuardsSpaceUnitFrameAndTacticalOverview()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJP_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overview = coord.Hud.TacticalOverview;
+                var frames = coord.Hud.UnitFrames;
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jp"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jp"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_jp"",
+                        ""lock"": { ""id"": ""raider_jp"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_jp"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""ready_in_ms"": 0 }
+                        ]
+                    }
+                }"));
+
+                // 1. Space Target UnitFrame disables BEAM, SCAN, and MATCH when own ship hull is wrecked
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.IsTrue(frames.IsTargetVisible);
+                Assert.IsFalse(frames.TargetAction1Interactable, "Wrecked ship must disable Target UnitFrame BEAM");
+                Assert.IsFalse(frames.TargetAction2Interactable, "Wrecked ship must disable Target UnitFrame SCAN");
+                Assert.IsFalse(frames.TargetAction3Interactable, "Wrecked ship must disable Target UnitFrame MATCH");
+
+                // 2. Tactical Overview tags [WRECK], disables LOCK BEST & row actions, and blocks click handlers
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot);
+                Assert.IsFalse(overview.IsLockBestInteractable, "Wrecked ship must disable Space LOCK BEST");
+                Assert.IsFalse(overview.LockBestSpaceTarget(), "LockBestSpaceTarget must return false when wrecked");
+                Assert.IsFalse(overview.GetRowPrimaryInteractableForTests(0), "Wrecked ship must disable Space overview primary click");
+                Assert.IsFalse(overview.GetRowSecondaryInteractableForTests(0), "Wrecked ship must disable Space overview secondary click");
+
+                var rowClicks = new System.Collections.Generic.List<string>();
+                overview.OnSpaceRowClicked += (id, _) => rowClicks.Add(id);
+                overview.OnSpaceRowSecondaryAct += (id, _) => rowClicks.Add("act:" + id);
+                overview.ClickRowByIndex(0);
+                overview.ClickRowSecondaryByIndex(0);
+                Assert.AreEqual(0, rowClicks.Count, "Wrecked ship overview row handlers must not dispatch commands");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

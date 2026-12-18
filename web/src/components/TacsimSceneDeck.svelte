@@ -966,13 +966,17 @@
       slots.push({
         id: "helm.dock",
         label: `${dockTargetMatchesQuest ? "[Q] " : ""}60 Hz Dock (${app.tacsim.dockTarget})`,
-        title: dockingActive ? "60 Hz docking approach already active" : "Open 60 Hz docking approach",
+        title: spaceHullWrecked
+          ? "Hull wrecked — drive offline"
+          : dockingActive
+            ? "60 Hz docking approach already active"
+            : "Open 60 Hz docking approach",
         extraClass: dockTargetMatchesQuest ? "quest-dock" : undefined,
         tone: dockTargetMatchesQuest ? "quest" : "default",
         badge: dockingActive ? "Live" : undefined,
-        disabled: dockingActive,
+        disabled: dockingActive || spaceHullWrecked,
         onTrigger: () => {
-          if (!dockingActive) handleAction("ui:dock_destination");
+          if (!dockingActive && !spaceHullWrecked) handleAction("ui:dock_destination");
         },
       });
       if (dockingActive) {
@@ -1029,29 +1033,31 @@
         title: "Toggle space tactical fire control strip",
         ariaExpanded: showTacticalStrip,
         tone:
-          combinedTorpedoThreat.count > 0 || allMountsDown
+          spaceHullWrecked || combinedTorpedoThreat.count > 0 || allMountsDown
             ? "danger"
             : allMountsDry || allMountsHot || allMountsPastReach
               ? "warn"
               : "default",
         badge:
-          combinedTorpedoThreat.count > 0
-            ? combinedTorpedoThreat.minTtiS !== null
-              ? `T-${combinedTorpedoThreat.minTtiS}s`
-              : `${combinedTorpedoThreat.count} Torp`
-            : allMountsDown
-              ? "Down"
-              : allMountsDry
-                ? "Dry"
-                : allMountsHot
-                  ? "Hot"
-                  : allMountsDefense
-                    ? "PDC"
-                    : allMountsPastReach
-                      ? "Range"
-                      : totalMounts > 0
-                        ? `${readyMounts}/${totalMounts}`
-                        : undefined,
+          spaceHullWrecked
+            ? "Wreck"
+            : combinedTorpedoThreat.count > 0
+              ? combinedTorpedoThreat.minTtiS !== null
+                ? `T-${combinedTorpedoThreat.minTtiS}s`
+                : `${combinedTorpedoThreat.count} Torp`
+              : allMountsDown
+                ? "Down"
+                : allMountsDry
+                  ? "Dry"
+                  : allMountsHot
+                    ? "Hot"
+                    : allMountsDefense
+                      ? "PDC"
+                      : allMountsPastReach
+                        ? "Range"
+                        : totalMounts > 0
+                          ? `${readyMounts}/${totalMounts}`
+                          : undefined,
         cooldownFrac: totalMounts > 0 ? (totalMounts - readyMounts) / totalMounts : 0,
         onTrigger: () => (tacticalExpanded = !tacticalExpanded),
       });
@@ -1854,6 +1860,9 @@
       return;
     }
     if (!(showBridgeVisor || showOrbitalCruise3D)) {
+      return;
+    }
+    if (spaceHullWrecked) {
       return;
     }
     if (ev.key === "Tab") {

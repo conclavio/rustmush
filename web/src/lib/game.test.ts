@@ -4572,4 +4572,43 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(zeroReplayKinds).not.toContain("nextHit");
     expect(zeroReplayKinds).not.toContain("nextWreck");
   });
+
+  it("Wave JP: Command Palette suppresses Space combat, lock, maneuver, and weapon actions when ship hull is wrecked", () => {
+    const { app } = boot();
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: false,
+      settledPad: false,
+    };
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_jp",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jp", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_jp",
+        lock: { id: "raider_jp", label: "Corsair", range_m: 10_000, facet: "rear" },
+        mounts: [
+          { id: "laser_jp", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_jp", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    const cmds = app.paletteEntries.map((e) => e.insert);
+    expect(cmds).not.toContain("+tac/beam raider_jp");
+    expect(cmds).not.toContain("+tac/railgun raider_jp");
+    expect(cmds).not.toContain("+tac/lock raider_jp");
+    expect(cmds).not.toContain("+tac/scan");
+    expect(cmds).not.toContain("+helm/match raider_jp");
+  });
 });
