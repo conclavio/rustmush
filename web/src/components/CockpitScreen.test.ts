@@ -4293,5 +4293,142 @@ describe("interactive cockpit controls", () => {
     expect(lockedEvPill.getAttribute("aria-pressed")).toBe("true");
     expect(lockedEvPill.title).toBe("B1 already locked");
   });
+
+  it("Wave JH: Cockpit map click & legend guard neutral/friendly/wreck contacts, header tags [Neutral]/[Ally], and cold reactor clears heading active state", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "off",
+      heading_deg: 0,
+      lock_designator: "N1",
+      contacts: [
+        {
+          designator: "N1",
+          party: "N",
+          class: "truck",
+          friendly: false,
+          relation: "neutral",
+          reads_dead: false,
+          range_m: 120,
+          band: "close",
+          bearing_deg: 90,
+          relative_deg: 90,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 80, p_permille: 800 }],
+          cell: [36, 14],
+        },
+        {
+          designator: "R2",
+          party: "R",
+          class: "line_tank",
+          friendly: true,
+          relation: "friend",
+          reads_dead: false,
+          range_m: 90,
+          band: "close",
+          bearing_deg: 45,
+          relative_deg: 45,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [],
+          cell: [34, 14],
+        },
+        {
+          designator: "B1",
+          party: "B",
+          class: "line_tank",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 200,
+          band: "medium",
+          bearing_deg: 180,
+          relative_deg: 180,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 65, p_permille: 650 }],
+          cell: [40, 14],
+        },
+      ],
+    });
+    await tick();
+
+    // 1. Map header lock pill tags [Neutral] and suppresses target terrain cover pill
+    const mapLock = screen.getByLabelText("map locked target");
+    expect(mapLock.textContent).toBe("Lock N1 [Neutral]");
+    expect(mapLock.getAttribute("data-relation")).toBe("neutral");
+    const terrainBar = document.querySelector(".terrain-intel");
+    expect(terrainBar?.textContent ?? "").not.toContain("N1:");
+
+    // 2. Cold reactor clears Heading North active highlight and aria-pressed while disabled
+    const northBtn = screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement;
+    expect(northBtn.disabled).toBe(true);
+    expect(northBtn.classList.contains("active")).toBe(false);
+    expect(northBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // 3. Map legend disables neutral (N1) contact button, keeps friendly (R2) non-clickable, and keeps hostile (B1) enabled
+    const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
+    const neutLegend = legendBtns.find((b) => b.textContent?.includes("N1"));
+    const allyLegend = legendBtns.find((b) => b.textContent?.includes("R2"));
+    const foeLegend = legendBtns.find((b) => b.textContent?.includes("B1"));
+    expect(neutLegend?.disabled).toBe(true);
+    expect(allyLegend).toBeUndefined();
+    expect(foeLegend?.disabled).toBe(false);
+
+    // 4. Clicking neutral N1 on the 2D arena map canvas does NOT emit LOCK N1
+    const canvas = screen.getByLabelText("arena window") as HTMLCanvasElement;
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.click(canvas, { clientX: 182, clientY: 247 });
+    expect(app.helm).not.toHaveBeenCalledWith("LOCK N1");
+
+    // 5. Switching lock to friendly R2 tags map header [Ally]
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      heading_deg: 0,
+      lock_designator: "R2",
+      contacts: [
+        {
+          designator: "R2",
+          party: "R",
+          class: "line_tank",
+          friendly: true,
+          relation: "friend",
+          reads_dead: false,
+          range_m: 90,
+          band: "close",
+          bearing_deg: 45,
+          relative_deg: 45,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [],
+          cell: [34, 14],
+        },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("map locked target").textContent).toBe("Lock R2 [Ally]");
+    expect(screen.getByLabelText("map locked target").getAttribute("data-relation")).toBe("friendly");
+  });
 });
 

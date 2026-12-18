@@ -1037,6 +1037,17 @@
         marker.kind === "friendly"
       )
         continue;
+      const contactRec = frame?.contacts.find(
+        (ct) => ct.designator.toUpperCase() === marker.designator.toUpperCase(),
+      );
+      if (
+        contactRec &&
+        (contactRec.reads_dead === true ||
+          isFriendlyGroundContact(contactRec) ||
+          isNeutralGroundContact(contactRec))
+      ) {
+        continue;
+      }
       const cx = marker.x * px + px / 2;
       const cy = (w.h - 1 - marker.y) * px + px / 2;
       const d2 = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
@@ -1408,7 +1419,10 @@
         {prefill}
         combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
-        targetTerrainCover={terrainTactics.targetTerrain && terrainTactics.targetTerrain.coverTone !== "open"
+        targetTerrainCover={!lockedDossier?.readsDead &&
+        !lockedTargetNonHostile &&
+        terrainTactics.targetTerrain &&
+        terrainTactics.targetTerrain.coverTone !== "open"
           ? terrainTactics.targetTerrain.name
           : null}
         forceBalance={groundForceBalance
@@ -1437,8 +1451,15 @@
               <span
                 class="map-hdr-pill lock"
                 class:wreck={lockedDossier?.readsDead === true}
+                data-relation={lockedDossier?.readsDead
+                  ? "wreck"
+                  : lockedTargetFriendly
+                    ? "friendly"
+                    : lockedTargetNeutral
+                      ? "neutral"
+                      : "hostile"}
                 aria-label="map locked target"
-                >Lock {frame.lock_designator}{#if lockedDossier?.readsDead}{" "}[Wreck]{/if}</span
+                >Lock {frame.lock_designator}{#if lockedDossier?.readsDead}{" "}[Wreck]{:else if lockedTargetFriendly}{" "}[Ally]{:else if lockedTargetNeutral}{" "}[Neutral]{/if}</span
               >
             {/if}
             <span class="dim">{cells} cells</span>
@@ -1473,7 +1494,16 @@
               ></canvas>
             </div>
             {#if view.legend.length > 0}
-              <p class="legendline">{#each legendParts(view.legend, win) as item, idx (idx)}{@const isLegendActive =
+              <p class="legendline">{#each legendParts(view.legend, win) as item, idx (idx)}{@const legendContact =
+                  item.kind === "contact" && item.cmd !== null
+                    ? frame.contacts.find(
+                        (ct) => ct.designator.toUpperCase() === item.cmd!.slice(5).toUpperCase(),
+                      )
+                    : undefined}{@const legendContactBlocked =
+                  legendContact !== undefined &&
+                  (legendContact.reads_dead === true ||
+                    isFriendlyGroundContact(legendContact) ||
+                    isNeutralGroundContact(legendContact))}{@const isLegendActive =
                   item.cmd !== null &&
                   ((item.kind === "spot" &&
                     isMotorDriveLive &&
@@ -1488,8 +1518,15 @@
                       aria-pressed={isLegendActive}
                       data-kind={item.kind}
                       disabled={frame.wreck ||
+                        legendContactBlocked ||
                         (motionBlocked && item.cmd.toUpperCase().startsWith("DRIVE"))}
-                      title={item.cmd}
+                      title={legendContactBlocked
+                        ? legendContact?.reads_dead === true
+                          ? "Target destroyed"
+                          : isFriendlyGroundContact(legendContact)
+                            ? "Friendly unit"
+                            : "Neutral unit"
+                        : item.cmd}
                       onclick={() => app.helm(item.cmd!)}>{item.text}</button>{:else}<span>{item.text}</span>{/if}{/each}</p>
             {/if}
           {/if}
@@ -1749,7 +1786,7 @@
                       : lockedDossier.bestWeaponWouldOverheat
                         ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
                         : `FIRE ${lockedDossier.bestWeaponId}`}
-                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedDossier.bestWeaponReady === false}
+                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedTargetNonHostile || lockedDossier.bestWeaponReady === false}
                   onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
                   >Fire {lockedDossier.bestWeaponId}</button
                 >
@@ -1763,7 +1800,7 @@
                       ? "Reactor starting"
                       : "Reactor offline — click Startup"
                     : groundVolleyPlan.safeCommands.join(" ; ")}
-                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead}
+                  disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedTargetNonHostile}
                   onclick={() => {
                     for (const cmd of groundVolleyPlan.safeCommands) {
                       app.helm(cmd);
@@ -2460,7 +2497,7 @@
                 { label: "W", aria: "Heading West", deg: 270 },
               ] as card (card.deg)}
                 {@const isHdgActive =
-                  !frame.wreck &&
+                  !steeringBlocked &&
                   Math.abs(((((frame.heading_deg - card.deg) % 360) + 540) % 360) - 180) <= 15}
                 <button
                   type="button"
@@ -2494,14 +2531,14 @@
                 onclick={() => app.helm("DRIVE OFF")}>Drive Off</button
               >
             </div>
-            {#if terrainTactics.selfTerrain || terrainTactics.targetTerrain}
+            {#if terrainTactics.selfTerrain || (!lockedDossier?.readsDead && !lockedTargetNonHostile && terrainTactics.targetTerrain)}
               <div class="terrain-intel" aria-label="terrain cover telemetry">
                 {#if terrainTactics.selfTerrain}
                   <span class="terrain-pill" data-tone={terrainTactics.selfTerrain.coverTone}>
                     Ground: {terrainTactics.selfTerrain.name}
                   </span>
                 {/if}
-                {#if terrainTactics.targetTerrain && terrainTactics.targetDesignator}
+                {#if !lockedDossier?.readsDead && !lockedTargetNonHostile && terrainTactics.targetTerrain && terrainTactics.targetDesignator}
                   <span class="terrain-pill" data-tone={terrainTactics.targetTerrain.coverTone}>
                     {terrainTactics.targetDesignator}: {terrainTactics.targetTerrain.name}
                   </span>
