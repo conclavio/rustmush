@@ -1674,8 +1674,8 @@ namespace TacSim.Space
                         var bl = _radarBlips[bi];
                         if (!bl.IsTorpedo && string.Equals(bl.Id, kv.Key, StringComparison.OrdinalIgnoreCase))
                         {
-                            if (bl.IsLocked || bl.IsHostile) chosen = dropHostileMat;
-                            else if (bl.IsDerelict || bl.IsFriendly) chosen = dropFriendlyMat;
+                            if (bl.IsDerelict || bl.IsFriendly) chosen = dropFriendlyMat;
+                            else if (bl.IsLocked || bl.IsHostile) chosen = dropHostileMat;
                             break;
                         }
                     }
@@ -1711,6 +1711,7 @@ namespace TacSim.Space
                 {
                     bool isRock = _knownRockIds.Contains(targetKey);
                     bool isDerelict = false;
+                    bool isFriendly = false;
                     if (!isRock)
                     {
                         for (int bi = 0; bi < _radarBlips.Count; bi++)
@@ -1719,6 +1720,7 @@ namespace TacSim.Space
                                 string.Equals(_radarBlips[bi].Id, targetKey, StringComparison.OrdinalIgnoreCase))
                             {
                                 isDerelict = _radarBlips[bi].IsDerelict;
+                                isFriendly = _radarBlips[bi].IsFriendly;
                                 break;
                             }
                         }
@@ -1734,6 +1736,11 @@ namespace TacSim.Space
                     {
                         col = new Color(0.22f, 0.90f, 0.72f, 0.80f);
                         LockTetherState = "derelict";
+                    }
+                    else if (isFriendly)
+                    {
+                        col = new Color(0.32f, 0.86f, 1.0f, 0.80f);
+                        LockTetherState = "friendly";
                     }
                     else
                     {
@@ -2149,7 +2156,7 @@ namespace TacSim.Space
                     Vector3? burnAccelUnityMps2 = accelMag >= 0.5f
                         ? new Vector3((float)cay, (float)caz, (float)cax)
                         : (Vector3?)null;
-                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly, relVelUnityMps, burnAccelUnityMps2);
+                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly, relVelUnityMps, burnAccelUnityMps2, isDerelict: derelict);
                     int closingMps = hasVel
                         ? TacSimSpaceCombatTactics.ComputeClosingSpeedMps(
                             ndx, ndy, ndz,
@@ -2437,9 +2444,15 @@ namespace TacSim.Space
             _knownRockIds.Add(id);
         }
 
-        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly, Vector3? relVelUnityMps = null, Vector3? burnAccelUnityMps2 = null)
+        public string GetContactStyleKeyForTests(string id)
         {
-            string factionKey = isHostile ? "ship_hostile" : (isFriendly ? "ship_friendly" : "ship_neutral");
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            return _contactStyleKeys.TryGetValue(id, out string styleKey) ? styleKey : string.Empty;
+        }
+
+        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly, Vector3? relVelUnityMps = null, Vector3? burnAccelUnityMps2 = null, bool isDerelict = false)
+        {
+            string factionKey = isDerelict ? "ship_derelict" : (isHostile ? "ship_hostile" : (isFriendly ? "ship_friendly" : "ship_neutral"));
             if (_namedOrbitalTargets.TryGetValue(id, out var existing) && existing != null &&
                 _contactStyleKeys.TryGetValue(id, out string styleKey) && styleKey == factionKey)
             {
@@ -2480,9 +2493,10 @@ namespace TacSim.Space
             }
             else
             {
-                string matKey = isHostile ? "ContactHull_Hostile" : (isFriendly ? "ContactHull_Friendly" : "ContactHull_Neutral");
-                Color hullCol = isHostile ? new Color(0.38f, 0.22f, 0.22f)
-                              : (isFriendly ? new Color(0.24f, 0.38f, 0.30f) : new Color(0.32f, 0.38f, 0.46f));
+                string matKey = isDerelict ? "ContactHull_Derelict" : (isHostile ? "ContactHull_Hostile" : (isFriendly ? "ContactHull_Friendly" : "ContactHull_Neutral"));
+                Color hullCol = isDerelict ? new Color(0.24f, 0.34f, 0.32f)
+                              : (isHostile ? new Color(0.38f, 0.22f, 0.22f)
+                              : (isFriendly ? new Color(0.24f, 0.38f, 0.30f) : new Color(0.32f, 0.38f, 0.46f)));
                 Material cHull = UrpMaterialFactory.GetOpaque(matKey, hullCol, 0.5f, 0.65f);
                 Material cTrim = UrpMaterialFactory.GetOpaque("ContactTrim", new Color(0.18f, 0.20f, 0.24f), 0.5f, 0.7f);
                 var sculpted = StationWorldController.BuildSculptedDrayExterior(cRoot.transform, pos, cHull, cTrim, "CutterSilhouette");
