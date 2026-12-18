@@ -39,7 +39,8 @@
   } from "$lib/stores/quests.svelte";
   import {
     computeDockedTurnaroundPlan,
-    estimateDestinationCargoPayout,
+    estimateDestinationCargoNetPnl,
+    findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
   } from "$lib/tacsim/trade";
 
@@ -211,7 +212,13 @@
     if (!chart) return [];
     const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
     const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
-    const items = routes.map((line, i) => {
+    const canScanOutbound =
+      !chartHullWrecked &&
+      !chartDockingActive &&
+      !chartUnderWay &&
+      !app.tacsim?.ambient?.settledPad &&
+      (app.tacsim?.trade?.asks?.length ?? 0) > 0;
+    const rawItems = routes.map((line, i) => {
       const r = chart.routes[i];
       const passage = r?.loaded ?? r?.empty ?? null;
       const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
@@ -230,13 +237,26 @@
           supply = { ready: false, text: parts.join(" · ") };
         }
       }
-      const cargoPayout =
+      const cargoNetPnl =
         r && liveStowage
-          ? estimateDestinationCargoPayout(
+          ? estimateDestinationCargoNetPnl(
               r.venue || r.to,
               liveStowage,
               app.tacsim?.trade?.marketBulletins ?? null,
             )
+          : null;
+      const cargoPayout = cargoNetPnl?.payout ?? null;
+      const outboundArb =
+        r && canScanOutbound
+          ? findBestOutboundArbitrageForPort({
+              destPort: r.venue || r.to,
+              asks: app.tacsim.trade.asks,
+              marketBulletins: app.tacsim.trade.marketBulletins ?? null,
+              goodsById: app.tacsim.goodsById ?? new Map(),
+              stowage: liveStowage,
+              creditsMinor: app.tacsim.trade.creditsMinor,
+              hasActiveHull: Boolean(app.tacsim.trade.hullId || liveStowage),
+            })
           : null;
       const destBody = r
         ? chart.bodies.find((b) => b.id.toLowerCase() === r.body.toLowerCase())
@@ -253,17 +273,32 @@
         line,
         route: r,
         isQuest: isQuestRoute(r),
+        isBestSell: false,
         realEta,
         supply,
         cargoPayout,
+        cargoNetPnl,
+        outboundArb,
         commsSummary,
         windowSavings,
       };
     });
-    if (!questDest) return items;
+    let bestGross = 0;
+    let bestIdx = -1;
+    for (let i = 0; i < rawItems.length; i++) {
+      const gross = rawItems[i]!.cargoPayout?.estGrossMinor ?? 0;
+      if (gross > bestGross) {
+        bestGross = gross;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      rawItems[bestIdx]!.isBestSell = true;
+    }
+    if (!questDest) return rawItems;
     return [
-      ...items.filter((item) => item.isQuest),
-      ...items.filter((item) => !item.isQuest),
+      ...rawItems.filter((item) => item.isQuest),
+      ...rawItems.filter((item) => !item.isQuest),
     ];
   });
 
@@ -697,8 +732,9 @@
                 {/if}
               </span>
               {#if pf.item.cargoPayout}
+                {@const net = pf.item.cargoNetPnl}
                 <span class="pf-pill gold">
-                  ★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr ({pf.item.cargoPayout.itemSummary})
+                  {#if pf.item.isBestSell}[BEST SELL]{" "}{/if}★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net?.hasBasis}{" "}({net.netPnlMinor > 0 ? `+${Math.floor(net.netPnlMinor / 100)}cr net` : net.netPnlMinor < 0 ? `-${Math.floor(Math.abs(net.netPnlMinor) / 100)}cr net` : "break-even"}){/if} ({pf.item.cargoPayout.itemSummary})
                 </span>
               {:else if liveStowage}
                 <span class="pf-pill info">
@@ -706,6 +742,25 @@
                 </span>
               {/if}
             </div>
+
+            {#if pf.item.outboundArb}
+              {@const arb = pf.item.outboundArb}
+              <div class="drawer-arb-bar" aria-label="outbound trade arbitrage">
+                <span class="arb-copy">
+                  Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                </span>
+                {#if arb.buyCommand && arb.loadableQty > 0}
+                  <button
+                    type="button"
+                    class="drawer-fix-btn arb"
+                    title={arb.buyCommand}
+                    onclick={() => dispatchMapCommand(arb.buyCommand!)}
+                  >
+                    Load {arb.loadableQty}t {arb.itemLabel}
+                  </button>
+                {/if}
+              </div>
+            {/if}
 
             {#if pf.turnaround && (pf.turnaround.fuel.buyCommand || pf.turnaround.stores.buyCommand)}
               <div class="drawer-inline-fixes" aria-label="inline route turnaround">
@@ -750,7 +805,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -1015,6 +1070,48 @@
     color: #fde68a;
     background: rgba(113, 63, 18, 0.42);
     border: 1px solid rgba(250, 204, 21, 0.55);
+  }
+  .passage-best {
+    display: inline-block;
+    font-family: var(--mono, monospace);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.04rem 0.34rem;
+    border-radius: 4px;
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.55);
+    border: 1px solid rgba(52, 211, 153, 0.65);
+    vertical-align: middle;
+  }
+  .passage-arb {
+    display: inline-block;
+    font-family: var(--mono, monospace);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.04rem 0.35rem;
+    border-radius: 4px;
+    margin-left: 0.25rem;
+    vertical-align: middle;
+    color: #a7f3d0;
+    background: rgba(6, 78, 59, 0.48);
+    border: 1px solid rgba(52, 211, 153, 0.52);
+  }
+  .drawer-arb-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    background: rgba(6, 78, 59, 0.32);
+    color: #d1fae5;
+    font-size: 0.76rem;
+  }
+  .drawer-fix-btn.arb {
+    background: rgba(16, 128, 84, 0.85);
+    border: 1px solid rgba(52, 211, 153, 0.72);
   }
   .passage-comms {
     color: #a5f3fc;

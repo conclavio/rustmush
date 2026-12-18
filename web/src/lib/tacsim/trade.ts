@@ -3583,3 +3583,200 @@ export function resolveWashFamilyOreMarket(
     estFullHoldMinor,
   };
 }
+
+// ── Wave LZ: Solar Map Destination Net Cargo P/L & Outbound Bulletin Arbitrage ─
+
+function resolveDestinationRefBidMinor(
+  destPort: string,
+  goodSlug: string,
+  marketBulletins?: MarketBulletinSnapshot | null,
+): { bidMinor: number; destLabel: string } | null {
+  const d = destPort.trim().toLowerCase();
+  const isStickney = d === "stickney" || d.includes("stickney") || d === "phobos";
+  const isCeres = d === "ceres" || d.includes("ceres") || d.includes("freeport");
+
+  const bMatch = findBulletinBidForPort(marketBulletins, destPort, goodSlug);
+  if (bMatch && bMatch.bidMinor > 0) {
+    return {
+      bidMinor: bMatch.bidMinor,
+      destLabel:
+        bMatch.portName ||
+        (isStickney ? "Stickney Yards" : isCeres ? "Ceres Freeport" : destPort.trim()),
+    };
+  }
+
+  if (isStickney) {
+    const ref =
+      goodSlug === "metals"
+        ? 28000
+        : goodSlug === "volatiles"
+          ? 15000
+          : goodSlug === "strategic_ore"
+            ? 70000
+            : goodSlug === "carbon_ore"
+              ? 6000
+              : 0;
+    return ref > 0 ? { bidMinor: ref, destLabel: "Stickney Yards" } : null;
+  }
+
+  if (isCeres) {
+    const ref =
+      goodSlug === "industrial_parts"
+        ? 60000
+        : goodSlug === "structural_alloys"
+          ? 45000
+          : goodSlug === "strategic_ore"
+            ? 60000
+            : goodSlug === "metal_ore"
+              ? 7000
+              : goodSlug === "carbon_ore"
+                ? 5000
+                : goodSlug === "ice_ore"
+                  ? 3500
+                  : 0;
+    return ref > 0 ? { bidMinor: ref, destLabel: "Ceres Freeport" } : null;
+  }
+
+  return null;
+}
+
+export interface DestinationCargoNetPnl {
+  payout: DestinationCargoPayout;
+  hasBasis: boolean;
+  matchedCostBasisMinor: number;
+  netPnlMinor: number;
+}
+
+/**
+ * Wave LZ: Extends destination cargo payout with net unrealized P/L against paid cost basis
+ * (or zero-cost mined ore lots) for every priced commodity stowed in the hold.
+ */
+export function estimateDestinationCargoNetPnl(
+  destPort: string | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+  marketBulletins?: MarketBulletinSnapshot | null,
+): DestinationCargoNetPnl | null {
+  if (!destPort || !stowage) return null;
+  const payout = estimateDestinationCargoPayout(destPort, stowage, marketBulletins);
+  if (!payout) return null;
+
+  const qtyBySlug = new Map<string, number>();
+  for (const line of stowage.cargoLines ?? []) {
+    const qty = Math.floor(line.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    qtyBySlug.set(slug, (qtyBySlug.get(slug) ?? 0) + qty);
+  }
+
+  let hasBasis = false;
+  let costedGrossMinor = 0;
+  let totalBasisMinor = 0;
+  for (const [slug, heldQty] of qtyBySlug.entries()) {
+    const bidInfo = resolveDestinationRefBidMinor(destPort, slug, marketBulletins);
+    if (!bidInfo || bidInfo.bidMinor <= 0) continue;
+    const basis = getOwnedHoldCostBasis(stowage, slug);
+    if (!basis || basis.qty <= 0) continue;
+    const matchedQty = Math.min(heldQty, basis.qty);
+    if (matchedQty <= 0) continue;
+    hasBasis = true;
+    costedGrossMinor += matchedQty * bidInfo.bidMinor;
+    if (basis.costSource !== "mined") {
+      totalBasisMinor += matchedQty * basis.avgCostMinor;
+    }
+  }
+
+  return {
+    payout,
+    hasBasis,
+    matchedCostBasisMinor: totalBasisMinor,
+    netPnlMinor: hasBasis ? costedGrossMinor - totalBasisMinor : 0,
+  };
+}
+
+export interface OutboundRouteArbitrage {
+  listingId: number;
+  goodSlug: string;
+  itemLabel: string;
+  destLabel: string;
+  askUnitMinor: number;
+  destBidMinor: number;
+  unitSpreadMinor: number;
+  loadableQty: number;
+  estTotalProfitMinor: number;
+  buyCommand: string | null;
+}
+
+/**
+ * Wave LZ: Finds the best profitable local ask to load before departing for `destPort`,
+ * using live Daily Port Bulletin bids (or Stickney/Ceres corridor reference bids) and
+ * clamping loadable units to remaining hold capacity, listing stock, and liquid credits.
+ */
+export function findBestOutboundArbitrageForPort(params: {
+  destPort: string | null | undefined;
+  asks: readonly PortListingRow[] | null | undefined;
+  marketBulletins?: MarketBulletinSnapshot | null;
+  goodsById?: ReadonlyMap<string, GoodItemDef>;
+  stowage?: StowageSnapshot | null;
+  creditsMinor?: number | null;
+  hasActiveHull?: boolean;
+}): OutboundRouteArbitrage | null {
+  const { destPort, asks, marketBulletins, goodsById, stowage, creditsMinor, hasActiveHull } = params;
+  if (!destPort || !asks || asks.length === 0) return null;
+
+  let best: OutboundRouteArbitrage | null = null;
+  const gMap = goodsById ?? new Map<string, GoodItemDef>();
+
+  for (const row of asks) {
+    if (!row || row.side !== "ask" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const slug = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+
+    const bidInfo = resolveDestinationRefBidMinor(destPort, slug, marketBulletins);
+    if (!bidInfo || bidInfo.bidMinor <= row.unitPriceMinor) continue;
+
+    const unitSpreadMinor = bidInfo.bidMinor - row.unitPriceMinor;
+    let loadableQty = row.quantity;
+    if (stowage && hasActiveHull !== false) {
+      const fits = computeRemainingFitUnits(row, gMap, stowage);
+      if (fits !== null) {
+        loadableQty = Math.min(loadableQty, Math.max(0, fits));
+      } else if (typeof stowage.cargoMaxKg === "number" && stowage.cargoMaxKg > 0) {
+        const freeTonnes = Math.floor(Math.max(0, stowage.cargoMaxKg - (stowage.cargoKg ?? 0)) / 1000);
+        loadableQty = Math.min(loadableQty, freeTonnes);
+      }
+    }
+    if (typeof creditsMinor === "number" && Number.isFinite(creditsMinor) && creditsMinor >= 0) {
+      const affordable = Math.floor(creditsMinor / row.unitPriceMinor);
+      loadableQty = Math.min(loadableQty, Math.max(0, affordable));
+    }
+    const estTotalProfitMinor = loadableQty > 0 ? unitSpreadMinor * loadableQty : 0;
+    const better =
+      !best ||
+      estTotalProfitMinor > best.estTotalProfitMinor ||
+      (estTotalProfitMinor === best.estTotalProfitMinor && unitSpreadMinor > best.unitSpreadMinor) ||
+      (estTotalProfitMinor === best.estTotalProfitMinor &&
+        unitSpreadMinor === best.unitSpreadMinor &&
+        row.listingId < best.listingId);
+
+    if (better) {
+      best = {
+        listingId: row.listingId,
+        goodSlug: slug,
+        itemLabel: row.itemName || slug,
+        destLabel: bidInfo.destLabel,
+        askUnitMinor: row.unitPriceMinor,
+        destBidMinor: bidInfo.bidMinor,
+        unitSpreadMinor,
+        loadableQty,
+        estTotalProfitMinor,
+        buyCommand:
+          loadableQty > 0
+            ? `+market/buy #${row.listingId}=${loadableQty} go max=${row.unitPriceMinor * loadableQty}`
+            : null,
+      };
+    }
+  }
+
+  return best;
+}
