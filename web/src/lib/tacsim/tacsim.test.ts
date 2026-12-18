@@ -13338,4 +13338,62 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rockPill.disabled).toBe(true);
     deck.unmount();
   });
+
+  it("Wave JK: Bridge Holo-Tank deduplicates inline vs torpedoes[] IDs and surfaces inline inbound torpedo TTI", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 50000,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "t_dup", kind: "missile", torpedo: true, relation: "hostile", x_km: 10, y_km: 0, z_km: 0, tti_s: 9 },
+          ],
+          torpedoes: [
+            { id: "t_dup", relation: "hostile", x_km: 10, y_km: 0, z_km: 0, tti_s: 9 },
+          ],
+        },
+        voyageTransit: null,
+        roomRevision: 1,
+      });
+
+      const intern = stage as unknown as {
+        holotankContactsGroup: { children: Array<{ userData: Record<string, unknown> }> } | null;
+        holotankStatusBanner: { lastText: string } | null;
+      };
+      const torpMeshes = (intern.holotankContactsGroup?.children ?? []).filter(
+        (c) => c.userData["holoKind"] === "torpedo",
+      );
+      expect(torpMeshes).toHaveLength(1);
+      expect(intern.holotankStatusBanner?.lastText).toContain("1 Torp");
+      expect(intern.holotankStatusBanner?.lastText).toContain("T-9s");
+      expect(intern.holotankStatusBanner?.lastText).toContain("[PDC Alert]");
+    } finally {
+      stage.dispose();
+    }
+  });
 });

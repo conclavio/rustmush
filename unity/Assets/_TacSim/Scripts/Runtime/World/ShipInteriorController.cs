@@ -2346,6 +2346,7 @@ namespace TacSim.World
             int plottedInboundTorps = 0;
             int plottedOutboundTorps = 0;
             int minInboundTtiS = -1;
+            var seenTorpIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool pdcIntrusion = false;
             bool hasLockedBlip = false;
             Vector3 lockedBlipPos = Vector3.zero;
@@ -2380,6 +2381,9 @@ namespace TacSim.World
 
                     if (isInlineTorp)
                     {
+                        string torpKey = (!string.IsNullOrEmpty(rawId) ? rawId : cid).Trim();
+                        if (!string.IsNullOrEmpty(torpKey) && !seenTorpIds.Add(torpKey))
+                            continue;
                         bool isFriendlyTorp = IsTorpedoOutbound(c, obsXKm, obsYKm, obsZKm);
                         CreateHoloSphere(_holotankBlipsRoot, blipPos, 0.055f, isFriendlyTorp ? friendlyTorpMat : torpMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
                         if (isFriendlyTorp) plottedOutboundTorps++;
@@ -2389,6 +2393,27 @@ namespace TacSim.World
                             int tti = c.Int("tti_s", -1);
                             if (tti >= 0 && (minInboundTtiS < 0 || tti < minInboundTtiS)) minInboundTtiS = tti;
                             if (pdcRangeKm > 0.0 && distKm <= pdcRangeKm) pdcIntrusion = true;
+                            if (_holotankTacticalOverlayRoot != null)
+                            {
+                                Vector3 targetPos = c["target_x_km"] != null && c["target_y_km"] != null
+                                    ? MapToHoloDisc(c.Double("target_x_km", obsXKm), c.Double("target_y_km", obsYKm), c.Double("target_z_km", obsZKm))
+                                    : Vector3.zero;
+                                if (Vector3.Distance(blipPos, targetPos) > 0.015f)
+                                {
+                                    var trajGo = new GameObject($"HoloInlineTorpedoTrajectory_{i}");
+                                    trajGo.transform.SetParent(_holotankTacticalOverlayRoot, false);
+                                    var trajLr = trajGo.AddComponent<LineRenderer>();
+                                    trajLr.useWorldSpace = false;
+                                    trajLr.loop = false;
+                                    trajLr.startWidth = 0.008f;
+                                    trajLr.endWidth = 0.004f;
+                                    trajLr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloTorpTraj", new Color(1.0f, 0.36f, 0.16f, 0.80f));
+                                    trajLr.positionCount = 2;
+                                    trajLr.SetPosition(0, blipPos);
+                                    trajLr.SetPosition(1, targetPos);
+                                    HoloTorpedoTrajectoryCount++;
+                                }
+                            }
                         }
                     }
                     else
@@ -2437,6 +2462,9 @@ namespace TacSim.World
                 {
                     var t = torpedoes[i];
                     if (!t.IsObject) continue;
+                    string torpKey = t.Str("id", t.Str("designator", string.Empty)).Trim();
+                    if (!string.IsNullOrEmpty(torpKey) && !seenTorpIds.Add(torpKey))
+                        continue;
                     double tx = t.Double("x_km", 0.0);
                     double ty = t.Double("y_km", 0.0);
                     double tz = t.Double("z_km", 0.0);

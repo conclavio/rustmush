@@ -3763,6 +3763,7 @@ export class TacsimStage3D {
     let plottedInboundTorps = 0;
     let plottedOutboundTorps = 0;
     let minInboundTtiS: number | null = null;
+    const seenTorpIds = new Set<string>();
     let lockedContactLabel = "";
     let lockedContactRole: "derelict" | "friendly" | "rock" | null = null;
     let lockedContactInPdc = false;
@@ -3832,6 +3833,10 @@ export class TacsimStage3D {
         }
       }
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
+        if (cid.length > 0) {
+          if (seenTorpIds.has(cid)) continue;
+          seenTorpIds.add(cid);
+        }
         const hasInlineTgt =
           typeof rec["target_x_km"] === "number" &&
           typeof rec["target_y_km"] === "number" &&
@@ -3859,6 +3864,13 @@ export class TacsimStage3D {
           plottedOutboundTorps += 1;
         } else {
           plottedInboundTorps += 1;
+          const ttiRaw =
+            typeof rec["tti_s"] === "number" && Number.isFinite(rec["tti_s"]) && rec["tti_s"] > 0
+              ? rec["tti_s"]
+              : null;
+          if (ttiRaw !== null && (minInboundTtiS === null || ttiRaw < minInboundTtiS)) {
+            minInboundTtiS = ttiRaw;
+          }
         }
         plottedTorpedoes += 1;
       } else {
@@ -4028,6 +4040,16 @@ export class TacsimStage3D {
     for (const t of torpedoes) {
       if (typeof t !== "object" || t === null) continue;
       const rec = t as Record<string, unknown>;
+      const tid =
+        typeof rec["id"] === "string"
+          ? rec["id"].trim().toLowerCase()
+          : typeof rec["designator"] === "string"
+            ? rec["designator"].trim().toLowerCase()
+            : "";
+      if (tid.length > 0) {
+        if (seenTorpIds.has(tid)) continue;
+        seenTorpIds.add(tid);
+      }
       const tx = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
       const ty = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
       const tz = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;

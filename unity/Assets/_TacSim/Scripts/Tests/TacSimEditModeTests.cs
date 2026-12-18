@@ -39536,5 +39536,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJK_ArenaVfxIffCleanupAndBridgeHolotankTorpedoDedupe()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJK_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // 1. Incoming damage tracer while locked onto friendly R2 must originate from hostile B1, never friendly R2
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 190, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
+                    ""lock_designator"": ""R2"",
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""intact"", ""internals"": 100, ""internals_max"": 100,
+                          ""facets"": [
+                            { ""id"": ""front"", ""armor"": 100, ""armor_max"": 100 },
+                            { ""id"": ""left"", ""armor"": 100, ""armor_max"": 100 },
+                            { ""id"": ""right"", ""armor"": 100, ""armor_max"": 100 },
+                            { ""id"": ""rear"", ""armor"": 100, ""armor_max"": 100 }
+                          ] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [10, 20], ""relation"": ""friendly"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 100, ""bearing_deg"": 0 },
+                        { ""designator"": ""B1"", ""cell"": [30, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 200, ""bearing_deg"": 90 }
+                    ]
+                }"));
+
+                Assert.IsTrue(arena.TryGetContactWorldPosition("R2", out UnityEngine.Vector3 allyPos));
+                Assert.IsTrue(arena.TryGetContactWorldPosition("B1", out UnityEngine.Vector3 foePos));
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 190, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
+                    ""lock_designator"": ""R2"",
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""damaged"", ""internals"": 100, ""internals_max"": 100,
+                          ""facets"": [
+                            { ""id"": ""front"", ""armor"": 75, ""armor_max"": 100 },
+                            { ""id"": ""left"", ""armor"": 100, ""armor_max"": 100 },
+                            { ""id"": ""right"", ""armor"": 100, ""armor_max"": 100 },
+                            { ""id"": ""rear"", ""armor"": 100, ""armor_max"": 100 }
+                          ] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [10, 20], ""relation"": ""friendly"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 100, ""bearing_deg"": 0 },
+                        { ""designator"": ""B1"", ""cell"": [30, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 200, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                Assert.Greater(arena.ActiveShotTracerCount, 0);
+                float distToFoe = UnityEngine.Vector3.Distance(arena.LastShotTracerStartWorldForTests, foePos);
+                float distToAlly = UnityEngine.Vector3.Distance(arena.LastShotTracerStartWorldForTests, allyPos);
+                Assert.Less(distToFoe, distToAlly, "Incoming hit tracer must come from hostile B1, not locked friendly R2");
+
+                // 2. ExitArena clears active tracers, pooled impacts, and tactical overlays
+                arena.SpawnImpactBurst(foePos, TacSim.Arena.ArenaImpactKind.Hit);
+                Assert.Greater(arena.ActiveImpactBurstCount, 0);
+                arena.ExitArena();
+                Assert.AreEqual(0, arena.ActiveShotTracerCount, "ExitArena must destroy active shot tracers");
+                Assert.AreEqual(0, arena.ActiveImpactBurstCount, "ExitArena must deactivate pooled impact bursts");
+                Assert.IsFalse(arena.IsArenaLockBeamActive, "ExitArena must disable 3D lock beam");
+                Assert.IsFalse(arena.IsArenaRangeRingVisible, "ExitArena must disable 3D sensor range ring");
+
+                // 3. Zero-duration replay ignores StepReplaySpeed(+1), and SeekReplayMs clears stale replay impacts
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 191, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                float speedBefore = arena.ReplayPlaybackSpeed;
+                arena.StepReplaySpeed(+1);
+                Assert.AreEqual(speedBefore, arena.ReplayPlaybackSpeed, 0.001f, "Zero-duration replay must ignore StepReplaySpeed");
+                arena.SpawnImpactBurst(foePos, TacSim.Arena.ArenaImpactKind.Kill);
+                Assert.Greater(arena.ActiveImpactBurstCount, 0);
+                arena.SeekReplayMs(0f);
+                Assert.AreEqual(0, arena.ActiveImpactBurstCount, "SeekReplayMs must clear stale impact bursts");
+                arena.CloseReplayOrObserver();
+
+                // 4. Bridge Holo-Tank deduplicates inline vs torpedoes[] IDs and draws trajectory for inline inbound torpedoes
+                var ship = coord.ShipInterior;
+                ship.BuildInterior(null, "dray_p");
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""t_dup"", ""kind"": ""missile"", ""torpedo"": true, ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 9 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_dup"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 9 }
+                    ]
+                }"));
+                Assert.AreEqual(1, ship.HoloInboundTorpedoCount, "Duplicate torpedo ID in contacts[] and torpedoes[] must only count once");
+                Assert.AreEqual(9, ship.HoloMinInboundTorpedoTtiSeconds);
+                Assert.AreEqual(1, ship.HoloTorpedoTrajectoryCount, "Inline inbound torpedo must render holotank trajectory vector");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

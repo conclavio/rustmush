@@ -776,8 +776,8 @@
           <button
             type="button"
             class="ctrl-btn"
-            class:active={playbackSpeed !== 1}
-            aria-pressed={playbackSpeed !== 1}
+            class:active={playbackSpeed !== 1 && doc.end_ms > 0}
+            aria-pressed={playbackSpeed !== 1 && doc.end_ms > 0}
             aria-label="playback speed"
             title="Cycle playback speed (0.5x, 1x, 2x, 4x)"
             disabled={doc.end_ms <= 0}

@@ -514,6 +514,7 @@ namespace TacSim.Arena
         public event Action<ArenaCombatNotice> OnArenaNoticeReceived;
 
         public int ActiveShotTracerCount => _activeTracers.Count;
+        public Vector3 LastShotTracerStartWorldForTests { get; private set; }
         public bool IsMuzzleFlashActive => _playerMuzzleFlash != null && _playerMuzzleFlash.gameObject.activeSelf;
         public bool IsLockedTargetGroundRingVisible => _lockedTargetGroundRing != null && _lockedTargetGroundRing.enabled;
         public bool IsDriveWaypointBeaconVisible => _driveWaypointRoot != null && _driveWaypointRoot.gameObject.activeSelf;
@@ -1229,6 +1230,17 @@ namespace TacSim.Arena
                 _driveWaypointRoot.gameObject.SetActive(false);
             if (_driveCourseLine != null)
                 _driveCourseLine.enabled = false;
+            if (_arenaRangeRing != null)
+                _arenaRangeRing.enabled = false;
+            if (_arenaLockBeam != null)
+                _arenaLockBeam.enabled = false;
+            if (_playerHeadingLine != null)
+                _playerHeadingLine.enabled = false;
+            if (_playerTurretAimLine != null)
+                _playerTurretAimLine.enabled = false;
+            if (_playerDustRoot != null)
+                _playerDustRoot.gameObject.SetActive(false);
+            ClearActiveTracers();
             DeactivatePooledImpactsAndPopups();
             Helm.Reset();
             Throttle.Reset();
@@ -2061,6 +2073,8 @@ namespace TacSim.Arena
         public void SeekReplayMs(float targetMs)
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null) return;
+            ClearActiveTracers();
+            DeactivatePooledImpactsAndPopups();
             ReplayCursorMs = Mathf.Clamp(targetMs, 0f, ActiveReplayDoc.EndMs);
             SyncReplay3DRigs(immediate: true);
             OnReplayStateChanged?.Invoke();
@@ -2094,7 +2108,7 @@ namespace TacSim.Arena
 
         public void StepReplaySpeed(int delta)
         {
-            if (!IsReplayModeActive) return;
+            if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0) return;
             int idx = 1;
             float bestDiff = float.MaxValue;
             for (int i = 0; i < ReplaySpeedSteps.Length; i++)
@@ -2157,6 +2171,8 @@ namespace TacSim.Arena
         public void RestartReplayFromStart()
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null) return;
+            ClearActiveTracers();
+            DeactivatePooledImpactsAndPopups();
             ReplayCursorMs = 0f;
             ReplayPlaying = ActiveReplayDoc.EndMs > 0;
             SyncReplay3DRigs(immediate: true);
@@ -2216,6 +2232,8 @@ namespace TacSim.Arena
             ReplayCursorMs = 0f;
             _pendingOpenKeyframeIndex = -1;
             ClearReplayRigs();
+            ClearActiveTracers();
+            DeactivatePooledImpactsAndPopups();
             if (_lockedTargetGroundRing != null)
                 _lockedTargetGroundRing.enabled = false;
             OnReplayStateChanged?.Invoke();
@@ -3178,13 +3196,41 @@ namespace TacSim.Arena
                 {
                     Vector3 hullHit = PlayerRig.Root.transform.position + Vector3.up * 1.8f;
                     Vector3 origin = hullHit + Vector3.up * 4.5f;
-                    if (!string.IsNullOrEmpty(State.LockedDesignator) &&
-                        _contactRigs.TryGetValue(State.LockedDesignator, out var hostileRig) &&
-                        hostileRig?.Root != null)
+                    SpawnedGroundVehicleRig shooterRig = null;
+                    if (TryGetLockedContact(out var lockedShooter) && lockedShooter != null &&
+                        !lockedShooter.IsWreck &&
+                        !TacSimGroundCombatTactics.IsFriendlyContact(lockedShooter) &&
+                        !TacSimGroundCombatTactics.IsNeutralContact(lockedShooter) &&
+                        _contactRigs.TryGetValue(lockedShooter.Designator, out var lockedRig) &&
+                        lockedRig?.Root != null)
                     {
-                        origin = hostileRig.MuzzlePoint != null
-                            ? hostileRig.MuzzlePoint.position
-                            : hostileRig.Root.transform.position + Vector3.up * 1.8f;
+                        shooterRig = lockedRig;
+                    }
+                    else if (State.Contacts != null)
+                    {
+                        float bestRange = float.PositiveInfinity;
+                        for (int ci = 0; ci < State.Contacts.Count; ci++)
+                        {
+                            var ct = State.Contacts[ci];
+                            if (ct == null || ct.IsWreck ||
+                                TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
+                                TacSimGroundCombatTactics.IsNeutralContact(ct) ||
+                                string.IsNullOrEmpty(ct.Designator))
+                                continue;
+                            if (_contactRigs.TryGetValue(ct.Designator, out var candRig) &&
+                                candRig?.Root != null &&
+                                ct.RangeM < bestRange)
+                            {
+                                bestRange = ct.RangeM;
+                                shooterRig = candRig;
+                            }
+                        }
+                    }
+                    if (shooterRig != null)
+                    {
+                        origin = shooterRig.MuzzlePoint != null
+                            ? shooterRig.MuzzlePoint.position
+                            : shooterRig.Root.transform.position + Vector3.up * 1.8f;
                     }
                     SpawnShotTracer(origin, hullHit, isLaser: false);
                 }
@@ -3449,6 +3495,18 @@ namespace TacSim.Arena
                 _driveWaypointRoot.gameObject.SetActive(false);
             if (_driveCourseLine != null)
                 _driveCourseLine.enabled = false;
+            if (_arenaRangeRing != null)
+                _arenaRangeRing.enabled = false;
+            if (_arenaLockBeam != null)
+                _arenaLockBeam.enabled = false;
+            if (_playerHeadingLine != null)
+                _playerHeadingLine.enabled = false;
+            if (_playerTurretAimLine != null)
+                _playerTurretAimLine.enabled = false;
+            if (_playerDustRoot != null)
+                _playerDustRoot.gameObject.SetActive(false);
+            ClearActiveTracers();
+            DeactivatePooledImpactsAndPopups();
             Helm.Reset();
             Throttle.Reset();
             OnArenaStateUpdated?.Invoke();
@@ -3940,13 +3998,20 @@ namespace TacSim.Arena
             PlayerRig.SetOperationalBeacon(State.Overheated, State.Immobile, State.IsWreck);
 
             float? aimYaw = null;
-            if (!string.IsNullOrEmpty(State.LockedDesignator) && _contactRigs.TryGetValue(State.LockedDesignator, out var lockedRig) && lockedRig?.Root != null)
+            bool playerCanOperate = !State.IsWreck && !IsPowerNotOnline;
+            if (playerCanOperate &&
+                TryGetLockedContact(out var lockedCtForAim) &&
+                lockedCtForAim != null &&
+                !lockedCtForAim.IsWreck &&
+                _contactRigs.TryGetValue(lockedCtForAim.Designator, out var lockedRig) &&
+                lockedRig?.Root != null)
             {
                 Vector3 d = lockedRig.Root.transform.position - PlayerRig.Root.transform.position;
                 if (d.sqrMagnitude > 1f)
                     aimYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             }
-            PlayerRig.UpdateArticulation(dt, State.SpeedKph, aimYaw);
+            float artSpeed = (playerCanOperate && !State.Immobile) ? State.SpeedKph : 0f;
+            PlayerRig.UpdateArticulation(dt, artSpeed, aimYaw);
             SyncLiveContactsArticulation(dt);
             SyncPlayerDustPlume(shownHeading);
             SyncArenaTacticalVisuals();
@@ -4533,6 +4598,7 @@ namespace TacSim.Arena
         private void SpawnShotTracer(Vector3 startWorld, Vector3 endWorld, bool isLaser)
         {
             if (_vfxRoot == null) return;
+            LastShotTracerStartWorldForTests = startWorld;
             var go = new GameObject("ShotTracer");
             go.transform.SetParent(_vfxRoot, false);
             var lr = go.AddComponent<LineRenderer>();
@@ -4884,6 +4950,22 @@ namespace TacSim.Arena
             }
 
             RecountActivePooledVfx();
+        }
+
+        private void ClearActiveTracers()
+        {
+            for (int i = _activeTracers.Count - 1; i >= 0; i--)
+            {
+                var tr = _activeTracers[i];
+                DestroyTracerObject(tr.Line != null ? tr.Line.gameObject : null);
+                DestroyTracerObject(tr.ProjectileBolt != null ? tr.ProjectileBolt.gameObject : null);
+                DestroyTracerObject(tr.ImpactFlash != null ? tr.ImpactFlash.gameObject : null);
+                DestroyTracerObject(tr.ShockwaveRing != null ? tr.ShockwaveRing.gameObject : null);
+            }
+            _activeTracers.Clear();
+            _radarPulseScale = -1f;
+            if (_radarPulseRing != null)
+                _radarPulseRing.gameObject.SetActive(false);
         }
 
         private void DeactivatePooledImpactsAndPopups()
