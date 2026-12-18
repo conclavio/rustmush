@@ -41,6 +41,12 @@
     lintStationProse,
     type StationProseLintReport,
   } from "$lib/content/station-prose-linter";
+  import {
+    type StationWingKind,
+    autoArrangeStationDeck,
+    renderDeckBlueprintSvg,
+    stampStationWingTemplate,
+  } from "$lib/content/station-autolayout";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -109,6 +115,7 @@
 
   let showWalkabilityOverlay = $state<boolean>(false);
   let showProseLinter = $state<boolean>(false);
+  let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
 
@@ -534,6 +541,41 @@
     laneDirty = true;
     onCompanionChange?.("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", nextLane);
   }
+
+  function handleAutoTidyDeck(): void {
+    if (!documentJson) return;
+    const res = autoArrangeStationDeck(documentJson, activeDeck, 5, Math.max(1, gridSize || 5));
+    if (res.movedCount === 0) {
+      onStatus?.(`Deck ${activeDeck} is already cleanly arranged.`);
+      return;
+    }
+    onChange(res.doc);
+    onStatus?.(`Auto-arranged ${res.movedCount} room(s) on Deck ${activeDeck} with zero overlaps.`);
+  }
+
+  function handleStampWing(): void {
+    if (!documentJson) return;
+    const res = stampStationWingTemplate(documentJson, activeDeck, wingTemplateKind, selectedRoomId);
+    if (res.createdRoomIds.length === 0) return;
+    onChange(res.doc);
+    selectedRoomId = res.createdRoomIds[0]!;
+    onStatus?.(
+      `Stamped ${wingTemplateKind} (${res.createdRoomIds.length} rooms, ${res.createdExitCount} exits) on Deck ${activeDeck}.`,
+    );
+  }
+
+  function handleExportDeckSvg(): void {
+    if (!blueprint || typeof document === "undefined") return;
+    const svgText = renderDeckBlueprintSvg(blueprint, activeDeck);
+    const blob = new Blob([svgText], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${blueprint.packId}-deck-${activeDeck}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onStatus?.(`Exported Deck ${activeDeck} technical floorplan SVG.`);
+  }
 </script>
 
 {#if !blueprint}
@@ -610,6 +652,14 @@
         <span class="zoom-readout">{Math.round(zoom * 100)}%</span>
         <button type="button" onclick={() => (zoom = Math.min(2.5, zoom + 0.25))}>+</button>
         <button type="button" onclick={() => (zoom = 1)}>Fit</button>
+        <button type="button" onclick={handleAutoTidyDeck}>Auto-Tidy Deck</button>
+        <select aria-label="Wing template" bind:value={wingTemplateKind}>
+          <option value="market_wing">Market Wing</option>
+          <option value="dock_airlock">Dock Airlock</option>
+          <option value="repair_bay">Repair Bay</option>
+        </select>
+        <button type="button" onclick={handleStampWing}>Stamp Wing</button>
+        <button type="button" onclick={handleExportDeckSvg}>Export SVG</button>
       </div>
     </div>
 
