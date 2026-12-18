@@ -383,12 +383,28 @@
     if (!questMining?.mineDone) return null;
     return questMiningHoldQty > 0 ? "stowed" : "recover";
   });
+  const portDockingActive = $derived.by(() => {
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const portHullWrecked = $derived(
+    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
+  const portUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay);
+  const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const questArrivedAtDest = $derived(
     Boolean(
       questDestPort &&
         currentVenueId &&
         currentVenueId === questDestPort.portId &&
         !app.tacsim.ambient?.settledPad &&
+        !(app.tacsim.isAboardShip && portAshoreBlocked) &&
         !(questMining && !questMining.mineDone) &&
         questMiningHoldState !== "recover",
     ),
@@ -412,21 +428,6 @@
   const isBetweenStepsCrossPort = $derived(
     Boolean(!app.quests.trackedQuest && app.quests.nextGuidedOffer && questDestPort),
   );
-  const portDockingActive = $derived.by(() => {
-    if (app.picture?.spaceMode === "docking") return true;
-    const dock = app.picture?.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
-  const portHullWrecked = $derived(
-    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
-      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-      app.tacsim.spaceFire.hullPct <= 0,
-  );
-  const portUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
-  const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay);
-  const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const originRestockNeed = $derived(
     !portAshoreBlocked && (questTradeReadyToSail || isPreExpeditionMining || isBetweenStepsCrossPort)
       ? resolveOriginPortRestockNeed(
@@ -842,18 +843,23 @@
       currentVenueId,
     ),
   );
-  const sailingUndockBlock = $derived.by((): { label: string; reason: string } | null => {
+  const sailingPlanBlock = $derived.by((): { label: string; reason: string } | null => {
     if (portHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
     }
     if (portDockingActive) {
       return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
     }
+    return null;
+  });
+  const sailingUndockBlock = $derived.by((): { label: string; reason: string } | null => {
+    if (sailingPlanBlock) return sailingPlanBlock;
     if (portUnderWay) {
       return { label: "Under Way", reason: "Ship is already under way" };
     }
     return null;
   });
+  const departLegBlocked = $derived(legActionDraft === "depart" && sailingUndockBlock !== null);
 
   function resolveLotQty(row: PortListingRow, isBid = false): number {
     const custom = rowQtyOverrides[row.listingId];
@@ -4143,7 +4149,10 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() =>
+                disabled={sailingPlanBlock !== null}
+                title={sailingPlanBlock?.reason ?? selectedPlanCmd}
+                onclick={() => {
+                  if (sailingPlanBlock) return;
                   onCmd(
                     formatCorridorPlanCommand(
                       "plan",
@@ -4151,7 +4160,8 @@
                       effectiveSailViaKirkwood,
                       currentVenueId,
                     ),
-                  )}
+                  );
+                }}
               >
                 File Sailing Plan ({selectedPlanCmd})
               </button>
@@ -4419,12 +4429,12 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    disabled={legBuilderPreviewCmd === null}
+                    disabled={legBuilderPreviewCmd === null || departLegBlocked}
+                    title={departLegBlocked ? sailingUndockBlock?.reason : legBuilderPreviewCmd ?? undefined}
                     onclick={() => {
-                      if (legBuilderPreviewCmd) {
-                        onCmd(legBuilderPreviewCmd);
-                        runQuery("+ship/orders");
-                      }
+                      if (departLegBlocked || !legBuilderPreviewCmd) return;
+                      onCmd(legBuilderPreviewCmd);
+                      runQuery("+ship/orders");
                     }}
                   >
                     Queue Leg
@@ -6004,7 +6014,7 @@
                     {questRigNextCmd.label}
                   </button>
                 {/if}
-                {#if questMiningReturnDest}
+                {#if questMiningReturnDest && !portSailBlocked}
                   <button
                     type="button"
                     class="buybtn sm"
@@ -6035,7 +6045,7 @@
                   ? `✓ Stores ${rigDockedPreflight.provisionsDays} d`
                   : "✗ Stores 0 d"}
               </span>
-              {#if !rigDockedPreflight.ready && rigDockedPreflight.restockNeed}
+              {#if !rigDockedPreflight.ready && rigDockedPreflight.restockNeed && !portAshoreBlocked}
                 <span class="muted">
                   · Restock {rigDockedPreflight.restockNeed.commoditySlug} at {rigDockedPreflight.restockNeed.roomName}
                 </span>
@@ -6083,18 +6093,20 @@
                 <button type="button" class="ghost sm" onclick={() => onCmd("+tv/1 recover go")}>
                   Recover Rig 1 (+tv/1 recover go)
                 </button>
-                {#if rigVitals.bestPayout}
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    onclick={() => onCmd(`+ship/plan ${rigVitals.bestPayout!.portId}`)}
-                  >
-                    Return → {rigVitals.bestPayout.payout.destLabel} (+ship/plan {rigVitals.bestPayout.portId})
-                  </button>
-                {:else}
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+ship/plan ceres")}>
-                    Return → Ceres Freeport (+ship/plan ceres)
-                  </button>
+                {#if !portSailBlocked}
+                  {#if rigVitals.bestPayout}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => onCmd(`+ship/plan ${rigVitals.bestPayout!.portId}`)}
+                    >
+                      Return → {rigVitals.bestPayout.payout.destLabel} (+ship/plan {rigVitals.bestPayout.portId})
+                    </button>
+                  {:else}
+                    <button type="button" class="ghost sm" onclick={() => onCmd("+ship/plan ceres")}>
+                      Return → Ceres Freeport (+ship/plan ceres)
+                    </button>
+                  {/if}
                 {/if}
               {:else if !rigVitals.ready}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
