@@ -24,7 +24,9 @@ namespace TacSim.UI
         GoodsTable = 2,
         ResourceTable = 3,
         ToolDef = 4,
-        MindScript = 5
+        MindScript = 5,
+        WorkshopTariff = 6,
+        CabTemplates = 7
     }
 
     public sealed class StudioPortEntry
@@ -1547,6 +1549,10 @@ namespace TacSim.UI
                 return ComponentDocShape.ResourceTable;
             if (!string.IsNullOrEmpty(doc.Str("id", string.Empty)) && !doc["role"].IsNull)
                 return ComponentDocShape.ToolDef;
+            if (doc["tariff"].IsObject)
+                return ComponentDocShape.WorkshopTariff;
+            if (doc["templates"].IsObject)
+                return ComponentDocShape.CabTemplates;
             return ComponentDocShape.Unknown;
         }
 

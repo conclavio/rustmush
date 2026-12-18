@@ -1,29 +1,52 @@
 <script lang="ts">
-  // Cut CS.3 — Components, Tools, Hardware, Goods & Resources Studio (doc 34 §5.1):
-  // Visual cards & structured inspectors for weapons, ammunition, sensors, cores,
-  // governed hardware, resolution tables, mining tools, market/goods.json (with
-  // Dray 100 t / 120 m³ and Dray-P 86 t / 103.2 m³ stowage calculator), and
-  // resources.json.
+  // Components, Ballistics, Space Mounts/Fits, Industry BOM, Workshop Tariff,
+  // Cab Templates, Mining Tools, Goods & Resources Studio.
   import type { JsonValue } from "$lib/proto";
+  import type { CatalogData } from "$lib/content/store";
   import {
+    addRecipeLine,
+    addSpaceFitMount,
+    addWeaponBand,
+    computeDispersionConeGeometry,
     computeHoldStowage,
+    computeRecipeEconomics,
+    computeSensorProfile,
+    computeToolRoleSummary,
     computeWeaponBallistics,
+    computeWorkshopTariffPreview,
     detectComponentDocShape,
+    parseSpaceMountSummary,
+    removeRecipeLine,
+    removeSpaceFitMount,
+    removeWeaponBand,
+    toggleCabTemplateUnit,
+    updateCabTemplateLogistics,
     updateGoodRow,
+    updateRecipeLine,
     updateRulesPackEntryDef,
+    updateSpaceFitMount,
+    updateSpaceMountFamily,
+    updateToolRoleParams,
+    updateWeaponBand,
+    updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
 
   let {
     documentJson,
+    catalog = null,
     onChange,
   }: {
     documentJson: JsonValue | null;
+    catalog?: CatalogData | null;
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
   let selectedId = $state<string>("");
+  let searchQuery = $state<string>("");
 
   const shape = $derived(detectComponentDocShape(documentJson));
+  const goodsCatalog = $derived(catalog?.goods ?? []);
+  const unitsCatalog = $derived(catalog?.units ?? []);
 
   const rulesEntries = $derived.by(() => {
     if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") {
@@ -34,11 +57,21 @@
         string,
         Record<string, unknown>
       >) ?? {};
-    return Object.entries(entries).map(([id, raw]) => ({
-      id,
-      kind: String(raw.kind ?? "entry"),
-      def: (raw.def ?? {}) as Record<string, unknown>,
-    }));
+    const q = searchQuery.trim().toLowerCase();
+    return Object.entries(entries)
+      .map(([id, raw]) => ({
+        id,
+        kind: String(raw.kind ?? "entry"),
+        def: (raw.def ?? {}) as Record<string, unknown>,
+      }))
+      .filter((e) => {
+        if (!q) return true;
+        return (
+          e.id.toLowerCase().includes(q) ||
+          e.kind.toLowerCase().includes(q) ||
+          String(e.def.label ?? "").toLowerCase().includes(q)
+        );
+      });
   });
 
   const activeRuleEntry = $derived(
@@ -50,7 +83,15 @@
       return [];
     }
     const list = (documentJson as Record<string, unknown>).goods;
-    return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
+    const rows = Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (g) =>
+        String(g.id ?? "").toLowerCase().includes(q) ||
+        String(g.label ?? "").toLowerCase().includes(q) ||
+        String(g.stowage ?? "").toLowerCase().includes(q),
+    );
   });
 
   const activeGood = $derived(
@@ -69,6 +110,22 @@
     return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
   });
 
+  const cabTemplateEntries = $derived.by(() => {
+    if (shape !== "cab_templates" || !documentJson || typeof documentJson !== "object") {
+      return [];
+    }
+    const templates =
+      ((documentJson as Record<string, unknown>).templates as Record<
+        string,
+        Record<string, unknown>
+      >) ?? {};
+    return Object.entries(templates).map(([key, tmpl]) => ({ key, tmpl }));
+  });
+
+  const activeCabTemplate = $derived(
+    cabTemplateEntries.find((c) => c.key === selectedId) ?? cabTemplateEntries[0] ?? null,
+  );
+
   function patchRuleDef(entryId: string, patch: Record<string, unknown>): void {
     if (!documentJson || !activeRuleEntry) return;
     onChange(
@@ -83,32 +140,45 @@
 <div class="catalog-studio">
   {#if shape === "rules_pack"}
     <div class="catalog-workspace">
-      <div class="card-grid">
-        {#each rulesEntries as entry (entry.id)}
-          <button
-            type="button"
-            class="item-card"
-            class:selected={activeRuleEntry?.id === entry.id}
-            onclick={() => (selectedId = entry.id)}
-          >
-            <div class="card-top">
-              <strong>{String(entry.def.label ?? entry.id)}</strong>
-              <span class="kind-pill">{entry.kind}</span>
-            </div>
-            <div class="card-sub">
-              <code>{entry.id}</code>
-            </div>
-          </button>
-        {/each}
+      <div class="sidebar-col">
+        <input
+          type="text"
+          class="filter-input"
+          placeholder="Filter entries by id, label, or kind..."
+          bind:value={searchQuery}
+        />
+        <div class="card-grid">
+          {#each rulesEntries as entry (entry.id)}
+            <button
+              type="button"
+              class="item-card"
+              class:selected={activeRuleEntry?.id === entry.id}
+              onclick={() => (selectedId = entry.id)}
+            >
+              <div class="card-top">
+                <strong>{String(entry.def.label ?? entry.id)}</strong>
+                <span class="kind-pill">{entry.kind}</span>
+              </div>
+              <div class="card-sub">
+                <code>{entry.id}</code>
+              </div>
+            </button>
+          {/each}
+        </div>
       </div>
 
       <div class="inspector-pane">
         {#if activeRuleEntry}
           {@const def = activeRuleEntry.def}
-          <h4>{String(def.label ?? activeRuleEntry.id)} (<code>{activeRuleEntry.id}</code>)</h4>
+          <div class="inspector-head">
+            <h4>{String(def.label ?? activeRuleEntry.id)} (<code>{activeRuleEntry.id}</code>)</h4>
+            <span class="kind-pill accent">{activeRuleEntry.kind}</span>
+          </div>
 
           {#if activeRuleEntry.kind === "weapon"}
             {@const ballistics = computeWeaponBallistics(def as JsonValue)}
+            {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
+            {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
             <div class="field-grid">
               <label class="field-label">
                 <span>Label</span>
@@ -166,6 +236,22 @@
                 />
               </label>
               <label class="field-label">
+                <span>Muzzle Speed (cm/s)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="5000"
+                  value={Number(def.muzzle_speed_cms ?? 0)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      muzzle_speed_cms: Math.max(
+                        0,
+                        Number((e.currentTarget as HTMLInputElement).value) || 0,
+                      ),
+                    })}
+                />
+              </label>
+              <label class="field-label">
                 <span>Heat per Shot</span>
                 <input
                   type="number"
@@ -191,13 +277,123 @@
             </div>
 
             <div class="calc-box">
-              <strong>
-                Ballistics &amp; Dispersion Preview: Max Range {ballistics.maxRangeM} m · Rate of Fire {ballistics.roundsPerMinute} rds/min
-              </strong>
-              <div class="band-list">
-                {#each ballistics.bands as b (b.bandIndex)}
-                  <div class="band-pill">
-                    Band #{b.bandIndex}: ≤ {b.maxRangeM} m · {b.dispersionMrad} mrad (1σ = {b.dispersionRadiusM} m) · Flight {b.flightTimeS} s
+              <div class="calc-head">
+                <strong>
+                  Ballistics Dispersion Cone: Max {ballistics.maxRangeM} m · {ballistics.roundsPerMinute} rds/min · {ballistics.heatPerMinute} heat/min
+                </strong>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  onclick={() =>
+                    documentJson && onChange(addWeaponBand(documentJson, activeRuleEntry.id))}
+                >
+                  Add Band
+                </button>
+              </div>
+
+              {#if cone.ticks.length > 0}
+                <svg
+                  class="visual-chart"
+                  viewBox="0 0 460 136"
+                  role="img"
+                  aria-label="Weapon 1-sigma dispersion cone chart"
+                >
+                  <line x1="34" y1="68" x2="436" y2="68" stroke="#30363d" stroke-dasharray="4 3" />
+                  <polygon points={cone.conePolygon} fill="rgba(88, 166, 255, 0.18)" />
+                  <polyline points={cone.upperPath} fill="none" stroke="#58a6ff" stroke-width="2" />
+                  <polyline points={cone.lowerPath} fill="none" stroke="#58a6ff" stroke-width="2" />
+                  <circle cx="34" cy="68" r="3.5" fill="#79c0ff" />
+                  <text x="6" y="71" fill="#8b949e" font-size="9">0m</text>
+                  {#each cone.ticks as tick (tick.bandIndex)}
+                    <line
+                      x1={tick.x}
+                      y1={tick.upperY}
+                      x2={tick.x}
+                      y2={tick.lowerY}
+                      stroke="#d29922"
+                      stroke-width="1.5"
+                      stroke-dasharray="2 2"
+                    />
+                    <circle cx={tick.x} cy={tick.upperY} r="3" fill="#f0883e" />
+                    <text
+                      x={Math.min(410, tick.x - 16)}
+                      y={Math.max(12, tick.upperY - 4)}
+                      fill="#e6edf3"
+                      font-size="9"
+                    >
+                      ±{tick.dispersionRadiusM}m ({tick.hitProbPct}%)
+                    </text>
+                    <text
+                      x={Math.min(418, tick.x - 14)}
+                      y="130"
+                      fill="#8b949e"
+                      font-size="9"
+                    >
+                      {tick.maxRangeM}m
+                    </text>
+                  {/each}
+                </svg>
+              {/if}
+
+              <div class="band-editor-list">
+                {#each rawBands as band, idx (idx)}
+                  {@const preview = ballistics.bands[idx]}
+                  <div class="band-row">
+                    <span class="band-tag">Band #{idx + 1}</span>
+                    <label class="inline-num">
+                      <span>Range (m)</span>
+                      <input
+                        type="number"
+                        min="10"
+                        step="50"
+                        value={Math.round(Number(band.max_range_cm ?? 0) / 100)}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                              max_range_cm:
+                                Math.max(
+                                  10,
+                                  Number((e.currentTarget as HTMLInputElement).value) || 10,
+                                ) * 100,
+                            }),
+                          )}
+                      />
+                    </label>
+                    <label class="inline-num">
+                      <span>mrad</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={Number(band.dispersion_mrad ?? 0)}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                              dispersion_mrad: Math.max(
+                                0,
+                                Number((e.currentTarget as HTMLInputElement).value) || 0,
+                              ),
+                            }),
+                          )}
+                      />
+                    </label>
+                    {#if preview}
+                      <span class="band-meta">
+                        1σ {preview.dispersionRadiusM}m · Flight {preview.flightTimeS}s
+                      </span>
+                    {/if}
+                    <button
+                      type="button"
+                      class="mini-btn danger"
+                      disabled={rawBands.length <= 1}
+                      onclick={() =>
+                        documentJson &&
+                        onChange(removeWeaponBand(documentJson, activeRuleEntry.id, idx))}
+                    >
+                      Remove
+                    </button>
                   </div>
                 {/each}
               </div>
@@ -256,6 +452,7 @@
               </label>
             </div>
           {:else if activeRuleEntry.kind === "sensor"}
+            {@const profile = computeSensorProfile(def as JsonValue)}
             <div class="field-grid">
               <label class="field-label">
                 <span>Label</span>
@@ -269,7 +466,7 @@
                 />
               </label>
               <label class="field-label">
-                <span>Max Range Cells</span>
+                <span>Max Range Cells (×10 m)</span>
                 <input
                   type="number"
                   min="1"
@@ -307,6 +504,116 @@
                     })}
                 />
               </label>
+              <label class="field-label">
+                <span>Share Range Cells</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={Number(def.share_range_cells ?? 0)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      share_range_cells:
+                        Number((e.currentTarget as HTMLInputElement).value) || 0,
+                    })}
+                />
+              </label>
+              <label class="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={Boolean(def.sees_wrecks)}
+                  onchange={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      sees_wrecks: (e.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+                <span>Detects Wrecks</span>
+              </label>
+            </div>
+
+            <div class="calc-box">
+              {#if profile.isJammer}
+                {@const jam = (def.jamming ?? {}) as Record<string, number>}
+                <strong>
+                  ECM Jamming Bubble: {profile.jammingRadiusM} m radius · Attenuation +{profile.jammingAttenuation} · Signature {profile.jammingSignaturePct}%
+                </strong>
+                <div class="field-grid">
+                  <label class="field-label">
+                    <span>Bubble Radius (cells)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={Number(jam.radius_cells ?? 6)}
+                      oninput={(e) =>
+                        patchRuleDef(activeRuleEntry.id, {
+                          jamming: {
+                            ...jam,
+                            radius_cells: Math.max(
+                              1,
+                              Number((e.currentTarget as HTMLInputElement).value) || 1,
+                            ),
+                          },
+                        })}
+                    />
+                  </label>
+                  <label class="field-label">
+                    <span>Attenuation Cost</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={Number(jam.attenuation_cost ?? 25)}
+                      oninput={(e) =>
+                        patchRuleDef(activeRuleEntry.id, {
+                          jamming: {
+                            ...jam,
+                            attenuation_cost: Math.max(
+                              0,
+                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                            ),
+                          },
+                        })}
+                    />
+                  </label>
+                  <label class="field-label">
+                    <span>Signature Permille</span>
+                    <input
+                      type="number"
+                      min="50"
+                      max="1000"
+                      value={Number(jam.signature_permille ?? 150)}
+                      oninput={(e) =>
+                        patchRuleDef(activeRuleEntry.id, {
+                          jamming: {
+                            ...jam,
+                            signature_permille: Math.max(
+                              50,
+                              Number((e.currentTarget as HTMLInputElement).value) || 50,
+                            ),
+                          },
+                        })}
+                    />
+                  </label>
+                </div>
+              {:else}
+                <strong>
+                  Detection Envelope: {profile.maxRangeM} m max · Share {profile.shareRangeM} m · Classify {profile.classifyAfterS} s
+                </strong>
+                {#if profile.terrainPoints.length > 0}
+                  <div class="bar-list">
+                    {#each profile.terrainPoints as tp (tp.terrain)}
+                      {@const movePct = Math.min(100, Math.round((tp.movingRangeM / Math.max(1, profile.maxRangeM)) * 100))}
+                      {@const stopPct = Math.min(100, Math.round((tp.stoppedRangeM / Math.max(1, profile.maxRangeM)) * 100))}
+                      <div class="bar-row">
+                        <span class="bar-label">{tp.terrain}</span>
+                        <div class="bar-track">
+                          <div class="bar-fill primary" style={`width: ${movePct}%`}></div>
+                          <div class="bar-fill secondary" style={`width: ${stopPct}%`}></div>
+                        </div>
+                        <span class="bar-val">{tp.movingRangeM}m / {tp.stoppedRangeM}m</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              {/if}
             </div>
           {:else if activeRuleEntry.kind === "core"}
             <div class="field-grid">
@@ -347,6 +654,700 @@
                 <span>Governed Core (`governed: true`)</span>
               </label>
             </div>
+          {:else if activeRuleEntry.kind === "plant"}
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Label</span>
+                <input
+                  type="text"
+                  value={String(def.label ?? "")}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Plant Dry Mass (kg)</span>
+                <input
+                  type="number"
+                  min="50"
+                  step="100"
+                  value={Number(def.mass_kg ?? 1000)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      mass_kg: Math.max(
+                        50,
+                        Number((e.currentTarget as HTMLInputElement).value) || 50,
+                      ),
+                    })}
+                />
+              </label>
+            </div>
+            <div class="calc-box">
+              <strong>
+                Mass: {(Number(def.mass_kg ?? 0) / 1000).toFixed(2)} t · Operating States: {Array.isArray(def.states) ? (def.states as string[]).join(" → ") : "off → starting → online"}
+              </strong>
+            </div>
+          {:else if activeRuleEntry.kind === "space_mount"}
+            {@const mountSummary = parseSpaceMountSummary(def as JsonValue)}
+            {@const p = mountSummary.params}
+            <div class="calc-box">
+              <strong>{mountSummary.headline}</strong>
+              <span class="band-pill">{mountSummary.secondary}</span>
+            </div>
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Mount Label</span>
+                <input
+                  type="text"
+                  value={String(def.label ?? "")}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              {#if mountSummary.familyKind === "tubes"}
+                <label class="field-label">
+                  <span>Salvo Size</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.salvo ?? 2)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
+                          salvo: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Reload (ms)</span>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="500"
+                    value={Number(p.reload_ms ?? 8000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
+                          reload_ms: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Warhead Damage</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.warhead_damage ?? 180)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
+                          warhead_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Torpedo Delta-V (m/s)</span>
+                  <input
+                    type="number"
+                    min="500"
+                    step="500"
+                    value={Number(p.dv_mps ?? 12000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
+                          dv_mps: Math.max(500, Number((e.currentTarget as HTMLInputElement).value) || 500),
+                        }),
+                      )}
+                  />
+                </label>
+              {:else if mountSummary.familyKind === "laser"}
+                <label class="field-label">
+                  <span>Base Damage</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.base_damage ?? 30)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
+                          base_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Half-Damage Falloff (m)</span>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    value={Number(p.falloff_half_m ?? 25000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
+                          falloff_half_m: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Max Range (m)</span>
+                  <input
+                    type="number"
+                    min="5000"
+                    step="5000"
+                    value={Number(p.max_range_m ?? 150000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
+                          max_range_m: Math.max(5000, Number((e.currentTarget as HTMLInputElement).value) || 5000),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Missile Defense Range (m)</span>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    value={Number(p.defence_range_m ?? 45000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
+                          defence_range_m: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                        }),
+                      )}
+                  />
+                </label>
+              {:else if mountSummary.familyKind === "spinal"}
+                <label class="field-label">
+                  <span>Muzzle Velocity (m/s)</span>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="1000"
+                    value={Number(p.muzzle_mps ?? 20000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
+                          muzzle_mps: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Round Damage</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.round_damage ?? 145)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
+                          round_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Max Range (m)</span>
+                  <input
+                    type="number"
+                    min="10000"
+                    step="10000"
+                    value={Number(p.max_range_m ?? 250000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
+                          max_range_m: Math.max(10000, Number((e.currentTarget as HTMLInputElement).value) || 10000),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Cycle (ms)</span>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="500"
+                    value={Number(p.cycle_ms ?? 6000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
+                          cycle_ms: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                        }),
+                      )}
+                  />
+                </label>
+              {:else if mountSummary.familyKind === "point_defence"}
+                <label class="field-label">
+                  <span>Envelope (m)</span>
+                  <input
+                    type="number"
+                    min="500"
+                    step="500"
+                    value={Number(p.envelope_m ?? 4000)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
+                          envelope_m: Math.max(500, Number((e.currentTarget as HTMLInputElement).value) || 500),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Damage per Burst</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.damage_per_burst ?? 50)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
+                          damage_per_burst: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Cycle (ms)</span>
+                  <input
+                    type="number"
+                    min="100"
+                    step="100"
+                    value={Number(p.cycle_ms ?? 500)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
+                          cycle_ms: Math.max(100, Number((e.currentTarget as HTMLInputElement).value) || 100),
+                        }),
+                      )}
+                  />
+                </label>
+                <label class="field-label">
+                  <span>Burst Rounds</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={Number(p.burst_rounds ?? 50)}
+                    oninput={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
+                          burst_rounds: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                        }),
+                      )}
+                  />
+                </label>
+              {/if}
+            </div>
+          {:else if activeRuleEntry.kind === "space_fit"}
+            {@const mounts = Array.isArray(def.mounts) ? (def.mounts as Array<Record<string, unknown>>) : []}
+            {@const rcs = (def.rcs ?? {}) as Record<string, number>}
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Fit Label</span>
+                <input
+                  type="text"
+                  value={String(def.label ?? "")}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Hull Unit ID</span>
+                <input
+                  type="text"
+                  value={String(def.unit ?? "")}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      unit: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Decoy Countermeasures</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={Number(def.decoys ?? 0)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      decoys: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>RCS Attitude (mdeg/s/frame)</span>
+                <input
+                  type="number"
+                  min="10"
+                  value={Number(rcs.attitude_rate_mdeg_s_per_frame ?? 180)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      rcs: {
+                        ...rcs,
+                        attitude_rate_mdeg_s_per_frame: Math.max(
+                          10,
+                          Number((e.currentTarget as HTMLInputElement).value) || 10,
+                        ),
+                      },
+                    })}
+                />
+              </label>
+            </div>
+
+            <div class="calc-box">
+              <div class="calc-head">
+                <strong>Space Combat Hardpoint Loadout ({mounts.length} mounts)</strong>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  onclick={() =>
+                    documentJson &&
+                    onChange(
+                      addSpaceFitMount(documentJson, activeRuleEntry.id, {
+                        id: `mount_${mounts.length + 1}`,
+                        mount: "tacsim.space_mount.rotary_pd",
+                        magazine: 2000,
+                      }),
+                    )}
+                >
+                  Add Mount
+                </button>
+              </div>
+              <div class="band-editor-list">
+                {#each mounts as m, idx (idx)}
+                  <div class="band-row">
+                    <input
+                      class="compact-text"
+                      type="text"
+                      value={String(m.id ?? "")}
+                      oninput={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
+                            id: (e.currentTarget as HTMLInputElement).value,
+                          }),
+                        )}
+                    />
+                    <select
+                      class="compact-select"
+                      value={String(m.mount ?? "")}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
+                            mount: (e.currentTarget as HTMLSelectElement).value,
+                          }),
+                        )}
+                    >
+                      <option value="tacsim.space_mount.turret_laser">turret_laser</option>
+                      <option value="tacsim.space_mount.turret_laser_short">turret_laser_short</option>
+                      <option value="tacsim.space_mount.rotary_pd">rotary_pd</option>
+                      <option value="tacsim.space_mount.twin_tubes">twin_tubes</option>
+                      <option value="tacsim.space_mount.spinal_gun">spinal_gun</option>
+                      <option value="tacsim.space_mount.spinal_gun_slow">spinal_gun_slow</option>
+                    </select>
+                    <label class="inline-num">
+                      <span>Mag</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={Number(m.magazine ?? 0)}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
+                              magazine: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                            }),
+                          )}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="mini-btn danger"
+                      onclick={() =>
+                        documentJson &&
+                        onChange(removeSpaceFitMount(documentJson, activeRuleEntry.id, idx))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {:else if activeRuleEntry.kind === "recipe"}
+            {@const econ = computeRecipeEconomics(def as JsonValue, goodsCatalog)}
+            {@const maxBar = Math.max(1, econ.inputCostCr, econ.outputValueCr)}
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Recipe Label</span>
+                <input
+                  type="text"
+                  value={String(def.label ?? "")}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Work Units (IC hours)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={Number(def.work_units ?? 1)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      work_units: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Output Lots</span>
+                <select
+                  value={String(def.output_lots ?? "pooled")}
+                  onchange={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      output_lots: (e.currentTarget as HTMLSelectElement).value,
+                    })}
+                >
+                  <option value="pooled">pooled</option>
+                  <option value="each">each</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="calc-box">
+              <strong>
+                Bill of Materials Economics: Input {econ.inputCostCr.toLocaleString()} cr → Output {econ.outputValueCr.toLocaleString()} cr · Margin {econ.grossMarginCr >= 0 ? "+" : ""}{econ.grossMarginCr.toLocaleString()} cr ({econ.marginPct}%) · {econ.valuePerWorkUnitCr} cr/work-unit
+              </strong>
+              <div class="bar-list">
+                <div class="bar-row">
+                  <span class="bar-label">Input Cost</span>
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill warn"
+                      style={`width: ${Math.round((econ.inputCostCr / maxBar) * 100)}%`}
+                    ></div>
+                  </div>
+                  <span class="bar-val">{econ.inputCostCr.toLocaleString()} cr</span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">Output Value</span>
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill good"
+                      style={`width: ${Math.round((econ.outputValueCr / maxBar) * 100)}%`}
+                    ></div>
+                  </div>
+                  <span class="bar-val">{econ.outputValueCr.toLocaleString()} cr</span>
+                </div>
+              </div>
+              {#if econ.unknownCommodities.length > 0}
+                <span class="band-pill">
+                  Unpriced commodities (not in reference table): {econ.unknownCommodities.join(", ")}
+                </span>
+              {/if}
+
+              <div class="bom-columns">
+                <div class="bom-col">
+                  <div class="calc-head">
+                    <strong>Inputs ({econ.inputs.length})</strong>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() =>
+                        documentJson &&
+                        onChange(
+                          addRecipeLine(
+                            documentJson,
+                            activeRuleEntry.id,
+                            "inputs",
+                            goodsCatalog[0]?.id ?? "structural_alloys",
+                            1,
+                          ),
+                        )}
+                    >
+                      Add Input
+                    </button>
+                  </div>
+                  {#each econ.inputs as line, idx (idx)}
+                    <div class="band-row">
+                      <input
+                        class="compact-text"
+                        type="text"
+                        value={line.commodity}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateRecipeLine(documentJson, activeRuleEntry.id, "inputs", idx, {
+                              commodity: (e.currentTarget as HTMLInputElement).value,
+                            }),
+                          )}
+                      />
+                      <input
+                        class="compact-num"
+                        type="number"
+                        min="1"
+                        value={line.units}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateRecipeLine(documentJson, activeRuleEntry.id, "inputs", idx, {
+                              units: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                            }),
+                          )}
+                      />
+                      <span class="band-meta">{line.lineTotalCr} cr</span>
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        onclick={() =>
+                          documentJson &&
+                          onChange(removeRecipeLine(documentJson, activeRuleEntry.id, "inputs", idx))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+
+                <div class="bom-col">
+                  <div class="calc-head">
+                    <strong>Outputs ({econ.outputs.length})</strong>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() =>
+                        documentJson &&
+                        onChange(
+                          addRecipeLine(
+                            documentJson,
+                            activeRuleEntry.id,
+                            "outputs",
+                            goodsCatalog[0]?.id ?? "industrial_parts",
+                            1,
+                          ),
+                        )}
+                    >
+                      Add Output
+                    </button>
+                  </div>
+                  {#each econ.outputs as line, idx (idx)}
+                    <div class="band-row">
+                      <input
+                        class="compact-text"
+                        type="text"
+                        value={line.commodity}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateRecipeLine(documentJson, activeRuleEntry.id, "outputs", idx, {
+                              commodity: (e.currentTarget as HTMLInputElement).value,
+                            }),
+                          )}
+                      />
+                      <input
+                        class="compact-num"
+                        type="number"
+                        min="1"
+                        value={line.units}
+                        oninput={(e) =>
+                          documentJson &&
+                          onChange(
+                            updateRecipeLine(documentJson, activeRuleEntry.id, "outputs", idx, {
+                              units: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                            }),
+                          )}
+                      />
+                      <span class="band-meta">{line.lineTotalCr} cr</span>
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        onclick={() =>
+                          documentJson &&
+                          onChange(removeRecipeLine(documentJson, activeRuleEntry.id, "outputs", idx))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {:else if activeRuleEntry.kind === "hardware_catalogue"}
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Tank Reference Price (centicredits)</span>
+                <input
+                  type="number"
+                  min="100"
+                  step="10000"
+                  value={Number(def.tank_minor ?? 10000000)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      tank_minor: Math.max(100, Number((e.currentTarget as HTMLInputElement).value) || 100),
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Fitting Fee (centicredits)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={Number(def.fitting_minor ?? 10000)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      fitting_minor: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Integration Markup (permille)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={Number(def.integration_permille ?? 100)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      integration_permille: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                    })}
+                />
+              </label>
+            </div>
+            <div class="calc-box">
+              <strong>
+                Tank Price: {(Number(def.tank_minor ?? 0) / 100).toLocaleString()} cr · Fitting Fee: {(Number(def.fitting_minor ?? 0) / 100).toLocaleString()} cr · Monthly Dies: {Array.isArray(def.monthly_dies) ? (def.monthly_dies as number[]).join(" / ") : "—"}
+              </strong>
+            </div>
           {/if}
 
           {#if typeof def.note === "string"}
@@ -367,23 +1368,31 @@
     </div>
   {:else if shape === "goods_table"}
     <div class="catalog-workspace">
-      <div class="card-grid">
-        {#each goodsRows as g (g.id)}
-          <button
-            type="button"
-            class="item-card"
-            class:selected={activeGood?.id === g.id}
-            onclick={() => (selectedId = String(g.id))}
-          >
-            <div class="card-top">
-              <strong>{String(g.label)}</strong>
-              <span class="kind-pill">{String(g.stowage)}</span>
-            </div>
-            <div class="card-sub">
-              <code>{String(g.id)}</code> · {String(g.reference_major)} cr/{String(g.quote_unit)}
-            </div>
-          </button>
-        {/each}
+      <div class="sidebar-col">
+        <input
+          type="text"
+          class="filter-input"
+          placeholder="Filter goods..."
+          bind:value={searchQuery}
+        />
+        <div class="card-grid">
+          {#each goodsRows as g (g.id)}
+            <button
+              type="button"
+              class="item-card"
+              class:selected={activeGood?.id === g.id}
+              onclick={() => (selectedId = String(g.id))}
+            >
+              <div class="card-top">
+                <strong>{String(g.label)}</strong>
+                <span class="kind-pill">{String(g.stowage)}</span>
+              </div>
+              <div class="card-sub">
+                <code>{String(g.id)}</code> · {String(g.reference_major)} cr/{String(g.quote_unit)}
+              </div>
+            </button>
+          {/each}
+        </div>
       </div>
 
       <div class="inspector-pane">
@@ -396,6 +1405,8 @@
             volL,
             String(activeGood.stowage ?? "stow.bulk"),
           )}
+          {@const drayMassPct = Math.min(100, Math.round(((stowSummary.drayMaxUnits * massKg) / 100_000) * 100))}
+          {@const drayVolPct = Math.min(100, Math.round(((stowSummary.drayMaxUnits * volL) / 120_000) * 100))}
           <h4>{String(activeGood.label)} (<code>{String(activeGood.id)}</code>)</h4>
 
           <div class="field-grid">
@@ -478,13 +1489,253 @@
               <div class="band-pill">
                 Standard Dray (100 t / 120 m³, <code>stow.bulk</code>):
                 <strong>{stowSummary.drayMaxUnits} {String(activeGood.ledger_unit)}</strong>
-                ({stowSummary.drayLimitingFactor})
+                ({stowSummary.drayLimitingFactor}) · Full load value {(stowSummary.drayMaxUnits * Number(activeGood.reference_major ?? 0)).toLocaleString()} cr
               </div>
               <div class="band-pill">
                 Dray-P (86 t / 103.2 m³, <code>stow.bulk</code> + <code>stow.ore</code>):
                 <strong>{stowSummary.drayPMaxUnits} {String(activeGood.ledger_unit)}</strong>
-                ({stowSummary.drayPLimitingFactor})
+                ({stowSummary.drayPLimitingFactor}) · Full load value {(stowSummary.drayPMaxUnits * Number(activeGood.reference_major ?? 0)).toLocaleString()} cr
               </div>
+            </div>
+            <div class="bar-list">
+              <div class="bar-row">
+                <span class="bar-label">Dray Mass</span>
+                <div class="bar-track">
+                  <div class="bar-fill primary" style={`width: ${drayMassPct}%`}></div>
+                </div>
+                <span class="bar-val">{drayMassPct}%</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-label">Dray Volume</span>
+                <div class="bar-track">
+                  <div class="bar-fill warn" style={`width: ${drayVolPct}%`}></div>
+                </div>
+                <span class="bar-val">{drayVolPct}%</span>
+              </div>
+            </div>
+          </div>
+        {/if}
+      </div>
+    </div>
+  {:else if shape === "workshop_tariff" && documentJson}
+    {@const preview = computeWorkshopTariffPreview(documentJson)}
+    {@const tariff = ((documentJson as Record<string, unknown>).tariff ?? {}) as Record<string, number>}
+    <div class="inspector-pane">
+      <div class="inspector-head">
+        <h4>Workshop Repair &amp; Refit Tariff Schedule</h4>
+        <span class="kind-pill" class:danger-pill={preview.exceedsBayCeiling}>
+          {preview.exceedsBayCeiling ? "Exceeds 1,000 cr Bay Ceiling" : "Within 1,000 cr Bay Ceiling"}
+        </span>
+      </div>
+      <div class="calc-box">
+        <strong>
+          Refit Labor: {preview.replaceComponentCr} cr ({preview.replaceComponentHours} IC hr) · Operator Band: {preview.refitMinCr} cr ({preview.minMult}×) to {preview.refitMaxCr} cr ({preview.maxMult}×)
+        </strong>
+        <span class="band-pill">
+          Structural repair: {preview.repairPointCr} cr/pt ({preview.repairPointSec} s/pt) · Rebuild section: {preview.reconstructSectionCr} cr ({preview.reconstructSectionHours} IC hr) · Component repair: {preview.repairComponentCr} cr ({preview.repairComponentHours} IC hr) · Rearm: {preview.ammoRoundCr} cr/rd ({preview.rearmHours} IC hr)
+        </span>
+      </div>
+      <div class="field-grid">
+        <label class="field-label">
+          <span>Repair / Structural Point (centicredits)</span>
+          <input
+            type="number"
+            min="1"
+            value={Number(tariff.cost_per_structural_point_repair ?? 100)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  cost_per_structural_point_repair: Math.max(
+                    1,
+                    Number((e.currentTarget as HTMLInputElement).value) || 1,
+                  ),
+                }),
+              )}
+          />
+        </label>
+        <label class="field-label">
+          <span>Rebuild Section Base (centicredits)</span>
+          <input
+            type="number"
+            min="100"
+            step="1000"
+            value={Number(tariff.base_cost_reconstruct_section ?? 80000)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  base_cost_reconstruct_section: Math.max(
+                    100,
+                    Number((e.currentTarget as HTMLInputElement).value) || 100,
+                  ),
+                }),
+              )}
+          />
+        </label>
+        <label class="field-label">
+          <span>Repair Component (centicredits)</span>
+          <input
+            type="number"
+            min="100"
+            step="1000"
+            value={Number(tariff.cost_repair_component ?? 20000)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  cost_repair_component: Math.max(
+                    100,
+                    Number((e.currentTarget as HTMLInputElement).value) || 100,
+                  ),
+                }),
+              )}
+          />
+        </label>
+        <label class="field-label">
+          <span>Replace Component Labor (centicredits)</span>
+          <input
+            type="number"
+            min="100"
+            step="1000"
+            value={Number(tariff.labor_cost_replace_component ?? 40000)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  labor_cost_replace_component: Math.max(
+                    100,
+                    Number((e.currentTarget as HTMLInputElement).value) || 100,
+                  ),
+                }),
+              )}
+          />
+        </label>
+        <label class="field-label">
+          <span>Min Operator Multiplier (permille)</span>
+          <input
+            type="number"
+            min="100"
+            max="1000"
+            step="50"
+            value={Number(tariff.min_multiplier_permille ?? 500)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  min_multiplier_permille: Math.max(
+                    100,
+                    Number((e.currentTarget as HTMLInputElement).value) || 100,
+                  ),
+                }),
+              )}
+          />
+        </label>
+        <label class="field-label">
+          <span>Max Operator Multiplier (permille)</span>
+          <input
+            type="number"
+            min="1000"
+            max="5000"
+            step="50"
+            value={Number(tariff.max_multiplier_permille ?? 2000)}
+            oninput={(e) =>
+              onChange(
+                updateWorkshopTariff(documentJson, {
+                  max_multiplier_permille: Math.max(
+                    1000,
+                    Number((e.currentTarget as HTMLInputElement).value) || 1000,
+                  ),
+                }),
+              )}
+          />
+        </label>
+      </div>
+    </div>
+  {:else if shape === "cab_templates" && documentJson}
+    <div class="catalog-workspace">
+      <div class="card-grid">
+        {#each cabTemplateEntries as item (item.key)}
+          {@const applies = Array.isArray(item.tmpl.applies) ? item.tmpl.applies : []}
+          <button
+            type="button"
+            class="item-card"
+            class:selected={activeCabTemplate?.key === item.key}
+            onclick={() => (selectedId = item.key)}
+          >
+            <div class="card-top">
+              <strong>{item.key}</strong>
+              <span class="kind-pill">{applies.length} units</span>
+            </div>
+            <div class="card-sub">Cab &amp; locker template</div>
+          </button>
+        {/each}
+      </div>
+
+      <div class="inspector-pane">
+        {#if activeCabTemplate}
+          {@const logi = (activeCabTemplate.tmpl.logistics ?? {}) as Record<string, number>}
+          {@const applies = Array.isArray(activeCabTemplate.tmpl.applies) ? (activeCabTemplate.tmpl.applies as string[]) : []}
+          <h4>Cab Template: <code>{activeCabTemplate.key}</code></h4>
+          <div class="field-grid">
+            <label class="field-label">
+              <span>Berths</span>
+              <input
+                type="number"
+                min="1"
+                value={Number(logi.berths ?? 1)}
+                oninput={(e) =>
+                  onChange(
+                    updateCabTemplateLogistics(documentJson, activeCabTemplate.key, {
+                      berths: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field-label">
+              <span>Occupant Allowance (kg)</span>
+              <input
+                type="number"
+                min="50"
+                value={Number(logi.occupant_allowance_kg ?? 100)}
+                oninput={(e) =>
+                  onChange(
+                    updateCabTemplateLogistics(documentJson, activeCabTemplate.key, {
+                      occupant_allowance_kg: Math.max(
+                        50,
+                        Number((e.currentTarget as HTMLInputElement).value) || 50,
+                      ),
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field-label">
+              <span>Payload Ceiling (kg)</span>
+              <input
+                type="number"
+                min="50"
+                value={Number(logi.payload_ceiling_kg ?? 220)}
+                oninput={(e) =>
+                  onChange(
+                    updateCabTemplateLogistics(documentJson, activeCabTemplate.key, {
+                      payload_ceiling_kg: Math.max(
+                        50,
+                        Number((e.currentTarget as HTMLInputElement).value) || 50,
+                      ),
+                    }),
+                  )}
+              />
+            </label>
+          </div>
+          <div class="calc-box">
+            <strong>Applied Chassis Units ({applies.length})</strong>
+            <div class="unit-toggle-grid">
+              {#each unitsCatalog.length > 0 ? unitsCatalog.map((u) => u.unit_id) : applies as uid (uid)}
+                <label class="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={applies.includes(uid)}
+                    onchange={() =>
+                      onChange(toggleCabTemplateUnit(documentJson, activeCabTemplate.key, uid))}
+                  />
+                  <code>{uid}</code>
+                </label>
+              {/each}
             </div>
           </div>
         {/if}
@@ -506,8 +1757,177 @@
     </div>
   {:else if shape === "tool_def" && documentJson && typeof documentJson === "object"}
     {@const tool = documentJson as Record<string, unknown>}
+    {@const toolSummary = computeToolRoleSummary(documentJson)}
     <div class="inspector-pane">
-      <h4>Mining Tool: {String(tool.label ?? tool.id)} (<code>{String(tool.id)}</code>)</h4>
+      <div class="inspector-head">
+        <h4>Mining Tool: {String(tool.label ?? tool.id)} (<code>{String(tool.id)}</code>)</h4>
+        <span class="kind-pill accent">{toolSummary.roleKind}</span>
+      </div>
+      {#if toolSummary.highlights.length > 0}
+        <div class="calc-box">
+          {#each toolSummary.highlights as line, idx (idx)}
+            <div class="band-pill">{line}</div>
+          {/each}
+        </div>
+      {/if}
+      <div class="field-grid">
+        {#if toolSummary.roleKind === "drill"}
+          <label class="field-label">
+            <span>Drill Cycle (s)</span>
+            <input
+              type="number"
+              min="60"
+              step="60"
+              value={Number(toolSummary.params.cycle_s ?? 1800)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "drill", {
+                    cycle_s: Math.max(60, Number((e.currentTarget as HTMLInputElement).value) || 60),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Energy per Cycle (cu)</span>
+            <input
+              type="number"
+              min="100"
+              step="100"
+              value={Number(toolSummary.params.energy_cu ?? 2000)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "drill", {
+                    energy_cu: Math.max(100, Number((e.currentTarget as HTMLInputElement).value) || 100),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Rock Factor</span>
+            <input
+              type="number"
+              min="1"
+              value={Number(toolSummary.params.rock_factor ?? 2)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "drill", {
+                    rock_factor: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                  }),
+                )}
+            />
+          </label>
+        {:else if toolSummary.roleKind === "battery"}
+          <label class="field-label">
+            <span>Capacity (cu)</span>
+            <input
+              type="number"
+              min="1000"
+              step="5000"
+              value={Number(toolSummary.params.capacity_cu ?? 100000)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "battery", {
+                    capacity_cu: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Bay Recharge (cu / IC hr)</span>
+            <input
+              type="number"
+              min="1000"
+              step="2500"
+              value={Number(toolSummary.params.bay_recharge_cu_per_ic_hour ?? 50000)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "battery", {
+                    bay_recharge_cu_per_ic_hour: Math.max(
+                      1000,
+                      Number((e.currentTarget as HTMLInputElement).value) || 1000,
+                    ),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Drive Cost (cu / nominal cell)</span>
+            <input
+              type="number"
+              min="1"
+              value={Number(toolSummary.params.drive_cu_per_nominal_cell ?? 15)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "battery", {
+                    drive_cu_per_nominal_cell: Math.max(
+                      1,
+                      Number((e.currentTarget as HTMLInputElement).value) || 1,
+                    ),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Reserve Floor (permille)</span>
+            <input
+              type="number"
+              min="0"
+              max="500"
+              value={Number(toolSummary.params.reserve_permille ?? 50)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "battery", {
+                    reserve_permille: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                  }),
+                )}
+            />
+          </label>
+        {:else if toolSummary.roleKind === "scanner"}
+          <label class="field-label">
+            <span>Scan Radius (cells)</span>
+            <input
+              type="number"
+              min="1"
+              value={Number(toolSummary.params.scan_radius_cells ?? 48)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "scanner", {
+                    scan_radius_cells: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Sounding Radius (cells)</span>
+            <input
+              type="number"
+              min="1"
+              value={Number(toolSummary.params.sound_radius_cells ?? 16)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "scanner", {
+                    sound_radius_cells: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                  }),
+                )}
+            />
+          </label>
+          <label class="field-label">
+            <span>Mast Height (cm)</span>
+            <input
+              type="number"
+              min="50"
+              step="25"
+              value={Number(toolSummary.params.mast_cm ?? 250)}
+              oninput={(e) =>
+                onChange(
+                  updateToolRoleParams(documentJson, "scanner", {
+                    mast_cm: Math.max(50, Number((e.currentTarget as HTMLInputElement).value) || 50),
+                  }),
+                )}
+            />
+          </label>
+        {/if}
+      </div>
       <p class="card-sub">{String(tool.note ?? "")}</p>
     </div>
   {/if}
@@ -524,6 +1944,19 @@
     grid-template-columns: 260px 1fr;
     gap: 10px;
     min-height: 360px;
+  }
+  .sidebar-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .filter-input {
+    background: #0d1117;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 11px;
   }
   .card-grid,
   .resource-grid {
@@ -546,10 +1979,13 @@
     border-color: #58a6ff;
     background: #1c2433;
   }
-  .card-top {
+  .card-top,
+  .inspector-head,
+  .calc-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
   }
   .card-sub {
     font-size: 11px;
@@ -558,9 +1994,17 @@
   }
   .kind-pill {
     font-size: 10px;
-    padding: 1px 6px;
+    padding: 2px 7px;
     border-radius: 999px;
     background: #21262d;
+  }
+  .kind-pill.accent {
+    background: #1f3349;
+    color: #79c0ff;
+  }
+  .kind-pill.danger-pill {
+    background: #491f22;
+    color: #ff7b72;
   }
   .inspector-pane {
     background: #161b22;
@@ -573,7 +2017,7 @@
   }
   .field-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
     gap: 8px;
   }
   .field-label {
@@ -583,9 +2027,20 @@
     font-size: 11px;
     color: #8b949e;
   }
+  .checkbox-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #c9d1d9;
+  }
   .field-label input,
   .field-label select,
-  .field-label textarea {
+  .field-label textarea,
+  .compact-text,
+  .compact-select,
+  .compact-num,
+  .inline-num input {
     background: #0d1117;
     color: #c9d1d9;
     border: 1px solid #30363d;
@@ -596,19 +2051,140 @@
   .calc-box {
     background: #0d1117;
     border: 1px solid #30363d;
-    border-radius: 4px;
+    border-radius: 5px;
     padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
-  .band-list {
+  .visual-chart {
+    width: 100%;
+    max-height: 145px;
+    background: #090d13;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+  }
+  .band-list,
+  .band-editor-list,
+  .bar-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
+  .band-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11px;
+  }
+  .band-tag {
+    font-weight: 600;
+    color: #79c0ff;
+    min-width: 52px;
+  }
+  .inline-num {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: #8b949e;
+  }
+  .inline-num input,
+  .compact-num {
+    width: 68px;
+  }
+  .compact-text {
+    flex: 1;
+    min-width: 110px;
+  }
+  .compact-select {
+    min-width: 130px;
+  }
+  .band-meta,
   .band-pill {
     font-size: 11px;
     color: #8b949e;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 95px 1fr 90px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+  .bar-label {
+    color: #8b949e;
+  }
+  .bar-track {
+    position: relative;
+    height: 10px;
+    background: #161b22;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+  }
+  .bar-fill.primary {
+    background: #58a6ff;
+  }
+  .bar-fill.secondary {
+    background: rgba(240, 136, 62, 0.72);
+    height: 5px;
+    top: 2.5px;
+  }
+  .bar-fill.good {
+    background: #3fb950;
+  }
+  .bar-fill.warn {
+    background: #d29922;
+  }
+  .bar-val {
+    text-align: right;
+    color: #c9d1d9;
+    font-variant-numeric: tabular-nums;
+  }
+  .bom-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .bom-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    background: #11161e;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+  }
+  .unit-toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 6px;
+  }
+  .mini-btn {
+    background: #21262d;
+    border: 1px solid #30363d;
+    color: #c9d1d9;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .mini-btn:hover:not(:disabled) {
+    border-color: #58a6ff;
+  }
+  .mini-btn.danger {
+    border-color: #6e2b2b;
+    color: #ff7b72;
+  }
+  .mini-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 </style>
