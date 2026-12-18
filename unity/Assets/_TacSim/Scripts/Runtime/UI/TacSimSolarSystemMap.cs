@@ -45,6 +45,7 @@ namespace TacSim.UI
         public bool PreflightFuelReady { get; private set; }
         public bool PreflightStoresReady { get; private set; }
         public bool IsDepartButtonInteractable => _departBtn != null && _departBtn.interactable;
+        public bool IsPlotCourseInteractable => _plotBtn != null && _plotBtn.interactable;
         public string DepartButtonLabelSnapshot => _departBtnLbl != null ? _departBtnLbl.text : string.Empty;
         public bool HasInlineTurnaroundFix => _pfFixBtn != null && _pfFixBtn.gameObject.activeSelf;
         public string InlineFixButtonLabelSnapshot => _pfFixBtnLbl != null ? _pfFixBtnLbl.text : string.Empty;
@@ -342,8 +343,14 @@ namespace TacSim.UI
         public void BindSpaceStage(SpaceFlightController space)
         {
             _boundSpaceStage = space;
-            RefreshSelectedDossier();
+            RefreshQuestGuidance();
         }
+
+        private bool IsPlanBlocked() =>
+            _boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive);
+
+        private bool IsAshoreBlocked() =>
+            IsPlanBlocked() || (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
 
         private bool IsDepartureBlocked(out string label)
         {
@@ -357,7 +364,7 @@ namespace TacSim.UI
                 label = "DOCKING ACTIVE";
                 return true;
             }
-            if (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay)
+            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
             {
                 label = "UNDER WAY";
                 return true;
@@ -375,7 +382,7 @@ namespace TacSim.UI
         {
             if (CurrentFrame?.Vantage == null || string.IsNullOrWhiteSpace(CurrentFrame.Vantage.Port))
                 return false;
-            if (_needsRigRecovery)
+            if (_needsRigRecovery || IsAshoreBlocked())
                 return false;
             var tracked = _questJournal?.GetTrackedActiveQuest();
             if (_questJournal != null &&
@@ -756,6 +763,8 @@ namespace TacSim.UI
 
         public void DispatchPlotCourse()
         {
+            if (IsPlanBlocked())
+                return;
             if (TryResolveSelectedSafePort(out string port))
                 OnCommandRequested?.Invoke($"+ship/plan {port}");
             else
@@ -952,9 +961,11 @@ namespace TacSim.UI
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
                     if (!pfReady)
                     {
-                        bool isAboardDocked = _boundTradeState != null &&
+                        bool aboardBlocked = IsAshoreBlocked();
+                        bool isAboardDocked = !aboardBlocked && _boundTradeState != null &&
                             !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
-                        bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out var restockNeed, vantagePort);
+                        QuestTradeNeed restockNeed = default;
+                        bool hasRestock = !aboardBlocked && _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
                         QuestSailingPreflightReadiness mapPf = default;
                         bool hasMapPf = _boundTradeState != null &&
                             _questJournal.TryGetSailingPreflightReadiness(_boundTradeState, out mapPf);
@@ -969,6 +980,15 @@ namespace TacSim.UI
                         else if (isSurfacePad)
                         {
                             questHeader += $"<color=#FFD166>Surface pad has no market — return to <b>{MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b> to restock.</color>\n";
+                        }
+                        else if (aboardBlocked)
+                        {
+                            string blockNote = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked
+                                ? "Hull wrecked — drive offline."
+                                : (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive
+                                    ? "6-DOF docking active — complete or abort dock first."
+                                    : "Voyage under way — dock first to restock.");
+                            questHeader += $"<color=#FF9977>{blockNote}</color>\n";
                         }
                         else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
                         {
@@ -1011,10 +1031,20 @@ namespace TacSim.UI
                     questHeader += $"<color={pfCol}><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
                     if (!pfOk && trackedQ != null)
                     {
-                        bool isAboardDocked = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+                        bool aboardBlocked = IsAshoreBlocked();
+                        bool isAboardDocked = !aboardBlocked && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
                         QuestTradeNeed restockNeed = default;
-                        bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
-                        if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        bool hasRestock = !aboardBlocked && _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
+                        if (aboardBlocked)
+                        {
+                            string blockNote = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked
+                                ? "Hull wrecked — drive offline."
+                                : (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive
+                                    ? "6-DOF docking active — complete or abort dock first."
+                                    : "Voyage under way — dock first to restock.");
+                            questHeader += $"<color=#FF9977>{blockNote}</color>\n";
+                        }
+                        else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
                         {
                             questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
                         }
@@ -1078,15 +1108,14 @@ namespace TacSim.UI
             bool departBlocked = IsDepartureBlocked(out string departLabel);
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
-            if (_plotBtn != null) _plotBtn.interactable = true;
+            if (_plotBtn != null) _plotBtn.interactable = !IsPlanBlocked();
             if (_windowBtn != null) _windowBtn.interactable = true;
             if (_sailingTabBtn != null) _sailingTabBtn.interactable = true;
         }
 
         public bool TriggerInlineTurnaroundFix()
         {
-            if ((_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
-                (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay))
+            if (IsAshoreBlocked())
             {
                 return false;
             }
@@ -1181,9 +1210,7 @@ namespace TacSim.UI
             bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
                 TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState.ActiveVenue);
 
-            bool spaceTurnaroundBlocked = _boundSpaceStage != null &&
-                (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive);
-            if (!needsFix || isSurfacePad || _boundTradeState.IsVoyageUnderWay || spaceTurnaroundBlocked)
+            if (!needsFix || isSurfacePad || IsAshoreBlocked())
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(false);
                 return;

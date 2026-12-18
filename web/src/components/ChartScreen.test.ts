@@ -963,4 +963,104 @@ describe("ChartScreen quest destination guidance", () => {
       r.unmount();
     }
   });
+
+  it("Wave KX: guards ChartScreen Plan/Plot/passage routes when wrecked or docking, suppresses aboard market/arrived fallthrough when blocked", async () => {
+    const rawCeres = skyChartFixture() as Record<string, unknown>;
+    const chartCeres = new ChartStore();
+    chartCeres.applyKeyframe(rawCeres);
+
+    const chartStickney = new ChartStore();
+    chartStickney.applyKeyframe({
+      ...rawCeres,
+      chart: {
+        ...(rawCeres.chart as Record<string, unknown>),
+        vantage: { body: "phobos", port: "Stickney Yards" },
+      },
+    });
+
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_03_first_cargo_run",
+          title: "First Cargo Run",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "deliver_ice",
+              title: "Deliver Water Ice to Stickney Yards",
+              instructions: "Run +ship/plan stickney.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    const dryStowage = {
+      cargoKg: 0,
+      propellantKg: 2_000,
+      provisionsCrewDays: 0,
+      cargoLines: [],
+    };
+
+    const makeApp = (opts: {
+      chartStore?: ChartStore;
+      hullPct?: number;
+      docking?: boolean;
+      underway?: boolean;
+    }) => {
+      const focusComposer = vi.fn();
+      const app = {
+        chart: opts.chartStore ?? chartCeres,
+        quests,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          selectedDestination: "stickney",
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false, ownStowage: dryStowage },
+          trade: {
+            hullId: "#99",
+            hullPort: "ceres",
+            stowage: dryStowage,
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+          },
+        },
+        focusComposer,
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. Wrecked hull disables Plan +ship/plan, Plot Route, and passage rows, and does NOT fall through to station +market/list restock buttons
+    const w = makeApp({ hullPct: 0 });
+    const rW = render(ChartScreen, { props: { app: w.app } });
+    const planBtnW = screen.getByRole("button", { name: "Plan +ship/plan stickney" }) as HTMLButtonElement;
+    const plotBtnW = screen.getByRole("button", { name: "Plot Route" }) as HTMLButtonElement;
+    expect(planBtnW.disabled).toBe(true);
+    expect(plotBtnW.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Step Ashore to Restock/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /\+market\/list/i })).toBeNull();
+    expect(screen.getByLabelText("chart aboard restock blocked").textContent).toContain("Hull wrecked");
+    for (const pBtn of document.querySelectorAll("button.passage-btn")) {
+      expect((pBtn as HTMLButtonElement).disabled).toBe(true);
+    }
+    await fireEvent.click(planBtnW);
+    await fireEvent.click(plotBtnW);
+    expect(w.focusComposer).not.toHaveBeenCalled();
+    rW.unmount();
+
+    // 2. Active 6-DOF docking disables Plot Route and suppresses [QUEST ARRIVED] at Stickney vantage
+    const d = makeApp({ chartStore: chartStickney, docking: true });
+    const rD = render(ChartScreen, { props: { app: d.app } });
+    expect((screen.getByRole("button", { name: "Plot Route" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText("active quest destination").textContent).not.toContain("[QUEST ARRIVED]");
+    expect(screen.queryByRole("button", { name: /Step Ashore/i })).toBeNull();
+    rD.unmount();
+  });
 });

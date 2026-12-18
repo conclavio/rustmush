@@ -100,6 +100,8 @@
     return rec.active !== false && rec.closed !== true && rec.refused !== true;
   });
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
+  const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
     if (chartHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
@@ -118,6 +120,7 @@
   const arrivedAtDest = $derived.by(() => {
     if (!questDest) return false;
     if (app.tacsim?.ambient?.settledPad || needsRigRecovery) return false;
+    if (app.tacsim?.isAboardShip && chartAshoreBlocked) return false;
     const tracked = app.quests?.trackedQuest;
     if (questMining && !(tracked?.canFinishNow || tracked?.readyToFinish)) {
       return false;
@@ -158,7 +161,10 @@
       null,
   );
   const chartOriginRestock = $derived(
-    chartPreflight && !chartPreflight.ready && app.quests
+    chartPreflight &&
+      !chartPreflight.ready &&
+      !(app.tacsim?.isAboardShip && chartAshoreBlocked) &&
+      app.quests
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -288,7 +294,7 @@
   });
 
   function prefillRoutePlan(portId: string | undefined): void {
-    if (!portId) return;
+    if (!portId || chartPlanBlocked) return;
     selectedRouteKey = portId.toLowerCase();
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
@@ -511,14 +517,20 @@
                 <span class="muted" aria-label="surface pad no market note">
                   Surface pad (no market) — restock at {questDest?.portLabel ?? "station"}
                 </span>
-              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !chartHullWrecked && !chartDockingActive && !chartUnderWay}
-                <button
-                  type="button"
-                  class="qground-btn"
-                  onclick={() => app.focusComposer?.("+ship/leave")}
-                >
-                  Step Ashore to Restock (+ship/leave)
-                </button>
+              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                {#if !chartAshoreBlocked}
+                  <button
+                    type="button"
+                    class="qground-btn"
+                    onclick={() => app.focusComposer?.("+ship/leave")}
+                  >
+                    Step Ashore to Restock (+ship/leave)
+                  </button>
+                {:else if chartDepartBlock}
+                  <span class="muted" aria-label="chart aboard restock blocked">
+                    {chartDepartBlock.reason}
+                  </span>
+                {/if}
               {:else if !chartPreflight.cargoOk}
                 <button
                   type="button"
@@ -538,7 +550,13 @@
               {/if}
             {/if}
             {#if questDest}
-              <button type="button" class="qplan-btn" onclick={prefillQuestPlan}>
+              <button
+                type="button"
+                class="qplan-btn"
+                disabled={chartPlanBlocked}
+                title={chartPlanBlocked ? chartDepartBlock?.reason : `+ship/plan ${questDest.portId}`}
+                onclick={prefillQuestPlan}
+              >
                 Plan +ship/plan {questDest.portId}
               </button>
             {/if}
@@ -643,6 +661,8 @@
                 <button
                   type="button"
                   class="drawer-btn plot"
+                  disabled={chartPlanBlocked}
+                  title={chartPlanBlocked ? chartDepartBlock?.reason : `+ship/plan ${pf.portId}`}
                   onclick={() => prefillRoutePlan(pf.portId)}
                 >
                   Plot Route
@@ -722,7 +742,12 @@
                 <button
                   type="button"
                   class="passage-btn"
-                  title={routePort ? `Prefill +ship/plan ${routePort}` : undefined}
+                  disabled={chartPlanBlocked}
+                  title={chartPlanBlocked
+                    ? chartDepartBlock?.reason
+                    : routePort
+                      ? `Prefill +ship/plan ${routePort}`
+                      : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
                   {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
