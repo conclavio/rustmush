@@ -37259,5 +37259,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIK_SpaceTFWeaponHotkeysGroundSquadSupportCallsignAndHeavyDoll()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIK_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var hud = coord.Hud;
+                var overlays = hud.Overlays;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Space Helm seated: T dispatches Torpedo Salvo and F dispatches Spinal Railgun (1:1 with [F1] Keybind Help & Web)
+                var dispatched = new System.Collections.Generic.List<string>();
+                hud.OnSpaceCombatHotkeyRequested += (act, _) => dispatched.Add(act);
+                overlays.SetHelmSeatedVisible(false);
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T), "T must not fire torpedoes when not at Space Helm");
+                Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F), "F must not fire railgun when not at Space Helm");
+
+                overlays.SetHelmSeatedVisible(true);
+                Assert.IsTrue(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T));
+                Assert.IsTrue(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F));
+                CollectionAssert.AreEqual(new[] { "torp", "railgun" }, dispatched);
+
+                // 2. Ground Squad Support resolves own callsign by default or locked live ally callsign, and blocks when wrecked
+                var arenaCmds = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += arenaCmds.Add;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 218, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.heavy_mk1"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""reads_dead"": false }
+                    ]
+                }"));
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.IssueSquadTacticalOrder("SUPPORT"));
+                CollectionAssert.AreEqual(new[] { "ORDER ALL SUPPORT R1" }, arenaCmds);
+
+                // Locking onto live ally R2 makes Squad Support escort R2
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 218, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.heavy_mk1"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""R2"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false }
+                    ]
+                }"));
+                arenaCmds.Clear();
+                Assert.IsTrue(arena.IssueSquadTacticalOrder("SUPPORT"));
+                CollectionAssert.AreEqual(new[] { "ORDER ALL SUPPORT R2" }, arenaCmds);
+
+                // Wrecked hull blocks IssueSquadTacticalOrder
+                arena.State.IsWreck = true;
+                arenaCmds.Clear();
+                Assert.IsFalse(arena.IssueSquadTacticalOrder("SUPPORT"));
+                Assert.AreEqual(0, arenaCmds.Count);
+
+                // 3. Heavy tank armor paper doll resolves its dedicated "Heavy tank" look label from heavy.json
+                var heavyDoll = TacSim.Arena.TacSimArmorPaperDoll.FindForUnitType("tacsim.unit.heavy_mk1");
+                Assert.AreEqual("Heavy tank", heavyDoll.Label);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

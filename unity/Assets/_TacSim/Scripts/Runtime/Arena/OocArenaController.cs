@@ -897,9 +897,26 @@ namespace TacSim.Arena
 
         public bool IssueSquadTacticalOrder(string objective, string arg = null)
         {
-            if (State == null || string.IsNullOrWhiteSpace(objective)) return false;
+            if (State == null || State.IsWreck || string.IsNullOrWhiteSpace(objective)) return false;
+            string effectiveArg = arg;
+            if (string.IsNullOrWhiteSpace(effectiveArg) &&
+                string.Equals(objective.Trim(), "SUPPORT", StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryGetLockedContact(out var lockedCt) &&
+                    lockedCt != null &&
+                    !lockedCt.IsWreck &&
+                    TacSimGroundCombatTactics.IsFriendlyContact(lockedCt) &&
+                    !string.IsNullOrWhiteSpace(lockedCt.Designator))
+                {
+                    effectiveArg = lockedCt.Designator.Trim();
+                }
+                else if (!string.IsNullOrWhiteSpace(State.Callsign))
+                {
+                    effectiveArg = State.Callsign.Trim();
+                }
+            }
             string cmd = TacSimGroundCombatTactics.FormatSquadOrderCommand(
-                State.Detachment?.AllOrderPrefill, objective, arg);
+                State.Detachment?.AllOrderPrefill, objective, effectiveArg);
             if (string.IsNullOrEmpty(cmd)) return false;
             OnLiveCockpitVerbRequested?.Invoke(cmd);
             return true;
