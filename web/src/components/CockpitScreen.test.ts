@@ -5164,5 +5164,70 @@ describe("interactive cockpit controls", () => {
     const wpnBtnLive = document.querySelector(".weapon-btn") as HTMLButtonElement;
     expect(wpnBtnLive.getAttribute("data-ready")).toBe("true");
   });
+
+  it("Wave LI: thermal telemetry omits phantom volley overheat and weapon readiness pill shows Reactor offline/starting/Offline", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as {
+      weapons: Array<Record<string, unknown>>;
+    };
+    const baseWeapon = raw.weapons[0] ?? {};
+
+    // 1. Cold reactor with high heat & ready weapons: no +volley overheat projection, pill says Reactor offline
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      armed: true,
+      heat: { heat: 90, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, heat_per_shot: 25 }],
+    });
+    await tick();
+
+    expect(screen.getByLabelText("thermal telemetry").textContent).not.toContain("volley");
+    expect(screen.getByLabelText("weapon readiness summary").textContent?.trim()).toBe("Reactor offline");
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).getAttribute("data-overheat-risk")).toBeNull();
+
+    // 2. Starting reactor: pill says Reactor starting and no volley projection
+    cockpit.applyFrame({
+      ...raw,
+      power: "starting",
+      wreck: false,
+      armed: true,
+      heat: { heat: 90, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, heat_per_shot: 25 }],
+    });
+    await tick();
+
+    expect(screen.getByLabelText("thermal telemetry").textContent).not.toContain("volley");
+    expect(screen.getByLabelText("weapon readiness summary").textContent?.trim()).toBe("Reactor starting");
+
+    // 3. Wrecked hull: pill says Offline and no volley projection
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: true,
+      armed: true,
+      heat: { heat: 90, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, heat_per_shot: 25 }],
+    });
+    await tick();
+
+    expect(screen.getByLabelText("thermal telemetry").textContent).not.toContain("volley");
+    expect(screen.getByLabelText("weapon readiness summary").textContent?.trim()).toBe("Offline");
+
+    // 4. Online armed hull restores volley projection & numeric readiness summary
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      heat: { heat: 90, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, heat_per_shot: 25 }],
+    });
+    await tick();
+
+    expect(screen.getByLabelText("thermal telemetry").textContent).toContain("+25 volley");
+    expect(screen.getByLabelText("weapon readiness summary").textContent).toContain("1/1 ready");
+  });
 });
 

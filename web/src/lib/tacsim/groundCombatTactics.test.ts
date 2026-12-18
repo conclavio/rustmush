@@ -2143,4 +2143,20 @@ describe("groundCombatTactics", () => {
     expect(dryVisor?.rangefinderLabel).toContain("No Ammo");
     expect(dryVisor?.rangefinderLabel).not.toContain("Vital!");
   });
+
+  it("Wave LI: explicitly unarmed hulls return null ground volley plan and empty locked weapon odds", () => {
+    const unarmedFrame = makeFrame({
+      wreck: false,
+      power: "online",
+      armed: false,
+      lock_designator: "BA",
+      lock_range_m: 200,
+      weapons: [
+        makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 12, percent: 80 }),
+        makeWeapon({ id: "laser", ready: true, rounds: 0, rounds_max: 0, percent: 75 }),
+      ],
+    });
+    expect(evaluateGroundVolleyPlan(unarmedFrame)).toBeNull();
+    expect(summarizeLockedWeaponOdds(unarmedFrame)).toEqual([]);
+  });
 });

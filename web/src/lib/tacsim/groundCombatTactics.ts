@@ -1413,7 +1413,7 @@ export interface GroundVolleyPlan {
 export function evaluateGroundVolleyPlan(
   frame: CockpitFrame | null | undefined,
 ): GroundVolleyPlan | null {
-  if (!frame || frame.wreck || !frame.lock_designator) {
+  if (!frame || frame.wreck || frame.armed === false || !frame.lock_designator) {
     return null;
   }
   const contact = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
@@ -2734,7 +2734,7 @@ export interface LockedWeaponOddsItem {
 export function summarizeLockedWeaponOdds(
   frame: CockpitFrame | null | undefined,
 ): LockedWeaponOddsItem[] {
-  if (!frame || !frame.lock_designator || frame.weapons.length === 0) return [];
+  if (!frame || frame.armed === false || !frame.lock_designator || frame.weapons.length === 0) return [];
   const locked = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
   if (
     locked &&

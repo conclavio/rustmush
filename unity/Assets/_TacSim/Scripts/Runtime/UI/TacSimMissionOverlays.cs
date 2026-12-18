@@ -3669,11 +3669,13 @@ namespace TacSim.UI
                     ? _space.LockedContactId
                     : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
                 string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
-                _spaceNextHostileBtn.interactable = !hullWrecked && !string.IsNullOrEmpty(nextId);
+                _spaceNextHostileBtn.interactable = !hullWrecked && !_space.IsDockingActive && !string.IsNullOrEmpty(nextId);
             }
             if (_spaceFireHeaderText != null)
             {
-                string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
+                string readyPart = hullWrecked
+                    ? "<color=#FF6655><b>HULL WRECKED</b></color>"
+                    : $"<color=#88FFBB>{TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts)}</color>";
                 string attBadge = TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(_space.ShipYawDeg, _space.ShipPitchDeg, _space.ShipRollDeg, _space.ShipSpeedMps);
                 string alignTag = _space.HasProgradeVector
                     ? TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(
@@ -3721,7 +3723,7 @@ namespace TacSim.UI
                 string dockPart = _space.IsDockingActive
                     ? "  ·  <color=#FFCC55><b>[6-DOF DOCKING]</b></color>"
                     : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{seatPart}{towPart}{dockPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
+                _spaceFireHeaderText.text = $"{sectorPrefix}{readyPart}  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{seatPart}{towPart}{dockPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -3732,14 +3734,17 @@ namespace TacSim.UI
                     if (_spaceVitalsText != null)
                     {
                         string vitalsBase = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
-                        float ownSpeedMps = _space.ShipSpeedMps > 0.5f ? _space.ShipSpeedMps : _space.OwnVelocityUnityMps.magnitude;
-                        string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps);
-                        if (!string.IsNullOrEmpty(burnEndurance))
-                            vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
-                        if (_space.HeatPermille >= 750)
+                        if (!hullWrecked)
                         {
-                            int thermalMargin = Mathf.Max(0, 100 - Mathf.RoundToInt(_space.HeatPermille / 10f));
-                            vitalsBase = $"{vitalsBase}  ·  <color=#FFAA44><b>THERMAL {thermalMargin}% LEFT</b></color>";
+                            float ownSpeedMps = _space.ShipSpeedMps > 0.5f ? _space.ShipSpeedMps : _space.OwnVelocityUnityMps.magnitude;
+                            string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps);
+                            if (!string.IsNullOrEmpty(burnEndurance))
+                                vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
+                            if (_space.HeatPermille >= 750)
+                            {
+                                int thermalMargin = Mathf.Max(0, 100 - Mathf.RoundToInt(_space.HeatPermille / 10f));
+                                vitalsBase = $"{vitalsBase}  ·  <color=#FFAA44><b>THERMAL {thermalMargin}% LEFT</b></color>";
+                            }
                         }
                         if (_space.IncomingTorpedoCount > 0)
                         {
@@ -3755,7 +3760,7 @@ namespace TacSim.UI
                         string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
                             ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"
                             : vitalsBase;
-                        _spaceVitalsText.text = activeEmconAdv.Valid && !string.IsNullOrEmpty(activeEmconAdv.RichBadge)
+                        _spaceVitalsText.text = !hullWrecked && activeEmconAdv.Valid && !string.IsNullOrEmpty(activeEmconAdv.RichBadge)
                             ? $"{vitalsWithBody}  ·  {activeEmconAdv.RichBadge}"
                             : vitalsWithBody;
                     }
@@ -6772,15 +6777,29 @@ namespace TacSim.UI
                     : $"  |  <color=#77DDFF>OBJ {safeObj}: {Mathf.RoundToInt(objRangeM)}m @ {Mathf.RoundToInt(objBrg):000}°</color>";
             }
 
-            var closestThreat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(s.Contacts, s.HeadingDeg);
+            bool hudPowerOff = IsArenaPowerOff(s);
+            bool hudPowerStarting = IsArenaPowerStarting(s);
+            bool hudPowerNotOnline = hudPowerOff || hudPowerStarting;
+            bool hudAllDry = _arena != null && _arena.AreAllArenaWeaponsDry();
+            bool suppressOffensiveScoreboard = s.IsWreck || hudPowerNotOnline || !s.Armed || hudAllDry;
+
+            var closestThreat = s.IsWreck
+                ? default
+                : TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(s.Contacts, s.HeadingDeg);
             string threatTag = closestThreat.Found && (closestThreat.RearOrFlank || closestThreat.DangerClose)
                 ? $"  |  {closestThreat.RichTag}"
                 : string.Empty;
-            var rearOpp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(s.Contacts, s.LockedDesignator);
+            var rearOpp = suppressOffensiveScoreboard
+                ? default
+                : TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(s.Contacts, s.LockedDesignator);
             string rearTag = rearOpp.Found ? $"  |  {rearOpp.RichTag}" : string.Empty;
-            var crippledOpp = TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(s.Contacts, s.LockedDesignator);
+            var crippledOpp = suppressOffensiveScoreboard
+                ? default
+                : TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(s.Contacts, s.LockedDesignator);
             string crippledTag = crippledOpp.Found ? $"  |  {crippledOpp.RichTag}" : string.Empty;
-            var unscanned = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(s.Contacts);
+            var unscanned = s.IsWreck
+                ? default
+                : TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(s.Contacts);
             string scanTag = unscanned.Found && unscanned.Unclassified ? $"  |  {unscanned.RichTag}" : string.Empty;
 
             _arenaScoreboardText.text =
@@ -6885,9 +6904,11 @@ namespace TacSim.UI
                 }
                 sectionsLine = secSb.ToString();
             }
-            string wpnReadinessRich = TacSimGroundCombatTactics.FormatWeaponsReadinessRich(s.Weapons);
+            string wpnReadinessRich = (s.IsWreck || hudPowerNotOnline || !s.Armed)
+                ? string.Empty
+                : TacSimGroundCombatTactics.FormatWeaponsReadinessRich(s.Weapons);
             string wpnPart = !string.IsNullOrEmpty(wpnReadinessRich) ? $"   {wpnReadinessRich}" : string.Empty;
-            var armorAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
+            var armorAdv = s.IsWreck ? default : TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
             string floorTag = s.OddsFloorPercent > 0 ? $"   <color=#FFCC55><b>FLOOR {s.OddsFloorPercent}%</b></color>" : string.Empty;
             string scopeEcmTag = $"   {TacSimGroundCombatTactics.FormatScopeAndEcmBadgeRich(s.Scope, s.HasEcm, s.EmconSilent)}";
@@ -6982,7 +7003,11 @@ namespace TacSim.UI
             }
 
             // Update visual thermal & volley heat projection bar
-            var thermal = TacSimGroundCombatTactics.EvaluateThermalTelemetry(s.Heat, s.HeatMax, s.Overheated, s.Weapons);
+            var thermal = TacSimGroundCombatTactics.EvaluateThermalTelemetry(
+                s.Heat,
+                s.HeatMax,
+                s.Overheated,
+                (s.IsWreck || hudPowerNotOnline || !s.Armed) ? null : s.Weapons);
             if (_arenaHeatCurrentFill != null)
             {
                 _arenaHeatCurrentFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(thermal.Percent / 100f), 1f);
@@ -7016,7 +7041,11 @@ namespace TacSim.UI
                 ? default
                 : TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
             ArenaBestWeaponSlotIdSnapshot = bestLockWpn.Found ? (bestLockWpn.WeaponId ?? string.Empty) : string.Empty;
-            if (s.Weapons.Count > 0)
+            if (!s.Armed)
+            {
+                _arenaWeaponText.text = "WPN: <b>UNARMED HULL</b>";
+            }
+            else if (s.Weapons.Count > 0)
             {
                 var wsb = new StringBuilder(280);
                 int showCount = Mathf.Min(s.Weapons.Count, 4);
@@ -7027,17 +7056,26 @@ namespace TacSim.UI
                     var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
                     bool isBest = bestLockWpn.Found && string.Equals(w.Id, bestLockWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                     bool wDry = w.RoundsMax > 0 && w.Rounds <= 0;
-                    string rdy = wDry
-                        ? "<color=#FF5544>DRY</color>"
-                        : (w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:0.0}s</color>");
+                    string rdy = s.IsWreck
+                        ? "<color=#AA6666>OFFLINE</color>"
+                        : (hudPowerOff
+                            ? "<color=#99AABB>COLD</color>"
+                            : (hudPowerStarting
+                                ? "<color=#FFCC55>BOOT</color>"
+                                : (wDry
+                                    ? "<color=#FF5544>DRY</color>"
+                                    : (w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:0.0}s</color>"))));
                     string ammoTxt = w.RoundsMax > 0 ? $"{w.Rounds}/{w.RoundsMax}" : $"{w.Rounds}";
                     string bandCol = fit.Fit == WeaponRangeFitKind.OutOfRange
                         ? "#FF6655"
                         : (fit.Fit == WeaponRangeFitKind.Close ? "#66FF99" : (fit.Fit == WeaponRangeFitKind.Effective ? "#77DDFF" : "#FFCC55"));
-                    string bandTag = fit.Fit != WeaponRangeFitKind.Unknown ? $" <color={bandCol}>[{fit.ShortBadge}]</color>" : string.Empty;
+                    bool showRangeFit = !s.IsWreck && !hudPowerNotOnline && !wDry && fit.Fit != WeaponRangeFitKind.Unknown;
+                    string bandTag = showRangeFit ? $" <color={bandCol}>[{fit.ShortBadge}]</color>" : string.Empty;
                     string heatTag = fit.IsColdGun
                         ? " <color=#88CCEE>COLD</color>"
-                        : (fit.WouldOverheat ? $" <color=#FF5544>+{w.HeatPerShot}H!</color>" : $" <color=#FFBB66>+{w.HeatPerShot}H</color>");
+                        : (!s.IsWreck && !hudPowerNotOnline && !wDry && fit.WouldOverheat
+                            ? $" <color=#FF5544>+{w.HeatPerShot}H!</color>"
+                            : $" <color=#FFBB66>+{w.HeatPerShot}H</color>");
                     string armSpec = TacSimGroundCombatTactics.FormatWeaponArmedSpecRich(w);
                     string armTxt = !string.IsNullOrEmpty(armSpec) ? $" {armSpec}" : string.Empty;
                     string bestTag = isBest ? " <color=#66FFAA><b>[BEST]</b></color>" : string.Empty;
@@ -7053,9 +7091,9 @@ namespace TacSim.UI
 
             var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
 
-            bool powerOff = IsArenaPowerOff(s);
-            bool powerStarting = IsArenaPowerStarting(s);
-            bool powerNotOnline = powerOff || powerStarting;
+            bool powerOff = hudPowerOff;
+            bool powerStarting = hudPowerStarting;
+            bool powerNotOnline = hudPowerNotOnline;
 
             if (_fireBtnLabel != null)
             {
@@ -7071,6 +7109,10 @@ namespace TacSim.UI
                 else if (powerStarting)
                 {
                     lockTxt = "REACTOR STARTING...";
+                }
+                else if (!s.Armed)
+                {
+                    lockTxt = "UNARMED HULL";
                 }
                 else if (lockedTargetWrecked)
                 {
