@@ -889,4 +889,77 @@ describe("ReplayScreen mounted live", () => {
     await tick();
     expect(screen.getByLabelText("replay keyboard shortcuts").textContent).toContain("Top Gun");
   });
+
+  it("Wave KQ: Live Observer surfaces focused unit status badge and zero-duration replay hides pin track while keeping g Top Gun hotkey", async () => {
+    const m = mount();
+    m.replay.applyMap(read("cockpit", "arena_map.json"));
+    m.replay.applyObserver(
+      {
+        watching: true,
+        match: 91,
+        arena: "proving_ground",
+        now_ms: 18_000,
+        tempo: "live",
+        in_flight: 1,
+        width: 32,
+        height: 32,
+        cell_cm: 1000,
+        units: [
+          ["R1", "R", 12, 12, 90, 301, "p"],
+          ["R2", "R", 14, 12, 90, 302, "sm"],
+          ["B1", "B", 24, 12, 270, 303, "m"],
+          ["B2", "B", 26, 12, 270, 304, "wm"],
+        ],
+      },
+      7,
+      0,
+    );
+    await tick();
+
+    expect(screen.getByLabelText("live observer focused unit").textContent).toContain(
+      "Focus: R1 (#301 PILOT · ONLINE)",
+    );
+    m.replay.focus = 1;
+    await tick();
+    expect(screen.getByLabelText("live observer focused unit").textContent).toContain(
+      "Focus: R2 (#302 AI · STARTING)",
+    );
+    m.replay.focus = 2;
+    await tick();
+    expect(screen.getByLabelText("live observer focused unit").textContent).toContain(
+      "Focus: B1 (#303 AI · COLD)",
+    );
+    m.replay.focus = 3;
+    await tick();
+    expect(screen.getByLabelText("live observer focused unit").textContent).toContain(
+      "Focus: B2 (#304 AI · WRECK)",
+    );
+
+    // Zero-duration replay hides degenerate pin-track while preserving g Top Gun focus shortcut
+    m.replay.applyObserver({ watching: false }, 8, 0);
+    m.replay.applyGrid(read("replay", "replay_window.json"), 9);
+    const rawDoc = read("replay", "replay.json");
+    m.replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 0,
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "RB", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [[0, [[10, 10, 90], [10, 14, 90], [20, 10, 270]]]],
+      shots: [[0, 1, 2, "hit"]],
+      destroyed: [[0, 2]],
+    });
+    m.replay.focus = 0;
+    await tick();
+
+    expect(screen.queryByLabelText("combat timeline markers")).toBeNull();
+    const gEv = new KeyboardEvent("keydown", { key: "g", cancelable: true });
+    window.dispatchEvent(gEv);
+    await tick();
+    expect(gEv.defaultPrevented).toBe(true);
+    expect(m.replay.focus).toBe(1);
+  });
 });

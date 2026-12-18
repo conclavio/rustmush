@@ -1002,7 +1002,14 @@ namespace TacSim.UI
                 if (isLive && obs != null && i < obs.Units.Count)
                 {
                     var ou = obs.Units[i];
-                    staffSuffix = $" #{ou.ObjectId} {(ou.IsMachine ? "AI" : "PILOT")}";
+                    string stateTag = ou.IsWreck
+                        ? string.Empty
+                        : (ou.IsStarting
+                            ? " BOOT"
+                            : (ou.IsHeld
+                                ? " HELD"
+                                : (!string.IsNullOrEmpty(ou.Flags) && ou.Flags.IndexOf('p') >= 0 ? string.Empty : " COLD")));
+                    staffSuffix = $" #{ou.ObjectId} {(ou.IsMachine ? "AI" : "PILOT")}{stateTag}";
                 }
 
                 slot.RosterIndex = i;
@@ -1046,8 +1053,28 @@ namespace TacSim.UI
                 HideAllClickableEventRows();
                 if (!_eventFeedText.gameObject.activeSelf) _eventFeedText.gameObject.SetActive(true);
                 if (_feedTitleText != null) _feedTitleText.text = "LIVE OBSERVER STATUS";
+                string liveFocusLine = string.Empty;
+                int liveFocusIdx = _arena != null ? _arena.ReplayFocusUnitIndex : -1;
+                if (liveFocusIdx >= 0 && liveFocusIdx < obs.Units.Count)
+                {
+                    var ou = obs.Units[liveFocusIdx];
+                    string statusWord = ou.IsWreck
+                        ? "WRECKED"
+                        : (ou.IsStarting
+                            ? "STARTING"
+                            : (ou.IsHeld
+                                ? "HELD"
+                                : (!string.IsNullOrEmpty(ou.Flags) && ou.Flags.IndexOf('p') >= 0 ? "ONLINE" : "COLD")));
+                    string kindWord = ou.IsMachine ? "AI" : "PILOT";
+                    string posPart = ou.IsWreck
+                        ? string.Empty
+                        : (ou.HasCell ? $" · ({ou.CellX},{ou.CellY}) {ou.HeadingDeg:000}°" : " · off-map");
+                    FocusUnitSummarySnapshot = $"FOCUS: {ou.Callsign} (#{ou.ObjectId} {kindWord} · {statusWord})";
+                    liveFocusLine = $"Focus: <b>{MushProtocol.EscapeUnityRichText(ou.Callsign)}</b> (#{ou.ObjectId} {kindWord} · <b>{statusWord}</b>){posPart}\n";
+                }
                 _eventFeedText.text =
                     $"Match #{obs.MatchId}  |  Tempo: <b>{MushProtocol.EscapeUnityRichText(obs.Tempo)}</b>\n" +
+                    liveFocusLine +
                     $"Ordnance in flight: <b>{obs.InFlight}</b>\n" +
                     $"Arena grid: <b>{obs.Width}x{obs.Height}</b>\n" +
                     "Use <b>[RMB + Scroll]</b> to orbit 3D terrain.\n" +

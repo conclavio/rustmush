@@ -239,7 +239,7 @@
           ? Math.min(SPEED_PRESETS.length - 1, base + 1)
           : Math.max(0, base - 1);
       playbackSpeed = SPEED_PRESETS[next] ?? 1;
-    } else if ((ev.key === "g" || ev.key === "G") && hasTimeline && topGunFocusIdx !== null) {
+    } else if ((ev.key === "g" || ev.key === "G") && !live && topGunFocusIdx !== null) {
       ev.preventDefault();
       if (topGunFocusIdx !== app.replay.focus) {
         app.replay.focus = topGunFocusIdx;
@@ -326,6 +326,22 @@
       else if (u.team === "blue") blueAlive += 1;
     }
     return { redAlive, blueAlive };
+  });
+  const liveFocusUnitSummary = $derived.by(() => {
+    if (!live || observer === null) return null;
+    const u = observer.units[app.replay.focus];
+    if (!u) return null;
+    const kind = u.flags.includes("m") ? "AI" : "PILOT";
+    const status = u.flags.includes("w")
+      ? "WRECK"
+      : u.flags.includes("s")
+        ? "STARTING"
+        : u.flags.includes("h")
+          ? "HELD"
+          : u.flags.includes("p")
+            ? "ONLINE"
+            : "COLD";
+    return `Focus: ${u.callsign} (#${u.id} ${kind} · ${status})`;
   });
   const focusUnitBadge = $derived(
     !live && doc !== null && scorecard !== null
@@ -736,6 +752,8 @@
             <span class="sc-live-tally" aria-label="live observer team tally"
               > · Red {liveTeamTally.redAlive} vs Blue {liveTeamTally.blueAlive} · In flight: {observer.in_flight} · {liveDiff > 0 ? `Red +${liveDiff}` : liveDiff < 0 ? `Blue +${Math.abs(liveDiff)}` : "Tied"}</span
             >
+          {/if}{#if liveFocusUnitSummary}
+            <span class="sc-focus" aria-label="live observer focused unit"> · {liveFocusUnitSummary}</span>
           {/if}
           <button
             type="button"
@@ -881,7 +899,7 @@
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
         {/if}
-        {#if scorecard && scorecard.pins.length > 0}
+        {#if scorecard && doc.end_ms > 0 && scorecard.pins.length > 0}
           <div class="pin-track" aria-label="combat timeline markers">
             {#each scorecard.pins as pin, pIdx (pIdx)}
               {@const pinActive = Math.abs(app.replay.cursorMs - pin.tMs) <= 250}
