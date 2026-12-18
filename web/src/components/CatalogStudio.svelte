@@ -35,6 +35,12 @@
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
+  import {
+    analyzeGovernedHardware,
+    analyzeHardwareRecipe,
+    mutateDieChainLine,
+    updateHardwareClassTuple,
+  } from "$lib/content/hardware-relay-studio";
 
   let {
     documentJson,
@@ -1414,7 +1420,19 @@
               </div>
             </div>
           {:else if activeRuleEntry.kind === "hardware_catalogue"}
+            {@const hw = analyzeGovernedHardware(def, goodsCatalog)}
             <div class="field-grid">
+              <label class="field-label">
+                <span>Reference Tank Unit</span>
+                <input
+                  type="text"
+                  value={hw.tankUnitId}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      tank: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
               <label class="field-label">
                 <span>Tank Reference Price (centicredits)</span>
                 <input
@@ -1442,6 +1460,19 @@
                 />
               </label>
               <label class="field-label">
+                <span>Ungovern Refit Fee (centicredits)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={Number(def.ungovern_minor ?? 10000)}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      ungovern_minor: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                    })}
+                />
+              </label>
+              <label class="field-label">
                 <span>Integration Markup (permille)</span>
                 <input
                   type="number"
@@ -1454,10 +1485,215 @@
                 />
               </label>
             </div>
+
             <div class="calc-box">
-              <strong>
-                Tank Price: {(Number(def.tank_minor ?? 0) / 100).toLocaleString()} cr · Fitting Fee: {(Number(def.fitting_minor ?? 0) / 100).toLocaleString()} cr · Monthly Dies: {Array.isArray(def.monthly_dies) ? (def.monthly_dies as number[]).join(" / ") : "—"}
-              </strong>
+              <div class="calc-head">
+                <strong>Governed Core Class Economics (Classes I–III)</strong>
+                <span class="band-meta">
+                  Tank: {hw.tankPriceCr.toLocaleString()} cr · Fit: {hw.fittingFeeCr.toLocaleString()} cr · Ungovern: {hw.ungovernFeeCr.toLocaleString()} cr
+                </span>
+              </div>
+              {#if hw.warnings.length > 0}
+                <div class="mind-warns">
+                  {#each hw.warnings as w, idx (idx)}
+                    <span class="hw-warn">Warning: {w}</span>
+                  {/each}
+                </div>
+              {/if}
+              <div class="hw-tier-grid">
+                {#each hw.tiers as tier (tier.classIndex)}
+                  <div class="hw-tier-card">
+                    <div class="calc-head">
+                      <strong>{tier.classLabel}</strong>
+                      <span class="band-meta">{tier.corePctOfTank}% of tank</span>
+                    </div>
+                    <div class="field-grid">
+                      <label class="field-label">
+                        <span>Core Price (minor)</span>
+                        <input
+                          type="number"
+                          min="100"
+                          step="10000"
+                          value={tier.coreMinor}
+                          oninput={(e) =>
+                            documentJson &&
+                            onChange(
+                              updateHardwareClassTuple(
+                                documentJson,
+                                activeRuleEntry.id,
+                                "core_minor",
+                                tier.classIndex,
+                                Number((e.currentTarget as HTMLInputElement).value) || 100,
+                              ),
+                            )}
+                        />
+                      </label>
+                      <label class="field-label">
+                        <span>Monthly Dies</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={tier.monthlyDies}
+                          oninput={(e) =>
+                            documentJson &&
+                            onChange(
+                              updateHardwareClassTuple(
+                                documentJson,
+                                activeRuleEntry.id,
+                                "monthly_dies",
+                                tier.classIndex,
+                                Number((e.currentTarget as HTMLInputElement).value) || 0,
+                              ),
+                            )}
+                        />
+                      </label>
+                    </div>
+                    <div class="hw-metrics">
+                      <span>Price: <strong>{tier.corePriceCr.toLocaleString()} cr</strong></span>
+                      <span>Mat Cost: <strong>{tier.materialCostCr.toLocaleString()} cr</strong></span>
+                      <span class:hw-neg={tier.grossMarginCr < 0}>
+                        Margin: <strong>{tier.grossMarginCr.toLocaleString()} cr ({tier.marginPct}%)</strong>
+                      </span>
+                      <span>Monthly Vol: <strong>{tier.monthlyCapValueCr.toLocaleString()} cr</strong></span>
+                    </div>
+                    <div class="hw-chain-block">
+                      <div class="calc-head">
+                        <span>Die Chain ({tier.dieChain.length})</span>
+                        <button
+                          type="button"
+                          class="mini-btn"
+                          onclick={() =>
+                            documentJson &&
+                            onChange(
+                              mutateDieChainLine(documentJson, activeRuleEntry.id, tier.classIndex, {
+                                type: "add",
+                                good: goodsCatalog[0]?.id ?? "strategic_ore",
+                                units: 1,
+                              }),
+                            )}
+                        >
+                          Add Material
+                        </button>
+                      </div>
+                      {#each tier.dieChain as line, lIdx (lIdx)}
+                        <div class="band-row">
+                          <input
+                            class="compact-text"
+                            type="text"
+                            value={line.good}
+                            oninput={(e) =>
+                              documentJson &&
+                              onChange(
+                                mutateDieChainLine(documentJson, activeRuleEntry.id, tier.classIndex, {
+                                  type: "update",
+                                  lineIndex: lIdx,
+                                  good: (e.currentTarget as HTMLInputElement).value,
+                                }),
+                              )}
+                          />
+                          <input
+                            class="compact-num"
+                            type="number"
+                            min="1"
+                            value={line.units}
+                            oninput={(e) =>
+                              documentJson &&
+                              onChange(
+                                mutateDieChainLine(documentJson, activeRuleEntry.id, tier.classIndex, {
+                                  type: "update",
+                                  lineIndex: lIdx,
+                                  units: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                                }),
+                              )}
+                          />
+                          <span class="band-meta">{line.lineTotalCr} cr</span>
+                          <button
+                            type="button"
+                            class="mini-btn danger"
+                            onclick={() =>
+                              documentJson &&
+                              onChange(
+                                mutateDieChainLine(documentJson, activeRuleEntry.id, tier.classIndex, {
+                                  type: "remove",
+                                  lineIndex: lIdx,
+                                }),
+                              )}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {:else if activeRuleEntry.kind === "hardware_recipe"}
+            {@const hr = analyzeHardwareRecipe(def)}
+            <div class="field-grid">
+              <label class="field-label">
+                <span>Recipe Label</span>
+                <input
+                  type="text"
+                  value={hr.label}
+                  oninput={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+              <label class="field-label">
+                <span>Governance Process</span>
+                <select
+                  value={hr.process}
+                  onchange={(e) =>
+                    patchRuleDef(activeRuleEntry.id, {
+                      process: (e.currentTarget as HTMLSelectElement).value,
+                    })}
+                >
+                  <option value="integrate">integrate</option>
+                  <option value="refit">refit</option>
+                  <option value="ungovern">ungovern</option>
+                </select>
+              </label>
+            </div>
+            <div class="calc-box">
+              <div class="calc-head">
+                <strong>Class I / II / III Work-Unit Schedule</strong>
+                <span class="band-meta">
+                  Scaling: 1.0x / {hr.scaleClass2}x / {hr.scaleClass3}x
+                </span>
+              </div>
+              <div class="field-grid">
+                {#each [0, 1, 2] as clsIdx (clsIdx)}
+                  <label class="field-label">
+                    <span>Class {clsIdx + 1} Work Units</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={hr.workUnits[clsIdx]}
+                      oninput={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateHardwareClassTuple(
+                            documentJson,
+                            activeRuleEntry.id,
+                            "work_units",
+                            clsIdx,
+                            Number((e.currentTarget as HTMLInputElement).value) || 1,
+                          ),
+                        )}
+                    />
+                  </label>
+                {/each}
+              </div>
+              {#if hr.warnings.length > 0}
+                <div class="mind-warns">
+                  {#each hr.warnings as w, idx (idx)}
+                    <span class="hw-warn">Warning: {w}</span>
+                  {/each}
+                </div>
+              {/if}
             </div>
           {/if}
 
@@ -2508,5 +2744,39 @@
     font-size: 11.5px;
     line-height: 1.45;
     resize: vertical;
+  }
+  .hw-tier-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .hw-tier-card {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid #2b3240;
+    border-radius: 5px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hw-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 11px;
+    color: #c9d1d9;
+  }
+  .hw-neg,
+  .hw-warn {
+    color: #ff7b72;
+    font-size: 11px;
+  }
+  .hw-chain-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid #21262d;
+    padding-top: 5px;
   }
 </style>

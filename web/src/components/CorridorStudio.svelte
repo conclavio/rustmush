@@ -45,6 +45,7 @@
     computeClaimBlockHeat,
     computeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
+  import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
 
   let {
     documentJson,
@@ -1354,6 +1355,93 @@
         {:else}
           <!-- Relays (`network` nodes & pairs, `private_pair` manufacture recipe, or `sol` region) -->
           {#if relayNodes.length > 0 || relayPairs.length > 0}
+            {@const relayReport = analyzeRelayNetwork(activeEntry.def, 520, 220)}
+            <div class="builder-section relay-topo-box">
+              <div class="section-head">
+                <strong>
+                  Entanglement Relay Topology — {relayReport.operatorName}
+                </strong>
+                <span class="hint">
+                  Total Capacity: {relayReport.totalBandwidth} u/s · Covered Rooms: {relayReport.totalCoveredRooms} across {relayReport.distinctStations} stations
+                </span>
+              </div>
+              <svg
+                viewBox="0 0 520 220"
+                class="relay-topo-svg"
+                aria-label="Entanglement relay network topology"
+              >
+                {#each relayReport.links as lnk (lnk.id)}
+                  <line
+                    x1={lnk.x1}
+                    y1={lnk.y1}
+                    x2={lnk.x2}
+                    y2={lnk.y2}
+                    stroke={lnk.brokenEndpoint
+                      ? "#f85149"
+                      : lnk.classPolicy === "priority"
+                        ? "#d29922"
+                        : "#58a6ff"}
+                    stroke-width={Math.max(1.5, Math.min(6, lnk.capacityUnitsPerIcSecond * 0.4))}
+                    stroke-dasharray={lnk.brokenEndpoint ? "4 3" : undefined}
+                    opacity="0.85"
+                  />
+                  <text
+                    x={(lnk.x1 + lnk.x2) / 2}
+                    y={(lnk.y1 + lnk.y2) / 2 - 4}
+                    text-anchor="middle"
+                    fill="#9ecbff"
+                    font-size="9"
+                  >
+                    {lnk.id} ({lnk.capacityUnitsPerIcSecond} u/s)
+                  </text>
+                {/each}
+                {#each relayReport.nodes as nd (nd.id)}
+                  <circle
+                    cx={nd.x}
+                    cy={nd.y}
+                    r={nd.radius}
+                    fill={nd.isIsolated
+                      ? "#4d2328"
+                      : nd.isHub
+                        ? "#1f4f7a"
+                        : "#1c3329"}
+                    stroke={nd.isIsolated
+                      ? "#f85149"
+                      : nd.isHub
+                        ? "#79c0ff"
+                        : "#3fb950"}
+                    stroke-width={nd.isHub ? "2.4" : "1.6"}
+                  />
+                  <text
+                    x={nd.x}
+                    y={nd.y + 3}
+                    text-anchor="middle"
+                    fill="#ffffff"
+                    font-size="9"
+                    font-weight="700"
+                  >
+                    {nd.id}
+                  </text>
+                  <text
+                    x={nd.x}
+                    y={nd.y + nd.radius + 11}
+                    text-anchor="middle"
+                    fill="#8b949e"
+                    font-size="8.5"
+                  >
+                    {nd.coveredRoomCount} rooms · {nd.totalBandwidth} u/s
+                  </text>
+                {/each}
+              </svg>
+              {#if relayReport.warnings.length > 0}
+                <div class="relay-warn-list">
+                  {#each relayReport.warnings as w, idx (idx)}
+                    <div class="relay-warn-row">Note: {w}</div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+
             <div class="builder-section">
               <div class="section-head">
                 <strong>Relay Nodes ({relayNodes.length})</strong>
@@ -1866,5 +1954,26 @@
   .worked-lbl {
     font-size: 9.5px;
     color: #c9d1d9;
+  }
+
+  .relay-topo-svg {
+    width: 100%;
+    max-height: 230px;
+    background: #090c11;
+    border: 1px solid #21262d;
+    border-radius: 5px;
+    display: block;
+  }
+
+  .relay-warn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+  }
+
+  .relay-warn-row {
+    font-size: 11px;
+    color: #d29922;
   }
 </style>

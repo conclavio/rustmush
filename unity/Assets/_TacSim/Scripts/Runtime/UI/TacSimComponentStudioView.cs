@@ -50,6 +50,8 @@ namespace TacSim.UI
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
+        public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
+        public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -324,6 +326,36 @@ namespace TacSim.UI
                     ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
                     : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
                 SetActionLabels("Add Input", "Add Output", "Work -1", "Work +1");
+            }
+            else if (kind == "hardware_catalogue")
+            {
+                var hw = TacSimHardwareRelayModel.AnalyzeGovernedHardware(def, _catalog.Goods);
+                LastHardwareReport = hw;
+                _telemetryText.text =
+                    $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille";
+                _chartTitleText.text = "GOVERNED CORE CLASS ECONOMICS (CLASSES I-III)";
+                double maxPrice = 1.0;
+                for (int i = 0; i < hw.Tiers.Count; i++)
+                    if (hw.Tiers[i].CorePriceCr > maxPrice) maxPrice = hw.Tiers[i].CorePriceCr;
+                for (int i = 0; i < hw.Tiers.Count; i++)
+                {
+                    var t = hw.Tiers[i];
+                    bars.Add((t.ClassLabel, (float)(t.CorePriceCr / maxPrice), $"{t.CorePriceCr:0} cr | mat {t.MaterialCostCr:0} | margin {t.MarginPct:0.#}% | {t.MonthlyDies}/mo", t.GrossMarginCr < 0 ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
+                }
+                _detailText.text = hw.Warnings.Count > 0 ? string.Join("\n", hw.Warnings) : "All governed hardware core tiers pass margin and supply checks.";
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "hardware_recipe")
+            {
+                var hr = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(def);
+                LastHardwareRecipeReport = hr;
+                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x";
+                _chartTitleText.text = "HARDWARE RECIPE WORK-UNIT SCHEDULE";
+                double maxW = Math.Max(1.0, Math.Max(hr.WorkUnits[0], Math.Max(hr.WorkUnits[1], hr.WorkUnits[2])));
+                for (int i = 0; i < 3; i++)
+                    bars.Add(($"Class {i + 1}", (float)(hr.WorkUnits[i] / maxW), $"{hr.WorkUnits[i]} work units", new Color(0.32f, 0.68f, 0.88f)));
+                _detailText.text = hr.Warnings.Count > 0 ? string.Join("\n", hr.Warnings) : "Monotonic hardware recipe work-unit schedule.";
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
             }
             else
             {
