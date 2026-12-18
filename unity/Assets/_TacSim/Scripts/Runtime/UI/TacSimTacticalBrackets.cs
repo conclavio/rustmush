@@ -703,7 +703,9 @@ namespace TacSim.UI
                             : (b.IsFriendly ? $"{prefix}[LOCK ALLY] {display}" : $"{prefix}[LOCK] {display}"))
                         : (b.IsDerelict
                             ? $"{prefix}[HULK] {display}"
-                            : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{display}")));
+                            : (b.IsFriendly
+                                ? $"{prefix}[ALLY] {display}"
+                                : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{display}"))));
                 string sub = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0} km" : $"{b.RangeKm * 1000.0:0} m";
                 if (b.IsTorpedo && b.TorpedoTtiSeconds >= 0)
                 {
@@ -736,7 +738,7 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(band.ShortCode))
                             sub = $"{sub} · [{band.ShortCode}]";
                     }
-                    if (!b.IsFriendly && !b.IsDerelict && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
+                    if (!b.IsFriendly && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
                         sub = $"{sub} · [IN PDC]";
                 }
                 else if (b.IsRock && spaceDryDv)
@@ -1329,9 +1331,13 @@ namespace TacSim.UI
                             : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))
                     : (isUnknown
                         ? $"{prefix}[{ct.Designator}] UNID"
-                        : (!isNonHostile && ct.HitOddsPct > 0
-                            ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
-                            : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"));
+                        : (isFriendly
+                            ? $"{prefix}[{ct.Designator}] ALLY {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
+                            : (isNeutral
+                                ? $"{prefix}[{ct.Designator}] NEUT {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
+                                : (ct.HitOddsPct > 0
+                                    ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
+                                    : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"))));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
                 string dmgPart = string.Equals(ct.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase)
                     ? " · CRIT"
@@ -1473,7 +1479,9 @@ namespace TacSim.UI
                 }
                 string baseSub = wrecked
                     ? "WRECK"
-                    : (entry.IsBlue ? "BLUE · CLICK CAM" : "RED · CLICK CAM");
+                    : (focused
+                        ? (entry.IsBlue ? "BLUE · TRACKING" : "RED · TRACKING")
+                        : (entry.IsBlue ? "BLUE · CLICK CAM" : "RED · CLICK CAM"));
                 string sub = !string.IsNullOrEmpty(tallyPart) ? $"{tallyPart} · {baseSub}" : baseSub;
 
                 ConfigureBracket(

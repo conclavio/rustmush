@@ -39253,5 +39253,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJH_3DBracketsNeutralPdcUnlockedAllyNeutAndReplayTrackingTags()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJH_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var brackets = coord.Hud.TacticalBrackets;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 40f);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Space 3D brackets: neutral inside PDC range must NOT show [IN PDC], hostile DOES, unlocked friendly shows [ALLY]
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""neut_jh"", ""label"": ""Hauler"", ""kind"": ""ship"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_jh"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""foe_jh"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.AreEqual(3, brackets.ActiveBracketCount);
+                bool sawNeutClean = false;
+                bool sawAllyTag = false;
+                bool sawFoePdc = false;
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                {
+                    string tag = brackets.GetActiveBracketTagSnapshot(i);
+                    string sub = brackets.GetActiveBracketSubSnapshot(i);
+                    if (tag.Contains("Hauler"))
+                    {
+                        StringAssert.DoesNotContain("[IN PDC]", sub, "Neutral ship inside PDC ring must not show [IN PDC]");
+                        sawNeutClean = true;
+                    }
+                    if (tag.Contains("[ALLY] Escort"))
+                    {
+                        StringAssert.DoesNotContain("[IN PDC]", sub);
+                        sawAllyTag = true;
+                    }
+                    if (tag.Contains("Corsair"))
+                    {
+                        StringAssert.Contains("[IN PDC]", sub);
+                        sawFoePdc = true;
+                    }
+                }
+                Assert.IsTrue(sawNeutClean && sawAllyTag && sawFoePdc);
+
+                // 2. Ground 3D brackets: unlocked friendly & neutral contacts show ALLY / NEUT tags
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 175, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [12, 10], ""relation"": ""friend"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 80, ""bearing_deg"": 45 },
+                        { ""designator"": ""N1"", ""cell"": [14, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 110, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                bool sawGroundAlly = false;
+                bool sawGroundNeut = false;
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                {
+                    string tag = brackets.GetActiveBracketTagSnapshot(i);
+                    if (tag.Contains("[R2] ALLY")) sawGroundAlly = true;
+                    if (tag.Contains("[N1] NEUT")) sawGroundNeut = true;
+                }
+                Assert.IsTrue(sawGroundAlly, "Unlocked friendly ground bracket must display ALLY tag");
+                Assert.IsTrue(sawGroundNeut, "Unlocked neutral ground bracket must display NEUT tag");
+
+                // 3. Replay spectator 3D brackets: focused unit shows TRACKING instead of CLICK CAM
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{ ""seated"": false }"));
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 320, ""mode"": ""skirmish"", ""arena"": ""proving_ground"",
+                    ""cell_cm"": 1000, ""width"": 40, ""height"": 40, ""end_ms"": 10000,
+                    ""outcome"": ""red"", ""reason"": ""eliminated"",
+                    ""roster"": [
+                        { ""callsign"": ""RA"", ""team"": ""red"" },
+                        { ""callsign"": ""BA"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [20, 10, 270]]],
+                        [10000, [[12, 10, 90], [18, 10, 270]]]
+                    ]
+                }"));
+                arena.SelectReplayFocusUnit(0);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                bool sawTracking = false;
+                bool sawClickCam = false;
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                {
+                    string tag = brackets.GetActiveBracketTagSnapshot(i);
+                    string sub = brackets.GetActiveBracketSubSnapshot(i);
+                    if (tag.Contains("[CAM] RA") && sub.Contains("RED · TRACKING")) sawTracking = true;
+                    if (tag.Contains("[BA]") && sub.Contains("BLUE · CLICK CAM")) sawClickCam = true;
+                }
+                Assert.IsTrue(sawTracking, "Focused replay bracket must display TRACKING instead of CLICK CAM");
+                Assert.IsTrue(sawClickCam, "Unfocused replay bracket must retain CLICK CAM");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
