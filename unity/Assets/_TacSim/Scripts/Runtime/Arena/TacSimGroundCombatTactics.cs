@@ -1016,9 +1016,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
-                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (nearest == null || c.RangeM < nearest.RangeM)
                     nearest = c;
             }
@@ -1065,9 +1063,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
-                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (!string.Equals(c.Aspect, "rear", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.IsNullOrEmpty(curLock) && string.Equals(c.Designator, curLock, StringComparison.OrdinalIgnoreCase)) continue;
                 if (best == null || c.HitOddsPct > best.HitOddsPct ||
@@ -1118,9 +1114,8 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
                 string cls = (c.ClassLabel ?? string.Empty).Trim().ToLowerInvariant();
                 bool isUnid = rel == "unknown" || string.IsNullOrEmpty(cls) || cls == "unknown" || cls == "unidentified";
                 if (isUnid)
@@ -1176,9 +1171,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
-                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (!string.IsNullOrEmpty(curLock) && string.Equals(c.Designator, curLock, StringComparison.OrdinalIgnoreCase)) continue;
 
                 int critCount = 0;
@@ -1361,9 +1354,9 @@ namespace TacSim.Arena
                 var c = contacts[i];
                 if (c == null || c.IsWreck) continue;
                 string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                if (c.Friendly || rel == "friend" || rel == "friendly" || rel == "own")
+                if (IsFriendlyContact(c))
                     allies++;
-                else if (rel == "hostile" || (!c.Friendly && rel != "neutral" && rel != "unknown"))
+                else if (rel == "hostile" || (rel != "neutral" && rel != "unknown"))
                     hostiles++;
             }
             if (hostiles == 0) return string.Empty;

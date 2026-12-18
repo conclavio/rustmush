@@ -37449,5 +37449,121 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIM_SpaceOverviewTargetedBeamDockingClickGuardsAndGroundAllyIff()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIMTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overview = coord.Hud.TacticalOverview;
+                var minimap = coord.Hud.Minimap;
+
+                var sentCmds = new List<string>();
+                coord.OnCommandDispatched += sentCmds.Add;
+
+                // 1. Space [T] Tactical Overview secondary BEAM click emits targeted `+tac/beam <id>`
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_im"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 400,
+                    ""fire"": {
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" } ]
+                    }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                sentCmds.Clear();
+                Assert.IsTrue(overview.ClickRowSecondaryByIndex(0));
+                CollectionAssert.AreEqual(new[] { "+tac/beam raider_im" }, sentCmds,
+                    "Clicking BEAM on a Space Overview row must target that row's contact id");
+
+                // 2. Active 6-DOF docking blocks Space Overview clicks and Space Minimap blip clicks
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock_im_live"",
+                    ""target"": ""Stickney Yards"",
+                    ""dz_mm"": 16000, ""dx_mm"": 0, ""dy_mm"": 0, ""vz_mmps"": 180
+                }"));
+                Assert.IsTrue(space.IsDockingActive);
+                sentCmds.Clear();
+                overview.ClickRowByIndex(0);
+                overview.ClickRowSecondaryByIndex(0);
+                Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.56f, 0.50f)),
+                    "Space minimap clicks must be ignored during active 6-DOF docking");
+                Assert.AreEqual(0, sentCmds.Count,
+                    "No Space Overview or Minimap commands may fire during active 6-DOF docking");
+                space.StopDockingSession();
+
+                // 3. Ground Combat unified `relation: "ally"` IFF across advisories, force balance, and minimap
+                var contacts = new List<TacSim.Arena.ArenaContactState>
+                {
+                    new TacSim.Arena.ArenaContactState
+                    {
+                        Designator = "R2", Party = "R", Friendly = false, Relation = "ally",
+                        ClassLabel = "line_tank", RangeM = 90f, BearingDeg = 180f,
+                        Aspect = "rear", HealthWord = "crippled", ConditionBands = string.Empty,
+                        HitOddsPct = 95, IsWreck = false
+                    },
+                    new TacSim.Arena.ArenaContactState
+                    {
+                        Designator = "B1", Party = "B", Friendly = false, Relation = "hostile",
+                        ClassLabel = "line_tank", RangeM = 320f, BearingDeg = 10f,
+                        Aspect = "front", HealthWord = "intact", ConditionBands = "ggggg",
+                        HitOddsPct = 52, IsWreck = false
+                    }
+                };
+                var closest = TacSim.Arena.TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(contacts, 0f);
+                Assert.IsTrue(closest.Found);
+                Assert.AreEqual("B1", closest.Designator, "Ally at 90m must not be reported as closest hostile threat");
+                Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(contacts).Found,
+                    "Rear-facing ally must not trigger REAR OPEN hostile opportunity");
+                Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(contacts).Found,
+                    "Unscanned ally must not trigger hostile SCAN advisory");
+                Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(contacts).Found,
+                    "Crippled ally must not trigger hostile FINISH advisory");
+                StringAssert.Contains("ODDS 2v1 ADV",
+                    TacSim.Arena.TacSimGroundCombatTactics.FormatGroundForceBalanceRich(contacts, ownIsWreck: false),
+                    "relation:ally must count as friendly side in Ground Force Balance");
+
+                var grid = new DecodedTerrainGrid
+                {
+                    Width = 32, Height = 32,
+                    Classes = new TerrainCellClass[32 * 32],
+                    ElevMeters = new float[32 * 32],
+                };
+                arena.BuildArenaTerrain(null, grid);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 220, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""cell"": [10, 10],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [12, 10], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""ally"", ""range_m"": 90 },
+                        { ""designator"": ""B1"", ""cell"": [20, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320 }
+                    ]
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("1 FOE", minimap.HeaderText,
+                    "Ground minimap header must count only hostile B1, not relation:ally R2");
+                Assert.IsFalse(minimap.HeaderText.Contains("2 FOES"),
+                    "Ground minimap header must not include relation:ally R2 in foe count");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

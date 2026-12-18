@@ -32,6 +32,7 @@
     orbitalLeadFlightMs = null,
     orbitalRadarActive = false,
     orbitalDryDv = false,
+    orbitalDockingActive = false,
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -56,6 +57,7 @@
     orbitalLeadFlightMs?: number | null;
     orbitalRadarActive?: boolean;
     orbitalDryDv?: boolean;
+    orbitalDockingActive?: boolean;
     onCmd: (cmd: string) => void;
   } = $props();
 
@@ -365,11 +367,14 @@
             <g
               class="mm-lead-pip"
               role="button"
-              tabindex="0"
+              tabindex={orbitalDockingActive ? -1 : 0}
+              aria-disabled={orbitalDockingActive ? "true" : undefined}
               aria-label="Slew nose to ballistic lead intercept"
-              onclick={() => onCmd(orbitalRadarPlot.leadPip!.command)}
+              onclick={() => {
+                if (!orbitalDockingActive) onCmd(orbitalRadarPlot.leadPip!.command);
+              }}
               onkeydown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (!orbitalDockingActive && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
                   onCmd(orbitalRadarPlot.leadPip!.command);
                 }
@@ -424,18 +429,19 @@
           {#each orbitalRadarPlot.blips as blip (blip.id)}
             {#if blip.command}
               {@const rockDryBlocked = blip.kind === "rock" && orbitalDryDv}
+              {@const blipBlocked = orbitalDockingActive || rockDryBlocked}
               <g
                 class="mm-radar-blip"
                 role="button"
-                tabindex={rockDryBlocked ? -1 : 0}
-                aria-disabled={rockDryBlocked ? "true" : undefined}
+                tabindex={blipBlocked ? -1 : 0}
+                aria-disabled={blipBlocked ? "true" : undefined}
                 data-dry-dv={rockDryBlocked ? "true" : undefined}
                 aria-label={`${blip.kind === "rock" ? "Approach" : "Lock"} ${blip.label}`}
                 onclick={() => {
-                  if (!rockDryBlocked) onCmd(blip.command!);
+                  if (!blipBlocked) onCmd(blip.command!);
                 }}
                 onkeydown={(ev) => {
-                  if (!rockDryBlocked && (ev.key === "Enter" || ev.key === " ")) {
+                  if (!blipBlocked && (ev.key === "Enter" || ev.key === " ")) {
                     ev.preventDefault();
                     onCmd(blip.command!);
                   }

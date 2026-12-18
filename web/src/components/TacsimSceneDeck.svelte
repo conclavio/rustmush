@@ -3648,6 +3648,7 @@
             orbitalLeadFlightMs={orbitalLeadFlightMs}
             orbitalRadarActive={showBridgeVisor}
             orbitalDryDv={spaceBurnDry}
+            orbitalDockingActive={dockingActive}
             onCmd={handleAction}
           />
         {/if}
