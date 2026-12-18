@@ -281,4 +281,51 @@ describe("TacsimMinimap Orbital Radar", () => {
     await fireEvent.click(shipBlip);
     expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_gb");
   });
+
+  it("Wave GO: surfaces [0 dV] badge in Orbital Radar header when orbitalDryDv is true", async () => {
+    const view = render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalDryDv: true,
+        orbitalHolotank: {
+          range_km: 100,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "raider_go", label: "Corsair", relation: "hostile", x_km: 15, y_km: 0, z_km: 0 },
+          ],
+          rocks: [{ id: "R9", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("[0 dV]");
+    expect(document.querySelector('.mm-radar-blip[data-dry-dv="true"]')).not.toBeNull();
+
+    await view.rerender({
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalDryDv: false,
+      orbitalHolotank: {
+        range_km: 100,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_go", label: "Corsair", relation: "hostile", x_km: 15, y_km: 0, z_km: 0 },
+        ],
+        rocks: [{ id: "R9", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
+      },
+      onCmd: vi.fn(),
+    });
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).not.toContain("[0 dV]");
+  });
 });

@@ -834,8 +834,10 @@ export function pickNextOrbitalTarget(
   holotankData: unknown,
   currentLockedId: string | null,
   direction: 1 | -1 = 1,
+  excludeRocks = false,
 ): { target: OrbitalCycleTarget; index: number; total: number } | null {
-  const targets = extractOrbitalTargets(holotankData);
+  const rawTargets = extractOrbitalTargets(holotankData);
+  const targets = excludeRocks ? rawTargets.filter((t) => !t.isRock) : rawTargets;
   const total = targets.length;
   if (total === 0) return null;
   const step = direction < 0 ? -1 : 1;

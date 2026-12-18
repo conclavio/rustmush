@@ -378,11 +378,27 @@ namespace TacSim.Space
             int dir = direction < 0 ? -1 : 1;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
+            bool skipDryRocks = HasDeltaV && DeltaVMps <= 0;
+            if (skipDryRocks)
+            {
+                bool hasShipOrDerelict = false;
+                for (int i = 0; i < count; i++)
+                {
+                    var cand = _radarBlips[i];
+                    if (!cand.IsTorpedo && !cand.IsRock && !string.IsNullOrEmpty(cand.Id))
+                    {
+                        hasShipOrDerelict = true;
+                        break;
+                    }
+                }
+                if (!hasShipOrDerelict) skipDryRocks = false;
+            }
             for (int step = 0; step < count; step++)
             {
                 _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
                 if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                if (skipDryRocks && b.IsRock) continue;
                 id = b.Id;
                 isRock = b.IsRock;
                 return true;

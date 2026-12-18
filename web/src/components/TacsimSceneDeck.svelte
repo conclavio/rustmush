@@ -1742,6 +1742,7 @@
         app.picture.spaceHolotankData,
         currentId,
         ev.shiftKey ? -1 : 1,
+        spaceBurnDry,
       );
       if (!next) return;
       ev.preventDefault();
@@ -2837,6 +2838,7 @@
                     app.picture.spaceHolotankData,
                     app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId,
                     1,
+                    spaceBurnDry,
                   )}
                   {@const canCycleNextOrbital = Boolean(
                     nextOrbitalTarget &&
@@ -2854,7 +2856,12 @@
                       : "No other orbital target to lock"}
                     onclick={() => {
                       const curId = app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId;
-                      const next = pickNextOrbitalTarget(app.picture.spaceHolotankData, curId, 1);
+                      const next = pickNextOrbitalTarget(
+                        app.picture.spaceHolotankData,
+                        curId,
+                        1,
+                        spaceBurnDry,
+                      );
                       if (!next) return;
                       lastCycledOrbitalId = next.target.id;
                       sendTacCmd(orbitalTargetCommand(next.target));
