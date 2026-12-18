@@ -40405,5 +40405,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJU_GroundUnitFramesAnd3DBracketsGuardWreckedHullAndReactorCold()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJU_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var frames = coord.Hud.UnitFrames;
+                var brackets = coord.Hud.TacticalBrackets;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 50f);
+
+                // 1. Reactor cold: locked hostile 3D bracket labels COLD (not HIT 82%)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 235, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""speed_kph"": 0, ""heading_deg"": 0,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.Greater(brackets.ActiveBracketCount, 0);
+                string allTags = string.Empty;
+                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
+                    allTags += brackets.GetActiveBracketTagSnapshot(bi) + "|";
+                StringAssert.Contains("[B1] COLD", allTags);
+                StringAssert.DoesNotContain("HIT 82%", allTags);
+
+                // 2. Wrecked own ground hull: Player UnitFrame zeroes armor/heat & clears ECM/HOLD tags,
+                //    Target UnitFrame shows HULL WRECKED, and 3D brackets suppress HIT % & offscreen threat chevrons
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 235, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""speed_kph"": 28, ""heading_deg"": 0,
+                    ""ecm"": ""on"", ""weapons_free"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""scarred"", ""internals"": 60, ""internals_max"": 100, ""facets"": [
+                            { ""id"": ""front"", ""armor"": 70, ""armor_max"": 100 },
+                            { ""id"": ""left"", ""armor"": 80, ""armor_max"": 100 },
+                            { ""id"": ""right"", ""armor"": 80, ""armor_max"": 100 },
+                            { ""id"": ""rear"", ""armor"": 80, ""armor_max"": 100 }
+                        ]}
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                    ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                Assert.AreEqual("0 kph | SYSTEMS OFFLINE", frames.PlayerSubtitleText);
+                Assert.AreEqual("ARMOR 0% [WRECK]", frames.PlayerBar1Text);
+                Assert.AreEqual("HULL DESTROYED", frames.PlayerBar2Text);
+                StringAssert.DoesNotContain("| ECM", frames.PlayerFooterText);
+                StringAssert.DoesNotContain("| HOLD", frames.PlayerFooterText);
+                Assert.AreEqual("HULL WRECKED", frames.TargetBarText);
+
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(-200f, 540f, -10f);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.AreEqual(0, brackets.OffscreenThreatBracketCount, "Wrecked hull must suppress offscreen threat chevrons");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

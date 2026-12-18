@@ -1839,4 +1839,39 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).not.toHaveBeenCalled();
     sp.unmount();
   });
+
+  it("Wave JU: wrecked ground hull clears canopy LCK LED, zeroes visor armor quads/hull, and shows Optics Offline", async () => {
+    localStorage.removeItem("rustmush.cockpit_glass");
+    const raw = fixtureFrame({ power: "online", weapons_free: true, wreck: true });
+    raw.lock_designator = raw.contacts[0]?.designator ?? "B1";
+    raw.sections = [
+      {
+        id: "hull",
+        condition: "scarred",
+        internals: 70,
+        internals_max: 100,
+        facets: [
+          { id: "front", armor: 60, armor_max: 100 },
+          { id: "left", armor: 80, armor_max: 100 },
+          { id: "right", armor: 80, armor_max: 100 },
+          { id: "rear", armor: 80, armor_max: 100 },
+        ],
+      },
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    expect(document.querySelector("circle[data-lock-state]")?.getAttribute("data-lock-state")).toBe("none");
+    expect(document.querySelector(".visor-rf-lock")?.textContent).toBe("Hull Wrecked · Optics Offline");
+    expect(document.body.textContent).toContain("Hull 0%");
+    expect(document.body.textContent).toContain("Wrecked");
+    const quads = [...document.querySelectorAll(".vv-quad")];
+    expect(quads.length).toBe(4);
+    for (const q of quads) {
+      expect(q.textContent).toMatch(/^[FLRA]0$/);
+      expect(q.getAttribute("data-tone")).toBe("danger");
+    }
+
+    mounted.unmount();
+  });
 });

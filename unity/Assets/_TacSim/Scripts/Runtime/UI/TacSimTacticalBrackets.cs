@@ -1348,6 +1348,9 @@ namespace TacSim.UI
 
             // 3. Project locked target (always clamped) + on-screen contacts, while queuing closest off-screen hostile threats
             var offscreenHostiles = new List<(ArenaContactState contact, Vector2 pos, bool isLeftEdge)>(4);
+            string arenaPwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
+            bool arenaPwrCold = arenaPwrLow == "off" || arenaPwrLow == "offline";
+            bool arenaPwrStarting = arenaPwrLow == "starting";
 
             for (int i = 0; i < st.Contacts.Count && used < MaxBrackets; i++)
             {
@@ -1355,7 +1358,7 @@ namespace TacSim.UI
                 if (ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                 if (!_arena.TryGetContactWorldPosition(ct.Designator, out Vector3 worldPos)) continue;
 
-                bool isLocked = string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
+                bool isLocked = !st.IsWreck && string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
                 Vector3 sp = ProjectToScreen(cam, worldPos);
                 ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 52f, out Vector2 pos, out bool isBehind, out bool clamped);
                 bool isOffscreen = isBehind || clamped;
@@ -1388,14 +1391,18 @@ namespace TacSim.UI
                         ? $"{prefix}[{ct.Designator}] ALLY"
                         : (isNeutral
                             ? $"{prefix}[{ct.Designator}] NEUT"
-                            : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))
+                            : (arenaPwrCold
+                                ? $"{prefix}[{ct.Designator}] COLD{aspectSuffix}"
+                                : (arenaPwrStarting
+                                    ? $"{prefix}[{ct.Designator}] BOOT{aspectSuffix}"
+                                    : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))))
                     : (isUnknown
                         ? $"{prefix}[{ct.Designator}] UNID"
                         : (isFriendly
                             ? $"{prefix}[{ct.Designator}] ALLY {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
                             : (isNeutral
                                 ? $"{prefix}[{ct.Designator}] NEUT {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
-                                : (ct.HitOddsPct > 0
+                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && ct.HitOddsPct > 0
                                     ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
                                     : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"))));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
@@ -1405,7 +1412,7 @@ namespace TacSim.UI
                 IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
                     ? st.ScanTables[ct.ConditionTable]
                     : null;
-                string vitalPart = !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
+                string vitalPart = !st.IsWreck && !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
                     ? " · VITAL!"
                     : string.Empty;
                 string movePart = ct.Moving ? " · MOV" : string.Empty;
@@ -1417,7 +1424,7 @@ namespace TacSim.UI
             }
 
             // 4. Clamp up to 2 closest off-screen non-locked hostile contacts as clickable peripheral threat edge chevrons
-            if (offscreenHostiles.Count > 0 && used < MaxBrackets)
+            if (!st.IsWreck && offscreenHostiles.Count > 0 && used < MaxBrackets)
             {
                 offscreenHostiles.Sort((a, b) => a.contact.RangeM.CompareTo(b.contact.RangeM));
                 int maxThreats = Mathf.Min(2, offscreenHostiles.Count);

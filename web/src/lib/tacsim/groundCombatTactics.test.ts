@@ -20,6 +20,7 @@ import {
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
   evaluateGroundThrottleGauge,
+  evaluateGroundVisorArmorQuads,
   evaluateGroundVisorObjective,
   evaluateGroundVisorOwnVitals,
   evaluateGroundVisorRangefinder,
@@ -1997,5 +1998,89 @@ describe("groundCombatTactics", () => {
       },
     ] as unknown as CockpitFrame["contacts"];
     expect(evaluateGroundForceBalance(contacts, false)).toBeNull();
+  });
+
+  it("Wave JU: ground visor helpers zero wrecked hull vitals/quads, return Optics Offline, and show Reactor Cold on cold locks", () => {
+    const sections = [
+      {
+        id: "hull",
+        condition: "scarred",
+        internals: 65,
+        internals_max: 100,
+        facets: [
+          { id: "front", armor: 20, armor_max: 100 },
+          { id: "left", armor: 80, armor_max: 100 },
+          { id: "right", armor: 80, armor_max: 100 },
+          { id: "rear", armor: 80, armor_max: 100 },
+        ],
+      },
+    ];
+    const hostileB1: CockpitContact = {
+      ...makeFrame().contacts[0]!,
+      designator: "B1",
+      reads_dead: false,
+      friendly: false,
+      relation: "hostile",
+      odds: [{ weapon: "cannon", p_permille: 820, percent: 82 }],
+    };
+    const wreckedFrame = makeFrame({
+      wreck: true,
+      power: "online",
+      ecm: "on",
+      weapons_free: false,
+      speed_kph: 30,
+      posture: "guard",
+      motor: { goal: "B", outcome: null },
+      rules: [{ slot: 1, action: "fire" }],
+      lock_designator: "B1",
+      lock_range_m: 160,
+      sections,
+      weapons: [makeWeapon({ id: "cannon", ready: true, percent: 82 })],
+      contacts: [hostileB1],
+    });
+
+    expect(evaluateGroundVisorRangefinder(wreckedFrame)).toEqual({
+      tone: "danger",
+      weaponLabel: "Hull Wrecked",
+      rangefinderLabel: "Hull Wrecked · Optics Offline",
+    });
+
+    const wreckedVitals = evaluateGroundVisorOwnVitals(wreckedFrame);
+    expect(wreckedVitals?.hullPct).toBe(0);
+    expect(wreckedVitals?.hullTone).toBe("danger");
+    expect(wreckedVitals?.weakFacetLabel).toBeNull();
+    expect(wreckedVitals?.ewLabel).toBeNull();
+    expect(wreckedVitals?.holdFire).toBe(false);
+    expect(wreckedVitals?.rulesLabel).toBeNull();
+    expect(wreckedVitals?.motorLabel).toBeUndefined();
+    expect(wreckedVitals?.postureLabel).toBeUndefined();
+    expect(wreckedVitals?.throttleLabel).toBe("Wrecked");
+
+    const wreckedQuads = evaluateGroundVisorArmorQuads(sections, true);
+    expect(wreckedQuads.map((q) => `${q.code}:${q.pct}:${q.tone}`)).toEqual([
+      "F:0:danger",
+      "L:0:danger",
+      "R:0:danger",
+      "A:0:danger",
+    ]);
+
+    const destroyedSecQuads = evaluateGroundVisorArmorQuads(
+      [{ ...sections[0]!, condition: "destroyed" }],
+      false,
+    );
+    expect(destroyedSecQuads.every((q) => q.pct === 0 && q.tone === "danger")).toBe(true);
+
+    const coldLockFrame = makeFrame({
+      wreck: false,
+      power: "off",
+      lock_designator: "B1",
+      lock_range_m: 160,
+      weapons: [makeWeapon({ id: "cannon", ready: true, percent: 82 })],
+      contacts: [hostileB1],
+    });
+    const coldVisor = evaluateGroundVisorRangefinder(coldLockFrame);
+    expect(coldVisor?.weaponLabel).toBe("Reactor Cold");
+    expect(coldVisor?.rangefinderLabel).toContain("Reactor Cold");
+    expect(coldVisor?.rangefinderLabel).not.toContain("Hit 82%");
   });
 });

@@ -2576,16 +2576,18 @@ namespace TacSim.Core
                     var st = ArenaStage?.State;
                     if (st != null)
                     {
-                        float avgArmor = (st.ArmorFrontPct + st.ArmorLeftPct + st.ArmorRightPct + st.ArmorRearPct) * 0.25f;
-                        float heatFrac = st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
+                        float avgArmor = st.IsWreck
+                            ? 0f
+                            : (st.ArmorFrontPct + st.ArmorLeftPct + st.ArmorRightPct + st.ArmorRearPct) * 0.25f;
+                        float heatFrac = (!st.IsWreck && st.HeatMax > 0) ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
                         bool isRed = string.Equals(st.Party, "R", StringComparison.OrdinalIgnoreCase);
-                        string coverTag = !string.IsNullOrEmpty(ArenaStage.CurrentTerrainIntel.CoverLabel)
+                        string coverTag = (!st.IsWreck && !string.IsNullOrEmpty(ArenaStage.CurrentTerrainIntel.CoverLabel))
                             ? $" | {ArenaStage.CurrentTerrainIntel.CoverLabel}"
                             : string.Empty;
                         string clockTag = st.ArenaClockMs > 0 ? $"{TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)} | " : string.Empty;
-                        string ecmTag = st.HasEcm ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
-                        string jamTag = (st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
-                        string holdTag = !st.WeaponsFree ? " | HOLD" : string.Empty;
+                        string ecmTag = (!st.IsWreck && st.HasEcm) ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
+                        string jamTag = (!st.IsWreck && st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
+                        string holdTag = (!st.IsWreck && !st.WeaponsFree) ? " | HOLD" : string.Empty;
                         string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
                         bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
@@ -2602,13 +2604,13 @@ namespace TacSim.Core
                             isRed ? "RED" : "BLUE",
                             isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
                             $"{st.Callsign} [{st.Mode.ToUpperInvariant()}]{wreckTitleTag}",
-                            $"{st.SpeedKph:0} kph | HDG {st.HeadingDeg:000}°{coverTag}",
+                            st.IsWreck ? "0 kph | SYSTEMS OFFLINE" : $"{st.SpeedKph:0} kph | HDG {st.HeadingDeg:000}°{coverTag}",
                             avgArmor / 100f,
-                            $"ARMOR {Mathf.RoundToInt(avgArmor)}% (F{st.ArmorFrontPct})",
+                            st.IsWreck ? "ARMOR 0% [WRECK]" : $"ARMOR {Mathf.RoundToInt(avgArmor)}% (F{st.ArmorFrontPct})",
                             avgArmor > 45f ? new Color(0.22f, 0.76f, 0.44f, 0.95f) : new Color(0.90f, 0.30f, 0.22f, 0.95f),
                             heatFrac,
-                            st.Overheated ? "OVERHEATED!" : $"HEAT {Mathf.RoundToInt(heatFrac * 100f)}%",
-                            st.Overheated ? new Color(0.96f, 0.22f, 0.18f, 0.95f) : new Color(0.92f, 0.56f, 0.16f, 0.95f),
+                            st.IsWreck ? "HULL DESTROYED" : (st.Overheated ? "OVERHEATED!" : $"HEAT {Mathf.RoundToInt(heatFrac * 100f)}%"),
+                            (st.IsWreck || st.Overheated) ? new Color(0.96f, 0.22f, 0.18f, 0.95f) : new Color(0.92f, 0.56f, 0.16f, 0.95f),
                             $"{clockTag}R{st.RedAliveCount}vB{st.BlueAliveCount}{ecmTag}{jamTag}{holdTag}{killsTag}");
 
                         if (!string.IsNullOrEmpty(st.LockedDesignator))
@@ -2679,19 +2681,21 @@ namespace TacSim.Core
                                     : (targetNeutral
                                         ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
                                         : new Color(0.76f, 0.20f, 0.18f, 0.96f)));
-                            float targetBarFill = (targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
-                            string targetBarTxt = targetWrecked
-                                ? "TARGET WRECKED"
-                                : (targetFriendly
-                                    ? "FRIENDLY CONTACT"
-                                    : (targetNeutral
-                                        ? "NEUTRAL CONTACT"
-                                        : (arenaPowerOff
-                                            ? "REACTOR COLD"
-                                            : (arenaPowerStarting
-                                                ? "REACTOR STARTING"
-                                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%")))));
-                            Color targetBarCol = targetWrecked
+                            float targetBarFill = (st.IsWreck || targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
+                            string targetBarTxt = st.IsWreck
+                                ? "HULL WRECKED"
+                                : (targetWrecked
+                                    ? "TARGET WRECKED"
+                                    : (targetFriendly
+                                        ? "FRIENDLY CONTACT"
+                                        : (targetNeutral
+                                            ? "NEUTRAL CONTACT"
+                                            : (arenaPowerOff
+                                                ? "REACTOR COLD"
+                                                : (arenaPowerStarting
+                                                    ? "REACTOR STARTING"
+                                                    : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"))))));
+                            Color targetBarCol = (st.IsWreck || targetWrecked)
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
                                 : (targetFriendly
                                     ? new Color(0.28f, 0.72f, 0.96f, 0.95f)
