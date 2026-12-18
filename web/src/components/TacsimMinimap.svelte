@@ -384,7 +384,9 @@
                 }
               }}
             >
-              <title>{`Lead intercept (${orbitalRadarPlot.leadPip.flightSec}s): ${orbitalRadarPlot.leadPip.command}`}</title>
+              <title>{orbitalDockingActive
+                ? "6-DOF docking approach active — abort dock first"
+                : `Lead intercept (${orbitalRadarPlot.leadPip.flightSec}s): ${orbitalRadarPlot.leadPip.command}`}</title>
               <polygon
                 points={`${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y - 4.5} ${orbitalRadarPlot.leadPip.x + 4.5},${orbitalRadarPlot.leadPip.y} ${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y + 4.5} ${orbitalRadarPlot.leadPip.x - 4.5},${orbitalRadarPlot.leadPip.y}`}
                 class="mm-lead-diamond"
@@ -451,6 +453,11 @@
                   }
                 }}
               >
+                <title>{orbitalDockingActive
+                  ? "6-DOF docking approach active — abort dock first"
+                  : rockDryBlocked
+                    ? "Out of propellant (0 m/s dV)"
+                    : blip.command}</title>
                 {#if blip.vxPx !== null && blip.vyPx !== null}
                   <line
                     x1={blip.x}

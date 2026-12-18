@@ -39016,5 +39016,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJE_UnityGroundSlotNeutralBadgeAndHoloStatusBannerHulkRoleOutboundPdcParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJE_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // 1. Ground Combat Slot [1] action bar badges "Neutral" (not hit-odds %) when locked onto a neutral contact,
+                //    and critical alert bar wires locked_neutral NEXT hostile target button cleanly
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 315, ""unit_type"": ""tacsim.unit.line_tank"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""seated"": true, ""wreck"": false, ""power"": ""online"",
+                    ""lock_designator"": ""N1"", ""lock_range_m"": 90, ""lock_percent"": 88,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""percent"": 88 }],
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [16, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 90, ""bearing_deg"": 90, ""odds"": 88 },
+                        { ""designator"": ""B1"", ""cell"": [22, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 150, ""bearing_deg"": 90, ""odds"": 70 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("Neutral", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0),
+                    "Ground Combat Slot [1] must badge Neutral instead of hit-odds % on neutral lock");
+                Assert.IsTrue(overlays.IsArenaAlertNextTargetVisible, "locked_neutral alert must expose NEXT hostile button");
+                Assert.AreEqual("B1", overlays.ArenaAlertNextTargetSnapshot);
+
+                // 2. Unity 3D Bridge Holo-Tank status banner surfaces derelict hulk count, simultaneous inbound+outbound torpedoes,
+                //    [PDC ALERT], and [HULK] / [ALLY] / [ROCK] lock role tags without altering HoloTankContacts childCount
+                var shipGo = new UnityEngine.GameObject("WaveJE_Ship");
+                shipGo.transform.SetParent(rootGo.transform);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "dray_p");
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_je"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_je"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 24, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_je"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 7 },
+                        { ""id"": ""t_out"", ""relation"": ""friendly"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                var blipsRoot = shipGo.transform.Find("HoloTankPedestal")?.Find("HoloTankContacts");
+                Assert.IsNotNull(blipsRoot);
+                Assert.AreEqual(5, blipsRoot.childCount, "HoloTankContacts childCount invariant must stay exact");
+                StringAssert.Contains("1 HULK", ship.HoloStatusBannerText);
+                StringAssert.Contains("LOCK Drifter [HULK]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+                StringAssert.Contains("1 INBOUND TORPS (T-7s)", ship.HoloStatusBannerText);
+                StringAssert.Contains("1 OUTBOUND SALVO", ship.HoloStatusBannerText);
+                StringAssert.Contains("[PDC ALERT]", ship.HoloStatusBannerText);
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""ally_je"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_je"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                StringAssert.Contains("LOCK Escort [ALLY]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
