@@ -36104,5 +36104,112 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHW_GroundBracketsOpticsUnitFrameCompassAndSpaceBracketNonThreatParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHWTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var frames = coord.Hud.UnitFrames;
+                brackets.ScreenProjectionOverrideForTests = wp => new UnityEngine.Vector3(960f, 540f, 20f);
+
+                // 1. Arena locked friendly (relation:"own", friendly:false):
+                //    - 3D Bracket shows ALLY (not HIT%), non-interactive, green/cyan tint
+                //    - Gunner Optics shows [FRIENDLY] · TAB NEXT (not HIT%)
+                //    - Compass Tape hides crimson hostile lock pip
+                //    - Target UnitFrame shows ALLY / FRIENDLY CONTACT, omits FIRE & VOLLEY, keeps SCAN
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 129, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": true,
+                    ""lock_designator"": ""R2"", ""lock_range_m"": 160, ""lock_percent"": 84,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 84 }],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 160, ""bearing_deg"": 10, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                coord.SyncStageDirectorForTests(isAboardShip: false);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+
+                Assert.AreEqual("ALLY", frames.TargetCrestText, "Locked friendly Target UnitFrame crest must read ALLY");
+                Assert.AreEqual("FRIENDLY CONTACT", frames.TargetBarText, "Locked friendly Target UnitFrame bar must read FRIENDLY CONTACT");
+                Assert.AreEqual(string.Empty, frames.TargetAction1Label, "Locked friendly Target UnitFrame must omit FIRE");
+                Assert.AreEqual("SCAN", frames.TargetAction2Label, "Locked friendly Target UnitFrame must retain SCAN");
+                Assert.AreEqual(string.Empty, frames.TargetAction3Label, "Locked friendly Target UnitFrame must omit VOLLEY");
+
+                Assert.IsFalse(brackets.ArenaCompassLockPipVisible, "Compass tape must hide crimson hostile lock pip on locked friendly");
+                StringAssert.Contains("[FRIENDLY] · TAB NEXT", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.DoesNotContain("HIT 84%", brackets.GunnerOpticsRangefinderSnapshot);
+                Assert.GreaterOrEqual(brackets.ActiveBracketCount, 1);
+                int r2BracketIdx = -1;
+                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
+                {
+                    if (brackets.GetActiveBracketTagSnapshot(bi).Contains("[R2]"))
+                    {
+                        r2BracketIdx = bi;
+                        break;
+                    }
+                }
+                Assert.GreaterOrEqual(r2BracketIdx, 0, "Expected an active 3D bracket for [R2]");
+                StringAssert.Contains("[R2] ALLY", brackets.GetActiveBracketTagSnapshot(r2BracketIdx));
+                Assert.IsFalse(brackets.IsActiveBracketInteractableForTests(r2BracketIdx), "Friendly relation:'own' 3D bracket must not be click-to-lock");
+
+                // Unlocked optics nearest-hostile check skips relation:"own" and picks B1
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 129, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": true,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 160, ""bearing_deg"": 10, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("NEAREST B1", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.DoesNotContain("NEAREST R2", brackets.GunnerOpticsRangefinderSnapshot);
+
+                // 2. Space 3D Brackets preserve cyan/emerald non-threat tags & colors when locked on friendly or derelict
+                arena.ResetSessionState();
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_hw"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hw"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null, hideForOverlay: false);
+                Assert.AreEqual(1, brackets.ActiveBracketCount);
+                StringAssert.Contains("[LOCK ALLY] Escort", brackets.GetActiveBracketTagSnapshot(0));
+                var allyCol = brackets.GetActiveBracketColorSnapshot(0);
+                Assert.Greater(allyCol.b, allyCol.r, "Locked friendly space bracket must stay cyan/blue, not crimson red");
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_hw"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hw"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null, hideForOverlay: false);
+                Assert.AreEqual(1, brackets.ActiveBracketCount);
+                StringAssert.Contains("[LOCK HULK] Drifter", brackets.GetActiveBracketTagSnapshot(0));
+                var hulkCol = brackets.GetActiveBracketColorSnapshot(0);
+                Assert.Greater(hulkCol.g, hulkCol.r, "Locked derelict space bracket must stay emerald teal, not crimson red");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

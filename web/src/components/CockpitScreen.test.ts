@@ -3606,5 +3606,35 @@ describe("interactive cockpit controls", () => {
     expect(screen.queryByLabelText("locked target weapon odds")).toBeNull();
     expect(screen.getByRole("button", { name: /Cycle Lock/i }).textContent).toContain("Next B1");
   });
+
+  it("Wave HW: CockpitScreen compass tape hides hostile locked-target pip when locked onto a friendly contact", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "R2",
+      contacts: [
+        { ...contacts[0]!, designator: "R2", friendly: false, relation: "own", party: "R", bearing_deg: 20, reads_dead: false },
+        { ...contacts[0]!, designator: "B1", friendly: false, relation: "hostile", party: "B", bearing_deg: 45, reads_dead: false },
+      ],
+    });
+    await tick();
+    expect(document.querySelector(".compass-pip.locked")).toBeNull();
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "B1",
+      contacts: [
+        { ...contacts[0]!, designator: "R2", friendly: false, relation: "own", party: "R", bearing_deg: 20, reads_dead: false },
+        { ...contacts[0]!, designator: "B1", friendly: false, relation: "hostile", party: "B", bearing_deg: 45, reads_dead: false },
+      ],
+    });
+    await tick();
+    expect(document.querySelector(".compass-pip.locked")).not.toBeNull();
+  });
 });
 
