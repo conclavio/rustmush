@@ -13135,4 +13135,57 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JD: Space Bridge disables empty combat log filter tabs while keeping populated tabs enabled", async () => {
+    const app = new GameApp({
+      url: "ws://local/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 796,
+      name: "Dray — Bridge",
+      desc: "Seated at the orbital helm.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#79",
+        hull_name: "Dray",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 180,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_jd",
+        lock: { id: "raider_jd", label: "Corsair", range_m: 12000, facet: "front" },
+        mounts: [],
+      },
+    });
+    app.tacsim.observeSys("Laser battery fired at `raider_jd`");
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const logFilters = screen.getByRole("group", { name: "filter space combat log" });
+    const btns = Array.from(logFilters.querySelectorAll("button")) as HTMLButtonElement[];
+    const weaponsBtn = btns.find((b) => b.textContent?.startsWith("Weapons"))!;
+    const pdcBtn = btns.find((b) => b.textContent?.startsWith("PDC"))!;
+    const alertsBtn = btns.find((b) => b.textContent?.startsWith("Alerts"))!;
+    expect(weaponsBtn.disabled).toBe(false);
+    expect(pdcBtn.disabled).toBe(true);
+    expect(alertsBtn.disabled).toBe(true);
+
+    deck.unmount();
+  });
 });

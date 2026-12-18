@@ -1513,6 +1513,10 @@
                 class:active={contactFilter === "hostile"}
                 aria-pressed={contactFilter === "hostile"}
                 aria-label="Hostiles"
+                disabled={groundContactCounts.hostile === 0 && contactFilter !== "hostile"}
+                title={groundContactCounts.hostile === 0 && contactFilter !== "hostile"
+                  ? "No hostile contacts on sensors"
+                  : undefined}
                 onclick={() => (contactFilter = "hostile")}>Hostiles ({groundContactCounts.hostile})</button
               >
               <button
@@ -1521,6 +1525,10 @@
                 class:active={contactFilter === "friendly"}
                 aria-pressed={contactFilter === "friendly"}
                 aria-label="Allies"
+                disabled={groundContactCounts.friendly === 0 && contactFilter !== "friendly"}
+                title={groundContactCounts.friendly === 0 && contactFilter !== "friendly"
+                  ? "No allied contacts on sensors"
+                  : undefined}
                 onclick={() => (contactFilter = "friendly")}>Allies ({groundContactCounts.friendly})</button
               >
               <button
@@ -2410,8 +2418,8 @@
               <button
                 type="button"
                 class="inline-btn stop-btn"
-                class:active={!frame.wreck && Math.abs(frame.speed_kph) < 1}
-                aria-pressed={!frame.wreck && Math.abs(frame.speed_kph) < 1}
+                class:active={!motionBlocked && Math.abs(frame.speed_kph) < 1}
+                aria-pressed={!motionBlocked && Math.abs(frame.speed_kph) < 1}
                 disabled={motionBlocked}
                 title="SPEED 0 QUIET"
                 onclick={stopSpeed}>Stop</button
@@ -2878,11 +2886,15 @@
                 { id: "incoming", label: "Incoming" },
                 { id: "alerts", label: "Alerts" },
               ] as const as gf (gf.id)}
+                {@const evFilterEmpty =
+                  gf.id !== "all" && groundEventCounts[gf.id] === 0 && groundEventFilter !== gf.id}
                 <button
                   type="button"
                   class="inline-btn"
                   class:active={groundEventFilter === gf.id}
                   aria-pressed={groundEventFilter === gf.id}
+                  disabled={evFilterEmpty}
+                  title={evFilterEmpty ? "No matching combat events" : undefined}
                   onclick={() => (groundEventFilter = gf.id)}
                   >{gf.label}{groundEventCounts[gf.id] > 0 ? ` (${groundEventCounts[gf.id]})` : ""}</button
                 >
@@ -2907,10 +2919,10 @@
                     class="event-pill clickable"
                     class:locked-ev={evLocked}
                     aria-pressed={evLocked}
-                    disabled={frame.wreck}
+                    disabled={frame.wreck || evLocked}
                     data-tone={ev.tone}
                     data-designator={evDesig}
-                    title={`LOCK ${evDesig}`}
+                    title={evLocked ? `${evDesig} already locked` : `LOCK ${evDesig}`}
                     aria-label={`Lock ${evDesig} from ${ev.tag} event`}
                     onclick={() => app.helm(`LOCK ${evDesig}`)}
                     ><strong>{ev.tag}</strong> {ev.summary}</button

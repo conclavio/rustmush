@@ -4231,5 +4231,67 @@ describe("interactive cockpit controls", () => {
     expect(fireMainBtn.disabled).toBe(true);
     expect(fireMainBtn.textContent).toContain("Neutral");
   });
+
+  it("Wave JD: CockpitScreen disables empty contact/event filter tabs, disables already-locked event lock pills, and clears Stop active highlight when cold", async () => {
+    const { cockpit } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "off",
+      speed_kph: 0,
+      lock_designator: "B1",
+      contacts: [
+        {
+          designator: "B1",
+          party: "B",
+          class: "line_tank",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 180,
+          band: "close",
+          bearing_deg: 90,
+          relative_deg: 0,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 75, p_permille: 750 }],
+          cell: [14, 10],
+        },
+      ],
+      notices: [{ kind: "hit", designator: "B1", section: "hull", spent: false }],
+    });
+    await tick();
+
+    // 1. Empty Allies (0) contact filter tab disables while populated Hostiles (1) stays enabled
+    expect((screen.getByRole("button", { name: "Allies" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Hostiles" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Cold reactor clears Stop active highlight and aria-pressed while disabled
+    const stopBtn = screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    expect(stopBtn.disabled).toBe(true);
+    expect(stopBtn.classList.contains("active")).toBe(false);
+    expect(stopBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // 3. Empty Incoming/Alerts combat event filter tabs disable while populated Hits stays enabled
+    const evFilterGroup = screen.getByRole("group", { name: "filter combat events" });
+    const evBtns = Array.from(evFilterGroup.querySelectorAll("button")) as HTMLButtonElement[];
+    const hitsBtn = evBtns.find((b) => b.textContent?.startsWith("Hits"))!;
+    const incomingBtn = evBtns.find((b) => b.textContent?.startsWith("Incoming"))!;
+    const alertsBtn = evBtns.find((b) => b.textContent?.startsWith("Alerts"))!;
+    expect(hitsBtn.disabled).toBe(false);
+    expect(incomingBtn.disabled).toBe(true);
+    expect(alertsBtn.disabled).toBe(true);
+
+    // 4. Combat event lock pill for already-locked B1 disables with descriptive tooltip
+    const lockedEvPill = screen.getByRole("button", { name: "Lock B1 from Hit event" }) as HTMLButtonElement;
+    expect(lockedEvPill.disabled).toBe(true);
+    expect(lockedEvPill.getAttribute("aria-pressed")).toBe("true");
+    expect(lockedEvPill.title).toBe("B1 already locked");
+  });
 });
 
