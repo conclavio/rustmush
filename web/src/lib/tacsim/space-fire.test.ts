@@ -2423,4 +2423,86 @@ describe("space-fire combat tactics", () => {
     expect(plot!.lockedInPdc).toBe(false);
     expect(plot!.leadPip).toBeNull();
   });
+
+  it("Wave JF: inline contacts[] torpedoes populate PDC intrusion, torpedo lists, radar vectors, and point_defence excludes offensive readiness", () => {
+    const cockpitSnap = decodeSpaceFireFeed({
+      seated: true,
+      emcon: "combat",
+      contacts: [
+        { id: "m_1", label: "Salvo 1", kind: "missile", relation: "hostile", tti_s: 6 },
+        { id: "m_2", label: "Salvo 2", kind: "ship", torpedo: true, relation: "friendly", tti_s: 12 },
+      ],
+    });
+    expect(cockpitSnap.cockpitContacts?.find((c) => c.id === "m_1")?.kind).toBe("torpedo");
+    expect(cockpitSnap.cockpitContacts?.find((c) => c.id === "m_2")?.kind).toBe("torpedo");
+
+    const holoInlineOnly = {
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jf", label: "Corsair", kind: "ship", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+        { id: "t_in_inline", kind: "torpedo", relation: "hostile", x_km: 6, y_km: 0, z_km: 0, tti_s: 5 },
+        { id: "t_out_inline", torpedo: true, relation: "friendly", x_km: 8, y_km: 2, z_km: 0, target_x_km: 30, target_y_km: 0, target_z_km: 0, tti_s: 11 },
+      ],
+    };
+    const inlineSummary = extractOrbitalHolotankSummary(holoInlineOnly);
+    expect(inlineSummary.liveTorpedoCount).toBe(1);
+    expect(inlineSummary.inPdcEnvelopeCount).toBe(1);
+    expect(inlineSummary.minIncomingTorpedoKm).toBe(6);
+    expect(inlineSummary.minTorpedoTtiS).toBe(5);
+    expect(inlineSummary.inboundTorpedoes).toHaveLength(1);
+    expect(inlineSummary.inboundTorpedoes?.[0]).toMatchObject({ id: "t_in_inline", rangeKm: 6, ttiS: 5, inPdc: true });
+    expect(inlineSummary.outboundTorpedoCount).toBe(1);
+    expect(inlineSummary.minOutboundTorpedoTtiS).toBe(11);
+    expect(inlineSummary.outboundTorpedoes).toHaveLength(1);
+    expect(inlineSummary.outboundTorpedoes?.[0]).toMatchObject({ id: "t_out_inline", ttiS: 11 });
+
+    const holo = {
+      range_km: 100,
+      pdc_range_km: 15,
+      live_torpedoes: 1,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jf", label: "Corsair", kind: "ship", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+        { id: "t_in_1", kind: "torpedo", relation: "hostile", x_km: 6, y_km: 0, z_km: 0, tti_s: 5 },
+        { id: "t_out_1", torpedo: true, relation: "friendly", x_km: 8, y_km: 2, z_km: 0, target_x_km: 30, target_y_km: 0, target_z_km: 0, tti_s: 11 },
+      ],
+      torpedoes: [
+        { id: "t_in_1", relation: "hostile", x_km: 6, y_km: 0, z_km: 0, tti_s: 5 },
+      ],
+    };
+    const summary = extractOrbitalHolotankSummary(holo);
+    expect(summary.liveTorpedoCount).toBe(1);
+    expect(summary.inPdcEnvelopeCount).toBe(1);
+    expect(summary.minIncomingTorpedoKm).toBe(6);
+    expect(summary.minTorpedoTtiS).toBe(5);
+    expect(summary.inboundTorpedoes).toHaveLength(1);
+    expect(summary.inboundTorpedoes?.[0]).toMatchObject({ id: "t_in_1", rangeKm: 6, ttiS: 5, inPdc: true });
+    expect(summary.outboundTorpedoCount).toBe(1);
+    expect(summary.minOutboundTorpedoTtiS).toBe(11);
+    expect(summary.outboundTorpedoes).toHaveLength(1);
+    expect(summary.outboundTorpedoes?.[0]).toMatchObject({ id: "t_out_1", ttiS: 11 });
+
+    const plot = computeOrbitalRadarPlot(holo, null, 0, 1);
+    expect(plot).not.toBeNull();
+    expect(plot!.incomingTorpedoCount).toBe(1);
+    expect(plot!.outgoingTorpedoCount).toBe(1);
+    expect(plot!.pdcAlert).toBe(true);
+    const outBlip = plot!.blips.find((b) => b.kind === "torpedo_out");
+    expect(outBlip).toBeDefined();
+    expect(outBlip!.targetX).not.toBeNull();
+    expect(outBlip!.targetY).not.toBeNull();
+
+    const readiness = summarizeSpaceCombatReadiness([
+      { id: "pdc_1", family: "point_defence", state: "ready", readyInMs: 0, mode: null, rounds: 240, roundsMax: 400, damage: null, flightMs: null },
+      { id: "laser_1", family: "laser", state: "cycling", readyInMs: 2500, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+      { id: "laser_2", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
+    ]);
+    expect(readiness.readyOffense).toBe(0);
+    expect(readiness.defenseLasers).toBe(1);
+    expect(readiness.nextReadyMs).toBe(2500);
+    expect(readiness.summary).toContain("0/3 ready");
+    expect(readiness.summary).toContain("next 2.5s");
+  });
 });

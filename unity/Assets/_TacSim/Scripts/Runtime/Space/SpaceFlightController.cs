@@ -2049,8 +2049,6 @@ namespace TacSim.Space
                 BubbleTitle = holoTitle;
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
-            ActiveTowTargetId = string.Empty;
-            ActiveBridgeSeat = string.Empty;
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;
@@ -2144,6 +2142,19 @@ namespace TacSim.Space
                         continue;
 
                     string kind = c.Str("kind", string.Empty);
+                    bool isInlineTorpedo = c.Bool("torpedo", false) ||
+                                           string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(kind, "missile", StringComparison.OrdinalIgnoreCase);
+                    if (isInlineTorpedo)
+                    {
+                        if (seenTorpedoes.Count < MaxLiveTorpedoes)
+                        {
+                            string inlineTid = c.Str("id", c.Str("designator", i.ToString())).Trim();
+                            ProcessHolotankTorpedo(c, inlineTid, i, obsXKm, obsYKm, obsZKm, seenTorpedoes);
+                        }
+                        continue;
+                    }
+
                     string rawId = c.Str("designator", c.Str("id", string.Empty));
                     if (!MushProtocol.TryValidateSafeCommandToken(rawId, out string id)) continue;
 
@@ -2222,97 +2233,12 @@ namespace TacSim.Space
             var torpsArr = holotank["torpedoes"].AsArray();
             if (torpsArr != null)
             {
-                int torpCap = Math.Min(torpsArr.Count, MaxLiveTorpedoes);
-                for (int t = 0; t < torpCap; t++)
+                for (int t = 0; t < torpsArr.Count && seenTorpedoes.Count < MaxLiveTorpedoes; t++)
                 {
                     var tp = torpsArr[t];
                     if (!tp.IsObject) continue;
-                    string tid = tp.Str("id", t.ToString());
-                    if (string.IsNullOrEmpty(tid)) continue;
-
-                    Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
-                    Vector3 aimTargetPos = OrbitalStageOrigin;
-                    bool isOutbound = false;
-                    string torpRel = tp.Str("relation", tp.Str("iff", string.Empty));
-                    if (tp.Bool("friendly", false) ||
-                        torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        string.Equals(torpRel.Trim(), "own", StringComparison.OrdinalIgnoreCase))
-                    {
-                        isOutbound = true;
-                    }
-                    bool hasTorpTargetKm = false;
-                    double torpTgtOffXKm = 0.0;
-                    double torpTgtOffYKm = 0.0;
-                    if (tp.ContainsKey("target_x_km") || tp.ContainsKey("target_y_km") || tp.ContainsKey("target_z_km"))
-                    {
-                        double tx = tp.Double("target_x_km", obsXKm);
-                        double ty = tp.Double("target_y_km", obsYKm);
-                        double tz = tp.Double("target_z_km", obsZKm);
-                        hasTorpTargetKm = true;
-                        torpTgtOffXKm = tx - obsXKm;
-                        torpTgtOffYKm = ty - obsYKm;
-                        double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
-                        isOutbound |= distToObsKm > 1.0;
-                        var tgtNode = JsonNode.NewObject();
-                        tgtNode["x_km"] = JsonNode.FromDouble(tx);
-                        tgtNode["y_km"] = JsonNode.FromDouble(ty);
-                        tgtNode["z_km"] = JsonNode.FromDouble(tz);
-                        aimTargetPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tgtNode, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
-                    }
-                    int ttiS = tp.Int("tti_s", -1);
-                    if (isOutbound)
-                    {
-                        OutboundTorpedoCount++;
-                        if (ttiS >= 0 && (MinOutboundTorpedoTtiSeconds < 0 || ttiS < MinOutboundTorpedoTtiSeconds))
-                            MinOutboundTorpedoTtiSeconds = ttiS;
-                    }
-                    else
-                    {
-                        IncomingTorpedoCount++;
-                        if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
-                            MinTorpedoTtiSeconds = ttiS;
-                        if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
-                        {
-                            double tdx = tp.Double("x_km", obsXKm) - obsXKm;
-                            double tdy = tp.Double("y_km", obsYKm) - obsYKm;
-                            double tdz = tp.Double("z_km", obsZKm) - obsZKm;
-                            double torpKm = Math.Sqrt(tdx * tdx + tdy * tdy + tdz * tdz);
-                            if (!double.IsNaN(torpKm) && !double.IsInfinity(torpKm))
-                            {
-                                if (NearestIncomingTorpedoKm < 0.0 || torpKm < NearestIncomingTorpedoKm)
-                                    NearestIncomingTorpedoKm = torpKm;
-                                if (PdcRangeKm > 0.05 && torpKm <= PdcRangeKm)
-                                    IncomingTorpedoesInPdcRange++;
-                            }
-                        }
-                    }
-                    string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
-                    UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos, isOutbound);
-                    if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
-                    {
-                        double bdx = tp.Double("x_km", obsXKm) - obsXKm;
-                        double bdy = tp.Double("y_km", obsYKm) - obsYKm;
-                        double bdz = tp.Double("z_km", obsZKm) - obsZKm;
-                        double bRange = Math.Sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
-                        _radarBlips.Add(new OrbitalRadarBlip(
-                            $"torp.{tid}",
-                            tLabel,
-                            bdx,
-                            bdy,
-                            bRange,
-                            isRock: false,
-                            isHostile: !isOutbound,
-                            isFriendly: isOutbound,
-                            isTorpedo: true,
-                            isLocked: false,
-                            hasTargetOffset: hasTorpTargetKm || !isOutbound,
-                            targetOffsetXKm: hasTorpTargetKm ? torpTgtOffXKm : 0.0,
-                            targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0,
-                            torpedoTtiSeconds: ttiS,
-                            offsetZKm: bdz));
-                    }
-                    seenTorpedoes.Add(tid);
+                    string tid = tp.Str("id", t.ToString()).Trim();
+                    ProcessHolotankTorpedo(tp, tid, t, obsXKm, obsYKm, obsZKm, seenTorpedoes);
                 }
             }
 
@@ -2336,6 +2262,102 @@ namespace TacSim.Space
             SyncLockedAspectIndicator();
             SyncOrbitalTacticalVisuals();
             OnSpaceTelemetryChanged?.Invoke();
+        }
+
+        private void ProcessHolotankTorpedo(
+            JsonNode tp,
+            string tid,
+            int index,
+            double obsXKm,
+            double obsYKm,
+            double obsZKm,
+            HashSet<string> seenTorpedoes)
+        {
+            if (tp == null || !tp.IsObject || string.IsNullOrEmpty(tid) || !seenTorpedoes.Add(tid))
+                return;
+
+            Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: index);
+            Vector3 aimTargetPos = OrbitalStageOrigin;
+            bool isOutbound = false;
+            string torpRel = tp.Str("relation", tp.Str("iff", string.Empty));
+            if (tp.Bool("friendly", false) ||
+                torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                string.Equals(torpRel.Trim(), "own", StringComparison.OrdinalIgnoreCase))
+            {
+                isOutbound = true;
+            }
+            bool hasTorpTargetKm = false;
+            double torpTgtOffXKm = 0.0;
+            double torpTgtOffYKm = 0.0;
+            if (tp.ContainsKey("target_x_km") || tp.ContainsKey("target_y_km") || tp.ContainsKey("target_z_km"))
+            {
+                double tx = tp.Double("target_x_km", obsXKm);
+                double ty = tp.Double("target_y_km", obsYKm);
+                double tz = tp.Double("target_z_km", obsZKm);
+                hasTorpTargetKm = true;
+                torpTgtOffXKm = tx - obsXKm;
+                torpTgtOffYKm = ty - obsYKm;
+                double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
+                isOutbound |= distToObsKm > 1.0;
+                var tgtNode = JsonNode.NewObject();
+                tgtNode["x_km"] = JsonNode.FromDouble(tx);
+                tgtNode["y_km"] = JsonNode.FromDouble(ty);
+                tgtNode["z_km"] = JsonNode.FromDouble(tz);
+                aimTargetPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tgtNode, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: index);
+            }
+            int ttiS = tp.Int("tti_s", -1);
+            if (isOutbound)
+            {
+                OutboundTorpedoCount++;
+                if (ttiS >= 0 && (MinOutboundTorpedoTtiSeconds < 0 || ttiS < MinOutboundTorpedoTtiSeconds))
+                    MinOutboundTorpedoTtiSeconds = ttiS;
+            }
+            else
+            {
+                IncomingTorpedoCount++;
+                if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
+                    MinTorpedoTtiSeconds = ttiS;
+                if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
+                {
+                    double tdx = tp.Double("x_km", obsXKm) - obsXKm;
+                    double tdy = tp.Double("y_km", obsYKm) - obsYKm;
+                    double tdz = tp.Double("z_km", obsZKm) - obsZKm;
+                    double torpKm = Math.Sqrt(tdx * tdx + tdy * tdy + tdz * tdz);
+                    if (!double.IsNaN(torpKm) && !double.IsInfinity(torpKm))
+                    {
+                        if (NearestIncomingTorpedoKm < 0.0 || torpKm < NearestIncomingTorpedoKm)
+                            NearestIncomingTorpedoKm = torpKm;
+                        if (PdcRangeKm > 0.05 && torpKm <= PdcRangeKm)
+                            IncomingTorpedoesInPdcRange++;
+                    }
+                }
+            }
+            string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
+            UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos, isOutbound);
+            if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
+            {
+                double bdx = tp.Double("x_km", obsXKm) - obsXKm;
+                double bdy = tp.Double("y_km", obsYKm) - obsYKm;
+                double bdz = tp.Double("z_km", obsZKm) - obsZKm;
+                double bRange = Math.Sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
+                _radarBlips.Add(new OrbitalRadarBlip(
+                    $"torp.{tid}",
+                    tLabel,
+                    bdx,
+                    bdy,
+                    bRange,
+                    isRock: false,
+                    isHostile: !isOutbound,
+                    isFriendly: isOutbound,
+                    isTorpedo: true,
+                    isLocked: false,
+                    hasTargetOffset: hasTorpTargetKm || !isOutbound,
+                    targetOffsetXKm: hasTorpTargetKm ? torpTgtOffXKm : 0.0,
+                    targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0,
+                    torpedoTtiSeconds: ttiS,
+                    offsetZKm: bdz));
+            }
         }
 
         private void PruneStalePooledTargets(HashSet<string> seenTargets)

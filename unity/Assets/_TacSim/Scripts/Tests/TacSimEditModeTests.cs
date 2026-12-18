@@ -39092,5 +39092,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJF_SpaceHolotankPreservesTowSeatHandlesInlineTorpedoesAndPdcReadiness()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJF_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Live holotank ticks must NOT wipe ActiveTowTargetId or ActiveBridgeSeat set by sys lines
+                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_jf`).");
+                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                Assert.AreEqual("#42", space.ActiveTowTargetId);
+                Assert.AreEqual("tactical", space.ActiveBridgeSeat);
+
+                var pdcAlarms = new List<string>();
+                space.OnSpaceCriticalAlarm += pdcAlarms.Add;
+
+                // 2. Inline torpedoes inside space.holotank.contacts[] must route through torpedo telemetry/markers
+                //    (inbound PDC intrusion + outbound salvo + deduplication with torpedoes[]) instead of spawning naval ships
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jf"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""t_in_1"", ""kind"": ""torpedo"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 5 },
+                        { ""id"": ""t_out_1"", ""torpedo"": true, ""relation"": ""friendly"", ""x_km"": 8, ""y_km"": 2, ""z_km"": 0, ""target_x_km"": 30, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 11 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in_1"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 5 }
+                    ]
+                }"));
+
+                Assert.AreEqual("#42", space.ActiveTowTargetId, "ApplyHolotankFeed must preserve ActiveTowTargetId across ticks");
+                Assert.AreEqual("tactical", space.ActiveBridgeSeat, "ApplyHolotankFeed must preserve ActiveBridgeSeat across ticks");
+                Assert.AreEqual(1, space.IncomingTorpedoCount, "Inline inbound torpedo must count once (deduped against torpedoes[])");
+                Assert.AreEqual(1, space.IncomingTorpedoesInPdcRange, "Inline inbound torpedo inside pdc_range_km must trigger PDC range tracking");
+                Assert.AreEqual(5, space.MinTorpedoTtiSeconds);
+                Assert.AreEqual(1, space.OutboundTorpedoCount, "Inline outbound torpedo must increment OutboundTorpedoCount");
+                Assert.AreEqual(11, space.MinOutboundTorpedoTtiSeconds);
+                Assert.AreEqual(1, pdcAlarms.Count, "Inline torpedo inside PDC envelope must raise pdc_intrusion alarm");
+                Assert.AreEqual(string.Empty, space.GetContactStyleKeyForTests("t_in_1"), "Inline torpedo must not spawn as a naval ship hull");
+                Assert.AreEqual(string.Empty, space.GetContactStyleKeyForTests("t_out_1"), "Inline outbound torpedo must not spawn as a naval ship hull");
+
+                int torpBlips = 0;
+                for (int i = 0; i < space.RadarBlips.Count; i++)
+                {
+                    if (space.RadarBlips[i].IsTorpedo) torpBlips++;
+                }
+                Assert.AreEqual(2, torpBlips, "Inline inbound + outbound torpedoes must populate torpedo radar blips");
+
+                // 3. point_defence rotary PDC guns must not inflate ReadyOffenseMounts or suppress NEXT cycle countdown
+                var mounts = new List<TacSim.Space.SpaceMountTelemetry>
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "pdc_1", Family = "point_defence", State = "ready", Rounds = 240, RoundsMax = 400 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", Mode = "offense", State = "cycling", ReadyInMs = 2500, Rounds = -1 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_2", Family = "laser", Mode = "defense", State = "ready", Rounds = -1 },
+                };
+                var threat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(space.RadarBlips, space.IncomingTorpedoCount, mounts);
+                Assert.AreEqual(0, threat.ReadyOffenseMounts, "Rotary point_defence guns must not count as ready offensive weapons");
+                Assert.AreEqual(1, threat.DefenseLaserCount);
+                StringAssert.Contains("0/3 RDY", TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts));
+                StringAssert.Contains("NEXT 2.5s", TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts),
+                    "Ready point_defence gun must not suppress NEXT reload countdown when all offensive mounts are cycling");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

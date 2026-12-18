@@ -381,8 +381,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       const rawKind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "ship";
       const isDerelictContact =
         rawKind === "derelict" || c["derelict"] === true || c["disabled"] === true;
+      const isTorpedoContact =
+        c["torpedo"] === true || rawKind === "torpedo" || rawKind === "missile";
       const kind: "ship" | "derelict" | "torpedo" =
-        isDerelictContact ? "derelict" : rawKind === "torpedo" ? "torpedo" : "ship";
+        isDerelictContact ? "derelict" : isTorpedoContact ? "torpedo" : "ship";
       const label =
         typeof c["label"] === "string" && c["label"].trim().length > 0 ? c["label"].trim() : id;
       const relation =
@@ -1266,12 +1268,14 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
 
   const contacts: OrbitalContactDetail[] = [];
   const seen = new Set<string>();
-  let liveTorpedoCount = 0;
+  let listInboundCount = 0;
+  let contactInboundCount = 0;
   let minTorpedoTtiS: number | null = null;
   let inPdcEnvelopeCount = 0;
   let minIncomingTorpedoKm: number | null = null;
   const inboundTorpedoes: OrbitalInboundTorpedoDetail[] = [];
-  let outboundTorpedoCount = 0;
+  let listOutboundCount = 0;
+  let contactOutboundCount = 0;
   let minOutboundTorpedoTtiS: number | null = null;
   const outboundTorpedoes: OrbitalInboundTorpedoDetail[] = [];
   let derelictCount = 0;
@@ -1329,101 +1333,110 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     break;
   }
 
-  if (Array.isArray(root["torpedoes"])) {
-    for (const item of root["torpedoes"]) {
-      const tp = asObj(item);
-      if (!tp) continue;
-      const hasTarget =
-        typeof tp["target_x_km"] === "number" &&
-        typeof tp["target_y_km"] === "number" &&
-        Number.isFinite(tp["target_x_km"]) &&
-        Number.isFinite(tp["target_y_km"]);
-      const targetZ =
-        typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"])
-          ? tp["target_z_km"]
-          : obsZKm;
-      const isOutbound = isOutboundTorpedoRecord(tp, obsXKm, obsYKm, obsZKm);
-      if (isOutbound) {
-        outboundTorpedoCount += 1;
-        recordOutboundTti(tp["tti_s"]);
-        const outId =
-          typeof tp["id"] === "string" || typeof tp["id"] === "number"
-            ? String(tp["id"])
-            : String(outboundTorpedoCount);
-        const outTti =
-          typeof tp["tti_s"] === "number" && Number.isFinite(tp["tti_s"]) && tp["tti_s"] >= 0
-            ? Math.round(tp["tti_s"])
-            : null;
-        let outRangeKm: number | null = null;
-        if (
-          hasTarget &&
-          typeof tp["x_km"] === "number" &&
-          typeof tp["y_km"] === "number" &&
-          Number.isFinite(tp["x_km"]) &&
-          Number.isFinite(tp["y_km"])
-        ) {
-          const tz =
-            typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
-          const distToTgt = Math.hypot(
-            (tp["target_x_km"] as number) - tp["x_km"],
-            (tp["target_y_km"] as number) - tp["y_km"],
-            targetZ - tz,
-          );
-          if (Number.isFinite(distToTgt)) {
-            outRangeKm = Number(distToTgt.toFixed(1));
-          }
-        }
-        outboundTorpedoes.push({
-          id: outId,
-          rangeKm: outRangeKm,
-          ttiS: outTti,
-          inPdc: false,
-        });
-      } else {
-        liveTorpedoCount += 1;
-        recordIncomingTti(tp["tti_s"]);
-        const tpId =
-          typeof tp["id"] === "string" || typeof tp["id"] === "number"
-            ? String(tp["id"])
-            : String(liveTorpedoCount);
-        const tpTti =
-          typeof tp["tti_s"] === "number" && Number.isFinite(tp["tti_s"]) && tp["tti_s"] >= 0
-            ? Math.round(tp["tti_s"])
-            : null;
-        let tpRangeKm: number | null = null;
-        let tpInPdc = false;
-        if (
-          typeof tp["x_km"] === "number" &&
-          typeof tp["y_km"] === "number" &&
-          Number.isFinite(tp["x_km"]) &&
-          Number.isFinite(tp["y_km"])
-        ) {
-          const tz =
-            typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
-          const distKm = Math.hypot(tp["x_km"] - obsXKm, tp["y_km"] - obsYKm, tz - obsZKm);
-          if (Number.isFinite(distKm)) {
-            const roundedKm = Number(distKm.toFixed(1));
-            tpRangeKm = roundedKm;
-            if (minIncomingTorpedoKm === null || roundedKm < minIncomingTorpedoKm) {
-              minIncomingTorpedoKm = roundedKm;
-            }
-            if (pdcRangeKm !== null && distKm <= pdcRangeKm) {
-              inPdcEnvelopeCount += 1;
-              tpInPdc = true;
-            }
-          }
-        }
-        inboundTorpedoes.push({
-          id: tpId,
-          rangeKm: tpRangeKm,
-          ttiS: tpTti,
-          inPdc: tpInPdc,
-        });
-      }
+  const seenTorpedoIds = new Set<string>();
+  const recordTorpedo = (tp: Record<string, unknown>, fallbackIdx: number, fromContacts: boolean): void => {
+    const rawId =
+      typeof tp["id"] === "string" || typeof tp["id"] === "number"
+        ? String(tp["id"]).trim()
+        : typeof tp["designator"] === "string"
+          ? tp["designator"].trim()
+          : "";
+    if (rawId) {
+      const dedupeKey = rawId.toLowerCase();
+      if (seenTorpedoIds.has(dedupeKey)) return;
+      seenTorpedoIds.add(dedupeKey);
     }
-  }
-  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
-    liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
+    const hasTarget =
+      typeof tp["target_x_km"] === "number" &&
+      typeof tp["target_y_km"] === "number" &&
+      Number.isFinite(tp["target_x_km"]) &&
+      Number.isFinite(tp["target_y_km"]);
+    const targetZ =
+      typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"])
+        ? tp["target_z_km"]
+        : obsZKm;
+    const isOutbound = isOutboundTorpedoRecord(tp, obsXKm, obsYKm, obsZKm);
+    if (isOutbound) {
+      if (fromContacts) contactOutboundCount += 1;
+      else listOutboundCount += 1;
+      recordOutboundTti(tp["tti_s"]);
+      const outId = rawId || String((fromContacts ? contactOutboundCount : listOutboundCount) || fallbackIdx);
+      const outTti =
+        typeof tp["tti_s"] === "number" && Number.isFinite(tp["tti_s"]) && tp["tti_s"] >= 0
+          ? Math.round(tp["tti_s"])
+          : null;
+      let outRangeKm: number | null = null;
+      if (
+        hasTarget &&
+        typeof tp["x_km"] === "number" &&
+        typeof tp["y_km"] === "number" &&
+        Number.isFinite(tp["x_km"]) &&
+        Number.isFinite(tp["y_km"])
+      ) {
+        const tz =
+          typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
+        const distToTgt = Math.hypot(
+          (tp["target_x_km"] as number) - tp["x_km"],
+          (tp["target_y_km"] as number) - tp["y_km"],
+          targetZ - tz,
+        );
+        if (Number.isFinite(distToTgt)) {
+          outRangeKm = Number(distToTgt.toFixed(1));
+        }
+      }
+      outboundTorpedoes.push({
+        id: outId,
+        rangeKm: outRangeKm,
+        ttiS: outTti,
+        inPdc: false,
+      });
+    } else {
+      if (fromContacts) contactInboundCount += 1;
+      else listInboundCount += 1;
+      recordIncomingTti(tp["tti_s"]);
+      const tpId = rawId || String((fromContacts ? contactInboundCount : listInboundCount) || fallbackIdx);
+      const tpTti =
+        typeof tp["tti_s"] === "number" && Number.isFinite(tp["tti_s"]) && tp["tti_s"] >= 0
+          ? Math.round(tp["tti_s"])
+          : null;
+      let tpRangeKm: number | null = null;
+      let tpInPdc = false;
+      if (
+        typeof tp["x_km"] === "number" &&
+        typeof tp["y_km"] === "number" &&
+        Number.isFinite(tp["x_km"]) &&
+        Number.isFinite(tp["y_km"])
+      ) {
+        const tz =
+          typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
+        const distKm = Math.hypot(tp["x_km"] - obsXKm, tp["y_km"] - obsYKm, tz - obsZKm);
+        if (Number.isFinite(distKm)) {
+          const roundedKm = Number(distKm.toFixed(1));
+          tpRangeKm = roundedKm;
+          if (minIncomingTorpedoKm === null || roundedKm < minIncomingTorpedoKm) {
+            minIncomingTorpedoKm = roundedKm;
+          }
+          if (pdcRangeKm !== null && distKm <= pdcRangeKm) {
+            inPdcEnvelopeCount += 1;
+            tpInPdc = true;
+          }
+        }
+      }
+      inboundTorpedoes.push({
+        id: tpId,
+        rangeKm: tpRangeKm,
+        ttiS: tpTti,
+        inPdc: tpInPdc,
+      });
+    }
+  };
+
+  if (Array.isArray(root["torpedoes"])) {
+    for (let i = 0; i < root["torpedoes"].length; i += 1) {
+      const tp = asObj(root["torpedoes"][i]);
+      if (!tp) continue;
+      recordTorpedo(tp, i + 1, false);
+    }
   }
 
   const readRangeKm = (obj: Record<string, unknown>): number | null => {
@@ -1499,20 +1512,12 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     return computeBearingPitchDeg(obj["x_km"] - obsXKm, obj["y_km"] - obsYKm, z - obsZKm);
   };
 
-  let torpContacts = 0;
-  let outboundContacts = 0;
-  for (const item of contactsArr) {
-    const c = asObj(item);
+  for (let i = 0; i < contactsArr.length; i += 1) {
+    const c = asObj(contactsArr[i]);
     if (!c || c["you"] === true) continue;
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
     if (c["torpedo"] === true || kind === "torpedo" || kind === "missile") {
-      if (isOutboundTorpedoRecord(c, obsXKm, obsYKm, obsZKm)) {
-        outboundContacts += 1;
-        recordOutboundTti(c["tti_s"]);
-      } else {
-        torpContacts += 1;
-        recordIncomingTti(c["tti_s"]);
-      }
+      recordTorpedo(c, i + 1, true);
       continue;
     }
     const rawId =
@@ -1614,14 +1619,20 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     return ra - rb;
   });
 
+  let liveTorpedoCount = Math.max(listInboundCount, contactInboundCount);
+  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
+    liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
+  }
+  const outboundTorpedoCount = Math.max(listOutboundCount, contactOutboundCount);
+
   return {
     contacts,
-    liveTorpedoCount: Math.max(liveTorpedoCount, torpContacts),
+    liveTorpedoCount,
     minTorpedoTtiS,
     inPdcEnvelopeCount,
     minIncomingTorpedoKm,
     inboundTorpedoes: inboundTorpedoes.slice(0, 4),
-    outboundTorpedoCount: Math.max(outboundTorpedoCount, outboundContacts),
+    outboundTorpedoCount,
     minOutboundTorpedoTtiS,
     outboundTorpedoes: outboundTorpedoes.slice(0, 4),
     pdcRangeKm,
@@ -1725,9 +1736,9 @@ export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]):
   for (const m of mounts) {
     if (m.family === "laser" && m.mode === "defense") {
       defenseLasers += 1;
-    } else if (m.state === "ready" && (m.rounds === null || m.rounds > 0)) {
+    } else if (m.family !== "point_defence" && m.state === "ready" && (m.rounds === null || m.rounds > 0)) {
       readyOffense += 1;
-    } else if (m.state === "cycling" && (m.rounds === null || m.rounds > 0) && m.readyInMs > 0) {
+    } else if (m.family !== "point_defence" && m.state === "cycling" && (m.rounds === null || m.rounds > 0) && m.readyInMs > 0) {
       if (minCycleMs === null || m.readyInMs < minCycleMs) {
         minCycleMs = m.readyInMs;
       }
@@ -3073,6 +3084,7 @@ export function computeOrbitalRadarPlot(
   let outgoingTorpedoCount = 0;
   let minOutgoingTorpedoTtiS: number | null = null;
   const seenIds = new Set<string>();
+  const seenTorpedoIds = new Set<string>();
 
   for (const raw of contactsArr) {
     const rec = asObj(raw);
@@ -3097,6 +3109,11 @@ export function computeOrbitalRadarPlot(
           ? rec["name"].trim()
           : id;
     const isTorp = rec["torpedo"] === true || rawKind === "torpedo" || rawKind === "missile";
+    if (isTorp) {
+      const torpKey = id.toLowerCase();
+      if (seenTorpedoIds.has(torpKey)) continue;
+      seenTorpedoIds.add(torpKey);
+    }
     const isHostile = rec["hostile"] === true || rel === "hostile" || rel === "enemy";
     const isFriendly = isFriendlyHolotankRecord(rec, rel);
     const isRock = rawKind === "rock" || rawKind === "asteroid";
@@ -3196,6 +3213,19 @@ export function computeOrbitalRadarPlot(
         }
       }
     }
+    let targetX: number | null = kind === "torpedo_in" ? 90 : null;
+    let targetY: number | null = kind === "torpedo_in" ? 90 : null;
+    if (
+      isTorp &&
+      typeof rec["target_x_km"] === "number" &&
+      typeof rec["target_y_km"] === "number" &&
+      Number.isFinite(rec["target_x_km"]) &&
+      Number.isFinite(rec["target_y_km"])
+    ) {
+      const [txPx, tyPx] = project(rec["target_x_km"] - obsX, rec["target_y_km"] - obsY);
+      targetX = txPx;
+      targetY = tyPx;
+    }
     seenIds.add(id.toLowerCase());
     blips.push({
       id,
@@ -3204,8 +3234,8 @@ export function computeOrbitalRadarPlot(
       y,
       vxPx,
       vyPx,
-      targetX: kind === "torpedo_in" ? 90 : null,
-      targetY: kind === "torpedo_in" ? 90 : null,
+      targetX,
+      targetY,
       kind,
       locked,
       deltaZKm: !isTorp && !isRock ? Number(dz.toFixed(1)) : null,
@@ -3246,7 +3276,9 @@ export function computeOrbitalRadarPlot(
   for (let i = 0; i < torpsArr.length; i += 1) {
     const tp = asObj(torpsArr[i]);
     if (!tp) continue;
-    const tid = typeof tp["id"] === "string" || typeof tp["id"] === "number" ? String(tp["id"]) : String(i);
+    const tid = typeof tp["id"] === "string" || typeof tp["id"] === "number" ? String(tp["id"]).trim() : String(i);
+    if (seenTorpedoIds.has(tid.toLowerCase())) continue;
+    seenTorpedoIds.add(tid.toLowerCase());
     const tx = typeof tp["x_km"] === "number" && Number.isFinite(tp["x_km"]) ? tp["x_km"] : 0;
     const ty = typeof tp["y_km"] === "number" && Number.isFinite(tp["y_km"]) ? tp["y_km"] : 0;
     const tz = typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZ;
