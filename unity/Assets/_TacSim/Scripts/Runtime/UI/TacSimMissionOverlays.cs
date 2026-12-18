@@ -275,6 +275,7 @@ namespace TacSim.UI
         private Text _spaceLogLockLabel;
         private string _boundSpaceLogLockTarget = string.Empty;
         private string _spaceLogFilter = "all";
+        private readonly Button[] _spaceLogFilterBtns = new Button[4];
         private readonly Image[] _spaceLogFilterBgs = new Image[4];
         private readonly Text[] _spaceLogFilterLabels = new Text[4];
         private Button _spacePicketStopBtn;
@@ -338,6 +339,7 @@ namespace TacSim.UI
             return true;
         }
         public bool IsSpaceLogLockVisible => _spaceLogLockBtn != null && _spaceLogLockBtn.gameObject.activeSelf;
+        public bool IsSpaceLogLockInteractable => _spaceLogLockBtn != null && _spaceLogLockBtn.gameObject.activeSelf && _spaceLogLockBtn.interactable;
         public string SpaceLogLockTargetSnapshot => _boundSpaceLogLockTarget;
         public string SpaceLogLockLabelSnapshot => _spaceLogLockLabel != null ? _spaceLogLockLabel.text : string.Empty;
         public bool IsSpaceLogLockTargetAlreadyLocked { get; private set; }
@@ -886,6 +888,8 @@ namespace TacSim.UI
             index >= 0 && index < _spaceLogFilterLabels.Length && _spaceLogFilterLabels[index] != null
                 ? (_spaceLogFilterLabels[index].text ?? string.Empty)
                 : string.Empty;
+        public bool IsSpaceLogFilterInteractableForTests(int index) =>
+            index >= 0 && index < _spaceLogFilterBtns.Length && _spaceLogFilterBtns[index] != null && _spaceLogFilterBtns[index].interactable;
         public bool IsSpacePicketStopInteractable => _spacePicketStopBtn != null && _spacePicketStopBtn.interactable;
         public bool IsSpacePicketRunInteractable => _spacePicketRunBtn != null && _spacePicketRunBtn.interactable;
         public bool IsArenaAutoRulesInteractableForTests =>
@@ -1019,6 +1023,7 @@ namespace TacSim.UI
             if (_spaceLogLockBtn != null)
             {
                 _spaceLogLockBtn.gameObject.SetActive(hasTarget);
+                _spaceLogLockBtn.interactable = hasTarget && !alreadyLocked;
                 var bg = _spaceLogLockBtn.GetComponent<Image>();
                 if (bg != null)
                     bg.color = alreadyLocked ? new Color(0.14f, 0.56f, 0.40f) : new Color(0.18f, 0.42f, 0.56f);
@@ -1045,11 +1050,14 @@ namespace TacSim.UI
                 else cAlrt++;
             }
             string[] baseLbls = { "ALL", "WPN", "PDC", "ALRT" };
+            string[] filterKeys = { "all", "weapons", "pdc", "alerts" };
             int[] cnts = { cAll, cWpn, cPdc, cAlrt };
             for (int fi = 0; fi < 4; fi++)
             {
                 if (_spaceLogFilterLabels[fi] != null)
                     _spaceLogFilterLabels[fi].text = cnts[fi] > 0 ? $"{baseLbls[fi]} ({cnts[fi]})" : baseLbls[fi];
+                if (_spaceLogFilterBtns[fi] != null)
+                    _spaceLogFilterBtns[fi].interactable = fi == 0 || cnts[fi] > 0 || string.Equals(_spaceLogFilter, filterKeys[fi], StringComparison.Ordinal);
             }
             if (_spaceCopyLogBtn != null)
                 _spaceCopyLogBtn.gameObject.SetActive(_spaceCombatLog.Count > 0);
@@ -1622,6 +1630,7 @@ namespace TacSim.UI
         private Text _combatFeedLockLabel;
         private string _boundCombatFeedLockDesig = string.Empty;
         private string _arenaCombatFeedFilter = "all";
+        private readonly Button[] _combatFeedFilterBtns = new Button[4];
         private readonly Image[] _combatFeedFilterBgs = new Image[4];
         private readonly Text[] _combatFeedFilterLabels = new Text[4];
         private readonly List<Text> _combatFeedLines = new List<Text>(MaxCombatFeedLines);
@@ -1672,6 +1681,8 @@ namespace TacSim.UI
         public string MindStripHeaderSnapshot => _mindHeaderText != null ? _mindHeaderText.text : string.Empty;
         public bool IsCombatFeedVisible => _combatFeedPanel != null && _combatFeedPanel.activeSelf;
         public bool IsCombatFeedLockVisible => _combatFeedLockBtn != null && _combatFeedLockBtn.gameObject.activeSelf;
+        public bool IsCombatFeedLockInteractable => _combatFeedLockBtn != null && _combatFeedLockBtn.gameObject.activeSelf && _combatFeedLockBtn.interactable;
+        public string CombatFeedLockLabelSnapshot => _combatFeedLockLabel != null ? _combatFeedLockLabel.text : string.Empty;
         public string CombatFeedLockTargetSnapshot => _boundCombatFeedLockDesig;
         public bool ClickCombatFeedLockForTests()
         {
@@ -1687,6 +1698,8 @@ namespace TacSim.UI
             index >= 0 && index < _combatFeedFilterLabels.Length && _combatFeedFilterLabels[index] != null
                 ? (_combatFeedFilterLabels[index].text ?? string.Empty)
                 : string.Empty;
+        public bool IsArenaCombatFeedFilterInteractableForTests(int index) =>
+            index >= 0 && index < _combatFeedFilterBtns.Length && _combatFeedFilterBtns[index] != null && _combatFeedFilterBtns[index].interactable;
         public void SetArenaCombatFeedFilter(string filter)
         {
             string norm = (filter ?? "all").Trim().ToLowerInvariant();
@@ -2014,6 +2027,8 @@ namespace TacSim.UI
             {
                 if (_combatFeedFilterLabels[rfi] != null)
                     _combatFeedFilterLabels[rfi].text = resetArenaFilterLabels[rfi];
+                if (_combatFeedFilterBtns[rfi] != null)
+                    _combatFeedFilterBtns[rfi].interactable = true;
             }
             _spaceTallyFired = 0;
             _spaceTallySalvos = 0;
@@ -3177,6 +3192,7 @@ namespace TacSim.UI
                 var fb = CreateBtn(logFilterRow.transform, spaceFilterLabels[f], new Color(0.11f, 0.19f, 0.28f), () => SetSpaceCombatLogFilter(capturedKey));
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 7;
+                _spaceLogFilterBtns[f] = fb;
                 _spaceLogFilterBgs[f] = fb.GetComponent<Image>();
                 _spaceLogFilterLabels[f] = fl;
             }
@@ -3315,6 +3331,20 @@ namespace TacSim.UI
                     if (_spaceDockBtn != null) _spaceDockBtn.interactable = true;
                     if (_spaceDockLabel != null) _spaceDockLabel.text = "ABORT DOCK";
                     if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.68f, 0.20f, 0.18f);
+                    for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
+                    {
+                        if (_spaceCombatBurnBtns[bi] != null) _spaceCombatBurnBtns[bi].interactable = false;
+                    }
+                    if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = false;
+                    if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = false;
+                    if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = false;
+                    if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf &&
+                        string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal))
+                    {
+                        _orbitalCollarPrimaryBtn.interactable = false;
+                        if (_orbitalCollarPrimaryBtnLbl != null)
+                            _orbitalCollarPrimaryBtnLbl.text = "DOCKING — MATCH";
+                    }
                 }
                 return;
             }
@@ -3702,22 +3732,25 @@ namespace TacSim.UI
                 _spaceAlignProBg.color = proAligned ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = retroAligned ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
+            bool dockingActiveEarly = _space.IsDockingActive;
             for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
             {
                 if (_spaceCombatBurnBtns[bi] != null)
-                    _spaceCombatBurnBtns[bi].interactable = hasBurnDv;
+                    _spaceCombatBurnBtns[bi].interactable = hasBurnDv && !dockingActiveEarly;
             }
             if (_spacePicketRunBtn != null)
-                _spacePicketRunBtn.interactable = hasBurnDv;
+                _spacePicketRunBtn.interactable = hasBurnDv && !dockingActiveEarly;
             if (_spaceRowTacRunPicketBtn != null)
-                _spaceRowTacRunPicketBtn.interactable = hasBurnDv;
+                _spaceRowTacRunPicketBtn.interactable = hasBurnDv && !dockingActiveEarly;
             RefreshSpaceBridgeSeatButtons();
             if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf &&
                 string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal))
             {
-                _orbitalCollarPrimaryBtn.interactable = hasBurnDv;
+                _orbitalCollarPrimaryBtn.interactable = hasBurnDv && !dockingActiveEarly;
                 if (_orbitalCollarPrimaryBtnLbl != null)
-                    _orbitalCollarPrimaryBtnLbl.text = hasBurnDv ? "MATCH VELOCITY" : "0 dV — MATCH";
+                    _orbitalCollarPrimaryBtnLbl.text = dockingActiveEarly
+                        ? "DOCKING — MATCH"
+                        : (hasBurnDv ? "MATCH VELOCITY" : "0 dV — MATCH");
             }
 
             string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
@@ -3751,7 +3784,7 @@ namespace TacSim.UI
             if (_spaceTorpDefBtn != null) _spaceTorpDefBtn.interactable = hasLasersOrNoMounts;
             if (_spaceTorpDefBg != null)
                 _spaceTorpDefBg.color = allDef ? new Color(0.14f, 0.56f, 0.44f) : new Color(0.16f, 0.44f, 0.58f);
-            if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = hasBurnDv;
+            if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = hasBurnDv && !dockingActiveEarly;
             if (_spaceLaserOffSlotBg != null)
                 _spaceLaserOffSlotBg.color = allOff ? new Color(0.76f, 0.28f, 0.16f) : new Color(0.52f, 0.24f, 0.18f);
             if (_spaceLaserDefSlotBg != null)
@@ -6256,6 +6289,7 @@ namespace TacSim.UI
                 var fb = CreateBtn(cfFilterRow.transform, arenaFilterLabels[f], new Color(0.11f, 0.19f, 0.28f), () => SetArenaCombatFeedFilter(capturedKey));
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 7;
+                _combatFeedFilterBtns[f] = fb;
                 _combatFeedFilterBgs[f] = fb.GetComponent<Image>();
                 _combatFeedFilterLabels[f] = fl;
             }
@@ -7097,11 +7131,14 @@ namespace TacSim.UI
                 else cAlrt++;
             }
             string[] feedBaseLbls = { "ALL", "HITS", "INC", "WARN" };
+            string[] feedFilterKeys = { "all", "hits", "incoming", "alerts" };
             int[] feedCnts = { cAll, cHits, cInc, cAlrt };
             for (int fi = 0; fi < 4; fi++)
             {
                 if (_combatFeedFilterLabels[fi] != null)
                     _combatFeedFilterLabels[fi].text = feedCnts[fi] > 0 ? $"{feedBaseLbls[fi]} ({feedCnts[fi]})" : feedBaseLbls[fi];
+                if (_combatFeedFilterBtns[fi] != null)
+                    _combatFeedFilterBtns[fi].interactable = fi == 0 || feedCnts[fi] > 0 || string.Equals(_arenaCombatFeedFilter, feedFilterKeys[fi], StringComparison.Ordinal);
             }
             var matched = new List<ArenaCombatNotice>(list.Count);
             for (int i = 0; i < list.Count; i++)
@@ -7149,14 +7186,21 @@ namespace TacSim.UI
                 break;
             }
             _boundCombatFeedLockDesig = latestLockDesig;
+            bool feedTargetAlreadyLocked = !string.IsNullOrEmpty(latestLockDesig) && s != null &&
+                string.Equals(s.LockedDesignator, latestLockDesig, StringComparison.OrdinalIgnoreCase);
             if (_combatFeedLockBtn != null)
             {
                 bool showLock = !string.IsNullOrEmpty(latestLockDesig);
                 _combatFeedLockBtn.gameObject.SetActive(showLock);
-                _combatFeedLockBtn.interactable = showLock && s != null && !s.IsWreck;
+                _combatFeedLockBtn.interactable = showLock && s != null && !s.IsWreck && !feedTargetAlreadyLocked;
+                var lockBg = _combatFeedLockBtn.GetComponent<Image>();
+                if (lockBg != null)
+                    lockBg.color = feedTargetAlreadyLocked ? new Color(0.14f, 0.56f, 0.40f) : new Color(0.54f, 0.24f, 0.16f);
             }
             if (_combatFeedLockLabel != null && !string.IsNullOrEmpty(latestLockDesig))
-                _combatFeedLockLabel.text = $"LOCK {latestLockDesig.ToUpperInvariant()}";
+                _combatFeedLockLabel.text = feedTargetAlreadyLocked
+                    ? $"LOCKED {latestLockDesig.ToUpperInvariant()}"
+                    : $"LOCK {latestLockDesig.ToUpperInvariant()}";
             if (_combatFeedEmptyLabel != null)
                 _combatFeedEmptyLabel.gameObject.SetActive(shown == 0);
         }
