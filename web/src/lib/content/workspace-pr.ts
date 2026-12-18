@@ -63,6 +63,48 @@ export interface SubmitContentPrResponse {
   next_command: string;
 }
 
+export type PreflightFileStatus =
+  | "clean"
+  | "new_file"
+  | "unchanged"
+  | "upstream_drift"
+  | "invalid";
+
+export interface PreflightPrFile {
+  path: string;
+  baseline_content?: string;
+  content: string;
+}
+
+export interface PreflightContentPrRequest {
+  base_branch?: string;
+  files: PreflightPrFile[];
+}
+
+export interface PreflightFileReport {
+  path: string;
+  status: PreflightFileStatus;
+  upstream_exists: boolean;
+  detail: string;
+}
+
+export interface StudioBranchSummary {
+  branch: string;
+  short_sha: string;
+  subject: string;
+  ahead_of_base: number;
+}
+
+export interface PreflightContentPrResponse {
+  ok: boolean;
+  base_branch: string;
+  base_sha: string;
+  has_conflicts: boolean;
+  has_errors: boolean;
+  files: PreflightFileReport[];
+  studio_branches: StudioBranchSummary[];
+}
+
 export function fullRepoPath(repoPath: string): string {
   const trimmed = repoPath.trim();
   if (
@@ -467,6 +509,35 @@ export async function submitContentPr(
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/pr",
+    };
+  }
+}
+
+export async function runContentPrPreflight(
+  bearerToken: string,
+  payload: PreflightContentPrRequest,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }> {
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
+    const res = await fetchFn("/api/content-studio/preflight", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof body.error === "string" ? body.error : `Preflight failed (${res.status})`,
+      };
+    }
+    return { ok: true, data: body as unknown as PreflightContentPrResponse };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/preflight",
     };
   }
 }

@@ -253,3 +253,92 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     );
     assert!(branch_look.contains("freighter"));
 }
+
+#[tokio::test]
+async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_studio_branches() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some("preflight-secret-99".to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    cfg.content_studio_pr_push = false;
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // First create one content-studio branch so the branch monitor sees it
+    let commit_resp = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("preflight-secret-99")
+        .json(&json!({
+            "branch_slug": "station-pass",
+            "title": "feat(content): station pass",
+            "body": "Station pass test.",
+            "dry_run": false,
+            "files": [
+                { "path": "units/dray.json", "content": "{\n  \"label\": \"Dray Branch\"\n}\n" }
+            ]
+        }))
+        .send()
+        .await
+        .expect("commit branch");
+    assert_eq!(commit_resp.status(), StatusCode::OK);
+
+    // Run preflight with clean edit, new file, unchanged file, and drifted baseline
+    let pf_resp = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("preflight-secret-99")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [
+                {
+                    "path": "units/dray.json",
+                    "baseline_content": "{\n  \"label\": \"Stale Upstream\"\n}\n",
+                    "content": "{\n  \"label\": \"Dray Local Edit\"\n}\n"
+                },
+                {
+                    "path": "crates/mush-pixel/looks/custom.json",
+                    "content": "{\n  \"label\": \"Custom\"\n}\n"
+                }
+            ]
+        }))
+        .send()
+        .await
+        .expect("preflight");
+    assert_eq!(pf_resp.status(), StatusCode::OK);
+    let pf: Value = pf_resp.json().await.expect("pf json");
+    assert_eq!(pf["ok"], json!(false));
+    assert_eq!(pf["has_conflicts"], json!(true));
+    assert_eq!(pf["has_errors"], json!(false));
+    assert_eq!(pf["files"][0]["status"], json!("upstream_drift"));
+    assert_eq!(pf["files"][1]["status"], json!("new_file"));
+
+    let branches = pf["studio_branches"].as_array().expect("studio_branches");
+    assert_eq!(branches.len(), 1);
+    assert_eq!(branches[0]["branch"], json!("content-studio/station-pass"));
+    assert_eq!(branches[0]["ahead_of_base"], json!(1));
+
+    // When baseline matches upstream main verbatim, status is clean and ok=true
+    let clean_resp = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("preflight-secret-99")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [
+                {
+                    "path": "units/dray.json",
+                    "baseline_content": "{\n  \"label\": \"Dray\"\n}\n",
+                    "content": "{\n  \"label\": \"Dray Clean Edit\"\n}\n"
+                }
+            ]
+        }))
+        .send()
+        .await
+        .expect("clean preflight");
+    assert_eq!(clean_resp.status(), StatusCode::OK);
+    let clean: Value = clean_resp.json().await.expect("clean json");
+    assert_eq!(clean["ok"], json!(true));
+    assert_eq!(clean["has_conflicts"], json!(false));
+    assert_eq!(clean["files"][0]["status"], json!("clean"));
+}

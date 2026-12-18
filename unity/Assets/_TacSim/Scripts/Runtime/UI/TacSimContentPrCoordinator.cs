@@ -90,6 +90,88 @@ namespace TacSim.UI
         }
     }
 
+    public sealed class ContentPrPreflightFileReport
+    {
+        public string Path = string.Empty;
+        public string Status = "clean";
+        public bool UpstreamExists;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StudioBranchSummary
+    {
+        public string Branch = string.Empty;
+        public string ShortSha = string.Empty;
+        public string Subject = string.Empty;
+        public int AheadOfBase;
+    }
+
+    public sealed class ContentPrPreflightResponse
+    {
+        public bool Ok;
+        public string BaseBranch = "main";
+        public string BaseSha = string.Empty;
+        public bool HasConflicts;
+        public bool HasErrors;
+        public string Error = string.Empty;
+        public readonly List<ContentPrPreflightFileReport> Files = new List<ContentPrPreflightFileReport>();
+        public readonly List<StudioBranchSummary> StudioBranches = new List<StudioBranchSummary>();
+
+        public static ContentPrPreflightResponse Parse(JsonNode node)
+        {
+            var r = new ContentPrPreflightResponse();
+            if (node == null || !node.IsObject)
+            {
+                r.Error = "Empty preflight response.";
+                return r;
+            }
+            if (node.ContainsKey("error") && !node["error"].IsNull)
+            {
+                r.Ok = false;
+                r.Error = node.Str("error", "Preflight check failed.");
+                return r;
+            }
+            r.Ok = node.Bool("ok", false);
+            r.BaseBranch = node.Str("base_branch", "main");
+            r.BaseSha = node.Str("base_sha", string.Empty);
+            r.HasConflicts = node.Bool("has_conflicts", false);
+            r.HasErrors = node.Bool("has_errors", false);
+            var files = node["files"].AsArray();
+            if (files != null)
+            {
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    if (!f.IsObject) continue;
+                    r.Files.Add(new ContentPrPreflightFileReport
+                    {
+                        Path = f.Str("path", string.Empty),
+                        Status = f.Str("status", "clean"),
+                        UpstreamExists = f.Bool("upstream_exists", false),
+                        Detail = f.Str("detail", string.Empty),
+                    });
+                }
+            }
+            var branches = node["studio_branches"].AsArray();
+            if (branches != null)
+            {
+                for (int i = 0; i < branches.Count; i++)
+                {
+                    var b = branches[i];
+                    if (!b.IsObject) continue;
+                    r.StudioBranches.Add(new StudioBranchSummary
+                    {
+                        Branch = b.Str("branch", string.Empty),
+                        ShortSha = b.Str("short_sha", string.Empty),
+                        Subject = b.Str("subject", string.Empty),
+                        AheadOfBase = b.Int("ahead_of_base", 0),
+                    });
+                }
+            }
+            return r;
+        }
+    }
+
     public static class TacSimContentPrCoordinator
     {
         private static readonly HttpClient SharedHttp = new HttpClient
@@ -297,6 +379,52 @@ namespace TacSim.UI
                     string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                     var parsed = JsonNode.Parse(raw);
                     return ContentPrResponse.Parse(parsed);
+                }
+            }
+        }
+
+        public static JsonNode BuildPreflightRequestPayload(
+            ContentWorkspaceChangeSet workspace,
+            string baseBranch = "main")
+        {
+            var req = JsonNode.NewObject();
+            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            var filesArr = JsonNode.NewArray();
+            if (workspace != null)
+            {
+                var staged = workspace.GetAllFiles();
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    if (f.CurrentDoc == null) continue;
+                    var item = JsonNode.NewObject();
+                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
+                    if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
+                        item["baseline_content"] = JsonNode.FromString(f.BaselinePrettyJson + "\n");
+                    item["content"] = JsonNode.FromString(f.CurrentDoc.ToPrettyJson() + "\n");
+                    filesArr.Add(item);
+                }
+            }
+            req["files"] = filesArr;
+            return req;
+        }
+
+        public static async Task<ContentPrPreflightResponse> RunPreflightAsync(
+            string httpBaseUrl,
+            string bearerToken,
+            JsonNode requestPayload)
+        {
+            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/preflight";
+            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
+            {
+                if (!string.IsNullOrWhiteSpace(bearerToken))
+                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
+                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
+                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
+                {
+                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    var parsed = JsonNode.Parse(raw);
+                    return ContentPrPreflightResponse.Parse(parsed);
                 }
             }
         }

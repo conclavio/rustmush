@@ -2,6 +2,9 @@
   // Multi-file Content Studio Source-Tree Workspace, Unified Diff Viewer, and
   // GitHub PR Coordinator panel (Content Studio PR 4).
   import type {
+    PreflightContentPrRequest,
+    PreflightContentPrResponse,
+    PreflightFileReport,
     RepoStatusResponse,
     StagedWorkspaceFile,
     SubmitContentPrResponse,
@@ -13,6 +16,7 @@
     fetchContentRepoStatus,
     formatCanonicalJson,
     fullRepoPath,
+    runContentPrPreflight,
     submitContentPr,
   } from "$lib/content/workspace-pr";
   import {
@@ -37,6 +41,7 @@
     onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
+    preflightFn = runContentPrPreflight,
     onStatus,
     onError,
   }: {
@@ -52,6 +57,10 @@
     ) => void;
     onExportSnapshot?: () => void;
     onImportSnapshot?: (rawJson?: string) => void;
+    preflightFn?: (
+      token: string,
+      payload: PreflightContentPrRequest,
+    ) => Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }>;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -91,6 +100,7 @@
   let prToken = $state<string>("");
 
   let repoStatus = $state<RepoStatusResponse | null>(null);
+  let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
   let busy = $state<boolean>(false);
   let localNotice = $state<string>("");
@@ -128,6 +138,44 @@
   }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
+
+  const preflightByPath = $derived.by(() => {
+    const map = new Map<string, PreflightFileReport>();
+    if (preflightResult) {
+      for (const f of preflightResult.files) map.set(f.path, f);
+    }
+    return map;
+  });
+
+  async function runPreflightCheck(): Promise<void> {
+    busy = true;
+    localError = "";
+    localNotice = "";
+    const files = stagedFiles.map((f) => ({
+      path: fullRepoPath(f.repoPath),
+      baseline_content: f.baselineDoc ? formatCanonicalJson(f.baselineDoc) : undefined,
+      content: formatCanonicalJson(f.currentDoc),
+    }));
+    const res = await preflightFn(prToken, {
+      base_branch: baseBranch,
+      files,
+    });
+    busy = false;
+    if (!res.ok) {
+      localError = res.error;
+      onError?.(res.error);
+      return;
+    }
+    preflightResult = res.data;
+    if (res.data.has_conflicts) {
+      localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
+    } else if (res.data.has_errors) {
+      localError = `Preflight rejected one or more files against ${res.data.base_branch}.`;
+    } else {
+      localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
+    }
+    onStatus?.(localNotice || localError);
+  }
 
   function buildPayloadFiles(): Array<{ path: string; content: string }> {
     const out: Array<{ path: string; content: string }> = [];
@@ -245,6 +293,9 @@
       <button type="button" disabled={busy} onclick={() => void refreshRepoStatus()}>
         Check Repo Connection
       </button>
+      <button type="button" disabled={busy} onclick={() => void runPreflightCheck()}>
+        Preflight Drift Check
+      </button>
       <button type="button" disabled={stagedFiles.length === 0} onclick={downloadOfflineBundle}>
         Download PR Bundle
       </button>
@@ -338,6 +389,7 @@
         </p>
       {:else}
         {#each stagedFiles as file (file.id)}
+          {@const pf = preflightByPath.get(fullRepoPath(file.repoPath))}
           <div class="file-card" class:selected={file.id === activeFile?.id}>
             <button type="button" class="file-pick" onclick={() => (selectedId = file.id)}>
               <span class="file-path">{fullRepoPath(file.repoPath)}</span>
@@ -351,6 +403,18 @@
                 {/if}
                 {#if file.cascade}
                   <span>(cascade)</span>
+                {/if}
+                {#if pf}
+                  <em
+                    class={pf.status === "upstream_drift" || pf.status === "invalid"
+                      ? "err-txt"
+                      : pf.status === "clean" || pf.status === "new_file"
+                        ? "ok-txt"
+                        : "warn-txt"}
+                    title={pf.detail}
+                  >
+                    · {pf.status}
+                  </em>
                 {/if}
               </span>
             </button>
@@ -471,6 +535,18 @@
         </span>
       {/if}
     </div>
+    {#if preflightResult && preflightResult.studio_branches.length > 0}
+      <div class="branch-monitor" aria-label="Open studio branches">
+        <strong>Open Studio Branches ({preflightResult.studio_branches.length})</strong>
+        <ul class="semantic-list">
+          {#each preflightResult.studio_branches as br (br.branch)}
+            <li class="sem-row added">
+              <code>{br.branch}</code> ({br.short_sha}, +{br.ahead_of_base} ahead) — {br.subject}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
 
     {#if prResponse}
       <div class="pr-result">
@@ -791,5 +867,14 @@
   .batch-summary {
     font-size: 11.5px;
     color: #fde68a;
+  }
+  .branch-monitor {
+    margin-top: 6px;
+    padding: 6px 8px;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 5px;
+    font-size: 11px;
+    color: #bae6fd;
   }
 </style>
