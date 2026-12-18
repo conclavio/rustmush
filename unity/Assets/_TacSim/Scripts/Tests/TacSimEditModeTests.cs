@@ -40318,5 +40318,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJT_GroundOpticsCompassWreckReactorAndSpaceOverviewDockingGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJT_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var space = coord.SpaceStage;
+                var overview = coord.Hud.TacticalOverview;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 50f);
+
+                // 1. Reactor cold: Arena Gunner Optics rangefinder surfaces REACTOR COLD instead of HIT %,
+                //    and compass hides ordered helm bug
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 230, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""heading_deg"": 0, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""age_ms"": 0, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                    ]
+                }"));
+                arena.Helm.Steer(180000, 100);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1);
+                Assert.IsFalse(brackets.ArenaCompassOrderBugVisible, "Reactor cold must hide compass ordered helm bug");
+                StringAssert.Contains("REACTOR COLD", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.DoesNotContain("HIT 82%", brackets.GunnerOpticsRangefinderSnapshot);
+
+                // 2. Wrecked own ground hull: compass telemetry switches to HULL WRECKED | SENSORS OFFLINE and hides lock pip;
+                //    gunner optics mode & rangefinder switch to HULL WRECKED / OPTICS OFFLINE without ECM/DRIVE/ORD noise
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 230, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""heading_deg"": 0, ""ecm"": ""on"", ""posture"": ""guard"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": null },
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""party"": ""B"", ""class"": ""line_tank"", ""friendly"": false, ""relation"": ""hostile"", ""reads_dead"": false, ""cell"": [22, 24], ""range_m"": 160, ""bearing_deg"": 90, ""aspect"": ""front"", ""age_ms"": 0, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 82 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1);
+                Assert.AreEqual("HULL WRECKED | SENSORS OFFLINE", brackets.ArenaCompassTelemetrySnapshot);
+                Assert.IsFalse(brackets.ArenaCompassLockPipVisible, "Wrecked ground hull must hide compass lock pip");
+                Assert.IsFalse(brackets.ArenaCompassOrderBugVisible, "Wrecked ground hull must hide compass ordered bug");
+                StringAssert.Contains("HULL WRECKED", brackets.GunnerOpticsModeSnapshot);
+                StringAssert.DoesNotContain("ECM ON", brackets.GunnerOpticsModeSnapshot);
+                StringAssert.DoesNotContain("DRIVE:", brackets.GunnerOpticsModeSnapshot);
+                Assert.AreEqual("HULL WRECKED · OPTICS OFFLINE", brackets.GunnerOpticsRangefinderSnapshot);
+
+                // 3. Space Tactical Overview blocks primary & secondary row click handlers during active 6-DOF docking
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jt"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300,
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_jt"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jt.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                var rowClicks = new System.Collections.Generic.List<string>();
+                overview.OnSpaceRowClicked += (id, _) => rowClicks.Add(id);
+                overview.OnSpaceRowSecondaryAct += (id, _) => rowClicks.Add("act:" + id);
+                overview.ClickRowByIndex(0);
+                overview.ClickRowSecondaryByIndex(0);
+                Assert.AreEqual(0, rowClicks.Count, "Active 6-DOF docking must block Space Overview row click handlers");
+                space.StopDockingSession();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

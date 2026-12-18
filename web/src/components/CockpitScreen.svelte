@@ -1727,7 +1727,7 @@
               {#if lockedDossier.hitPercent !== null}
                 <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
               {/if}
-              {#if lockedDossier.bestWeaponId}
+              {#if !frame.wreck && lockedDossier.bestWeaponId}
                 <span class="dossier-best"
                   >Best: {lockedDossier.bestWeaponId}
                   {lockedDossier.bestWeaponPercent != null ? `${lockedDossier.bestWeaponPercent}%` : ""}
@@ -1736,7 +1736,7 @@
                     {" "}· Hot{/if}</span
                 >
               {/if}
-              {#if lockedDossier.rangeAdvice}
+              {#if !frame.wreck && lockedDossier.rangeAdvice}
                 <span class="dossier-range-advice" data-tone={lockedDossier.rangeAdviceTone ?? "optimal"}
                   >{lockedDossier.rangeAdvice}</span
                 >
@@ -1748,7 +1748,7 @@
                   aria-label="locked target terrain cover">Cover: {terrainTactics.targetTerrain.name}</span
                 >
               {/if}
-              {#if lockedDossier.stalePlot}
+              {#if !frame.wreck && lockedDossier.stalePlot}
                 <span class="dossier-stale" aria-label="stale sensor plot warning"
                   >Stale plot ({lockedDossier.ageS}s)</span
                 >
@@ -1756,7 +1756,7 @@
               {#if lockedDossier.scanAgeS != null}
                 <span
                   class="dossier-scan-age"
-                  data-stale={lockedDossier.scanAgeS >= 15 ? "true" : "false"}
+                  data-stale={!frame.wreck && lockedDossier.scanAgeS >= 15 ? "true" : "false"}
                   aria-label="locked target scan age">Scan {lockedDossier.scanAgeS}s</span
                 >
               {/if}
@@ -1764,7 +1764,7 @@
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
             {/if}
-            {#if (lockedDossier.criticalVitals?.length ?? 0) > 0}
+            {#if !frame.wreck && (lockedDossier.criticalVitals?.length ?? 0) > 0}
               <div class="dossier-vital-crit" aria-label="critical fatal section">
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
               </div>
@@ -1775,15 +1775,17 @@
                   <button
                     type="button"
                     class="wpn-odds-chip"
-                    class:ready={wo.ready}
+                    class:ready={!frame.wreck && wo.ready}
                     class:dry={wo.outOfAmmo === true}
                     data-tone={wo.tone}
                     data-dry={wo.outOfAmmo ? "true" : undefined}
-                    title={powerNotOnline
-                      ? powerStarting
-                        ? "Reactor starting"
-                        : "Reactor offline — click Startup"
-                      : `FIRE ${wo.id}`}
+                    title={frame.wreck
+                      ? "Vehicle destroyed"
+                      : powerNotOnline
+                        ? powerStarting
+                          ? "Reactor starting"
+                          : "Reactor offline — click Startup"
+                        : `FIRE ${wo.id}`}
                     disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || wo.outOfAmmo === true}
                     onclick={() => app.helm(`FIRE ${wo.id}`)}
                     >{wo.id} {wo.percent}%{#if wo.outOfAmmo}<span class="wpn-odds-meta" aria-hidden="true"> · Dry</span>{:else if wo.cooldownLabel}<span class="wpn-odds-meta" aria-hidden="true"> · {wo.cooldownLabel}</span>{/if}</button
@@ -1856,8 +1858,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:stale-rescan={lockedDossier.stalePlot}
-                title={`SCAN ${lockedDossier.designator}`}
+                class:stale-rescan={!frame.wreck && lockedDossier.stalePlot}
+                title={frame.wreck ? "Vehicle destroyed" : `SCAN ${lockedDossier.designator}`}
                 disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
               >
@@ -2284,9 +2286,9 @@
         <button
           type="button"
           class="inline-btn threat-advisory-btn"
-          class:danger={closestThreat.rearOrFlank || closestThreat.dangerClose}
+          class:danger={!frame.wreck && (closestThreat.rearOrFlank || closestThreat.dangerClose)}
           disabled={frame.wreck}
-          title={`LOCK ${closestThreat.designator}`}
+          title={frame.wreck ? "Vehicle destroyed" : `LOCK ${closestThreat.designator}`}
           aria-label="closest hostile threat advisory"
           onclick={() => app.helm(`LOCK ${closestThreat.designator}`)}
           >{closestThreat.label}</button
@@ -2312,7 +2314,7 @@
           type="button"
           class="inline-btn rear-opp-btn"
           disabled={frame.wreck}
-          title={`LOCK ${exposedRearOpp.designator}`}
+          title={frame.wreck ? "Vehicle destroyed" : `LOCK ${exposedRearOpp.designator}`}
           aria-label="exposed rear armor target opportunity"
           onclick={() => app.helm(`LOCK ${exposedRearOpp.designator}`)}
           >{exposedRearOpp.label}</button
@@ -2323,7 +2325,7 @@
           type="button"
           class="inline-btn crippled-opp-btn"
           disabled={frame.wreck}
-          title={`LOCK ${crippledFinishOpp.designator}`}
+          title={frame.wreck ? "Vehicle destroyed" : `LOCK ${crippledFinishOpp.designator}`}
           aria-label="crippled target finish opportunity"
           onclick={() => app.helm(`LOCK ${crippledFinishOpp.designator}`)}
           >{crippledFinishOpp.label}</button
@@ -2334,7 +2336,7 @@
           type="button"
           class="inline-btn unscanned-btn"
           disabled={frame.wreck}
-          title={`SCAN ${unscannedContact.designator}`}
+          title={frame.wreck ? "Vehicle destroyed" : `SCAN ${unscannedContact.designator}`}
           aria-label="unscanned contact advisory"
           onclick={() => app.helm(`SCAN ${unscannedContact.designator}`)}
           >{unscannedContact.label}</button
