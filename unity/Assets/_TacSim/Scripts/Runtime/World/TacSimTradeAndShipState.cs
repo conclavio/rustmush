@@ -2660,6 +2660,145 @@ namespace TacSim.World
             return true;
         }
 
+        public struct CoopBuyoutForecast
+        {
+            public long ShortfallMinor;
+            public int LayPct;
+            public int KeepRatePct;
+            public long HoldLiquidationGrossMinor;
+            public long EffectiveHoldNetMinor;
+            public string HoldBestPortId;
+            public string HoldBestPortLabel;
+            public bool HoldClosesBuyout;
+            public long SurplusAfterHoldMinor;
+            public long RemainingAfterHoldMinor;
+            public long LockerLiquidationMinor;
+            public string TopRunLabel;
+            public long NetKeeperPerRunMinor;
+            public int EstimatedRunsRemaining;
+            public string SummaryText;
+        }
+
+        /// <summary>
+        /// Wave MK: Projects Co-op charter buyout completion using ship hold liquidation value,
+        /// Port Locker value, and lay-adjusted runs on the top Daily Port Bulletin spread corridor.
+        /// </summary>
+        public bool TryEvaluateCoopBuyoutForecast(
+            string charterStatus,
+            long shortfallMinor,
+            int sharePermille,
+            out CoopBuyoutForecast forecast)
+        {
+            forecast = default;
+            if (!string.Equals(charterStatus, "in_force", StringComparison.OrdinalIgnoreCase) || shortfallMinor <= 0L)
+                return false;
+
+            int layPermille = Math.Max(0, Math.Min(900, sharePermille));
+            int layPct = (int)Math.Round(layPermille / 10.0);
+            int keepPct = 100 - layPct;
+
+            long holdGross = 0L;
+            long holdNet = 0L;
+            string holdBestPortId = string.Empty;
+            string holdBestPortLabel = string.Empty;
+            if (TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay) && bestPay.EstimatedGrossMinor > 0L)
+            {
+                holdGross = bestPay.EstimatedGrossMinor;
+                holdBestPortId = bestPortId;
+                holdBestPortLabel = bestPay.DestinationLabel;
+                if (TryEstimateDestinationCargoNetPnl(bestPortId, out var netPnl) && netPnl.HasCostBasis)
+                {
+                    long layCut = netPnl.NetPnlMinor > 0L ? (long)Math.Round(netPnl.NetPnlMinor * (layPermille / 1000.0)) : 0L;
+                    holdNet = Math.Max(0L, holdGross - layCut);
+                }
+                else
+                {
+                    holdNet = (long)Math.Round(holdGross * ((1000 - layPermille) / 1000.0));
+                }
+            }
+
+            var lockerVal = EvaluatePortLockerValuation();
+            long lockerMinor = lockerVal.TotalEstValueMinor;
+
+            bool closes = holdNet >= shortfallMinor;
+            long surplus = closes ? (holdNet - shortfallMinor) : 0L;
+            long remaining = closes ? 0L : (shortfallMinor - holdNet);
+
+            string topRunLabel = string.Empty;
+            long netPerRun = 0L;
+            int estRuns = 0;
+            if (remaining > 0L)
+            {
+                var spreads = ComputeBulletinSpreadMatrix();
+                for (int i = 0; i < spreads.Count; i++)
+                {
+                    var s = spreads[i];
+                    if (s.EstLoadProfitMinor <= 0L) continue;
+                    long keeper = Math.Max(100L, (long)Math.Round(s.EstLoadProfitMinor * ((1000 - layPermille) / 1000.0)));
+                    netPerRun = keeper;
+                    estRuns = Math.Max(1, (int)Math.Ceiling(remaining / (double)keeper));
+                    topRunLabel = $"{s.GoodLabel} ({s.BuyPortName} -> {s.SellPortName})";
+                    break;
+                }
+            }
+
+            if (holdNet <= 0L && lockerMinor <= 0L && estRuns <= 0)
+                return false;
+
+            string summary;
+            if (closes)
+            {
+                long netCr = (long)Math.Round(holdNet / 100.0);
+                long surCr = (long)Math.Round(surplus / 100.0);
+                summary = $"Hold cargo closes buyout! Selling at {holdBestPortLabel} (~{netCr:0}cr net after {layPct}% lay) leaves +{surCr:0}cr surplus";
+            }
+            else if (holdNet > 0L && estRuns > 0)
+            {
+                long netCr = (long)Math.Round(holdNet / 100.0);
+                long remCr = (long)Math.Round(remaining / 100.0);
+                long runCr = (long)Math.Round(netPerRun / 100.0);
+                string runWord = estRuns == 1 ? "run" : "runs";
+                summary = $"After hold (~{netCr:0}cr net @ {holdBestPortLabel}): {remCr:0}cr left · ~{estRuns} {runWord} on {topRunLabel} (~{runCr:0}cr/run net)";
+            }
+            else if (estRuns > 0)
+            {
+                long runCr = (long)Math.Round(netPerRun / 100.0);
+                string runWord = estRuns == 1 ? "run" : "runs";
+                summary = $"~{estRuns} {runWord} to buyout on {topRunLabel} (~{runCr:0}cr/run net after {layPct}% lay)";
+            }
+            else if (holdNet > 0L)
+            {
+                long netCr = (long)Math.Round(holdNet / 100.0);
+                long remCr = (long)Math.Round(remaining / 100.0);
+                summary = $"Selling hold at {holdBestPortLabel} (~{netCr:0}cr net) leaves {remCr:0}cr to buyout";
+            }
+            else
+            {
+                long lkCr = (long)Math.Round(lockerMinor / 100.0);
+                summary = $"Port locker holds ~{lkCr:0}cr toward your buyout";
+            }
+
+            forecast = new CoopBuyoutForecast
+            {
+                ShortfallMinor = shortfallMinor,
+                LayPct = layPct,
+                KeepRatePct = keepPct,
+                HoldLiquidationGrossMinor = holdGross,
+                EffectiveHoldNetMinor = holdNet,
+                HoldBestPortId = holdBestPortId,
+                HoldBestPortLabel = holdBestPortLabel,
+                HoldClosesBuyout = closes,
+                SurplusAfterHoldMinor = surplus,
+                RemainingAfterHoldMinor = remaining,
+                LockerLiquidationMinor = lockerMinor,
+                TopRunLabel = topRunLabel,
+                NetKeeperPerRunMinor = netPerRun,
+                EstimatedRunsRemaining = estRuns,
+                SummaryText = summary
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

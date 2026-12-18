@@ -4738,3 +4738,144 @@ export function evaluatePersonalPostPricing(
     competitivenessText,
   };
 }
+
+// ── Wave MK: Co-op Charter Buyout Liquidation & Corridor Run Forecast ────────
+
+export interface CoopBuyoutForecast {
+  shortfallMinor: number;
+  layPct: number;
+  keepRatePct: number;
+  holdLiquidationGrossMinor: number;
+  effectiveHoldNetMinor: number;
+  holdBestPortId: string | null;
+  holdBestPortLabel: string | null;
+  holdClosesBuyout: boolean;
+  surplusAfterHoldMinor: number;
+  remainingAfterHoldMinor: number;
+  lockerLiquidationMinor: number;
+  topRunLabel: string | null;
+  netKeeperPerRunMinor: number;
+  estimatedRunsRemaining: number;
+  summaryText: string;
+}
+
+/**
+ * Wave MK: Projects Co-op charter buyout completion using ship hold liquidation value,
+ * Port Locker value, and lay-adjusted runs on the top Daily Port Bulletin spread corridor.
+ */
+export function evaluateCoopBuyoutForecast(
+  statement: {
+    hasStatement?: boolean;
+    charterStatus?: string | null;
+    shortfallMinor?: number | null;
+    sharePermille?: number | null;
+  } | null | undefined,
+  trade: Pick<PortTradeSnapshot, "stowage" | "locker" | "bids" | "marketBulletins" | "venueId" | "hullId"> | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef>,
+): CoopBuyoutForecast | null {
+  if (!statement?.hasStatement || statement.charterStatus !== "in_force") return null;
+  const shortfallMinor = Math.max(0, Math.round(statement.shortfallMinor ?? 0));
+  if (shortfallMinor <= 0) return null;
+
+  const layPermille = Math.max(0, Math.min(900, Math.round(statement.sharePermille ?? 0)));
+  const layPct = Math.round(layPermille / 10);
+  const keepRatePct = 100 - layPct;
+
+  let holdGross = 0;
+  let holdNet = 0;
+  let holdBestPortId: string | null = null;
+  let holdBestPortLabel: string | null = null;
+  const bestHold = trade?.stowage
+    ? estimateBestDestinationCargoPayout(trade.stowage, trade.marketBulletins)
+    : null;
+  if (bestHold && bestHold.payout.estGrossMinor > 0) {
+    holdGross = bestHold.payout.estGrossMinor;
+    holdBestPortId = bestHold.portId;
+    holdBestPortLabel = bestHold.payout.destLabel;
+    const netPnl = estimateDestinationCargoNetPnl(
+      bestHold.portId,
+      trade?.stowage,
+      trade?.marketBulletins,
+    );
+    if (netPnl && netPnl.hasBasis) {
+      const layCut =
+        netPnl.netPnlMinor > 0 ? Math.round(netPnl.netPnlMinor * (layPermille / 1000)) : 0;
+      holdNet = Math.max(0, holdGross - layCut);
+    } else {
+      holdNet = Math.round(holdGross * ((1000 - layPermille) / 1000));
+    }
+  }
+
+  const lockerVal = evaluatePortLockerValuation(trade?.locker, trade);
+  const lockerMinor = lockerVal.totalEstValueMinor;
+
+  const holdClosesBuyout = holdNet >= shortfallMinor;
+  const surplusAfterHoldMinor = holdClosesBuyout ? holdNet - shortfallMinor : 0;
+  const remainingAfterHoldMinor = holdClosesBuyout ? 0 : shortfallMinor - holdNet;
+
+  let topRunLabel: string | null = null;
+  let netKeeperPerRunMinor = 0;
+  let estimatedRunsRemaining = 0;
+  if (remainingAfterHoldMinor > 0 && trade?.marketBulletins) {
+    const spreads = computeBulletinSpreadMatrix({
+      marketBulletins: trade.marketBulletins,
+      goodsById,
+      stowage: trade.stowage,
+      hasActiveHull: Boolean(trade.hullId),
+      currentVenue: trade.venueId,
+    });
+    const top = spreads.find((s) => s.estLoadProfitMinor > 0);
+    if (top) {
+      netKeeperPerRunMinor = Math.max(
+        100,
+        Math.round(top.estLoadProfitMinor * ((1000 - layPermille) / 1000)),
+      );
+      estimatedRunsRemaining = Math.max(1, Math.ceil(remainingAfterHoldMinor / netKeeperPerRunMinor));
+      topRunLabel = `${top.goodLabel} (${top.buyPortName} → ${top.sellPortName})`;
+    }
+  }
+
+  if (holdNet <= 0 && lockerMinor <= 0 && estimatedRunsRemaining <= 0) return null;
+
+  let summaryText: string;
+  if (holdClosesBuyout) {
+    const netCr = Math.round(holdNet / 100);
+    const surCr = Math.round(surplusAfterHoldMinor / 100);
+    summaryText = `Hold cargo closes buyout! Selling at ${holdBestPortLabel} (~${netCr}cr net after ${layPct}% lay) leaves +${surCr}cr surplus`;
+  } else if (holdNet > 0 && estimatedRunsRemaining > 0) {
+    const netCr = Math.round(holdNet / 100);
+    const remCr = Math.round(remainingAfterHoldMinor / 100);
+    const runCr = Math.round(netKeeperPerRunMinor / 100);
+    const runWord = estimatedRunsRemaining === 1 ? "run" : "runs";
+    summaryText = `After hold (~${netCr}cr net @ ${holdBestPortLabel}): ${remCr}cr left · ~${estimatedRunsRemaining} ${runWord} on ${topRunLabel} (~${runCr}cr/run net)`;
+  } else if (estimatedRunsRemaining > 0) {
+    const runCr = Math.round(netKeeperPerRunMinor / 100);
+    const runWord = estimatedRunsRemaining === 1 ? "run" : "runs";
+    summaryText = `~${estimatedRunsRemaining} ${runWord} to buyout on ${topRunLabel} (~${runCr}cr/run net after ${layPct}% lay)`;
+  } else if (holdNet > 0) {
+    const netCr = Math.round(holdNet / 100);
+    const remCr = Math.round(remainingAfterHoldMinor / 100);
+    summaryText = `Selling hold at ${holdBestPortLabel} (~${netCr}cr net) leaves ${remCr}cr to buyout`;
+  } else {
+    const lkCr = Math.round(lockerMinor / 100);
+    summaryText = `Port locker holds ~${lkCr}cr toward your buyout`;
+  }
+
+  return {
+    shortfallMinor,
+    layPct,
+    keepRatePct,
+    holdLiquidationGrossMinor: holdGross,
+    effectiveHoldNetMinor: holdNet,
+    holdBestPortId,
+    holdBestPortLabel,
+    holdClosesBuyout,
+    surplusAfterHoldMinor,
+    remainingAfterHoldMinor,
+    lockerLiquidationMinor: lockerMinor,
+    topRunLabel,
+    netKeeperPerRunMinor,
+    estimatedRunsRemaining,
+    summaryText,
+  };
+}

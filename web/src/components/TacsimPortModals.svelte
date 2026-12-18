@@ -95,6 +95,7 @@
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
+    evaluateCoopBuyoutForecast,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
     evaluateSailingTripEconomics,
@@ -5320,6 +5321,11 @@
           </div>
         </section>
         {#if parsedCoopStatement.hasStatement}
+          {@const coopForecast = evaluateCoopBuyoutForecast(
+            parsedCoopStatement,
+            app.tacsim.trade,
+            app.tacsim.goodsById,
+          )}
           <section class="coop-buyout-card" aria-label="coop charter buyout progress">
             <div class="buyout-head">
               <div class="buyout-title">
@@ -5360,6 +5366,32 @@
                 Sales: {parsedCoopStatement.salesCount} · Lay {parsedCoopStatement.sharePermille}‰ · Paid {parsedCoopStatement.sharePaidText ?? "0.00cr"}{#if parsedCoopStatement.marginText}{" "}· Margin {parsedCoopStatement.marginText}{/if}
               </span>
             </div>
+            {#if coopForecast}
+              <div
+                class="coop-forecast-bar"
+                class:closes={coopForecast.holdClosesBuyout}
+                role="status"
+                aria-label="coop charter buyout forecast"
+              >
+                <span>{coopForecast.summaryText}</span>
+                {#if coopForecast.holdClosesBuyout && coopForecast.holdBestPortId}
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={sailingPlanBlock !== null}
+                    title={sailingPlanBlock?.reason ?? `Plot course to ${coopForecast.holdBestPortLabel}`}
+                    onclick={() => {
+                      if (!sailingPlanBlock && coopForecast.holdBestPortId) {
+                        app.tacsim.selectedDestination = coopForecast.holdBestPortId;
+                        onCmd(`+ship/plan ${coopForecast.holdBestPortId}`);
+                      }
+                    }}
+                  >
+                    {sailingPlanBlock ? sailingPlanBlock.label : `Plot ${coopForecast.holdBestPortLabel}`}
+                  </button>
+                {/if}
+              </div>
+            {/if}
             <div class="act-row">
               {#if parsedCoopStatement.charterStatus === "in_force"}
                 <button
@@ -10035,6 +10067,27 @@
     flex-direction: column;
     gap: 0.18rem;
     font-size: 0.78rem;
+  }
+
+  .coop-forecast-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.34rem 0.56rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(10, 28, 44, 0.85);
+    color: #bae6fd;
+    font-size: 0.74rem;
+    font-weight: 600;
+  }
+
+  .coop-forecast-bar.closes {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(6, 78, 59, 0.55);
+    color: #a7f3d0;
   }
 
   .roster-section {

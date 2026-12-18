@@ -152,6 +152,7 @@ namespace TacSim.UI
         public string ShipIdentitySnapshot => _shipIdentityText != null ? _shipIdentityText.text : string.Empty;
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
+        public string CoopBuyoutForecastSnapshot { get; private set; } = string.Empty;
         public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
         public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
         public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
@@ -1489,6 +1490,7 @@ namespace TacSim.UI
             }
 
             // Wave F: Refresh Co-op Charter & Buyout Progress Meter
+            CoopBuyoutForecastSnapshot = string.Empty;
             _lastCoopStatement = _trade != null && _trade.CoopStatementLines.Count > 0
                 ? TacSimEconomyParsers.ParseCoopStatementLines(_trade.CoopStatementLines)
                 : null;
@@ -1498,15 +1500,27 @@ namespace TacSim.UI
                 _coopBuyoutPanel.SetActive(showCoopMeter);
                 if (showCoopMeter)
                 {
+                    if (_trade != null &&
+                        _trade.TryEvaluateCoopBuyoutForecast(
+                            _lastCoopStatement.CharterStatus,
+                            _lastCoopStatement.ShortfallMinor,
+                            _lastCoopStatement.SharePermille,
+                            out var buyoutForecast))
+                    {
+                        CoopBuyoutForecastSnapshot = buyoutForecast.SummaryText;
+                    }
                     string statusHex = _lastCoopStatement.CharterStatus == "bought_out" ? "#55FF99"
                         : (_lastCoopStatement.CanBuyout ? "#66FFAA"
                         : (_lastCoopStatement.CharterStatus == "in_force" ? "#66DDFF" : "#FFAA55"));
                     if (_coopBuyoutHeaderText != null)
                     {
+                        string forecastSuffix = !string.IsNullOrEmpty(CoopBuyoutForecastSnapshot)
+                            ? $"  ·  <color=#66EECC>{MushProtocol.EscapeUnityRichText(CoopBuyoutForecastSnapshot)}</color>"
+                            : string.Empty;
                         _coopBuyoutHeaderText.text =
                             $"<b>{MushProtocol.EscapeUnityRichText(_lastCoopStatement.HullName)} ({MushProtocol.EscapeUnityRichText(_lastCoopStatement.Mark)})</b> " +
                             $"<color={statusHex}>[{MushProtocol.EscapeUnityRichText(_lastCoopStatement.CharterStatusLabel.ToUpperInvariant())}]</color>  ·  " +
-                            $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}";
+                            $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}{forecastSuffix}";
                     }
                     if (_coopBuyoutFill != null)
                     {
@@ -1543,6 +1557,10 @@ namespace TacSim.UI
             if (_shipOrdersText != null)
             {
                 var sb = new StringBuilder(512);
+                if (!string.IsNullOrEmpty(CoopBuyoutForecastSnapshot))
+                {
+                    sb.AppendLine($"<color=#66EECC><b>BUYOUT FORECAST:</b> {MushProtocol.EscapeUnityRichText(CoopBuyoutForecastSnapshot)}</color>");
+                }
                 if (_questJournal != null)
                 {
                     var activeQ = _questJournal.GetTrackedActiveQuest();
