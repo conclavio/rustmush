@@ -7,6 +7,7 @@ export type StudioSubTab =
   | "npcs"
   | "quests"
   | "units"
+  | "looks"
   | "components"
   | "corridor"
   | "workspace";
@@ -156,6 +157,28 @@ export interface ProjectAuditSummary {
   drift: AuditDriftEntry[];
 }
 
+export interface LookCatalogEntry {
+  id: string;
+  repo_path: string;
+  label: string;
+  short: string;
+  model: string | null;
+  size_cm: [number, number];
+  units: string[];
+  has_doll: boolean;
+  doll_view: string | null;
+  doll_size: [number, number];
+  has_sprites: boolean;
+}
+
+export interface ModelCatalogEntry {
+  id: string;
+  size_cm: [number, number];
+  asset_pack: string;
+  bytes: number;
+  has_sheet: boolean;
+}
+
 export interface CatalogData {
   ports: PortCatalogEntry[];
   stations: StationCatalogEntry[];
@@ -163,6 +186,8 @@ export interface CatalogData {
   lore_pools: LorePoolCatalogEntry[];
   goods: GoodCatalogEntry[];
   units: UnitCatalogEntry[];
+  looks: LookCatalogEntry[];
+  models: ModelCatalogEntry[];
   interfaces: string[];
   command_refs: string[];
   space_clusters: SpaceClusterCatalogEntry[];
@@ -179,6 +204,8 @@ export function emptyCatalog(): CatalogData {
     lore_pools: [],
     goods: [],
     units: [],
+    looks: [],
+    models: [],
     interfaces: ["hire", "passenger", "quest", "help"],
     command_refs: ["+crew", "+passage", "+ship", "+quest", "+market", "+coop"],
     space_clusters: [],
@@ -199,6 +226,8 @@ export function parseCatalog(raw: JsonValue): CatalogData {
     lore_pools: Array.isArray(obj.lore_pools) ? (obj.lore_pools as LorePoolCatalogEntry[]) : [],
     goods: Array.isArray(obj.goods) ? (obj.goods as GoodCatalogEntry[]) : [],
     units: Array.isArray(obj.units) ? (obj.units as UnitCatalogEntry[]) : [],
+    looks: Array.isArray(obj.looks) ? (obj.looks as LookCatalogEntry[]) : [],
+    models: Array.isArray(obj.models) ? (obj.models as ModelCatalogEntry[]) : [],
     interfaces: Array.isArray(obj.interfaces) ? (obj.interfaces as string[]) : [],
     command_refs: Array.isArray(obj.command_refs) ? (obj.command_refs as string[]) : [],
     space_clusters: Array.isArray(obj.space_clusters)
@@ -221,6 +250,7 @@ export function filterPacksForTab(packs: PackSummary[], tab: StudioSubTab): Pack
     if (tab === "npcs") return p.family === "npc";
     if (tab === "quests") return p.family === "quest";
     if (tab === "units") return p.family === "unit" || p.repo_path.startsWith("units/");
+    if (tab === "looks") return p.family === "look" || p.repo_path.startsWith("crates/mush-pixel/looks/");
     if (tab === "components") return p.family === "component";
     if (tab === "corridor") return p.family === "corridor";
     return true;

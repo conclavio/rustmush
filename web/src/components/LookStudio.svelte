@@ -1,0 +1,982 @@
+<script lang="ts">
+  // Visual Unit Look, Interactive 24x16 Damage Paper-Doll Painter, Baked Model
+  // Catalog Picker, and Unit Coverage Inspector (Content Studio PR 13).
+  import type { JsonValue } from "$lib/proto";
+  import type { CatalogData, ModelCatalogEntry } from "$lib/content/store";
+  import {
+    applyUnitLookToDoc,
+    buildStarterDoll,
+    computeUnitLookCoverage,
+    countDollGlyphs,
+    DOLL_MAX_H,
+    DOLL_MAX_W,
+    dollCellColor,
+    type DollLegendEntry,
+    type DollViewKind,
+    paintDollCell,
+    parseUnitLook,
+    pruneUnusedLegend,
+    resizeDollGrid,
+    type UnitLookModel,
+    validateUnitLook,
+  } from "$lib/content/look-editor";
+
+  let {
+    documentJson,
+    catalog,
+    onChange,
+    onStatus,
+  }: {
+    documentJson: JsonValue | null;
+    catalog: CatalogData;
+    onChange: (nextDoc: JsonValue) => void;
+    onStatus?: (msg: string) => void;
+  } = $props();
+
+  let activeGlyph = $state<string>("F");
+  let mirrorSymmetry = $state<boolean>(true);
+  let damagePreviewPct = $state<number>(0);
+  let isPainting = $state<boolean>(false);
+  let modelFilter = $state<string>("");
+  let newLegendGlyph = $state<string>("A");
+  let newLegendSection = $state<string>("hull");
+  let newLegendFacet = $state<string>("");
+  let newWeaponKey = $state<string>("");
+  let newWeaponShort = $state<string>("");
+  let customUnitId = $state<string>("");
+
+  const look = $derived<UnitLookModel | null>(parseUnitLook(documentJson));
+  const issues = $derived(look ? validateUnitLook(look, catalog.models) : []);
+  const errorCount = $derived(issues.filter((i) => i.severity === "error").length);
+  const glyphCounts = $derived(look?.doll ? countDollGlyphs(look.doll) : {});
+  const coverage = $derived(computeUnitLookCoverage(catalog));
+
+  const filteredModels = $derived<ModelCatalogEntry[]>(
+    catalog.models.filter((m) => {
+      const q = modelFilter.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        m.id.toLowerCase().includes(q) ||
+        m.asset_pack.toLowerCase().includes(q)
+      );
+    }),
+  );
+
+  const selectedModelMeta = $derived<ModelCatalogEntry | null>(
+    look?.model ? (catalog.models.find((m) => m.id === look.model) ?? null) : null,
+  );
+
+  $effect(() => {
+    if (look?.doll && look.doll.legend.length > 0) {
+      if (activeGlyph !== "." && !look.doll.legend.some((e) => e.glyph === activeGlyph)) {
+        activeGlyph = look.doll.legend[0]!.glyph;
+      }
+    }
+  });
+
+  function commit(next: UnitLookModel, message?: string): void {
+    onChange(applyUnitLookToDoc(documentJson, next));
+    if (message) onStatus?.(message);
+  }
+
+  function handlePaintCell(x: number, y: number): void {
+    if (!look?.doll) return;
+    const nextDoll = paintDollCell(look.doll, x, y, activeGlyph, mirrorSymmetry);
+    commit({ ...look, doll: nextDoll });
+  }
+
+  function handleResize(nextW: number, nextH: number): void {
+    if (!look?.doll) return;
+    commit({ ...look, doll: resizeDollGrid(look.doll, nextW, nextH) });
+  }
+
+  function handleStarterTemplate(kind: DollViewKind): void {
+    if (!look) return;
+    const starter = buildStarterDoll(kind);
+    activeGlyph = starter.legend[0]?.glyph ?? "F";
+    commit({ ...look, doll: starter }, `Applied ${kind} starter paper-doll template.`);
+  }
+
+  function handlePruneLegend(): void {
+    if (!look?.doll) return;
+    const pruned = pruneUnusedLegend(look.doll);
+    commit({ ...look, doll: pruned }, "Pruned unused legend glyphs.");
+  }
+
+  function handleAddLegend(): void {
+    if (!look?.doll) return;
+    const glyph = newLegendGlyph.trim().slice(0, 1);
+    const section = newLegendSection.trim();
+    if (!glyph || glyph === "." || !section) return;
+    if (look.doll.legend.some((e) => e.glyph === glyph)) return;
+    const nextEntry: DollLegendEntry = {
+      glyph,
+      section,
+      facet: newLegendFacet.trim() ? newLegendFacet.trim() : null,
+    };
+    activeGlyph = glyph;
+    commit({
+      ...look,
+      doll: { ...look.doll, legend: [...look.doll.legend, nextEntry] },
+    });
+    newLegendGlyph = "";
+    newLegendFacet = "";
+  }
+
+  function handleRemoveLegend(glyph: string): void {
+    if (!look?.doll) return;
+    const nextRows = look.doll.rows.map((r) => r.split(glyph).join("."));
+    const nextLegend = look.doll.legend.filter((e) => e.glyph !== glyph);
+    commit({ ...look, doll: { ...look.doll, rows: nextRows, legend: nextLegend } });
+  }
+
+  function handleToggleUnit(unitId: string): void {
+    if (!look) return;
+    const has = look.units.includes(unitId);
+    const nextUnits = has
+      ? look.units.filter((u) => u !== unitId)
+      : [...look.units, unitId];
+    commit({ ...look, units: nextUnits });
+  }
+
+  function handleAddCustomUnit(): void {
+    if (!look) return;
+    const uid = customUnitId.trim();
+    if (!uid || look.units.includes(uid)) return;
+    commit({ ...look, units: [...look.units, uid] });
+    customUnitId = "";
+  }
+
+  function handleApplyModel(m: ModelCatalogEntry, matchSize: boolean): void {
+    if (!look) return;
+    commit(
+      {
+        ...look,
+        model: m.id,
+        sizeWidthCm: matchSize ? m.size_cm[0] : look.sizeWidthCm,
+        sizeHeightCm: matchSize ? m.size_cm[1] : look.sizeHeightCm,
+      },
+      `Assigned baked model ${m.id}${matchSize ? " and matched dimensions" : ""}.`,
+    );
+  }
+
+  function handleAddWeaponLabel(): void {
+    if (!look) return;
+    const k = newWeaponKey.trim();
+    const v = newWeaponShort.trim();
+    if (!k || !v) return;
+    commit({ ...look, weapons: { ...look.weapons, [k]: v } });
+    newWeaponKey = "";
+    newWeaponShort = "";
+  }
+
+  function handleRemoveWeaponLabel(key: string): void {
+    if (!look) return;
+    const nextWeapons = { ...look.weapons };
+    delete nextWeapons[key];
+    commit({ ...look, weapons: nextWeapons });
+  }
+
+  function legendIndexFor(ch: string): number {
+    if (!look?.doll) return -1;
+    return look.doll.legend.findIndex((e) => e.glyph === ch);
+  }
+
+  function legendTitleFor(ch: string): string {
+    if (ch === "." || ch === " ") return "Empty cell";
+    const entry = look?.doll?.legend.find((e) => e.glyph === ch);
+    if (!entry) return `Unmapped glyph '${ch}'`;
+    return `${entry.glyph}: ${entry.section}${entry.facet ? "." + entry.facet : ""}`;
+  }
+</script>
+
+<svelte:window onmouseup={() => (isPainting = false)} />
+
+{#if !look}
+  <div class="look-empty">
+    Select a unit look document (<code>crates/mush-pixel/looks/*.json</code>) from the Document picker above to edit its paper-doll grid, dimensions, baked 3D model, and unit bindings.
+  </div>
+{:else}
+  <div class="look-studio">
+    <div class="look-summary-bar">
+      <div class="meta-fields">
+        <label>
+          <span>Label</span>
+          <input
+            type="text"
+            value={look.label}
+            oninput={(e) => commit({ ...look, label: (e.currentTarget as HTMLInputElement).value })}
+          />
+        </label>
+        <label class="short-field">
+          <span>Badge</span>
+          <input
+            type="text"
+            maxlength="6"
+            value={look.short}
+            oninput={(e) => commit({ ...look, short: (e.currentTarget as HTMLInputElement).value })}
+          />
+        </label>
+        <label class="num-field">
+          <span>Width (cm)</span>
+          <input
+            type="number"
+            min="1"
+            max="100000"
+            value={look.sizeWidthCm}
+            oninput={(e) =>
+              commit({ ...look, sizeWidthCm: Number((e.currentTarget as HTMLInputElement).value) || 100 })}
+          />
+        </label>
+        <label class="num-field">
+          <span>Height (cm)</span>
+          <input
+            type="number"
+            min="1"
+            max="100000"
+            value={look.sizeHeightCm}
+            oninput={(e) =>
+              commit({ ...look, sizeHeightCm: Number((e.currentTarget as HTMLInputElement).value) || 100 })}
+          />
+        </label>
+        <span class="scale-readout">
+          {(look.sizeWidthCm / 100).toFixed(2)}m × {(look.sizeHeightCm / 100).toFixed(2)}m
+        </span>
+      </div>
+      <div class="status-pills">
+        <span class="pill-chip" class:err={errorCount > 0}>
+          {errorCount === 0 ? "Look Valid" : `${errorCount} Validation Error(s)`}
+        </span>
+        <span class="pill-chip">Units: {look.units.length}</span>
+        {#if look.model}
+          <span class="pill-chip model-chip">Model: {look.model}</span>
+        {/if}
+      </div>
+    </div>
+
+    {#if issues.length > 0}
+      <div class="issue-list" role="status">
+        {#each issues as iss, idx (idx)}
+          <div class="issue-row" class:error={iss.severity === "error"}>
+            <strong>{iss.severity === "error" ? "Error:" : "Note:"}</strong>
+            {iss.message}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="look-grid">
+      <section class="panel doll-panel">
+        <header class="panel-head">
+          <h4>Damage Paper-Doll Pixel Painter</h4>
+          <div class="head-controls">
+            <button type="button" onclick={() => handleStarterTemplate("top")}>
+              Top Chassis Template
+            </button>
+            <button type="button" onclick={() => handleStarterTemplate("upright")}>
+              Upright Walker Template
+            </button>
+            {#if look.doll}
+              <button type="button" onclick={handlePruneLegend}>Prune Unused Legend</button>
+            {/if}
+          </div>
+        </header>
+
+        {#if !look.doll}
+          <p class="muted">
+            This look currently has no damage paper-doll. Choose a template above to create a 2D section/facet damage grid.
+          </p>
+        {:else}
+          <div class="doll-toolbar">
+            <label>
+              <span>View:</span>
+              <select
+                value={look.doll.view}
+                onchange={(e) => {
+                  if (!look.doll) return;
+                  const v = (e.currentTarget as HTMLSelectElement).value as DollViewKind;
+                  commit({ ...look, doll: { ...look.doll, view: v } });
+                }}
+              >
+                <option value="top">top (vehicle from above)</option>
+                <option value="upright">upright (standing walker)</option>
+              </select>
+            </label>
+            <label>
+              <span>W:</span>
+              <input
+                type="number"
+                min="1"
+                max={DOLL_MAX_W}
+                value={look.doll.width}
+                onchange={(e) =>
+                  handleResize(
+                    Number((e.currentTarget as HTMLInputElement).value) || look.doll!.width,
+                    look.doll!.height,
+                  )}
+              />
+            </label>
+            <label>
+              <span>H:</span>
+              <input
+                type="number"
+                min="1"
+                max={DOLL_MAX_H}
+                value={look.doll.height}
+                onchange={(e) =>
+                  handleResize(
+                    look.doll!.width,
+                    Number((e.currentTarget as HTMLInputElement).value) || look.doll!.height,
+                  )}
+              />
+            </label>
+            <label class="toggle-lbl">
+              <input type="checkbox" bind:checked={mirrorSymmetry} />
+              <span>Mirror X</span>
+            </label>
+            <label class="dmg-slider">
+              <span>Damage Preview: {damagePreviewPct}%</span>
+              <input type="range" min="0" max="100" step="10" bind:value={damagePreviewPct} />
+            </label>
+          </div>
+
+          <div class="brush-bar" aria-label="Paper-doll section brush palette">
+            <button
+              type="button"
+              class="brush-btn"
+              class:selected={activeGlyph === "."}
+              onclick={() => (activeGlyph = ".")}
+            >
+              <span class="swatch empty">.</span>
+              <span>Eraser</span>
+            </button>
+            {#each look.doll.legend as entry, idx (entry.glyph)}
+              <button
+                type="button"
+                class="brush-btn"
+                class:selected={activeGlyph === entry.glyph}
+                onclick={() => (activeGlyph = entry.glyph)}
+              >
+                <span class="swatch" style:background={dollCellColor(idx, 0)}>
+                  {entry.glyph}
+                </span>
+                <span>
+                  {entry.section}{entry.facet ? `.${entry.facet}` : ""}
+                  <small>({glyphCounts[entry.glyph] ?? 0})</small>
+                </span>
+              </button>
+            {/each}
+          </div>
+
+          <div
+            class="doll-canvas"
+            role="grid"
+            aria-label="Damage paper-doll cell grid"
+            style:--cols={look.doll.width}
+          >
+            {#each look.doll.rows as row, y (y)}
+              {#each [...row] as ch, x (`${y}-${x}`)}
+                {@const lIdx = legendIndexFor(ch)}
+                {@const bg =
+                  ch === "." || ch === " "
+                    ? "rgba(255,255,255,0.03)"
+                    : lIdx >= 0
+                      ? dollCellColor(lIdx, damagePreviewPct)
+                      : "#8b2635"}
+                <button
+                  type="button"
+                  class="doll-cell"
+                  title={`(${x}, ${y}) ${legendTitleFor(ch)}`}
+                  style:background={bg}
+                  onmousedown={() => {
+                    isPainting = true;
+                    handlePaintCell(x, y);
+                  }}
+                  onmouseenter={() => {
+                    if (isPainting) handlePaintCell(x, y);
+                  }}
+                >
+                  {ch === "." ? "" : ch}
+                </button>
+              {/each}
+            {/each}
+          </div>
+
+          <div class="legend-editor">
+            <h5>Legend Entries</h5>
+            <div class="legend-add-row">
+              <input
+                type="text"
+                maxlength="1"
+                placeholder="Char"
+                class="char-in"
+                bind:value={newLegendGlyph}
+              />
+              <input
+                type="text"
+                placeholder="section (e.g. turret)"
+                bind:value={newLegendSection}
+              />
+              <input
+                type="text"
+                placeholder="facet (optional: front/rear)"
+                bind:value={newLegendFacet}
+              />
+              <button type="button" onclick={handleAddLegend}>Add Glyph</button>
+            </div>
+            <div class="legend-chips">
+              {#each look.doll.legend as entry (entry.glyph)}
+                <span class="legend-pill">
+                  <code>{entry.glyph}</code> → {entry.section}{entry.facet ? `.${entry.facet}` : ""}
+                  <button
+                    type="button"
+                    class="x-btn"
+                    title={`Remove glyph ${entry.glyph}`}
+                    onclick={() => handleRemoveLegend(entry.glyph)}
+                  >
+                    ×
+                  </button>
+                </span>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </section>
+
+      <section class="panel side-panel">
+        <div class="sub-block">
+          <h4>Baked 3D Model Catalog ({catalog.models.length})</h4>
+          <div class="silhouette-box">
+            <svg viewBox="0 0 180 90" class="silhouette-svg" aria-label="Unit silhouette dimensions">
+              <rect x="8" y="76" width="164" height="2" fill="#3a455a" />
+              {#if selectedModelMeta}
+                {@const maxDim = Math.max(
+                  look.sizeWidthCm,
+                  look.sizeHeightCm,
+                  selectedModelMeta.size_cm[0],
+                  selectedModelMeta.size_cm[1],
+                  100,
+                )}
+                {@const wPx = Math.max(14, (look.sizeWidthCm / maxDim) * 110)}
+                {@const hPx = Math.max(10, (look.sizeHeightCm / maxDim) * 58)}
+                <rect
+                  x={(180 - wPx) / 2}
+                  y={76 - hPx}
+                  width={wPx}
+                  height={hPx}
+                  rx="3"
+                  fill="rgba(88, 166, 255, 0.24)"
+                  stroke="#58a6ff"
+                  stroke-width="1.5"
+                />
+                <text x="90" y="14" text-anchor="middle" fill="#c9d1d9" font-size="9">
+                  {selectedModelMeta.id} ({Math.round(selectedModelMeta.bytes / 1024)} KiB)
+                </text>
+              {:else}
+                <text x="90" y="45" text-anchor="middle" fill="#8b949e" font-size="9">
+                  {look.model ? `Model "${look.model}" not in catalog` : "No baked model bound"}
+                </text>
+              {/if}
+            </svg>
+          </div>
+          <input
+            type="text"
+            class="filter-in"
+            placeholder="Filter baked models by id or asset pack…"
+            bind:value={modelFilter}
+          />
+          <div class="model-list">
+            {#each filteredModels.slice(0, 18) as m (m.id)}
+              <div class="model-row" class:active={look.model === m.id}>
+                <div class="model-info">
+                  <strong>{m.id}</strong>
+                  <small>{m.size_cm[0]}×{m.size_cm[1]} cm · {m.asset_pack}</small>
+                </div>
+                <div class="model-actions">
+                  <button type="button" onclick={() => handleApplyModel(m, false)}>Bind</button>
+                  <button type="button" onclick={() => handleApplyModel(m, true)}>
+                    Bind + Size
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <h4>Unit Bindings &amp; Coverage</h4>
+          <div class="unit-add-row">
+            <input
+              type="text"
+              placeholder="Custom unit id (e.g. tacsim.unit.custom_tank)"
+              bind:value={customUnitId}
+            />
+            <button type="button" onclick={handleAddCustomUnit}>Bind Unit</button>
+          </div>
+          <div class="unit-checklist">
+            {#each coverage as row (row.unitId)}
+              {@const checked = look.units.includes(row.unitId)}
+              <label class="unit-row" class:uncovered={!row.coveredByLookId && !row.isShip}>
+                <input
+                  type="checkbox"
+                  {checked}
+                  onchange={() => handleToggleUnit(row.unitId)}
+                />
+                <span class="unit-name">{row.label}</span>
+                <code class="unit-id">{row.unitId}</code>
+                {#if !checked && row.coveredByLookId}
+                  <small class="cov-tag">other look</small>
+                {:else if !checked && !row.isShip}
+                  <small class="warn-tag">no look</small>
+                {/if}
+              </label>
+            {/each}
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <h4>Weapon Panel Short Labels</h4>
+          <div class="weapon-add-row">
+            <input type="text" placeholder="component id (e.g. cannon)" bind:value={newWeaponKey} />
+            <input type="text" placeholder="label (e.g. 105)" bind:value={newWeaponShort} />
+            <button type="button" onclick={handleAddWeaponLabel}>Add</button>
+          </div>
+          <div class="legend-chips">
+            {#each Object.entries(look.weapons) as [wKey, wShort] (wKey)}
+              <span class="legend-pill">
+                <code>{wKey}</code> → <strong>{wShort}</strong>
+                <button type="button" class="x-btn" onclick={() => handleRemoveWeaponLabel(wKey)}>
+                  ×
+                </button>
+              </span>
+            {/each}
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .look-empty {
+    padding: 1rem;
+    color: var(--muted, #8b949e);
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px dashed var(--border, #2a2f3a);
+    border-radius: 6px;
+  }
+
+  .look-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .look-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.65rem;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border, #2a2f3a);
+    border-radius: 6px;
+  }
+
+  .meta-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .meta-fields label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .meta-fields input {
+    background: #0d1117;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.2rem 0.4rem;
+    font: inherit;
+  }
+
+  .short-field input {
+    width: 4rem;
+  }
+
+  .num-field input {
+    width: 5.2rem;
+  }
+
+  .scale-readout {
+    color: #79c0ff;
+    font-family: monospace;
+  }
+
+  .status-pills {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .pill-chip {
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(63, 185, 80, 0.14);
+    border: 1px solid rgba(63, 185, 80, 0.4);
+    color: #7ee787;
+    font-size: 11px;
+  }
+
+  .pill-chip.err {
+    background: rgba(248, 81, 73, 0.14);
+    border-color: rgba(248, 81, 73, 0.45);
+    color: #ff7b72;
+  }
+
+  .pill-chip.model-chip {
+    background: rgba(88, 166, 255, 0.14);
+    border-color: rgba(88, 166, 255, 0.4);
+    color: #79c0ff;
+  }
+
+  .issue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid rgba(248, 81, 73, 0.4);
+    background: rgba(248, 81, 73, 0.08);
+    border-radius: 6px;
+  }
+
+  .issue-row {
+    font-size: 11px;
+    color: #d29922;
+  }
+
+  .issue-row.error {
+    color: #ff7b72;
+  }
+
+  .look-grid {
+    display: grid;
+    grid-template-columns: minmax(320px, 1.35fr) minmax(260px, 1fr);
+    gap: 0.65rem;
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.6rem;
+    border: 1px solid var(--border, #2a2f3a);
+    border-radius: 6px;
+    background: rgba(13, 17, 23, 0.55);
+  }
+
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .panel-head h4,
+  .sub-block h4,
+  .legend-editor h5 {
+    margin: 0;
+    font-size: 12px;
+    color: #e6edf3;
+  }
+
+  .head-controls {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+
+  .doll-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .doll-toolbar label {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .doll-toolbar input[type="number"] {
+    width: 3.4rem;
+    background: #0d1117;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.15rem 0.3rem;
+  }
+
+  .doll-toolbar select {
+    background: #0d1117;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.15rem 0.3rem;
+  }
+
+  .toggle-lbl,
+  .dmg-slider {
+    font-size: 11px;
+    color: #c9d1d9;
+  }
+
+  .brush-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .brush-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid #30363d;
+    background: #161b22;
+    color: #c9d1d9;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .brush-btn.selected {
+    border-color: #58a6ff;
+    background: rgba(88, 166, 255, 0.16);
+  }
+
+  .swatch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    font-family: monospace;
+    font-weight: 700;
+    color: #0d1117;
+  }
+
+  .swatch.empty {
+    background: #21262d;
+    color: #8b949e;
+  }
+
+  .doll-canvas {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 12), minmax(16px, 22px));
+    gap: 2px;
+    padding: 0.5rem;
+    background: #090c10;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    overflow-x: auto;
+    user-select: none;
+  }
+
+  .doll-cell {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 2px;
+    padding: 0;
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #0d1117;
+    cursor: crosshair;
+  }
+
+  .legend-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid #21262d;
+  }
+
+  .legend-add-row,
+  .unit-add-row,
+  .weapon-add-row {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+
+  .legend-add-row input,
+  .unit-add-row input,
+  .weapon-add-row input,
+  .filter-in {
+    background: #0d1117;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.2rem 0.4rem;
+    font: inherit;
+    flex: 1;
+    min-width: 70px;
+  }
+
+  .char-in {
+    max-width: 3.4rem;
+    flex: 0 0 auto;
+    text-align: center;
+  }
+
+  .legend-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.15rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid #30363d;
+    font-size: 11px;
+  }
+
+  .x-btn {
+    border: none;
+    background: transparent;
+    color: #ff7b72;
+    cursor: pointer;
+    font-weight: 700;
+    padding: 0 0.15rem;
+  }
+
+  .side-panel {
+    gap: 0.75rem;
+  }
+
+  .sub-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .silhouette-box {
+    background: #090c10;
+    border: 1px solid #21262d;
+    border-radius: 5px;
+    padding: 0.25rem;
+  }
+
+  .silhouette-svg {
+    width: 100%;
+    height: 82px;
+    display: block;
+  }
+
+  .model-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-height: 170px;
+    overflow-y: auto;
+  }
+
+  .model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .model-row.active {
+    border-color: #58a6ff;
+    background: rgba(88, 166, 255, 0.1);
+  }
+
+  .model-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .model-info small {
+    color: #8b949e;
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .model-actions {
+    display: flex;
+    gap: 0.25rem;
+    flex-shrink: 0;
+  }
+
+  .unit-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 155px;
+    overflow-y: auto;
+  }
+
+  .unit-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.18rem 0.35rem;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .unit-row.uncovered {
+    border-left: 2px solid #d29922;
+  }
+
+  .unit-name {
+    font-weight: 600;
+  }
+
+  .unit-id {
+    color: #8b949e;
+    font-size: 10px;
+    margin-left: auto;
+  }
+
+  .cov-tag {
+    color: #79c0ff;
+    font-size: 10px;
+  }
+
+  .warn-tag {
+    color: #d29922;
+    font-size: 10px;
+  }
+
+  .muted {
+    color: var(--muted, #8b949e);
+    margin: 0;
+  }
+</style>

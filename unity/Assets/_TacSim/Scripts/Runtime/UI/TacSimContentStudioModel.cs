@@ -12,9 +12,10 @@ namespace TacSim.UI
         Npcs = 1,
         Quests = 2,
         Units = 3,
-        Components = 4,
-        Corridor = 5,
-        Workspace = 6
+        Looks = 4,
+        Components = 5,
+        Corridor = 6,
+        Workspace = 7
     }
 
     public enum ComponentDocShape
@@ -159,6 +160,33 @@ namespace TacSim.UI
         public double DryMassT;
     }
 
+    public sealed class StudioLookCatalogEntry
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public string Label = string.Empty;
+        public string Short = string.Empty;
+        public string Model = string.Empty;
+        public int SizeWidthCm;
+        public int SizeHeightCm;
+        public readonly List<string> Units = new List<string>();
+        public bool HasDoll;
+        public string DollView = string.Empty;
+        public int DollWidth;
+        public int DollHeight;
+        public bool HasSprites;
+    }
+
+    public sealed class StudioModelCatalogEntry
+    {
+        public string Id = string.Empty;
+        public int SizeWidthCm;
+        public int SizeHeightCm;
+        public string AssetPack = string.Empty;
+        public long Bytes;
+        public bool HasSheet;
+    }
+
     public sealed class ContentStudioCatalog
     {
         public readonly List<StudioPortEntry> Ports = new List<StudioPortEntry>();
@@ -172,6 +200,8 @@ namespace TacSim.UI
         public readonly List<string> OuterBodies = new List<string>();
         public readonly List<StudioPackSummary> Packs = new List<StudioPackSummary>();
         public readonly List<StudioUnitCatalogEntry> Units = new List<StudioUnitCatalogEntry>();
+        public readonly List<StudioLookCatalogEntry> Looks = new List<StudioLookCatalogEntry>();
+        public readonly List<StudioModelCatalogEntry> Models = new List<StudioModelCatalogEntry>();
         public StudioAuditSummary Audit;
 
         public static ContentStudioCatalog Empty()
@@ -442,6 +472,65 @@ namespace TacSim.UI
                 }
             }
 
+            var looksArr = raw["looks"].AsArray();
+            if (looksArr != null)
+            {
+                for (int i = 0; i < looksArr.Count; i++)
+                {
+                    var lk = looksArr[i];
+                    if (!lk.IsObject) continue;
+                    var entry = new StudioLookCatalogEntry
+                    {
+                        Id = lk.Str("id", string.Empty),
+                        RepoPath = lk.Str("repo_path", string.Empty),
+                        Label = lk.Str("label", string.Empty),
+                        Short = lk.Str("short", string.Empty),
+                        Model = lk.Str("model", string.Empty),
+                        HasDoll = lk.Bool("has_doll", false),
+                        DollView = lk.Str("doll_view", string.Empty),
+                        HasSprites = lk.Bool("has_sprites", false),
+                    };
+                    var sz = lk["size_cm"].AsArray();
+                    if (sz != null && sz.Count >= 2)
+                    {
+                        entry.SizeWidthCm = sz[0].AsInt(0);
+                        entry.SizeHeightCm = sz[1].AsInt(0);
+                    }
+                    var ds = lk["doll_size"].AsArray();
+                    if (ds != null && ds.Count >= 2)
+                    {
+                        entry.DollWidth = ds[0].AsInt(0);
+                        entry.DollHeight = ds[1].AsInt(0);
+                    }
+                    ReadStringList(lk["units"], entry.Units);
+                    cat.Looks.Add(entry);
+                }
+            }
+
+            var modelsArr = raw["models"].AsArray();
+            if (modelsArr != null)
+            {
+                for (int i = 0; i < modelsArr.Count; i++)
+                {
+                    var m = modelsArr[i];
+                    if (!m.IsObject) continue;
+                    var entry = new StudioModelCatalogEntry
+                    {
+                        Id = m.Str("id", string.Empty),
+                        AssetPack = m.Str("asset_pack", string.Empty),
+                        Bytes = m.Long("bytes", 0L),
+                        HasSheet = m.Bool("has_sheet", false),
+                    };
+                    var sz = m["size_cm"].AsArray();
+                    if (sz != null && sz.Count >= 2)
+                    {
+                        entry.SizeWidthCm = sz[0].AsInt(0);
+                        entry.SizeHeightCm = sz[1].AsInt(0);
+                    }
+                    cat.Models.Add(entry);
+                }
+            }
+
             if (raw["audit"].IsObject)
                 cat.Audit = StudioAuditSummary.Parse(raw["audit"]);
 
@@ -470,6 +559,10 @@ namespace TacSim.UI
                     case ContentStudioTab.Units:
                         match = string.Equals(p.Family, "unit", StringComparison.Ordinal) ||
                                 p.RepoPath.StartsWith("units/", StringComparison.Ordinal);
+                        break;
+                    case ContentStudioTab.Looks:
+                        match = string.Equals(p.Family, "look", StringComparison.Ordinal) ||
+                                p.RepoPath.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal);
                         break;
                     case ContentStudioTab.Components:
                         match = string.Equals(p.Family, "component", StringComparison.Ordinal);

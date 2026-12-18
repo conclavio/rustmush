@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyUnitLookToDoc,
+  buildStarterDoll,
+  computeUnitLookCoverage,
+  paintDollCell,
+  parseUnitLook,
+  pruneUnusedLegend,
+  resizeDollGrid,
+  validateUnitLook,
+} from "./look-editor";
+import { emptyCatalog } from "./store";
+
+const SAMPLE_LOOK = {
+  units: ["tacsim.unit.line_tank", "tacsim.unit.target_mk1"],
+  label: "Tracked tank",
+  short: "TK",
+  model: "mc.st.tank_lvl2",
+  size_cm: [700, 250],
+  weapons: { cannon: "105", machine_gun: "MG" },
+  doll: {
+    view: "top",
+    rows: ["..FF..", ".LHHHR", "..BB.."],
+    legend: {
+      F: { section: "hull", facet: "front" },
+      B: { section: "hull", facet: "rear" },
+      L: { section: "hull", facet: "left" },
+      R: { section: "hull", facet: "right" },
+      H: { section: "hull" },
+    },
+  },
+};
+
+describe("look-editor", () => {
+  it("parses, paints with horizontal mirror symmetry, resizes, and validates looks", () => {
+    const parsed = parseUnitLook(SAMPLE_LOOK);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.doll?.width).toBe(6);
+    expect(parsed?.doll?.height).toBe(3);
+
+    const painted = paintDollCell(parsed!.doll!, 0, 0, "F", true);
+    expect(painted.rows[0]).toBe("F.FF.F");
+
+    const resized = resizeDollGrid(painted, 8, 4);
+    expect(resized.width).toBe(8);
+    expect(resized.height).toBe(4);
+    expect(resized.rows[0]).toBe("F.FF.F..");
+    expect(resized.rows[3]).toBe("........");
+
+    const models = [
+      {
+        id: "mc.st.tank_lvl2",
+        size_cm: [700, 250] as [number, number],
+        asset_pack: "Tanks",
+        bytes: 1_000_000,
+        has_sheet: true,
+      },
+    ];
+    expect(validateUnitLook({ ...parsed!, doll: resized }, models)).toEqual([]);
+
+    const serialized = applyUnitLookToDoc(SAMPLE_LOOK, { ...parsed!, doll: resized });
+    expect((serialized as Record<string, unknown>).label).toBe("Tracked tank");
+  });
+
+  it("flags unknown models and unused legend glyphs, and prunes unused glyphs cleanly", () => {
+    const starter = buildStarterDoll("upright");
+    const withUnused = {
+      ...starter,
+      legend: [...starter.legend, { glyph: "Z", section: "reactor", facet: null }],
+    };
+    const look = {
+      units: ["tacsim.unit.biped_mk1"],
+      label: "Biped",
+      short: "BP",
+      model: "missing.model",
+      size_cm: [900, 1100],
+      sizeWidthCm: 900,
+      sizeHeightCm: 1100,
+      weapons: {},
+      doll: withUnused,
+      hasSprites: false,
+    };
+    const issues = validateUnitLook(look, [
+      {
+        id: "mc.lt.fox_biped",
+        size_cm: [963, 1100],
+        asset_pack: "Mechs",
+        bytes: 1_100_000,
+        has_sheet: true,
+      },
+    ]);
+    expect(issues.some((i) => i.message.includes("missing.model"))).toBe(true);
+    expect(issues.some((i) => i.message.includes('Legend glyph "Z"'))).toBe(true);
+
+    const pruned = pruneUnusedLegend(withUnused);
+    expect(pruned.legend.some((e) => e.glyph === "Z")).toBe(false);
+  });
+
+  it("computes unit-to-look coverage across shipped units", () => {
+    const cat = emptyCatalog();
+    cat.units = [
+      {
+        pack_id: "tacsim.pack.line_tank",
+        repo_path: "units/line_tank.json",
+        unit_id: "tacsim.unit.line_tank",
+        label: "Line tank",
+        class: "armour",
+        is_ship: false,
+        total_armor: 2320,
+        total_internals: 670,
+        section_count: 5,
+        weapon_count: 2,
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+      {
+        pack_id: "tacsim.pack.custom_mech",
+        repo_path: "units/custom_mech.json",
+        unit_id: "tacsim.unit.custom_mech",
+        label: "Custom mech",
+        class: "biped",
+        is_ship: false,
+        total_armor: 900,
+        total_internals: 300,
+        section_count: 4,
+        weapon_count: 1,
+        interior_room_count: 0,
+        dry_mass_t: 25,
+      },
+    ];
+    cat.looks = [
+      {
+        id: "crates/mush-pixel/looks/tracked_tank.json",
+        repo_path: "crates/mush-pixel/looks/tracked_tank.json",
+        label: "Tracked tank",
+        short: "TK",
+        model: "mc.st.tank_lvl2",
+        size_cm: [700, 250],
+        units: ["tacsim.unit.line_tank"],
+        has_doll: true,
+        doll_view: "top",
+        doll_size: [24, 16],
+        has_sprites: false,
+      },
+    ];
+    const cov = computeUnitLookCoverage(cat);
+    expect(cov[0]?.coveredByLookId).toBe("crates/mush-pixel/looks/tracked_tank.json");
+    expect(cov[1]?.coveredByLookId).toBeNull();
+  });
+});

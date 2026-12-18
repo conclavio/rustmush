@@ -1,0 +1,142 @@
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimLookStudioTests
+    {
+        private const string TankLookJson = @"{
+            ""units"": [""tacsim.unit.line_tank""],
+            ""label"": ""Tracked tank"",
+            ""short"": ""TK"",
+            ""model"": ""mc.st.tank_lvl2"",
+            ""size_cm"": [700, 250],
+            ""weapons"": { ""cannon"": ""105"" },
+            ""doll"": {
+                ""view"": ""top"",
+                ""rows"": [""..FF.."", "".LHHHR"", ""..BB..""],
+                ""legend"": {
+                    ""F"": { ""section"": ""hull"", ""facet"": ""front"" },
+                    ""B"": { ""section"": ""hull"", ""facet"": ""rear"" },
+                    ""L"": { ""section"": ""hull"", ""facet"": ""left"" },
+                    ""R"": { ""section"": ""hull"", ""facet"": ""right"" },
+                    ""H"": { ""section"": ""hull"" }
+                }
+            }
+        }";
+
+        [Test]
+        public void LookModel_Parses_PaintsWithMirror_Resizes_PrunesAndValidates()
+        {
+            var doc = JsonNode.Parse(TankLookJson);
+            var look = TacSimLookStudioModel.Parse(doc);
+            Assert.IsNotNull(look);
+            Assert.AreEqual("Tracked tank", look.Label);
+            Assert.AreEqual(6, look.Doll.Width);
+            Assert.AreEqual(3, look.Doll.Height);
+
+            TacSimLookStudioModel.PaintCell(look.Doll, 0, 0, 'F', mirrorHorizontal: true);
+            Assert.AreEqual("F.FF.F", look.Doll.Rows[0]);
+
+            TacSimLookStudioModel.ResizeGrid(look.Doll, 8, 4);
+            Assert.AreEqual(8, look.Doll.Width);
+            Assert.AreEqual(4, look.Doll.Height);
+            Assert.AreEqual("........", look.Doll.Rows[3]);
+
+            // Add unused legend glyph and verify validator catches it, then prune it
+            look.Doll.Legend.Add(new StudioDollLegendEntry { Glyph = 'Z', Section = "reactor" });
+            var issues = TacSimLookStudioModel.Validate(look);
+            Assert.GreaterOrEqual(issues.Count, 1);
+
+            int removed = TacSimLookStudioModel.PruneUnusedLegend(look.Doll);
+            Assert.AreEqual(1, removed);
+            Assert.AreEqual(0, TacSimLookStudioModel.Validate(look).Count);
+
+            var serialized = TacSimLookStudioModel.ApplyToDoc(doc, look);
+            Assert.AreEqual("Tracked tank", serialized.Str("label", string.Empty));
+        }
+
+        [Test]
+        public void Catalog_ParsesLooksAndModels_AndComputesCoverage()
+        {
+            var raw = JsonNode.Parse(@"{
+                ""looks"": [{
+                    ""id"": ""crates/mush-pixel/looks/tracked_tank.json"",
+                    ""repo_path"": ""crates/mush-pixel/looks/tracked_tank.json"",
+                    ""label"": ""Tracked tank"",
+                    ""short"": ""TK"",
+                    ""model"": ""mc.st.tank_lvl2"",
+                    ""size_cm"": [700, 250],
+                    ""units"": [""tacsim.unit.line_tank""],
+                    ""has_doll"": true,
+                    ""doll_view"": ""top"",
+                    ""doll_size"": [24, 16]
+                }],
+                ""models"": [{
+                    ""id"": ""mc.st.tank_lvl2"",
+                    ""size_cm"": [700, 250],
+                    ""asset_pack"": ""Tanks"",
+                    ""bytes"": 1152240,
+                    ""has_sheet"": true
+                }],
+                ""units"": [
+                    { ""pack_id"": ""tacsim.pack.line_tank"", ""unit_id"": ""tacsim.unit.line_tank"", ""label"": ""Line tank"", ""is_ship"": false },
+                    { ""pack_id"": ""tacsim.pack.custom"", ""unit_id"": ""tacsim.unit.custom"", ""label"": ""Custom"", ""is_ship"": false }
+                ],
+                ""packs"": [
+                    { ""id"": ""crates/mush-pixel/looks/tracked_tank.json"", ""repo_path"": ""crates/mush-pixel/looks/tracked_tank.json"", ""family"": ""look"" }
+                ]
+            }");
+
+            var cat = ContentStudioCatalog.Parse(raw);
+            Assert.AreEqual(1, cat.Looks.Count);
+            Assert.AreEqual(1, cat.Models.Count);
+            Assert.AreEqual(1, cat.FilterPacksForTab(ContentStudioTab.Looks).Count);
+
+            var cov = TacSimLookStudioModel.ComputeCoverage(cat);
+            Assert.AreEqual(2, cov.Count);
+            Assert.AreEqual("crates/mush-pixel/looks/tracked_tank.json", cov[0].CoveredByLookId);
+            Assert.AreEqual(string.Empty, cov[1].CoveredByLookId);
+        }
+
+        [Test]
+        public void LookStudioView_RendersPaperDollCells_AndMutatesOnPaintAndModelBind()
+        {
+            var rootGo = new GameObject("TestLookRoot");
+            try
+            {
+                JsonNode lastMutated = null;
+                var view = new TacSimLookStudioView(rootGo.transform, null, (doc, _) => lastMutated = doc);
+                var cat = ContentStudioCatalog.Empty();
+                cat.Models.Add(new StudioModelCatalogEntry
+                {
+                    Id = "mc.st.tank_laser",
+                    SizeWidthCm = 720,
+                    SizeHeightCm = 260,
+                    AssetPack = "Tanks",
+                    Bytes = 1166990,
+                    HasSheet = true,
+                });
+
+                view.Refresh(JsonNode.Parse(TankLookJson), cat);
+                Assert.AreEqual(18, view.RenderedCellCount);
+
+                view.SetActiveBrush('F');
+                view.PaintCellAt(0, 0);
+                Assert.IsNotNull(lastMutated);
+                Assert.AreEqual("F.FF.F", lastMutated["doll"]["rows"][0].AsString(string.Empty));
+
+                view.AssignModel("mc.st.tank_laser", matchModelSize: true);
+                Assert.AreEqual("mc.st.tank_laser", lastMutated.Str("model", string.Empty));
+                Assert.AreEqual(720, lastMutated["size_cm"][0].AsInt(0));
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+            }
+        }
+    }
+}

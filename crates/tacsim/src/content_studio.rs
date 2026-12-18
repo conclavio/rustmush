@@ -689,6 +689,25 @@ fn shipped_docs() -> Vec<DocSpec> {
             bytes,
         });
     }
+    // Shipped unit visual looks (`crates/mush-pixel/looks/*.json`).
+    for (file_name, bytes) in mush_pixel::look::shipped_sources() {
+        let repo_path = match *file_name {
+            "tracked_tank.json" => "crates/mush-pixel/looks/tracked_tank.json",
+            "wheeled_scout.json" => "crates/mush-pixel/looks/wheeled_scout.json",
+            "heavy.json" => "crates/mush-pixel/looks/heavy.json",
+            "biped.json" => "crates/mush-pixel/looks/biped.json",
+            "drone.json" => "crates/mush-pixel/looks/drone.json",
+            "unknown.json" => "crates/mush-pixel/looks/unknown.json",
+            "wrecker.json" => "crates/mush-pixel/looks/wrecker.json",
+            _ => continue,
+        };
+        docs.push(DocSpec {
+            id: repo_path,
+            repo_path,
+            family: "look",
+            bytes,
+        });
+    }
     docs
 }
 
@@ -698,6 +717,12 @@ fn infer_repo_path(id: &str) -> String {
         .find(|d| d.id == id || d.repo_path == id)
     {
         return doc.repo_path.to_string();
+    }
+    if id.starts_with("crates/mush-pixel/looks/") {
+        return id.to_string();
+    }
+    if let Some(slug) = id.strip_prefix("looks/") {
+        return format!("crates/mush-pixel/looks/{slug}");
     }
     if let Some(slug) = id.strip_prefix("neighborhood.") {
         return format!("atlas/neighborhood.{slug}.json");
@@ -1035,6 +1060,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
     let mut npcs = Vec::new();
     let mut lore_pools = Vec::new();
     let mut units = Vec::new();
+    let mut looks = Vec::new();
     let mut quest_counts: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut pack_summaries = Vec::new();
 
@@ -1071,7 +1097,11 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             .get("manifest")
             .and_then(|m| m.get("kind"))
             .and_then(Value::as_str)
-            .unwrap_or("standalone_table");
+            .unwrap_or(if spec.family == "look" {
+                "unit_look"
+            } else {
+                "standalone_table"
+            });
         let entry_count = doc_val
             .get("entries")
             .and_then(Value::as_object)
@@ -1082,6 +1112,11 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     .get("resources")
                     .and_then(Value::as_array)
                     .map(Vec::len)
+            })
+            .or_else(|| {
+                (spec.family == "look")
+                    .then(|| doc_val.get("units").and_then(Value::as_array).map(Vec::len))
+                    .flatten()
             })
             .unwrap_or(1);
         let latch = CanonicalId::new(spec.id)
@@ -1098,6 +1133,30 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             "latched_version": latch.map(mush_content::Applied::version),
             "retired": latch.is_some_and(mush_content::Applied::is_retired),
         }));
+
+        if spec.family == "look" {
+            let doll = doc_val.get("doll");
+            let doll_rows = doll.and_then(|d| d.get("rows")).and_then(Value::as_array);
+            let doll_h = doll_rows.map_or(0, Vec::len);
+            let doll_w = doll_rows
+                .and_then(|r| r.first())
+                .and_then(Value::as_str)
+                .map_or(0, |s| s.chars().count());
+            looks.push(json!({
+                "id": spec.id,
+                "repo_path": spec.repo_path,
+                "label": doc_val.get("label").and_then(Value::as_str).unwrap_or(spec.id),
+                "short": doc_val.get("short").and_then(Value::as_str).unwrap_or("??"),
+                "model": doc_val.get("model").and_then(Value::as_str),
+                "size_cm": doc_val.get("size_cm").cloned().unwrap_or_else(|| json!([0, 0])),
+                "units": doc_val.get("units").cloned().unwrap_or_else(|| json!([])),
+                "has_doll": doll.is_some(),
+                "doll_view": doll.and_then(|d| d.get("view")).and_then(Value::as_str),
+                "doll_size": [doll_w, doll_h],
+                "has_sprites": doc_val.get("sprites").is_some(),
+            }));
+            continue;
+        }
 
         let Some(entries) = doc_val.get("entries").and_then(Value::as_object) else {
             continue;
@@ -1259,6 +1318,19 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         "saturn", "uranus", "neptune", "triton", "io", "europa", "ganymede", "callisto",
     ];
 
+    let models: Vec<Value> = mush_pixel::model::index()
+        .iter()
+        .map(|m| {
+            json!({
+                "id": m.id,
+                "size_cm": [m.size_cm.0, m.size_cm.1],
+                "asset_pack": m.asset_pack,
+                "bytes": m.bytes,
+                "has_sheet": m.sheet.is_some(),
+            })
+        })
+        .collect();
+
     let audit = build_project_audit(
         atlas_state,
         tacsim_store,
@@ -1267,6 +1339,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             stations: &stations,
             npcs: &npcs,
             units: &units,
+            looks: &looks,
             goods: &goods,
             packs: &pack_summaries,
         },
@@ -1279,6 +1352,8 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         "lore_pools": lore_pools,
         "goods": goods,
         "units": units,
+        "looks": looks,
+        "models": models,
         "interfaces": interfaces,
         "command_refs": command_refs,
         "space_clusters": space_clusters,
@@ -1294,6 +1369,7 @@ struct AuditInputs<'a> {
     stations: &'a [Value],
     npcs: &'a [Value],
     units: &'a [Value],
+    looks: &'a [Value],
     goods: &'a [Value],
     packs: &'a [Value],
 }
@@ -1388,6 +1464,9 @@ fn build_project_audit(
 
     // 4. Industry recipes & hull kits <-> Goods & Units
     audit_industry_recipes(atlas_state, &known_goods, &known_units, &mut findings);
+
+    // 5. Unit looks <-> Baked models & ground unit coverage
+    audit_unit_looks(inputs.looks, inputs.units, &mut findings);
 
     let error_count = findings
         .iter()
@@ -1717,6 +1796,54 @@ fn audit_industry_recipes(
     }
 }
 
+fn audit_unit_looks(looks: &[Value], units: &[Value], findings: &mut Vec<Value>) {
+    let mut covered_units: BTreeSet<String> = BTreeSet::new();
+    for lk in looks {
+        let look_id = lk.get("id").and_then(Value::as_str).unwrap_or_default();
+        if let Some(model_id) = lk.get("model").and_then(Value::as_str)
+            && !model_id.is_empty()
+            && mush_pixel::model::entry(model_id).is_none()
+        {
+            push_audit_finding(
+                findings,
+                "error",
+                "look",
+                look_id,
+                model_id,
+                format!("Unit look `{look_id}` references missing baked model `{model_id}`."),
+                "Select a valid model from the baked model catalog in the Looks & Dolls Studio.",
+            );
+        }
+        if let Some(unit_list) = lk.get("units").and_then(Value::as_array) {
+            for u in unit_list {
+                if let Some(uid) = u.as_str() {
+                    covered_units.insert(uid.to_string());
+                }
+            }
+        }
+    }
+    for u in units {
+        if u.get("is_ship").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let Some(unit_id) = u.get("unit_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let pack_id = u.get("pack_id").and_then(Value::as_str).unwrap_or_default();
+        if !covered_units.contains(unit_id) {
+            push_audit_finding(
+                findings,
+                "warning",
+                "look",
+                pack_id,
+                unit_id,
+                format!("Ground unit `{unit_id}` is not assigned to any unit look."),
+                "Bind this unit in a crates/mush-pixel/looks/*.json file via the Looks & Dolls Studio.",
+            );
+        }
+    }
+}
+
 /// Extract a flat `[x0, y0, x1, y1]` footprint rectangle from a room `def` if authored.
 fn extract_room_rect(def: &Value) -> Option<Value> {
     let rect = def
@@ -2034,6 +2161,28 @@ fn validate_and_sign(
                     cascade: Vec::new(),
                 });
             }
+        }
+        if id.starts_with("crates/mush-pixel/looks/")
+            || repo_path.starts_with("crates/mush-pixel/looks/")
+        {
+            use sha2::{Digest as _, Sha256};
+            let parsed_look =
+                mush_pixel::look::Look::parse(&encoded).map_err(|e| vec![format!("{id}: {e}")])?;
+            if let Some(ref model_id) = parsed_look.model
+                && mush_pixel::model::entry(model_id).is_none()
+            {
+                return Err(vec![format!(
+                    "{id}: unknown baked model `{model_id}` (not listed in mush-pixel/models/index.json)"
+                )]);
+            }
+            let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
+            let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
+            return Ok(CheckedDocument {
+                pack: None,
+                signed_doc: content,
+                digest: Some(sha256),
+                cascade: Vec::new(),
+            });
         }
         return Err(vec![format!(
             "{id}: document has no `manifest` and is not a recognized standalone table"
@@ -4372,6 +4521,93 @@ mod tests {
                 has_tariff_drift,
                 "expected table_override drift for market/workshop_tariff.json: {drift_arr:?}"
             );
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn unit_looks_and_model_catalog_round_trip_and_validate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let catalog = build_catalog_from_world(ctx.w);
+            let looks = catalog
+                .get("looks")
+                .and_then(Value::as_array)
+                .ok_or("expected looks array in catalog")?;
+            check!(
+                looks.len() >= 7,
+                "expected all shipped looks, got {}",
+                looks.len()
+            );
+            let models = catalog
+                .get("models")
+                .and_then(Value::as_array)
+                .ok_or("expected models array in catalog")?;
+            check!(
+                models.len() >= 20,
+                "expected baked model catalog, got {}",
+                models.len()
+            );
+
+            // Read & Check shipped tracked_tank look
+            let look_id = "crates/mush-pixel/looks/tracked_tank.json";
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                repo_path,
+                content,
+                ..
+            }) = read_document(ctx, look_id)
+            else {
+                return Err("expected Document for tracked_tank look".into());
+            };
+            check_eq!(repo_path, look_id);
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals,
+                pack,
+                digest,
+                ..
+            }) = check_document(ctx, look_id, content.clone(), false)
+            else {
+                return Err("expected Checked for tracked_tank look".into());
+            };
+            check!(refusals.is_empty(), "tracked_tank refusals: {refusals:?}");
+            check!(pack.is_some());
+            check!(digest.is_some());
+
+            // Unknown baked model is refused cleanly
+            let mut bad_model = content.clone();
+            if let Some(obj) = bad_model.as_object_mut() {
+                obj.insert("model".to_string(), json!("nonexistent.model.id"));
+            }
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals: bad_refusals,
+                pack: bad_pack,
+                ..
+            }) = check_document(ctx, look_id, bad_model, false)
+            else {
+                return Err("expected Checked refusal for unknown model".into());
+            };
+            check!(!bad_refusals.is_empty());
+            check!(bad_pack.is_none());
+
+            // Invalid doll row width is refused by `mush_pixel::look::Look::parse`
+            let mut bad_doll = content;
+            if let Some(rows) = bad_doll
+                .get_mut("doll")
+                .and_then(|d| d.get_mut("rows"))
+                .and_then(Value::as_array_mut)
+                && let Some(first) = rows.first_mut()
+            {
+                *first = json!("SHORT");
+            }
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals: doll_refusals,
+                ..
+            }) = check_document(ctx, look_id, bad_doll, false)
+            else {
+                return Err("expected Checked refusal for uneven doll rows".into());
+            };
+            check!(!doll_refusals.is_empty());
 
             Ok(())
         })
