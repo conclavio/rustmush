@@ -491,7 +491,7 @@
                     data-alt={blip.deltaZKm > 0 ? "above" : "below"}
                   >{blip.deltaZKm > 0 ? "▲" : "▼"}</text>
                 {/if}
-                {#if blip.locked}
+                {#if !orbitalHullWrecked && blip.locked}
                   <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" data-kind={blip.kind} />
                 {/if}
                 {#if blip.locked || blip.kind === "hostile" || blip.kind === "derelict"}

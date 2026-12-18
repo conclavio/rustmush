@@ -2572,7 +2572,8 @@ namespace TacSim.World
                     pdcLr.loop = true;
                     pdcLr.startWidth = 0.011f;
                     pdcLr.endWidth = 0.011f;
-                    pdcLr.sharedMaterial = pdcIntrusion
+                    bool effectivePdcIntrusion = !_holoHullWrecked && pdcIntrusion;
+                    pdcLr.sharedMaterial = effectivePdcIntrusion
                         ? UrpMaterialFactory.GetHologramUnlit("HoloPdcAlert", new Color(1.0f, 0.24f, 0.22f, 0.95f))
                         : UrpMaterialFactory.GetHologramUnlit("HoloPdcNominal", new Color(0.22f, 0.78f, 0.98f, 0.72f));
                     const int PdcSegs = 48;
@@ -2583,9 +2584,9 @@ namespace TacSim.World
                         pdcLr.SetPosition(ps, new Vector3(Mathf.Cos(ang) * pdcRadius, 0f, Mathf.Sin(ang) * pdcRadius));
                     }
                     HasHoloPdcEnvelopeRing = true;
-                    IsHoloPdcIntrusionAlert = pdcIntrusion;
+                    IsHoloPdcIntrusionAlert = effectivePdcIntrusion;
                 }
-                if (hasLockedBlip && lockedBlipPos.magnitude > 0.01f && _holotankTacticalOverlayRoot != null)
+                if (!_holoHullWrecked && hasLockedBlip && lockedBlipPos.magnitude > 0.01f && _holotankTacticalOverlayRoot != null)
                 {
                     var tetherGo = new GameObject("HoloLockTether");
                     tetherGo.transform.SetParent(_holotankTacticalOverlayRoot, false);
@@ -2646,7 +2647,7 @@ namespace TacSim.World
                 {
                     sb.Append(" [HULL WRECKED]");
                 }
-                if (pdcIntrusion)
+                if (!_holoHullWrecked && pdcIntrusion)
                 {
                     sb.Append(" [PDC ALERT]");
                 }

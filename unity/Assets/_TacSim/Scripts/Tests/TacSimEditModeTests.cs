@@ -44338,5 +44338,115 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLJ_Space3DCombatVisualsHolotankRadarAndOverviewGuardWreckAndDocking()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLJ_TestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var ship = coord.ShipInterior;
+                var minimap = coord.Hud.Minimap;
+                var overview = coord.Hud.TacticalOverview;
+
+                var holo = JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""raider_lj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0, ""ax_mps2"": 15, ""ay_mps2"": 0, ""az_mps2"": 0 },
+                        { ""id"": ""raider_lj"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_lj"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }
+                    ]
+                }");
+                var healthyCockpit = JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""heat_permille"": 300, ""delta_v_mps"": 400, ""thrust_permille"": 600, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_lj"",
+                        ""lock"": { ""id"": ""raider_lj"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_lj"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }");
+
+                // 1. Healthy combat baseline: 3D tether, aspect sector plate, ballistic lead, burn vector, drive plume, and red PDC alert ring all active
+                space.ApplyHolotankFeed(holo);
+                space.ApplyCockpitFeed(healthyCockpit);
+                Assert.IsTrue(space.HasActiveLockTether, "Healthy hostile lock must enable 3D lock tether");
+                Assert.IsTrue(space.IsLockAspectSectorPlateActive, "Healthy hostile lock must enable 3D strike-band sector plate");
+                StringAssert.Contains("[REAR BAND]", space.LockAspectLabelSnapshot);
+                Assert.IsTrue(space.HasActiveBallisticLead, "Healthy moving hostile lock with spinal flight time must show 3D lead pip");
+                Assert.IsTrue(space.HasActiveBurnVector, "Healthy accelerating ship must show 3D burn vector");
+                Assert.IsTrue(space.IsMainDrivePlumeActive, "Healthy thrusting ship must light main drive plume");
+                Assert.IsTrue(space.IsPdcDefenseRingActive);
+                StringAssert.Contains("PdcDefenseRingAlertMat", space.PdcDefenseRingMaterialNameForTests);
+
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(minimap.LastSpaceMinimapPdcAlert);
+                StringAssert.Contains("[PDC ALERT]", minimap.HeaderText);
+
+                // 2. Active 6-DOF docking suppresses 3D lock tether, ballistic lead, aspect plate, PDC red alert, minimap PDC alert, and tags Overview [DOCKING]
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lj.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 3000, ""vz_mmps"": 0 }
+                }"));
+                Assert.IsFalse(space.HasActiveLockTether, "Active docking must hide 3D offensive lock tether");
+                Assert.IsFalse(space.HasActiveBallisticLead, "Active docking must hide 3D ballistic lead pip");
+                Assert.IsFalse(space.IsLockAspectSectorPlateActive, "Active docking must hide 3D strike-band sector plate");
+                StringAssert.Contains("[DOCKING]", space.LockAspectLabelSnapshot);
+                StringAssert.DoesNotContain("PdcDefenseRingAlertMat", space.PdcDefenseRingMaterialNameForTests);
+
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapPdcAlert, "Active docking must suppress Orbital Radar PDC alert");
+                StringAssert.DoesNotContain("[PDC ALERT]", minimap.HeaderText);
+
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                Assert.IsFalse(overview.IsVisible, "Orbital Overview drawer must stay hidden during active 6-DOF docking");
+
+                // 3. Wrecked ship hull (0%) hides 3D lock aspect plate, burn vector, main drive plume, and PDC defense ring
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 0, ""thrust_permille"": 600, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_lj"",
+                        ""lock"": { ""id"": ""raider_lj"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""rail_lj"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8, ""flight_ms"": 4000 }]
+                    }
+                }"));
+                Assert.IsFalse(space.HasActiveLockTether, "Wrecked hull must hide 3D lock tether");
+                Assert.IsFalse(space.HasActiveBallisticLead, "Wrecked hull must hide 3D ballistic lead pip");
+                Assert.IsFalse(space.IsLockAspectSectorPlateActive, "Wrecked hull must hide 3D strike-band sector plate");
+                Assert.IsFalse(space.HasActiveBurnVector, "Wrecked hull must hide 3D burn vector");
+                Assert.IsFalse(space.IsMainDrivePlumeActive, "Wrecked hull must extinguish main drive plume");
+                Assert.IsFalse(space.IsPdcDefenseRingActive, "Wrecked hull must hide 3D PDC defense ring");
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot, "Orbital Overview header must surface [WRECK] once undocked");
+
+                // 4. Bridge 3D Holo-Tank suppresses PDC Alert & lock tether when hull is wrecked
+                ship.BuildInterior(null, "tacsim.unit.dray");
+                ship.SetHoloHullWrecked(false);
+                ship.PopulateHoloBlips(holo);
+                Assert.IsTrue(ship.IsHoloPdcIntrusionAlert);
+                Assert.IsTrue(ship.HasHoloLockTether);
+                StringAssert.Contains("[PDC ALERT]", ship.HoloStatusBannerText);
+
+                ship.SetHoloHullWrecked(true);
+                Assert.IsFalse(ship.IsHoloPdcIntrusionAlert, "Wrecked bridge holotank must suppress PDC intrusion alert");
+                Assert.IsFalse(ship.HasHoloLockTether, "Wrecked bridge holotank must suppress lock tether");
+                StringAssert.Contains("[HULL WRECKED]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[PDC ALERT]", ship.HoloStatusBannerText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

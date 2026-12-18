@@ -14939,4 +14939,105 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LJ: Bridge 3D holotank suppresses PDC Alert & In PDC on wreck/docking, tags [Docking], and extinguishes orbital drive plume on wreck", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const baseSync = {
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+      };
+      const holo = {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_lj",
+        contacts: [
+          { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_lj", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        ],
+        torpedoes: [
+          { id: "t_lj", x_km: 6, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 5 },
+        ],
+      };
+
+      const stageInternal = stage as unknown as {
+        holotankStatusBanner?: { lastText: string };
+        holotankContactsGroup: { children: Array<{ userData: Record<string, unknown> }> } | null;
+        orbitalPlumeMesh: { visible: boolean } | null;
+      };
+
+      // 1. Healthy undocked: shows [In PDC] and [PDC Alert], pdcRing userData.pdcAlert === true
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: false,
+        holotankDockingActive: false,
+      });
+      const healthyChildCount = stageInternal.holotankContactsGroup?.children.length ?? 0;
+      expect(stageInternal.holotankStatusBanner?.lastText).toContain("[In PDC]");
+      expect(stageInternal.holotankStatusBanner?.lastText).toContain("[PDC Alert]");
+      const pdcRingHealthy = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "pdc_envelope",
+      );
+      expect(pdcRingHealthy?.userData["pdcAlert"]).toBe(true);
+
+      // 2. Active docking: suppresses [In PDC] & [PDC Alert], tags [Docking], preserves children cardinality
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: false,
+        holotankDockingActive: true,
+      });
+      expect(stageInternal.holotankContactsGroup?.children.length).toBe(healthyChildCount);
+      expect(stageInternal.holotankStatusBanner?.lastText).toContain("[Docking]");
+      expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[In PDC]");
+      expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[PDC Alert]");
+      const pdcRingDock = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "pdc_envelope",
+      );
+      expect(pdcRingDock?.userData["pdcAlert"]).toBe(false);
+
+      // 3. Hull wrecked: suppresses [PDC Alert] & [In PDC], surfaces [Hull Wrecked], and extinguishes orbital plume
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: holo,
+        holotankHullWrecked: true,
+        holotankDockingActive: false,
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+      });
+      expect(stageInternal.holotankStatusBanner?.lastText).toContain("[Hull Wrecked]");
+      expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[PDC Alert]");
+      expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[In PDC]");
+      const pdcRingWreck = stageInternal.holotankContactsGroup?.children.find(
+        (c) => c.userData["holoKind"] === "pdc_envelope",
+      );
+      expect(pdcRingWreck?.userData["pdcAlert"]).toBe(false);
+      if (stageInternal.orbitalPlumeMesh) {
+        expect(stageInternal.orbitalPlumeMesh.visible).toBe(false);
+      }
+    } finally {
+      stage.dispose();
+    }
+  });
 });

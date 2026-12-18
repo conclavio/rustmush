@@ -900,4 +900,34 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-pdc-alert")).toBeNull();
     expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("false");
   });
+
+  it("Wave LJ: Orbital Radar suppresses locked target reticle ring (.mm-blip-lock) when ship hull is wrecked", async () => {
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "raider_lj",
+      orbitalLockFacet: "rear",
+      orbitalHolotank: {
+        range_km: 40,
+        pdc_range_km: 15,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_lj", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        ],
+      },
+      onCmd: vi.fn(),
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: false } });
+    await tick();
+    expect(document.querySelector(".mm-blip-lock")).not.toBeNull();
+
+    await view.rerender({ ...baseProps, orbitalHullWrecked: true });
+    await tick();
+    expect(document.querySelector(".mm-blip-lock")).toBeNull();
+  });
 });
