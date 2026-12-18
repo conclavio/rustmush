@@ -1266,6 +1266,7 @@ export class TacsimStage3D {
   private lastCargoStacks = -1;
   private lastHolotankFeed: unknown = TacsimStage3D.HOLO_UNSET;
   private lastHolotankTransitKey = "";
+  private lastHolotankHullWrecked = false;
   private holoTransitShipMesh: THREE.Mesh | null = null;
 
   private cradleSignSprites: Array<{ sprite: THREE.Sprite; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
@@ -1585,6 +1586,7 @@ export class TacsimStage3D {
     holotankLockSolution?: string | null;
     holotankLeadFlightMs?: number | null;
     holotankHullWrecked?: boolean;
+    holotankDockingActive?: boolean;
     voyageTransit?: {
       origin: string | null;
       destination: string;
@@ -1621,6 +1623,7 @@ export class TacsimStage3D {
       holotankLockSolution,
       holotankLeadFlightMs,
       holotankHullWrecked,
+      holotankDockingActive,
       voyageTransit,
       orbitalMode,
     } = params;
@@ -1788,6 +1791,7 @@ export class TacsimStage3D {
         holotankLockSolution ?? null,
         holotankLeadFlightMs ?? null,
         holotankHullWrecked === true,
+        holotankDockingActive === true,
       );
     } else if (!isAboardShip && serverStationRoomEntry) {
       this.bridgeHoloZoomLevel = 0;
@@ -3581,12 +3585,17 @@ export class TacsimStage3D {
     lockSolutionKind: string | null = null,
     leadFlightMs: number | null = null,
     hullWrecked = false,
+    dockingActive = false,
   ): void {
+    this.lastHolotankHullWrecked = hullWrecked;
+    if (this.orbitalPlumeMesh && hullWrecked) {
+      this.orbitalPlumeMesh.visible = false;
+    }
     if (!this.holotankContactsGroup) return;
     const clampedProg = voyageTransit
       ? Math.max(0, Math.min(1, Number.isFinite(voyageTransit.progress01) ? voyageTransit.progress01 : 0))
       : 0;
-    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}|${leadFlightMs ?? ""}|${hullWrecked ? "W" : ""}`;
+    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}|${leadFlightMs ?? ""}|${hullWrecked ? "W" : ""}${dockingActive ? "D" : ""}`;
     if (holoFeed === this.lastHolotankFeed && transitKey === this.lastHolotankTransitKey) {
       return;
     }
@@ -4150,7 +4159,8 @@ export class TacsimStage3D {
       plottedTorpedoes += 1;
     }
 
-    if (pdcRingMesh !== null && pdcIntrusion) {
+    const effectivePdcIntrusion = !hullWrecked && !dockingActive && pdcIntrusion;
+    if (pdcRingMesh !== null && effectivePdcIntrusion) {
       pdcRingMesh.material = this.getOrCreateHoloMat(0xff4444);
       pdcRingMesh.userData["pdcAlert"] = true;
     }
@@ -4172,7 +4182,7 @@ export class TacsimStage3D {
           ? " [Ally]"
           : lockedContactRole === "rock"
             ? " [Rock]"
-            : !hullWrecked && lockedContactInPdc
+            : !hullWrecked && !dockingActive && lockedContactInPdc
               ? " [In PDC]"
               : "";
     const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}${lockRoleSuffix}` : "";
@@ -4186,13 +4196,14 @@ export class TacsimStage3D {
         ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}${torpSplit}${torpTti}`
         : "";
     const wreckTag = hullWrecked ? " [Hull Wrecked]" : "";
-    const pdcTag = pdcIntrusion ? " [PDC Alert]" : "";
+    const dockTag = dockingActive ? " [Docking]" : "";
+    const pdcTag = effectivePdcIntrusion ? " [PDC Alert]" : "";
     this.setHolotankStatus(
       plottedContacts === 0 && plottedTorpedoes === 0
         ? hullWrecked
           ? "Holotank Offline — Hull Wrecked"
           : "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${lockTag}${torpTag}${wreckTag}${pdcTag}`,
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${lockTag}${torpTag}${wreckTag}${dockTag}${pdcTag}`,
     );
   }
 
@@ -4710,13 +4721,16 @@ export class TacsimStage3D {
     }
 
     if (this.orbitalPlumeMesh) {
-      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;
-      const pulseAmp = flip.phase === "flip" ? 0.03 : 0.09;
-      const pulse = Math.max(
-        0.12,
-        baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * pulseAmp,
-      );
-      this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
+      this.orbitalPlumeMesh.visible = !this.lastHolotankHullWrecked;
+      if (!this.lastHolotankHullWrecked) {
+        const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;
+        const pulseAmp = flip.phase === "flip" ? 0.03 : 0.09;
+        const pulse = Math.max(
+          0.12,
+          baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * pulseAmp,
+        );
+        this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
+      }
     }
 
     if (this.orbitalWeaponPulseRemainingSec > 0) {

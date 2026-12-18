@@ -1243,7 +1243,7 @@ namespace TacSim.UI
             bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
             bool spaceDocking = _space != null && _space.IsDockingActive;
-            bool pdcAlert = !spaceWrecked && _space != null && _space.IncomingTorpedoesInPdcRange > 0;
+            bool pdcAlert = !spaceWrecked && !spaceDocking && _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
             string liveLockId = ResolveEffectiveSpaceLockId(_space);
@@ -1497,7 +1497,7 @@ namespace TacSim.UI
                     LastSpaceMinimapTorpedoTrajectoryCount++;
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
-                if (blipLocked)
+                if (!spaceWrecked && blipLocked)
                     DrawCircleOutline(px, 6.5f, lockAccentCol);
 
                 if (!b.IsTorpedo && !string.IsNullOrEmpty(b.Id))

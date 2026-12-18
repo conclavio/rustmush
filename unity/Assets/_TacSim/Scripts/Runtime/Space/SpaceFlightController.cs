@@ -598,6 +598,10 @@ namespace TacSim.Space
         public int ActiveDropLineCount { get; private set; }
         public int ActiveTorpedoDropLineCount { get; private set; }
         public bool HasActiveLockTether => _lockTetherLine != null && _lockTetherLine.enabled;
+        public bool HasActiveBurnVector => _burnVectorLine != null && _burnVectorLine.enabled;
+        public bool HasActiveBallisticLead => _ballisticLeadLine != null && _ballisticLeadLine.enabled;
+        public bool IsMainDrivePlumeActive => _mainDrivePlume != null && _mainDrivePlume.gameObject.activeSelf;
+        public string PdcDefenseRingMaterialNameForTests => _pdcDefenseRing != null && _pdcDefenseRing.sharedMaterial != null ? _pdcDefenseRing.sharedMaterial.name : string.Empty;
         public string LockTetherMaterialNameForTests => _lockTetherLine != null && _lockTetherLine.sharedMaterial != null ? _lockTetherLine.sharedMaterial.name : string.Empty;
         public Vector3 OwnVelocityUnityMps { get; private set; }
         public Vector3 OwnAccelUnityMps2 { get; private set; }
@@ -1621,7 +1625,7 @@ namespace TacSim.Space
             if (_burnVectorLine != null && PlayerShipTransform != null)
             {
                 float accelMps2 = OwnAccelUnityMps2.magnitude;
-                if (accelMps2 >= 0.5f)
+                if (!IsHullWrecked && accelMps2 >= 0.5f)
                 {
                     Vector3 aDir = OwnAccelUnityMps2 / accelMps2;
                     float aLen = Mathf.Clamp(12f + Mathf.Log(1f + accelMps2) * 14f, 12f, 54f);
@@ -1740,7 +1744,7 @@ namespace TacSim.Space
                 string targetKey = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
                     ? ActiveLock.ShipId
                     : (!string.IsNullOrEmpty(LockedContactId) ? LockedContactId : SelectedRockId);
-                if (!string.IsNullOrEmpty(targetKey) && TryGetTargetPosition(targetKey, out Vector3 tPos))
+                if (!IsHullWrecked && !IsDockingActive && !string.IsNullOrEmpty(targetKey) && TryGetTargetPosition(targetKey, out Vector3 tPos))
                 {
                     bool isRock = _knownRockIds.Contains(targetKey);
                     bool isDerelict = false;
@@ -1817,7 +1821,7 @@ namespace TacSim.Space
                 string lid = !string.IsNullOrEmpty(LockedContactId)
                     ? LockedContactId
                     : (ActiveLock != null ? ActiveLock.ShipId : string.Empty);
-                if (flightMs > 0)
+                if (!IsHullWrecked && !IsDockingActive && flightMs > 0)
                 {
                     for (int i = 0; i < _radarBlips.Count; i++)
                     {
@@ -1860,8 +1864,13 @@ namespace TacSim.Space
         private void SyncPdcDefenseRingVisual(float deltaTime)
         {
             if (_pdcDefenseRing == null) return;
+            if (IsHullWrecked)
+            {
+                if (_pdcDefenseRing.enabled) _pdcDefenseRing.enabled = false;
+                return;
+            }
             bool flash = Time.time <= _pdcFlashExpireTime;
-            bool intrusion = IncomingTorpedoesInPdcRange > 0;
+            bool intrusion = !IsDockingActive && IncomingTorpedoesInPdcRange > 0;
             bool pdcEnvelopeActive = PdcRangeKm > 0.05 && string.Equals(PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
             bool showPdc = flash || intrusion || HasDefenseLaserActive || LiveTorpedoCount > 0 || pdcEnvelopeActive;
             if (_pdcDefenseRing.enabled != showPdc)
@@ -3467,6 +3476,13 @@ namespace TacSim.Space
             if (_lockAspectIndicator == null)
                 return;
 
+            if (IsHullWrecked)
+            {
+                _lockAspectIndicator.gameObject.SetActive(false);
+                SyncOrbitalTacticalVisuals();
+                return;
+            }
+
             string lockTargetId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
                 ? ActiveLock.ShipId
                 : LockedContactId;
@@ -3474,6 +3490,7 @@ namespace TacSim.Space
             if (targetTr == null)
             {
                 _lockAspectIndicator.gameObject.SetActive(false);
+                SyncOrbitalTacticalVisuals();
                 return;
             }
 
@@ -3487,7 +3504,7 @@ namespace TacSim.Space
 
             if (_lockAspectSectorPlate != null)
             {
-                if (lockNonThreat)
+                if (lockNonThreat || IsDockingActive)
                 {
                     _lockAspectSectorPlate.gameObject.SetActive(false);
                 }
@@ -3535,7 +3552,7 @@ namespace TacSim.Space
                     string lbl = string.IsNullOrEmpty(ActiveLock.Label) ? ActiveLock.ShipId : ActiveLock.Label;
                     string aspectTag = lockNonThreat
                         ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
-                        : $"{facet.ToUpperInvariant()} BAND";
+                        : (IsDockingActive ? "DOCKING" : $"{facet.ToUpperInvariant()} BAND");
                     _lockAspectLabel.text = MushProtocolLiteEscape(
                         $"LOCK: {lbl.ToUpperInvariant()} · {rangeStr} · [{aspectTag}]");
                 }
@@ -3567,7 +3584,7 @@ namespace TacSim.Space
 
         private void UpdateDrivePlume()
         {
-            bool burning = ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode;
+            bool burning = !IsHullWrecked && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
             float effectiveThrottle = ThrottlePermille > 5f
                 ? ThrottlePermille
                 : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));
@@ -3604,6 +3621,7 @@ namespace TacSim.Space
                         : "closed";
                     OnDockingEndedByServer?.Invoke(outcome);
                 }
+                SyncLockedAspectIndicator();
                 return;
             }
             string sid = dockingFeed.Str("session_id", string.Empty);
@@ -3617,6 +3635,7 @@ namespace TacSim.Space
             GuidanceAssistEnabled = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(true);
             SyncBowDockingCameraPose();
+            SyncLockedAspectIndicator();
         }
 
         public void StopDockingSession()
@@ -3625,6 +3644,7 @@ namespace TacSim.Space
             _tapeSubmittedAwaitingServer = false;
             LastDockingCorridorDangerAlert = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
+            SyncLockedAspectIndicator();
         }
 
         private void Update()
