@@ -476,6 +476,7 @@ namespace TacSim.UI
                     if (end > hashIdx + 1)
                     {
                         _spaceTowTarget = trimmed.Substring(hashIdx, end - hashIdx);
+                        if (_space != null) _space.ActiveTowTargetId = _spaceTowTarget;
                         changed = true;
                     }
                 }
@@ -485,6 +486,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(_spaceTowTarget))
                 {
                     _spaceTowTarget = string.Empty;
+                    if (_space != null) _space.ActiveTowTargetId = string.Empty;
                     changed = true;
                 }
             }
@@ -1879,6 +1881,7 @@ namespace TacSim.UI
             _spaceCombatLog.Clear();
             _spaceGuidanceMode = string.Empty;
             _spaceTowTarget = string.Empty;
+            if (_space != null) _space.ActiveTowTargetId = string.Empty;
             _spaceAutopilotDest = string.Empty;
             _spaceBridgeSeat = string.Empty;
             _spaceDecoupled = false;

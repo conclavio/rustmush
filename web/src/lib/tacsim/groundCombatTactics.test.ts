@@ -1717,4 +1717,56 @@ describe("groundCombatTactics", () => {
     );
     expect(merged.map((m) => m.matchId)).toEqual([45, 42, 41, 40]);
   });
+
+  it("Wave IA: ground advisories skip relation:'friendly' allies across threat, rear, unscanned, and crippled checks", () => {
+    const friendlyRel: CockpitContact = {
+      designator: "R2",
+      alias: null,
+      class: "line_tank",
+      party: "R",
+      friendly: false,
+      relation: "friendly" as unknown as CockpitContact["relation"],
+      range_m: 90,
+      band: "short",
+      bearing_deg: 0,
+      relative_deg: 0,
+      aspect: "rear",
+      moving: false,
+      reads_dead: false,
+      age_ms: 0,
+      age_s: 0,
+      cell: [22, 22],
+      condition: { table: 0, bands: "rrd", age_ms: 0 },
+      fatal: [],
+      odds: [{ weapon: "cannon", percent: 95, p_permille: 950 }],
+    };
+    const friendlyUnscanned: CockpitContact = {
+      ...friendlyRel,
+      designator: "R3",
+      range_m: 100,
+      condition: null,
+    };
+    const crippledHostile: CockpitContact = {
+      ...friendlyRel,
+      designator: "B2",
+      party: "B",
+      relation: "hostile",
+      range_m: 260,
+      aspect: "front",
+      condition: { table: 0, bands: "grg", age_ms: 0 },
+      odds: [{ weapon: "cannon", percent: 70, p_permille: 700 }],
+    };
+    const unscannedHostile: CockpitContact = {
+      ...crippledHostile,
+      designator: "B3",
+      range_m: 310,
+      condition: null,
+    };
+
+    const contacts = [friendlyRel, friendlyUnscanned, crippledHostile, unscannedHostile];
+    expect(evaluateClosestThreatAdvisory(contacts)?.designator).toBe("B2");
+    expect(evaluateExposedRearOpportunity(contacts)).toBeNull();
+    expect(evaluateUnscannedContactAdvisory(contacts)?.designator).toBe("B3");
+    expect(evaluateCrippledFinishOpportunity(contacts)?.designator).toBe("B2");
+  });
 });

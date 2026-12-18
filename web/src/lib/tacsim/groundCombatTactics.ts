@@ -1543,7 +1543,7 @@ export function evaluateClosestThreatAdvisory(
   let nearest: CockpitContact | null = null;
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (isFriendlyGroundContact(c)) continue;
     if (nearest === null || c.range_m < nearest.range_m) {
       nearest = c;
     }
@@ -1588,7 +1588,7 @@ export function evaluateExposedRearOpportunity(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (isFriendlyGroundContact(c)) continue;
     if ((c.aspect || "").trim().toLowerCase() !== "rear") continue;
     if (curLock && c.designator.toUpperCase() === curLock) continue;
     const odds = peakContactOdds(c);
@@ -1690,7 +1690,7 @@ export function evaluateUnscannedContactAdvisory(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (isFriendlyGroundContact(c)) continue;
     const cls = (c.class || "").trim().toLowerCase();
     const isUnid =
       c.relation === "unknown" || cls === "" || cls === "unknown" || cls === "unidentified";
@@ -1740,7 +1740,7 @@ export function evaluateCrippledFinishOpportunity(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (isFriendlyGroundContact(c)) continue;
     if (curLock && c.designator.toUpperCase() === curLock) continue;
     const bands = (c.condition?.bands ?? "").toLowerCase();
     if (!bands) continue;

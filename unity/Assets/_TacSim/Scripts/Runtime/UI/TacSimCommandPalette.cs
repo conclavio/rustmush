@@ -782,13 +782,26 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(dockCmd),
                             $"dock capture grapple {lockLabel}"));
                     }
-                    string towCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeLockId, release: false);
+                    if (string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                    {
+                        string towCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeLockId, release: false);
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE SALVAGE",
+                            $"Attach Salvage Tow: {lockLabel}",
+                            towCmd,
+                            () => OnCommandRequested?.Invoke(towCmd),
+                            $"tow salvage derelict grapple {lockLabel}"));
+                    }
+                }
+                if (!string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                {
+                    string relCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, release: true);
                     _allEntries.Add(new PaletteEntry(
                         "SPACE SALVAGE",
-                        $"Attach Salvage Tow: {lockLabel}",
-                        towCmd,
-                        () => OnCommandRequested?.Invoke(towCmd),
-                        $"tow salvage derelict grapple {lockLabel}"));
+                        $"Release Salvage Tow ({_space.ActiveTowTargetId})",
+                        relCmd,
+                        () => OnCommandRequested?.Invoke(relCmd),
+                        $"tow salvage release drop {_space.ActiveTowTargetId}"));
                 }
 
                 _allEntries.Add(new PaletteEntry("SPACE", "Tactical Sensor Scan [R]", "+tac/scan", () => OnCommandRequested?.Invoke("+tac/scan"), "scan ping radar contacts"));
