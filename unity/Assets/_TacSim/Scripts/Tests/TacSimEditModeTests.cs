@@ -33349,5 +33349,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGQ_SpectatorBracketsOverviewVisibilityFocusUnitFrameAndSpaceSalvoAutoClamp()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGQTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+
+                // 1. Spectator Replay Theater keeps 3D brackets + Tactical Overview visible during SyncMmorpgHudFramesForTests
+                //    and surfaces focused combatant in the Target Unit Frame with PREV / NEXT / CLOSE actions
+                coord.ArenaStage.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 96, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [5000, 0, 1, ""hit""] ],
+                    ""destroyed"": [ [15000, 1] ]
+                }"));
+                coord.ArenaStage.SeekReplayMs(20000f);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+
+                Assert.GreaterOrEqual(coord.Hud.TacticalBrackets.ActiveBracketCount, 2, "Replay brackets must NOT be hidden during spectator mode");
+                Assert.AreEqual(2, coord.Hud.TacticalOverview.VisibleRowCount, "Spectator Tactical Overview must NOT be hidden during spectator mode");
+                Assert.IsTrue(coord.Hud.UnitFrames.IsTargetVisible);
+                Assert.AreEqual("RED", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("R1", coord.Hud.UnitFrames.TargetTitleText);
+                StringAssert.Contains("1H/1S", coord.Hud.UnitFrames.TargetSubtitleText);
+                Assert.AreEqual("NEXT", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.AreEqual(1, coord.ArenaStage.ReplayFocusUnitIndex, "Target Frame NEXT must cycle spectator focus to B1");
+
+                // 2. Ground Combat Player Unit Frame surfaces [IMMOB] tag when immobile
+                coord.ArenaStage.CloseReplayOrObserver();
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 97, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""wreck"": false, ""immobile"": true, ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("[IMMOB]", coord.Hud.UnitFrames.PlayerTitleText);
+
+                // 3. Space Mount zero-round guard disables fire even when state == ready, and salvo auto-clamps when rounds drop
+                coord.ArenaStage.ExitArena();
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 100, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_gq"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""tube_gq"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 4 },
+                            { ""id"": ""rail_gq"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 8 }
+                        ]
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(coord.Hud.Overlays.IsSpaceMountPrimaryInteractableForTests(1), "Zero-round mount must disable even when state reports ready");
+                coord.Hud.Overlays.CycleSpaceSalvoForTests(); // 1 -> 2
+                coord.Hud.Overlays.CycleSpaceSalvoForTests(); // 2 -> 4
+                Assert.AreEqual(4, coord.Hud.Overlays.SpaceTorpedoSalvoCount);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 100, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_gq"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""tube_gq"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 1, ""rounds_max"": 4 }
+                        ]
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(1, coord.Hud.Overlays.SpaceTorpedoSalvoCount, "Torpedo salvo size must auto-clamp down when remaining rounds drop below selected salvo");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

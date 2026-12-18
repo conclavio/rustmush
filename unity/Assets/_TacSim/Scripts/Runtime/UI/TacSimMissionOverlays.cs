@@ -3476,6 +3476,8 @@ namespace TacSim.UI
                     ? $"[5] TORPEDO ({torpBadge})"
                     : "[5] TORPEDO";
             }
+            if (torpInv.HasMagazineCount && torpInv.TotalRounds > 0 && _spaceTorpedoSalvoCount > torpInv.TotalRounds)
+                _spaceTorpedoSalvoCount = torpInv.TotalRounds >= 2 ? 2 : 1;
             if (_spaceSalvoToggleLabel != null)
                 _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
             if (_spaceSalvoToggleBtn != null)
@@ -3574,6 +3576,7 @@ namespace TacSim.UI
                 bool fireBlocked =
                     m.State == "down" ||
                     m.State == "empty" ||
+                    m.Rounds == 0 ||
                     (isOffensiveFire && (m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
                 if (slot.PrimaryButton != null)
                     slot.PrimaryButton.interactable = !fireBlocked;

@@ -1354,6 +1354,12 @@
   const spaceTorpedoInventory = $derived(
     summarizeTorpedoInventory(app.tacsim.spaceFire.mounts),
   );
+  $effect(() => {
+    const rem = spaceTorpedoInventory.totalRounds;
+    if (rem !== null && rem > 0 && torpedoSalvoCount > rem) {
+      torpedoSalvoCount = rem >= 2 ? 2 : 1;
+    }
+  });
   const spaceLaserPosture = $derived(
     summarizeLaserPosture(app.tacsim.spaceFire.mounts),
   );
@@ -3331,17 +3337,19 @@
                   {@const magPct = computeMountMagazinePct(m)}
                   {@const cdPct = computeMountCooldownPct(m)}
                   {@const isOffensiveFire = m.family !== "point_defence" && m.mode !== "defense"}
+                  {@const isZeroMag = m.rounds !== null && m.rounds <= 0}
                   {@const mountFireBlocked =
                     m.state === "down" ||
                     m.state === "empty" ||
+                    isZeroMag ||
                     (isOffensiveFire &&
                       (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"))}
                   <div
                     class="mount-chip"
-                    class:ready={m.state === "ready" && m.mode !== "defense"}
+                    class:ready={m.state === "ready" && !isZeroMag && m.mode !== "defense"}
                     class:best={bestReadyMountId !== null && m.id === bestReadyMountId}
                     class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
-                    class:down={m.state === "empty" || m.state === "down"}
+                    class:down={m.state === "empty" || m.state === "down" || isZeroMag}
                   >
                     {#if cdPct !== null}
                       <div class="mount-cd-bar" aria-hidden="true">

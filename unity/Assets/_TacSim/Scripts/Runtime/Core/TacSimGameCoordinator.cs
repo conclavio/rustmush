@@ -2135,7 +2135,6 @@ namespace TacSim.Core
                 Camera activeCam = CameraRig != null && CameraRig.ControlledCamera != null ? CameraRig.ControlledCamera : Camera.main;
                 bool hideBrackets = Hud.IsLoginOverlayVisible || Hud.IsModalOpen ||
                     TacSimDisplayOptions.CurrentHudDensity == TacSimHudDensityPreset.Cinematic ||
-                    (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive) ||
                     (Hud.SolarMap != null && Hud.SolarMap.IsOpen) ||
                     (Hud.DisplayOptions != null && Hud.DisplayOptions.IsOpen);
                 int opticsLevel = CameraRig != null ? CameraRig.ArenaOpticsZoomLevel : 0;
@@ -2415,7 +2414,75 @@ namespace TacSim.Core
                             $"RED {redAlive} vs BLUE {blueAlive}",
                             new Color(0.86f, 0.34f, 0.28f, 0.95f),
                             "TAB: Next Unit | V: Cupola | ESC: Close");
-                        Hud.UnitFrames.ClearTarget();
+                        if (doc != null && fIdx >= 0 && fIdx < doc.Roster.Count)
+                        {
+                            bool focusWrecked = frame != null && fIdx < frame.IsWrecked.Length && frame.IsWrecked[fIdx];
+                            string focusSub = focusWrecked ? "HULL WRECKED" : (isLive ? "ACTIVE COMBATANT (LIVE)" : "ACTIVE COMBATANT");
+                            string focusBar = focusWrecked ? "WRECKED" : "OPERATIONAL";
+                            if (!isLive)
+                            {
+                                int fShots = 0, fHits = 0, fKills = 0;
+                                float curMs = ArenaStage.ReplayCursorMs;
+                                for (int si = 0; si < doc.Shots.Count; si++)
+                                {
+                                    var sh = doc.Shots[si];
+                                    if (sh.TimeMs > curMs) continue;
+                                    if (sh.ShooterIndex == fIdx)
+                                    {
+                                        fShots++;
+                                        if (string.Equals(sh.Outcome, "hit", StringComparison.OrdinalIgnoreCase)) fHits++;
+                                    }
+                                }
+                                for (int wi = 0; wi < doc.Destroyed.Count; wi++)
+                                {
+                                    var wk = doc.Destroyed[wi];
+                                    if (wk.TimeMs > curMs) continue;
+                                    int killer = -1;
+                                    long bestHitMs = -1;
+                                    for (int si = 0; si < doc.Shots.Count; si++)
+                                    {
+                                        var sh = doc.Shots[si];
+                                        if (sh.TimeMs > wk.TimeMs) continue;
+                                        if (sh.TargetIndex == wk.RosterIndex &&
+                                            string.Equals(sh.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
+                                            sh.TimeMs >= bestHitMs)
+                                        {
+                                            bestHitMs = sh.TimeMs;
+                                            killer = sh.ShooterIndex;
+                                        }
+                                    }
+                                    if (killer == fIdx) fKills++;
+                                }
+                                if (fShots > 0 || fKills > 0)
+                                    focusSub = $"{(focusWrecked ? "WRECK" : "ACTIVE")} · {fHits}H/{fShots}S{(fKills > 0 ? $" · {fKills}K" : string.Empty)}";
+                            }
+                            bool canCycleRoster = doc.Roster.Count > 1;
+                            Hud.UnitFrames.SetTarget(
+                                isBlue ? "BLUE" : "RED",
+                                focusWrecked
+                                    ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
+                                    : (isBlue ? new Color(0.18f, 0.42f, 0.78f, 0.96f) : new Color(0.72f, 0.22f, 0.20f, 0.96f)),
+                                focusCs,
+                                focusSub,
+                                focusWrecked ? 0f : 1f,
+                                focusBar,
+                                focusWrecked
+                                    ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
+                                    : (isBlue ? new Color(0.28f, 0.68f, 0.96f, 0.95f) : new Color(0.92f, 0.34f, 0.28f, 0.95f)),
+                                "PREV",
+                                () => ArenaStage?.CycleReplayFocusUnit(-1),
+                                "NEXT",
+                                () => ArenaStage?.CycleReplayFocusUnit(1),
+                                "CLOSE",
+                                CloseActiveReplayOrObserver,
+                                action1Interactable: canCycleRoster,
+                                action2Interactable: canCycleRoster,
+                                action3Interactable: true);
+                        }
+                        else
+                        {
+                            Hud.UnitFrames.ClearTarget();
+                        }
                         break;
                     }
                     var st = ArenaStage?.State;
@@ -2432,7 +2499,9 @@ namespace TacSim.Core
                         string jamTag = (st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
                         string holdTag = !st.WeaponsFree ? " | HOLD" : string.Empty;
                         string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
-                        string wreckTitleTag = st.IsWreck ? " [WRECK]" : string.Empty;
+                        string wreckTitleTag = st.IsWreck
+                            ? " [WRECK]"
+                            : (st.Immobile ? " [IMMOB]" : string.Empty);
                         Hud.UnitFrames.UpdatePlayerFrame(
                             isRed ? "RED" : "BLUE",
                             isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
