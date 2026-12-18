@@ -2681,7 +2681,8 @@ namespace TacSim.UI
                 // `+escort/post` takes only `#<dbref>`; prefer structured `port.trade` ship.hull_id, falling back to HUD active hull ref.
                 () => _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId)
                     ? _boundTradeState.ShipHullId
-                    : _activeHullRef);
+                    : _activeHullRef,
+                () => _boundTradeState);
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
             {
@@ -6375,7 +6376,11 @@ namespace TacSim.UI
             }
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
+            {
                 EconomyPanels?.IngestTabEchoLines(tab, _tabEchoLines[tab]);
+                if (tab == TradeTerminalTab.Industry)
+                    EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            }
             else if (tab == TradeTerminalTab.Sailing)
             {
                 if (TryResolveSailingQuestDestination(out var sailingHint))
@@ -7213,6 +7218,7 @@ namespace TacSim.UI
         {
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
+            EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
                 _lastQuickActionSeated.HasValue)

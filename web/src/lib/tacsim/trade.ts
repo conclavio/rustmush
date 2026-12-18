@@ -4122,3 +4122,187 @@ export function resolveSpectralOreMarket(
     isLiveBulletin: best.isLiveBulletin,
   };
 }
+
+// ── Wave ME: Port Works Refining Value-Add & Hold Input Readiness ────────────
+
+export interface WorksRecipeMarginSummary {
+  recipeId: string;
+  inputValueMinor: number;
+  outputValueMinor: number;
+  valueAddMinor: number;
+  hasOutputValuation: boolean;
+  bestSellPortName: string;
+  isLiveBulletin: boolean;
+  inputsReadyInHold: boolean;
+  hasPartialInputsInHold: boolean;
+  holdProgressText: string | null;
+}
+
+const WORKS_INPUT_REF_MINOR: Record<string, number> = {
+  metal_ore: 7_000,
+  carbon_ore: 6_000,
+  ice_ore: 3_500,
+  strategic_ore: 70_000,
+  metals: 24_000,
+  volatiles: 12_000,
+  carbon_feedstock: 15_000,
+  structural_alloys: 38_000,
+  industrial_parts: 52_000,
+  instrument_boards: 75_000,
+};
+
+const WORKS_OUTPUT_REF_SELL: Record<string, { minor: number; port: string }> = {
+  metals: { minor: 28_000, port: "Stickney Yards" },
+  carbon_feedstock: { minor: 18_000, port: "Stickney Yards" },
+  volatiles: { minor: 15_000, port: "Stickney Yards" },
+  structural_alloys: { minor: 45_000, port: "Ceres Freeport" },
+  industrial_parts: { minor: 60_000, port: "Ceres Freeport" },
+  instrument_boards: { minor: 85_000, port: "Ceres Freeport" },
+};
+
+function resolveWorksInputUnitMinor(
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
+): number {
+  let bestAsk = 0;
+  for (const row of trade?.asks ?? []) {
+    if (!row || row.side !== "ask" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && (bestAsk === 0 || row.unitPriceMinor < bestAsk)) {
+      bestAsk = row.unitPriceMinor;
+    }
+  }
+  if (bestAsk > 0) return bestAsk;
+
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+  let bestBid = 0;
+  for (const q of quotes ?? []) {
+    if (!q) continue;
+    if (q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+      if (bestAsk === 0 || q.bestAskMinor < bestAsk) bestAsk = q.bestAskMinor;
+    }
+    if (q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+      if (q.bestBidMinor > bestBid) bestBid = q.bestBidMinor;
+    }
+  }
+  if (bestAsk > 0) return bestAsk;
+  if (bestBid > 0) return bestBid;
+  return WORKS_INPUT_REF_MINOR[slug] ?? 0;
+}
+
+function resolveWorksOutputBestSell(
+  slug: string,
+  trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
+): { minor: number; portName: string; isLiveBulletin: boolean } | null {
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+  let bestBulletin: { minor: number; portName: string } | null = null;
+  for (const q of quotes ?? []) {
+    if (!q || q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
+    if (!bestBulletin || q.bestBidMinor > bestBulletin.minor) {
+      bestBulletin = { minor: q.bestBidMinor, portName: q.portName || q.portId || q.venue };
+    }
+  }
+  if (bestBulletin) {
+    return { minor: bestBulletin.minor, portName: bestBulletin.portName, isLiveBulletin: true };
+  }
+
+  let bestLocalBid = 0;
+  for (const row of trade?.bids ?? []) {
+    if (!row || row.side !== "bid" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && row.unitPriceMinor > bestLocalBid) {
+      bestLocalBid = row.unitPriceMinor;
+    }
+  }
+  if (bestLocalBid > 0) {
+    return {
+      minor: bestLocalBid,
+      portName: trade?.venueId ? titleCaseGoodSlug(trade.venueId) : "Local Port",
+      isLiveBulletin: false,
+    };
+  }
+
+  const ref = WORKS_OUTPUT_REF_SELL[slug];
+  if (ref) {
+    return { minor: ref.minor, portName: ref.port, isLiveBulletin: false };
+  }
+  return null;
+}
+
+/**
+ * Wave ME: Evaluates Port Works recipe input market value, ship hold input readiness,
+ * best cross-port output market value (preferring live Daily Bulletins), and net refining value-add.
+ */
+export function evaluateWorksRecipeMargin(
+  recipe: { id: string; inputsSummary: string; outputSummary: string },
+  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): WorksRecipeMarginSummary | null {
+  const parts = recipe.inputsSummary.split("+").map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const heldBySlug = new Map<string, number>();
+  for (const line of stowage?.cargoLines ?? []) {
+    if (!line || line.qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug) continue;
+    heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
+  }
+
+  let inputValueMinor = 0;
+  let allReady = Boolean(stowage);
+  let anyInHold = false;
+  let firstShortfall: string | null = null;
+  let parsedInputs = 0;
+
+  for (const p of parts) {
+    const m = p.match(/^(\d+)\s+([a-z0-9_]+)$/i);
+    if (!m) continue;
+    const qty = Number(m[1]);
+    const slug = canonicalCargoGoodSlug(m[2]!) || m[2]!.toLowerCase();
+    if (!Number.isFinite(qty) || qty <= 0 || !slug) continue;
+    parsedInputs++;
+    inputValueMinor += qty * resolveWorksInputUnitMinor(slug, trade);
+    const held = heldBySlug.get(slug) ?? 0;
+    if (held > 0) anyInHold = true;
+    if (held < qty) {
+      allReady = false;
+      if (held > 0 && !firstShortfall) {
+        firstShortfall = `Hold ${held}/${qty} ${titleCaseGoodSlug(slug)}`;
+      }
+    }
+  }
+  if (parsedInputs === 0) return null;
+
+  let outputValueMinor = 0;
+  let hasOutputValuation = false;
+  let bestSellPortName = "";
+  let isLiveBulletin = false;
+  const outMatch = recipe.outputSummary.trim().match(/^(\d+)\s+([a-z0-9_]+)$/i);
+  if (outMatch) {
+    const outQty = Number(outMatch[1]);
+    const outSlug = canonicalCargoGoodSlug(outMatch[2]!) || outMatch[2]!.toLowerCase();
+    const outSell = outQty > 0 ? resolveWorksOutputBestSell(outSlug, trade) : null;
+    if (outSell) {
+      outputValueMinor = outQty * outSell.minor;
+      hasOutputValuation = true;
+      bestSellPortName = outSell.portName;
+      isLiveBulletin = outSell.isLiveBulletin;
+    }
+  }
+
+  return {
+    recipeId: recipe.id,
+    inputValueMinor,
+    outputValueMinor,
+    valueAddMinor: hasOutputValuation ? outputValueMinor - inputValueMinor : 0,
+    hasOutputValuation,
+    bestSellPortName,
+    isLiveBulletin,
+    inputsReadyInHold: allReady,
+    hasPartialInputsInHold: anyInHold && !allReady,
+    holdProgressText: allReady ? "Inputs Ready" : firstShortfall,
+  };
+}

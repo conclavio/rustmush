@@ -2819,5 +2819,93 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveME_HistoryBuySellSignalsAndWorksRefiningMargins()
+        {
+            var rootGo = new GameObject("WaveMEHistoryAndWorksTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 30, ""published_ic_secs"": 2592000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                            ],
+                            ""metal_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 200, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#930"", ""hull_name"": ""Refinery Tug"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 13000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""cost_source"": ""mined"" },
+                                { ""good_id"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""quantity"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""cost_source"": ""mined"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                // 1. 24-week history Buy Signal when latest ask drops sharply below 24w average
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "House prices of Volatiles here, by IC week, newest first (4):",
+                    "  this IC week: ask 80.00 cr, bid 70.00 cr",
+                    "  last IC week: ask 100.00 cr, bid 85.00 cr",
+                    "  2 IC weeks ago: ask 110.00 cr, bid 90.00 cr",
+                    "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr"
+                });
+                Assert.AreEqual("buy", hud.EconomyPanels.LatestHistory.SignalKind);
+                Assert.IsTrue(hud.EconomyPanels.LatestHistory.AskAverageMajor.HasValue);
+                Assert.AreEqual(100.0, hud.EconomyPanels.LatestHistory.AskAverageMajor.Value, 0.01);
+                StringAssert.Contains("BUY SIGNAL (-20% vs 24w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
+                StringAssert.Contains("Avg 100.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
+
+                // 2. 24-week history Sell Signal when latest bid surges above 24w average
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "House prices of Metals here, by IC week, newest first (4):",
+                    "  this IC week: ask 340.00 cr, bid 300.00 cr",
+                    "  last IC week: ask 290.00 cr, bid 250.00 cr",
+                    "  2 IC weeks ago: ask 280.00 cr, bid 230.00 cr",
+                    "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr"
+                });
+                Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
+                StringAssert.Contains("SELL SIGNAL (+20% vs 24w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
+                StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
+
+                // 3. Port Works refining margin & hold readiness
+                Assert.IsTrue(trade.TryEvaluateWorksRecipeMargin("metals", out var millMargin));
+                Assert.IsTrue(millMargin.InputsReadyInHold);
+                Assert.AreEqual(70000L, millMargin.InputValueMinor);
+                Assert.AreEqual(124000L, millMargin.OutputValueMinor);
+                Assert.AreEqual(54000L, millMargin.ValueAddMinor);
+                Assert.AreEqual("Stickney Yards", millMargin.BestSellPortName);
+
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
+                StringAssert.Contains("[REFINING MARGINS]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+                StringAssert.Contains("Mill Metals", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+                StringAssert.Contains("+540cr", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+                StringAssert.Contains("[READY IN HOLD]", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+                StringAssert.Contains("Hold 3/5 carbon ore", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

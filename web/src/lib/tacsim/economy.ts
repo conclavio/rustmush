@@ -31,6 +31,12 @@ export interface ParsedPriceHistory {
   latestBid: string;
   askRange: string;
   bidRange: string;
+  askAvgMajor: number | null;
+  bidAvgMajor: number | null;
+  askVsAvgPct: number | null;
+  bidVsAvgPct: number | null;
+  signalKind: "buy" | "sell" | "fair" | "none";
+  signalLabel: string | null;
 }
 
 export const HISTORY_GOODS: readonly EconomyGoodOption[] = [
@@ -369,6 +375,36 @@ export function parseMarketHistoryLines(lines: readonly string[]): ParsedPriceHi
   const validAsks = askValues.filter((v): v is number => v !== null);
   const validBids = bidValues.filter((v): v is number => v !== null);
 
+  const askAvgMajor =
+    validAsks.length > 0 ? validAsks.reduce((acc, v) => acc + v, 0) / validAsks.length : null;
+  const bidAvgMajor =
+    validBids.length > 0 ? validBids.reduce((acc, v) => acc + v, 0) / validBids.length : null;
+  const latestAskMajor = rows[0]?.askMajor ?? null;
+  const latestBidMajor = rows[0]?.bidMajor ?? null;
+  const askVsAvgPct =
+    askAvgMajor !== null && askAvgMajor > 0.0001 && latestAskMajor !== null
+      ? ((latestAskMajor - askAvgMajor) / askAvgMajor) * 100
+      : null;
+  const bidVsAvgPct =
+    bidAvgMajor !== null && bidAvgMajor > 0.0001 && latestBidMajor !== null
+      ? ((latestBidMajor - bidAvgMajor) / bidAvgMajor) * 100
+      : null;
+
+  const buyTrigger = validAsks.length >= 2 && askVsAvgPct !== null && askVsAvgPct <= -5;
+  const sellTrigger = validBids.length >= 2 && bidVsAvgPct !== null && bidVsAvgPct >= 5;
+  let signalKind: "buy" | "sell" | "fair" | "none" = "none";
+  let signalLabel: string | null = null;
+  if (buyTrigger && (!sellTrigger || Math.abs(askVsAvgPct!) >= Math.abs(bidVsAvgPct!))) {
+    signalKind = "buy";
+    signalLabel = `Buy Signal (${Math.round(askVsAvgPct!)}% vs 24w avg)`;
+  } else if (sellTrigger) {
+    signalKind = "sell";
+    signalLabel = `Sell Signal (+${Math.round(bidVsAvgPct!)}% vs 24w avg)`;
+  } else if (validAsks.length >= 2 || validBids.length >= 2) {
+    signalKind = "fair";
+    signalLabel = "Near 24w Avg";
+  }
+
   return {
     goodLabel,
     rowsNewestFirst: rows,
@@ -384,6 +420,12 @@ export function parseMarketHistoryLines(lines: readonly string[]): ParsedPriceHi
       validBids.length > 0
         ? `${Math.min(...validBids).toFixed(2)} – ${Math.max(...validBids).toFixed(2)}`
         : "—",
+    askAvgMajor,
+    bidAvgMajor,
+    askVsAvgPct,
+    bidVsAvgPct,
+    signalKind,
+    signalLabel,
   };
 }
 

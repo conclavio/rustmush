@@ -5612,4 +5612,100 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByLabelText("empty hold outbound trade prompt")).toBeNull();
     r3.unmount();
   });
+
+  it("Wave ME: 24-Week History renders Buy/Sell signals and 24w averages, and Port Works renders refining value-add and hold input readiness", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 13_000,
+      cargoMaxKg: 100_000,
+      cargoL: 5_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 3, unit: "t", massKg: 3_000 },
+      ],
+    });
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 30,
+      publishedIcSecs: 2_592_000,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 31_000,
+            bestBidText: "310.00cr",
+            bidQty: 120,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        metal_ore: [
+          {
+            venue: "ceres",
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            bestBidMinor: 7_000,
+            bestBidText: "70.00cr",
+            bidQty: 200,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: true,
+          },
+        ],
+      },
+    };
+    app.tacsim.marketHistoryLines = [
+      "House prices of Volatiles here, by IC week, newest first (4):",
+      "  this IC week: ask 80.00 cr, bid 70.00 cr",
+      "  last IC week: ask 100.00 cr, bid 85.00 cr",
+      "  2 IC weeks ago: ask 110.00 cr, bid 90.00 cr",
+      "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr",
+    ];
+
+    // 1. 24-Week History Buy Signal + 24w average
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    const sig1 = screen.getByLabelText("24-week market price signal");
+    expect(sig1.textContent).toContain("Buy Signal (-20% vs 24w avg)");
+    expect(document.body.textContent).toContain("24w Avg: 100.00 cr");
+
+    // 2. Port Works refining value-add & hold readiness
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    const metalsMargin = screen.getByLabelText("refining margin for metals");
+    expect(metalsMargin.textContent).toContain("Inputs Ready");
+    expect(metalsMargin.textContent).toContain("+540.00 Cr value-add");
+    expect(metalsMargin.textContent).toContain("700.00 Cr in → 1,240.00 Cr @ Stickney Yards");
+
+    const carbonMargin = screen.getByLabelText("refining margin for carbon_feedstock");
+    expect(carbonMargin.textContent).toContain("Hold 3/5 Carbon Ore");
+    r1.unmount();
+
+    // 3. 24-Week History Sell Signal when latest bid surges above 24w average
+    app.tacsim.marketHistoryLines = [
+      "House prices of Metals here, by IC week, newest first (4):",
+      "  this IC week: ask 340.00 cr, bid 300.00 cr",
+      "  last IC week: ask 290.00 cr, bid 250.00 cr",
+      "  2 IC weeks ago: ask 280.00 cr, bid 230.00 cr",
+      "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr",
+    ];
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    const sig2 = screen.getByLabelText("24-week market price signal");
+    expect(sig2.textContent).toContain("Sell Signal (+20% vs 24w avg)");
+    expect(document.body.textContent).toContain("24w Avg: 250.00 cr");
+    r2.unmount();
+  });
 });

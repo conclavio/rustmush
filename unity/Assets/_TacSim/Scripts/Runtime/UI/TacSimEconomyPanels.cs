@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -86,6 +87,12 @@ namespace TacSim.UI
         public string LatestBid = "—";
         public string AskRange = "—";
         public string BidRange = "—";
+        public double? AskAverageMajor;
+        public double? BidAverageMajor;
+        public double? AskVsAveragePct;
+        public double? BidVsAveragePct;
+        public string SignalKind = "none";
+        public string SignalLabel = string.Empty;
     }
 
     /// <summary>
@@ -135,6 +142,7 @@ namespace TacSim.UI
         private readonly Func<string> _resolveSelectedPort;
         private readonly Func<string> _resolveActiveHullRef;
         private readonly Func<string> _resolveEscortHullRef;
+        private readonly Func<TacSimTradeAndShipState> _resolveTradeState;
 
         public GameObject HistoryTabBody { get; private set; }
         public GameObject JobsTabBody { get; private set; }
@@ -178,6 +186,8 @@ namespace TacSim.UI
         private GameObject _industryOrderCardsPanel;
         private Text _industrySlotsLabel;
         private Text _industryOutputText;
+        private GameObject _industryMarginStrip;
+        private Text _industryMarginLabel;
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -216,6 +226,9 @@ namespace TacSim.UI
         private readonly List<Image> _goodBtnImages = new List<Image>();
 
         public string QuestHistoryCommodityForTests => _questHistorySlug;
+        public string HistorySparkSummarySnapshot => _historySparkText != null ? _historySparkText.text : string.Empty;
+        public bool IsIndustryMarginStripVisible => _industryMarginStrip != null && _industryMarginStrip.activeSelf;
+        public string IndustryRefiningMarginSnapshot => _industryMarginLabel != null ? _industryMarginLabel.text : string.Empty;
         public bool IsHistoryQuestBannerVisible => _historyQuestBanner != null && _historyQuestBanner.activeSelf;
         public string HistoryQuestBannerTextForTests => _historyQuestLabel != null ? _historyQuestLabel.text : string.Empty;
         public bool IsIndustryQuestBannerVisible => _industryQuestBanner != null && _industryQuestBanner.activeSelf;
@@ -494,8 +507,7 @@ namespace TacSim.UI
                             : new Color(0.32f, 0.24f, 0.08f, 0.94f);
                 }
             }
-            if (_industryViewportRect != null)
-                _industryViewportRect.offsetMax = new Vector2(0f, showInd ? -176f : -134f);
+            UpdateIndustryVerticalLayout();
 
             bool jobsRecoverRig = !string.IsNullOrWhiteSpace(recoverRigSummary);
             bool jobsCanFinishHere = !jobsRecoverRig &&
@@ -671,6 +683,9 @@ namespace TacSim.UI
             ParsedPassengerCount = 0;
             ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
+            if (_industryMarginStrip != null) _industryMarginStrip.SetActive(false);
+            if (_industryMarginLabel != null) _industryMarginLabel.text = string.Empty;
+            UpdateIndustryVerticalLayout();
             if (_industrySlotsLabel != null) _industrySlotsLabel.text = string.Empty;
             if (_historyOutputText != null) _historyOutputText.text = "Ready.";
             if (_jobsOutputText != null) _jobsOutputText.text = "Ready.";
@@ -689,13 +704,87 @@ namespace TacSim.UI
             Action<string> emitCommand,
             Func<string> resolveSelectedPort,
             Func<string> resolveActiveHullRef,
-            Func<string> resolveEscortHullRef = null)
+            Func<string> resolveEscortHullRef = null,
+            Func<TacSimTradeAndShipState> resolveTradeState = null)
         {
             _font = font;
             _emitCommand = emitCommand;
             _resolveSelectedPort = resolveSelectedPort;
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
+            _resolveTradeState = resolveTradeState;
+        }
+
+        private void UpdateIndustryVerticalLayout()
+        {
+            float y = -132f;
+            if (_industryMarginStrip != null && _industryMarginStrip.activeSelf)
+            {
+                var rt = _industryMarginStrip.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 34f), new Vector2(0f, y));
+                y -= 38f;
+            }
+            if (_industryQuestBanner != null && _industryQuestBanner.activeSelf)
+            {
+                var rt = _industryQuestBanner.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
+                y -= 42f;
+            }
+            if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
+            {
+                var rt = _industryOrderCardsPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 152f), new Vector2(0f, y - 2f));
+                y -= 158f;
+            }
+            if (_industryViewportRect != null)
+                _industryViewportRect.offsetMax = new Vector2(0f, y - 2f);
+        }
+
+        public void RefreshIndustryMarginStrip(TacSimTradeAndShipState tradeState = null)
+        {
+            var trade = tradeState ?? (_resolveTradeState != null ? _resolveTradeState() : null);
+            if (_industryMarginStrip == null || _industryMarginLabel == null) return;
+            if (trade == null)
+            {
+                _industryMarginStrip.SetActive(false);
+                _industryMarginLabel.text = string.Empty;
+                UpdateIndustryVerticalLayout();
+                return;
+            }
+
+            var margins = trade.GetTopWorksRefiningMargins();
+            if (margins == null || margins.Count == 0)
+            {
+                _industryMarginStrip.SetActive(false);
+                _industryMarginLabel.text = string.Empty;
+                UpdateIndustryVerticalLayout();
+                return;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("<color=#66DDFF><b>[REFINING MARGINS]</b></color> ");
+            int shown = Math.Min(3, margins.Count);
+            for (int i = 0; i < shown; i++)
+            {
+                var m = margins[i];
+                if (i > 0) sb.Append("  |  ");
+                long valCr = (long)Math.Round(Math.Abs(m.ValueAddMinor) / 100.0);
+                string sign = m.ValueAddMinor >= 0 ? "+" : "-";
+                string valColor = m.ValueAddMinor >= 0 ? "#55EEAA" : "#FF8877";
+                string holdClause = m.InputsReadyInHold
+                    ? " <color=#55EEAA><b>[READY IN HOLD]</b></color>"
+                    : (!string.IsNullOrEmpty(m.HoldReadinessText)
+                        ? $" <color=#FFCC66>({MushProtocol.EscapeUnityRichText(m.HoldReadinessText)})</color>"
+                        : string.Empty);
+                string portClause = !string.IsNullOrEmpty(m.BestSellPortName)
+                    ? $" @ {MushProtocol.EscapeUnityRichText(m.BestSellPortName)}"
+                    : string.Empty;
+                sb.Append($"<b>{MushProtocol.EscapeUnityRichText(m.Label)}</b>: <color={valColor}><b>{sign}{valCr:0}cr</b></color>{portClause}{holdClause}");
+            }
+
+            _industryMarginLabel.text = sb.ToString();
+            _industryMarginStrip.SetActive(true);
+            UpdateIndustryVerticalLayout();
         }
 
         public void BuildSubPanels(Transform tradePanelTransform)
@@ -804,6 +893,7 @@ namespace TacSim.UI
             var bidsOldest = new List<double?>(res.RowsNewestFirst.Count);
             double askMin = double.MaxValue, askMax = double.MinValue;
             double bidMin = double.MaxValue, bidMax = double.MinValue;
+            double askSum = 0.0, bidSum = 0.0;
             int askValid = 0, bidValid = 0;
 
             for (int i = res.RowsNewestFirst.Count - 1; i >= 0; i--)
@@ -815,12 +905,14 @@ namespace TacSim.UI
                 {
                     askMin = Math.Min(askMin, r.AskMajor.Value);
                     askMax = Math.Max(askMax, r.AskMajor.Value);
+                    askSum += r.AskMajor.Value;
                     askValid++;
                 }
                 if (r.BidMajor.HasValue)
                 {
                     bidMin = Math.Min(bidMin, r.BidMajor.Value);
                     bidMax = Math.Max(bidMax, r.BidMajor.Value);
+                    bidSum += r.BidMajor.Value;
                     bidValid++;
                 }
             }
@@ -830,11 +922,43 @@ namespace TacSim.UI
             res.LatestAsk = res.RowsNewestFirst[0].AskText;
             res.LatestBid = res.RowsNewestFirst[0].BidText;
             res.AskRange = askValid > 0
-                ? string.Format(CultureInfo.InvariantCulture, "{0:F2} - {1:F2}", askMin, askMax)
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", askMin, askMax)
                 : "—";
             res.BidRange = bidValid > 0
-                ? string.Format(CultureInfo.InvariantCulture, "{0:F2} - {1:F2}", bidMin, bidMax)
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", bidMin, bidMax)
                 : "—";
+            if (askValid > 0)
+            {
+                double askAvg = askSum / askValid;
+                res.AskAverageMajor = askAvg;
+                if (res.RowsNewestFirst[0].AskMajor.HasValue && askAvg > 0.0001)
+                    res.AskVsAveragePct = ((res.RowsNewestFirst[0].AskMajor.Value - askAvg) / askAvg) * 100.0;
+            }
+            if (bidValid > 0)
+            {
+                double bidAvg = bidSum / bidValid;
+                res.BidAverageMajor = bidAvg;
+                if (res.RowsNewestFirst[0].BidMajor.HasValue && bidAvg > 0.0001)
+                    res.BidVsAveragePct = ((res.RowsNewestFirst[0].BidMajor.Value - bidAvg) / bidAvg) * 100.0;
+            }
+
+            bool buyTrigger = askValid >= 2 && res.AskVsAveragePct.HasValue && res.AskVsAveragePct.Value <= -5.0;
+            bool sellTrigger = bidValid >= 2 && res.BidVsAveragePct.HasValue && res.BidVsAveragePct.Value >= 5.0;
+            if (buyTrigger && (!sellTrigger || Math.Abs(res.AskVsAveragePct.Value) >= Math.Abs(res.BidVsAveragePct.Value)))
+            {
+                res.SignalKind = "buy";
+                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "BUY SIGNAL ({0:0}% vs 24w avg)", res.AskVsAveragePct.Value);
+            }
+            else if (sellTrigger)
+            {
+                res.SignalKind = "sell";
+                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "SELL SIGNAL (+{0:0}% vs 24w avg)", res.BidVsAveragePct.Value);
+            }
+            else if (askValid >= 2 || bidValid >= 2)
+            {
+                res.SignalKind = "fair";
+                res.SignalLabel = "NEAR 24W AVG";
+            }
             return res;
         }
 
@@ -877,10 +1001,24 @@ namespace TacSim.UI
                         if (_historySparkText != null)
                         {
                             string lbl = string.IsNullOrEmpty(LatestHistory.GoodLabel) ? SelectedHistoryGood : LatestHistory.GoodLabel;
+                            string sigSuffix = string.Empty;
+                            if (!string.IsNullOrEmpty(LatestHistory.SignalLabel))
+                            {
+                                string sigColor = LatestHistory.SignalKind == "buy"
+                                    ? "#55EEAA"
+                                    : (LatestHistory.SignalKind == "sell" ? "#FFCC66" : "#88CCEE");
+                                sigSuffix = $"  ·  <color={sigColor}><b>[{MushProtocol.EscapeUnityRichText(LatestHistory.SignalLabel)}]</b></color>";
+                            }
+                            string askAvgSuffix = LatestHistory.AskAverageMajor.HasValue
+                                ? string.Format(CultureInfo.InvariantCulture, "  Avg {0:0.00}", LatestHistory.AskAverageMajor.Value)
+                                : string.Empty;
+                            string bidAvgSuffix = LatestHistory.BidAverageMajor.HasValue
+                                ? string.Format(CultureInfo.InvariantCulture, "  Avg {0:0.00}", LatestHistory.BidAverageMajor.Value)
+                                : string.Empty;
                             _historySparkText.text =
-                                $"<color=#66DDFF><b>{MushProtocol.EscapeUnityRichText(lbl)} — 24-WEEK HOUSE SERIES</b></color>\n" +
-                                $"ASK TREND: <color=#66EEFF><b>{LatestHistory.AskSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestAsk)}</b>  (Band {LatestHistory.AskRange})\n" +
-                                $"BID TREND: <color=#FFCC66><b>{LatestHistory.BidSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestBid)}</b>  (Band {LatestHistory.BidRange})";
+                                $"<color=#66DDFF><b>{MushProtocol.EscapeUnityRichText(lbl)} — 24-WEEK HOUSE SERIES</b></color>{sigSuffix}\n" +
+                                $"ASK TREND: <color=#66EEFF><b>{LatestHistory.AskSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestAsk)}</b>  (Band {LatestHistory.AskRange}{askAvgSuffix})\n" +
+                                $"BID TREND: <color=#FFCC66><b>{LatestHistory.BidSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestBid)}</b>  (Band {LatestHistory.BidRange}{bidAvgSuffix})";
                         }
                         RebuildHistoryChartBars(LatestHistory);
                     }
@@ -1297,6 +1435,12 @@ namespace TacSim.UI
                     _emitCommand?.Invoke($"+yard/collect {ord}");
                 });
 
+            _industryMarginStrip = CreatePanel(IndustryTabBody.transform, "IndustryRefiningMarginStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -166f), new Vector2(0f, -132f), new Color(0.05f, 0.14f, 0.22f, 0.94f));
+            _industryMarginLabel = CreateText(_industryMarginStrip.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.96f, 1f));
+            _industryMarginLabel.supportRichText = true;
+            SetRect(_industryMarginLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
+            _industryMarginStrip.SetActive(false);
+
             _industryQuestBanner = CreatePanel(IndustryTabBody.transform, "IndustryQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.32f, 0.24f, 0.08f, 0.94f));
             _industryQuestBannerBg = _industryQuestBanner.GetComponent<Image>();
             _industryQuestLabel = CreateText(_industryQuestBanner.transform, "[QUEST] REFIT DRAY-P", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.72f));
@@ -1696,14 +1840,12 @@ namespace TacSim.UI
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
             if (orders.Count == 0 && !bay.HasReport && !core.HasData)
             {
-                if (_industryViewportRect != null)
-                    _industryViewportRect.offsetMax = new Vector2(0f, IsIndustryQuestBannerVisible ? -176f : -134f);
+                UpdateIndustryVerticalLayout();
                 return;
             }
 
             _industryOrderCardsPanel.SetActive(true);
-            if (_industryViewportRect != null)
-                _industryViewportRect.offsetMax = new Vector2(0f, -292f);
+            UpdateIndustryVerticalLayout();
 
             // Wave J: Ship Bay & Ordnance visual summary + 1-click work actions
             if (bay.HasReport)
