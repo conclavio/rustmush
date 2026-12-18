@@ -503,4 +503,35 @@ describe("TacsimMinimap Orbital Radar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
     expect(onCmd.mock.calls.some((c) => typeof c[0] === "string" && c[0].startsWith("+helm/heading "))).toBe(true);
   });
+
+  it("Wave IY: Orbital Radar surfaces [Docking] header cue during 6-DOF approach and tags locked rocks [Rock] without strike band", async () => {
+    render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalDockingActive: true,
+        orbitalLockId: "rock_iy",
+        orbitalLockFacet: "rear",
+        orbitalHolotank: {
+          range_km: 100,
+          pdc_range_km: 20,
+          lock: "rock_iy",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "rock_iy", label: "Vein Alpha", kind: "rock", locked: true, x_km: 6, y_km: 0, z_km: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("[Docking]");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Vein Alpha [Rock]");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
+    expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).toBe("Vein Alpha");
+  });
 });

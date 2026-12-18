@@ -303,7 +303,25 @@ namespace TacSim.UI
         private Text _helmCameraToggleLbl;
         private Button _helmOpsToggleBtn;
         private Text _helmOpsToggleLbl;
+        private Button _helmThrust0Btn;
+        private Button _helmThrust35Btn;
+        private Button _helmThrust70Btn;
+        private Button _helmThrust100Btn;
+        private Button _helmEmconGhostBtn;
+        private Button _helmEmconPassiveBtn;
+        private Button _helmEmconStdBtn;
+        private Button _helmEmconCombatBtn;
+        private Button _helmProgradeBtn;
+        private Button _helmRetroBtn;
+        private Button _helmInterceptBtn;
+        private Button _helmMatchBtn;
+        private Button _helmAutopilotBtn;
+        private Button _helmRunPicketBtn;
+        private Button _helmDockBtn;
+        private Text _helmDockBtnLbl;
+        private bool _helmDockingActive;
         private bool _helmShowingOrbitalCam;
+        public string HelmStatusSnapshot => _helmStatusLabel != null ? _helmStatusLabel.text : string.Empty;
         public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public string HelmCameraToggleLabelSnapshot => _helmCameraToggleLbl != null ? _helmCameraToggleLbl.text : string.Empty;
@@ -828,6 +846,12 @@ namespace TacSim.UI
         private Text _dockingTelemetryText;
         private readonly Image[] _gatePills = new Image[5];
         private readonly Text[] _gateLabels = new Text[5];
+        private Button _dockBrakeBtn;
+        private Button _dockDampBtn;
+        private Text _dockDampLbl;
+        private Button _dockAssistBtn;
+        private Text _dockAssistLbl;
+        private Button _dockAbortBtn;
 
         // Comms drawer
         private Text _commsLogText;
@@ -1731,18 +1755,18 @@ namespace TacSim.UI
                 return b;
             }
 
-            AddOpsCtrlBtn("0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"), 0.72f);
-            AddOpsCtrlBtn("35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
-            AddOpsCtrlBtn("70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
-            AddOpsCtrlBtn("100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
-            AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.85f);
-            AddOpsCtrlBtn("PASSIVE", new Color(0.16f, 0.30f, 0.40f), () => OnCommandSubmitted?.Invoke("+helm/emcon passive"), 0.90f);
-            AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.68f);
-            AddOpsCtrlBtn("COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.92f);
-            AddOpsCtrlBtn("PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 0.98f);
-            AddOpsCtrlBtn("RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.80f);
-            AddOpsCtrlBtn("INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 0.98f);
-            AddOpsCtrlBtn("MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.78f);
+            _helmThrust0Btn = AddOpsCtrlBtn("0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"), 0.72f);
+            _helmThrust35Btn = AddOpsCtrlBtn("35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
+            _helmThrust70Btn = AddOpsCtrlBtn("70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
+            _helmThrust100Btn = AddOpsCtrlBtn("100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
+            _helmEmconGhostBtn = AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.85f);
+            _helmEmconPassiveBtn = AddOpsCtrlBtn("PASSIVE", new Color(0.16f, 0.30f, 0.40f), () => OnCommandSubmitted?.Invoke("+helm/emcon passive"), 0.90f);
+            _helmEmconStdBtn = AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.68f);
+            _helmEmconCombatBtn = AddOpsCtrlBtn("COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.92f);
+            _helmProgradeBtn = AddOpsCtrlBtn("PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 0.98f);
+            _helmRetroBtn = AddOpsCtrlBtn("RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.80f);
+            _helmInterceptBtn = AddOpsCtrlBtn("INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 0.98f);
+            _helmMatchBtn = AddOpsCtrlBtn("MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.78f);
             AddOpsCtrlBtn("BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
@@ -1757,9 +1781,10 @@ namespace TacSim.UI
             var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.08f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
             AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 0.98f);
-            AddOpsCtrlBtn("AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.02f);
-            AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/run"), 1.10f);
-            AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()), 1.12f);
+            _helmAutopilotBtn = AddOpsCtrlBtn("AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.02f);
+            _helmRunPicketBtn = AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/run"), 1.10f);
+            _helmDockBtn = AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(_helmDockingActive ? "+helm/dock abort" : ResolveDockCommand()), 1.12f);
+            _helmDockBtnLbl = _helmDockBtn.GetComponentInChildren<Text>();
             AddOpsCtrlBtn("◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
             {
                 Overlays?.SetOpsDrawerExpanded(false);
@@ -2570,7 +2595,26 @@ namespace TacSim.UI
 
             _dockingTelemetryText = CreateText(_dockingPanel.transform, "", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.95f, 1.0f));
             _dockingTelemetryText.supportRichText = true;
-            SetRect(_dockingTelemetryText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(14f, 10f), new Vector2(-14f, -82f));
+            SetRect(_dockingTelemetryText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(14f, 46f), new Vector2(-14f, -82f));
+
+            var dockActionRow = CreatePanel(_dockingPanel.transform, "DockingActionRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 10f), new Vector2(-14f, 38f), Color.clear);
+            var dhlg = dockActionRow.AddComponent<HorizontalLayoutGroup>();
+            dhlg.spacing = 6f;
+            dhlg.childControlWidth = true;
+            dhlg.childControlHeight = true;
+            dhlg.childForceExpandWidth = true;
+
+            _dockBrakeBtn = CreateButton(dockActionRow.transform, "BRAKE [F]", new Color(0.58f, 0.28f, 0.14f), () => OnCommandSubmitted?.Invoke("ui:dock_brake"));
+            ConfigureTopStripButtonLabel(_dockBrakeBtn);
+            _dockDampBtn = CreateButton(dockActionRow.transform, "DAMP: ON", new Color(0.16f, 0.42f, 0.54f), () => OnCommandSubmitted?.Invoke("ui:dock_dampeners"));
+            _dockDampLbl = _dockDampBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_dockDampBtn);
+            _dockAssistBtn = CreateButton(dockActionRow.transform, "ASSIST: OFF", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("ui:dock_assist"));
+            _dockAssistLbl = _dockAssistBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_dockAssistBtn);
+            _dockAbortBtn = CreateButton(dockActionRow.transform, "ABORT", new Color(0.62f, 0.18f, 0.18f), () => OnCommandSubmitted?.Invoke("ui:dock_abort"));
+            ConfigureTopStripButtonLabel(_dockAbortBtn);
+
             _dockingPanel.SetActive(false);
         }
 
@@ -5726,15 +5770,123 @@ namespace TacSim.UI
             RefreshArrivalWelcomeCard();
         }
 
-        public void UpdateHelmStatus(float throttlePermille, string emconPosture)
+        public void UpdateHelmStatus(float throttlePermille, string emconPosture, SpaceFlightController space = null)
         {
             if (_helmStatusLabel == null) return;
             int pct = Mathf.RoundToInt(Mathf.Clamp(throttlePermille, 0f, 1000f) * 0.1f);
+            string emNorm = string.IsNullOrEmpty(emconPosture) ? "standard" : emconPosture.Trim().ToLowerInvariant();
             string em = string.IsNullOrEmpty(emconPosture) ? "STD" : emconPosture.ToUpperInvariant();
             string etaPrefix = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
                 ? $"{_boundTradeState.FormatCompactVoyageEta()} | "
                 : string.Empty;
-            _helmStatusLabel.text = $"{etaPrefix}TORCH {pct}% | EMCON {em}";
+            bool isDryDv = space != null && space.HasDeltaV && space.DeltaVMps <= 0;
+            string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
+            _helmStatusLabel.text = $"{etaPrefix}TORCH {pct}% | EMCON {em}{drySuffix}";
+
+            bool hasTargetLock = space != null &&
+                (!string.IsNullOrEmpty(space.LockedContactId) ||
+                 (space.ActiveLock != null && !string.IsNullOrEmpty(space.ActiveLock.ShipId)));
+            bool hasMatchTarget = space == null || hasTargetLock || !string.IsNullOrEmpty(space.SelectedRockId);
+            bool isDocking = space != null && space.IsDockingActive;
+            _helmDockingActive = isDocking;
+
+            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = pct > 0;
+            if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !isDryDv;
+            if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !isDryDv;
+            if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !isDryDv;
+            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = !isDryDv;
+            if (_helmRetroBtn != null) _helmRetroBtn.interactable = !isDryDv;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = !isDryDv && (space == null || hasTargetLock);
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = !isDryDv && hasMatchTarget;
+            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !isDryDv;
+            if (_helmRunPicketBtn != null) _helmRunPicketBtn.interactable = !isDryDv;
+
+            if (_helmDockBtnLbl != null)
+                _helmDockBtnLbl.text = isDocking ? "ABORT DOCK" : "6-DOF Dock";
+            if (_helmDockBtn != null && _helmDockBtn.GetComponent<Image>() != null)
+                _helmDockBtn.GetComponent<Image>().color = isDocking
+                    ? new Color(0.68f, 0.20f, 0.18f)
+                    : new Color(0.16f, 0.42f, 0.52f);
+
+            static void TintEmcon(Button btn, bool active, Color activeCol, Color idleCol)
+            {
+                if (btn == null) return;
+                var img = btn.GetComponent<Image>();
+                if (img != null) img.color = active ? activeCol : idleCol;
+            }
+            TintEmcon(_helmEmconGhostBtn, emNorm == "ghost", new Color(0.28f, 0.56f, 0.82f), new Color(0.18f, 0.28f, 0.42f));
+            TintEmcon(_helmEmconPassiveBtn, emNorm == "passive", new Color(0.24f, 0.58f, 0.72f), new Color(0.16f, 0.30f, 0.40f));
+            TintEmcon(_helmEmconStdBtn, emNorm == "standard" || emNorm == "std", new Color(0.22f, 0.62f, 0.66f), new Color(0.16f, 0.34f, 0.38f));
+            TintEmcon(_helmEmconCombatBtn, emNorm == "combat", new Color(0.76f, 0.28f, 0.20f), new Color(0.48f, 0.22f, 0.18f));
+        }
+
+        private Button ResolveHelmOpsButtonForTests(string key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "0%" => _helmThrust0Btn,
+            "35%" => _helmThrust35Btn,
+            "70%" => _helmThrust70Btn,
+            "100%" => _helmThrust100Btn,
+            "ghost" => _helmEmconGhostBtn,
+            "passive" => _helmEmconPassiveBtn,
+            "std" => _helmEmconStdBtn,
+            "combat" => _helmEmconCombatBtn,
+            "prograde" => _helmProgradeBtn,
+            "retro" => _helmRetroBtn,
+            "intercept" => _helmInterceptBtn,
+            "match" => _helmMatchBtn,
+            "autopilot" => _helmAutopilotBtn,
+            "run_picket" => _helmRunPicketBtn,
+            "dock" => _helmDockBtn,
+            _ => null
+        };
+
+        public bool GetHelmOpsButtonInteractableForTests(string key)
+        {
+            var btn = ResolveHelmOpsButtonForTests(key);
+            return btn != null && btn.interactable;
+        }
+
+        public string GetHelmOpsButtonLabelForTests(string key)
+        {
+            var btn = ResolveHelmOpsButtonForTests(key);
+            var lbl = btn != null ? btn.GetComponentInChildren<Text>() : null;
+            return lbl != null ? lbl.text : string.Empty;
+        }
+
+        public void ClickHelmOpsButtonForTests(string key)
+        {
+            var btn = ResolveHelmOpsButtonForTests(key);
+            if (btn != null && btn.interactable)
+                btn.onClick.Invoke();
+        }
+
+        private Button ResolveDockingButtonForTests(string key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "brake" => _dockBrakeBtn,
+            "damp" => _dockDampBtn,
+            "assist" => _dockAssistBtn,
+            "abort" => _dockAbortBtn,
+            _ => null
+        };
+
+        public bool GetDockingButtonInteractableForTests(string key)
+        {
+            var btn = ResolveDockingButtonForTests(key);
+            return btn != null && btn.interactable;
+        }
+
+        public string GetDockingButtonLabelForTests(string key)
+        {
+            var btn = ResolveDockingButtonForTests(key);
+            var lbl = btn != null ? btn.GetComponentInChildren<Text>() : null;
+            return lbl != null ? lbl.text : string.Empty;
+        }
+
+        public void ClickDockingButtonForTests(string key)
+        {
+            var btn = ResolveDockingButtonForTests(key);
+            if (btn != null && btn.interactable)
+                btn.onClick.Invoke();
         }
 
         private void HandleBoundTradeStateChanged()
@@ -9008,6 +9160,28 @@ namespace TacSim.UI
                 session.DampenersOn ? "COUPLED" : "FREE", assistOn ? "ENGAGED" : "MANUAL");
             sb.Append("<color=#88CCFF>[WASD] Trans  [R/F] Closure  [Arrows] Pitch/Yaw  [Q/E] Roll  [Bksp] Abort</color>");
             _dockingTelemetryText.text = sb.ToString();
+
+            if (_dockBrakeBtn != null)
+            {
+                _dockBrakeBtn.interactable = session.VzMmps > 0;
+                var brakeImg = _dockBrakeBtn.GetComponent<Image>();
+                if (brakeImg != null)
+                    brakeImg.color = overSpeed
+                        ? new Color(0.82f, 0.18f, 0.16f)
+                        : new Color(0.58f, 0.28f, 0.14f);
+            }
+            if (_dockDampLbl != null)
+                _dockDampLbl.text = session.DampenersOn ? "DAMP: ON" : "DAMP: OFF";
+            if (_dockDampBtn != null && _dockDampBtn.GetComponent<Image>() != null)
+                _dockDampBtn.GetComponent<Image>().color = session.DampenersOn
+                    ? new Color(0.14f, 0.54f, 0.44f)
+                    : new Color(0.36f, 0.28f, 0.16f);
+            if (_dockAssistLbl != null)
+                _dockAssistLbl.text = assistOn ? "ASSIST: ON" : "ASSIST: OFF";
+            if (_dockAssistBtn != null && _dockAssistBtn.GetComponent<Image>() != null)
+                _dockAssistBtn.GetComponent<Image>().color = assistOn
+                    ? new Color(0.18f, 0.56f, 0.68f)
+                    : new Color(0.16f, 0.30f, 0.42f);
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color bg)
