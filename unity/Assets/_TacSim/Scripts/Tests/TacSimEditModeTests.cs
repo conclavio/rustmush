@@ -36758,5 +36758,99 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveID_SpaceReticleNonThreatAlignmentGroundAlertsStartingFriendlyAndDriveStripParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveID_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                // 1. Space Center Reticle: locked derelict uses ALIGNED HULK / HULK <deg>°; locked friendly uses ALIGNED ALLY / ALLY <deg>°
+                coord.Player.IsSeatedAtHelm = true;
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_id"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""hulk_id"", ""lock"": { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.StartsWith("ALIGNED HULK", brackets.SpaceReticleStatusSnapshot);
+                StringAssert.DoesNotContain("SPINAL ON BORE", brackets.SpaceReticleStatusSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 15, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""hulk_id"", ""lock"": { ""id"": ""hulk_id"", ""label"": ""Drifter"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.StartsWith("HULK 15°", brackets.SpaceReticleStatusSnapshot);
+                StringAssert.DoesNotContain("SLEW", brackets.SpaceReticleStatusSnapshot);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_id"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_id"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""ally_id"", ""lock"": { ""id"": ""ally_id"", ""label"": ""Escort"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.StartsWith("ALIGNED ALLY", brackets.SpaceReticleStatusSnapshot);
+
+                // 2. Ground Alerts: power=starting raises power_starting and suppresses weapons_hold_lock
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 212, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""starting"",
+                    ""weapons_free"": false, ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 80,
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10 } ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                var startAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsTrue(startAlerts.Exists(a => a.Id == "power_starting" && a.Label == "REACTOR STARTING"));
+                Assert.IsFalse(startAlerts.Exists(a => a.Id == "weapons_hold_lock"), "Reactor starting must suppress Hold Fire lock alert");
+
+                // 3. Locked friendly raises locked_friendly alert with NextTargetDesignator=B1, tags Arena Drive Strip [ALLY], and skips relation:"own" when cycling hostiles
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 212, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons_free"": true, ""wreck"": false, ""lock_designator"": ""R2"", ""lock_percent"": 95,
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10 } ],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 110, ""bearing_deg"": 45, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                var allyAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsTrue(allyAlerts.Exists(a => a.Id == "locked_friendly"), "Locked friendly must raise locked_friendly alert");
+                var allyAlert = allyAlerts.Find(a => a.Id == "locked_friendly");
+                Assert.AreEqual("B1", allyAlert.NextTargetDesignator);
+                Assert.IsTrue(arena.TryCycleHostileDesignator(+1, out string nextHostile, out _, out int hostileTotal));
+                Assert.AreEqual(1, hostileTotal, "Hostile cycling must skip relation:'own' R2");
+                Assert.AreEqual("B1", nextHostile);
+
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                StringAssert.Contains("LOCK R2 [ALLY]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("(95%)", brackets.ArenaArmorSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -1553,6 +1553,7 @@
       orbitalHolotankSummary.pdcRangeKm,
       nearestHostileOrbital,
       lockedOrbitalNonThreat,
+      lockedOrbitalRole,
     ),
   );
   const lockedClosureEta = $derived.by(() => {

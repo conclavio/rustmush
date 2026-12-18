@@ -1786,4 +1786,45 @@ describe("groundCombatTactics", () => {
     expect(isGroundPowerNotOnline("?")).toBe(false);
     expect(isGroundPowerNotOnline(null)).toBe(false);
   });
+
+  it("Wave ID: evaluateGroundCombatAlerts emits power_starting (suppressing hold-fire) and locked_friendly with 1-click Next Hostile", () => {
+    const base = makeFrame();
+    const baseContact = base.contacts[0]!;
+    const startingAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "starting",
+        weapons_free: false,
+        lock_designator: "B1",
+        weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 10 })],
+        contacts: [{ ...baseContact, designator: "B1", friendly: false, relation: "hostile", reads_dead: false, range_m: 220 }],
+      }),
+    );
+    expect(startingAlerts.find((a) => a.id === "power_starting")).toEqual({
+      id: "power_starting",
+      severity: "warn",
+      label: "Reactor Starting",
+      detail: "Warming up",
+    });
+    expect(startingAlerts.find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
+
+    const allyAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        weapons_free: true,
+        lock_designator: "R2",
+        contacts: [
+          { ...baseContact, designator: "R2", friendly: false, relation: "own", reads_dead: false, range_m: 110 },
+          { ...baseContact, designator: "B2", friendly: false, relation: "hostile", reads_dead: false, range_m: 280 },
+        ],
+      }),
+    );
+    expect(allyAlerts.find((a) => a.id === "locked_friendly")).toEqual({
+      id: "locked_friendly",
+      severity: "warn",
+      label: "Friendly Locked",
+      detail: "R2 is allied",
+      actionLabel: "Next Hostile (B2)",
+      actionCommands: ["LOCK B2"],
+    });
+  });
 });

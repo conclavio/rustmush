@@ -957,6 +957,8 @@ export function evaluateGroundCombatAlerts(
 
   const pwrLow = (frame.power ?? "").trim().toLowerCase();
   const powerCold = pwrLow === "off" || pwrLow === "offline";
+  const powerStarting = pwrLow === "starting";
+  const powerNotOnline = powerCold || powerStarting;
   if (powerCold) {
     alerts.push({
       id: "power_off",
@@ -965,6 +967,13 @@ export function evaluateGroundCombatAlerts(
       detail: "Power offline",
       actionLabel: "Power Up",
       actionCommands: ["STARTUP"],
+    });
+  } else if (powerStarting) {
+    alerts.push({
+      id: "power_starting",
+      severity: "warn",
+      label: "Reactor Starting",
+      detail: "Warming up",
     });
   }
 
@@ -1030,7 +1039,7 @@ export function evaluateGroundCombatAlerts(
     frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
 
   if (
-    !powerCold &&
+    !powerNotOnline &&
     frame.weapons_free === false &&
     frame.lock_designator &&
     !lockedIsWreck &&
@@ -1056,6 +1065,20 @@ export function evaluateGroundCombatAlerts(
       severity: "warn",
       label: "Target Wrecked",
       detail: `${lockedContact.designator} destroyed`,
+      ...(nextLive && nextLive.designator.toLowerCase() !== lockedContact.designator.toLowerCase()
+        ? {
+            actionLabel: `Next Hostile (${nextLive.designator})`,
+            actionCommands: [`LOCK ${nextLive.designator}`],
+          }
+        : {}),
+    });
+  } else if (lockedIsFriendly && lockedContact) {
+    const nextLive = pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1);
+    alerts.push({
+      id: "locked_friendly",
+      severity: "warn",
+      label: "Friendly Locked",
+      detail: `${lockedContact.designator} is allied`,
       ...(nextLive && nextLive.designator.toLowerCase() !== lockedContact.designator.toLowerCase()
         ? {
             actionLabel: `Next Hostile (${nextLive.designator})`,

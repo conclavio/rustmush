@@ -383,6 +383,8 @@ namespace TacSim.Arena
 
             bool powerCold = string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase);
+            bool powerStarting = string.Equals(s.Power, "starting", StringComparison.OrdinalIgnoreCase);
+            bool powerNotOnline = powerCold || powerStarting;
             if (powerCold)
             {
                 alerts.Add(new GroundCombatAlertItem
@@ -392,6 +394,16 @@ namespace TacSim.Arena
                     Label = "REACTOR COLD",
                     Detail = "POWER OFFLINE",
                     CanStartup = true
+                });
+            }
+            else if (powerStarting)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "power_starting",
+                    IsDanger = false,
+                    Label = "REACTOR STARTING",
+                    Detail = "WARMING UP"
                 });
             }
 
@@ -483,7 +495,7 @@ namespace TacSim.Arena
                 }
             }
 
-            if (!powerCold &&
+            if (!powerNotOnline &&
                 !s.WeaponsFree &&
                 !string.IsNullOrEmpty(s.LockedDesignator) &&
                 !lockedIsWreck &&
@@ -527,6 +539,33 @@ namespace TacSim.Arena
                     IsDanger = false,
                     Label = "TARGET WRECKED",
                     Detail = $"{lockedContact.Designator} DESTROYED",
+                    NextTargetDesignator = nextLiveDesig
+                });
+            }
+            else if (lockedIsFriendly && lockedContact != null)
+            {
+                string nextLiveDesig = string.Empty;
+                float bestNextRange = float.PositiveInfinity;
+                if (s.Contacts != null)
+                {
+                    for (int ci = 0; ci < s.Contacts.Count; ci++)
+                    {
+                        var ct = s.Contacts[ci];
+                        if (ct == null || IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (ct.RangeM < bestNextRange)
+                        {
+                            bestNextRange = ct.RangeM;
+                            nextLiveDesig = ct.Designator;
+                        }
+                    }
+                }
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "locked_friendly",
+                    IsDanger = false,
+                    Label = "FRIENDLY LOCKED",
+                    Detail = $"{lockedContact.Designator} ALLIED",
                     NextTargetDesignator = nextLiveDesig
                 });
             }

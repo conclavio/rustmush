@@ -2196,4 +2196,63 @@ describe("space-fire combat tactics", () => {
     expect(negRange?.rangeOk).toBe(false);
     expect(negRange?.remainingSec).toBeNull();
   });
+
+  it("Wave ID: evaluateSpaceCenterReticle uses Aligned Hulk/Ally and Hulk/Ally off-angle labels on non-threat locks", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      delta_v_mps: 300,
+      heat_permille: 200,
+      fire: {
+        lock_id: "hulk_id",
+        lock: { id: "hulk_id", label: "Drifter", range_m: 12_000, facet: "front" },
+        mounts: [],
+      },
+    });
+    const alignedHulk = evaluateSpaceCenterReticle(
+      snap,
+      { bearingDeg: 2, pitchDeg: 0 },
+      { inPdcCount: 0, minTtiS: null },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      "derelict",
+    );
+    expect(alignedHulk).toEqual({ tone: "aligned", label: "Aligned Hulk · 12.0 km" });
+
+    const offHulk = evaluateSpaceCenterReticle(
+      snap,
+      { bearingDeg: 15, pitchDeg: 0 },
+      { inPdcCount: 0, minTtiS: null },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      "derelict",
+    );
+    expect(offHulk).toEqual({ tone: "nominal", label: "Hulk 15° · 12.0 km" });
+
+    const alignedAlly = evaluateSpaceCenterReticle(
+      snap,
+      { bearingDeg: 0, pitchDeg: 0 },
+      { inPdcCount: 0, minTtiS: null },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      "friendly",
+    );
+    expect(alignedAlly).toEqual({ tone: "aligned", label: "Aligned Ally · 12.0 km" });
+  });
 });
