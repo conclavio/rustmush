@@ -1259,6 +1259,19 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         "saturn", "uranus", "neptune", "triton", "io", "europa", "ganymede", "callisto",
     ];
 
+    let audit = build_project_audit(
+        atlas_state,
+        tacsim_store,
+        &AuditInputs {
+            ports: &ports,
+            stations: &stations,
+            npcs: &npcs,
+            units: &units,
+            goods: &goods,
+            packs: &pack_summaries,
+        },
+    );
+
     json!({
         "ports": ports,
         "stations": stations,
@@ -1271,7 +1284,437 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         "space_clusters": space_clusters,
         "outer_bodies": outer_bodies,
         "packs": pack_summaries,
+        "audit": audit,
     })
+}
+
+/// Borrowed catalog collections evaluated by [`build_project_audit`].
+struct AuditInputs<'a> {
+    ports: &'a [Value],
+    stations: &'a [Value],
+    npcs: &'a [Value],
+    units: &'a [Value],
+    goods: &'a [Value],
+    packs: &'a [Value],
+}
+
+/// Maximum number of cross-pack audit findings embedded in the catalog payload.
+const MAX_AUDIT_FINDINGS: usize = 64;
+/// Maximum number of live-world vs. shipped drift rows embedded in the catalog payload.
+const MAX_AUDIT_DRIFT: usize = 64;
+
+fn push_audit_finding(
+    findings: &mut Vec<Value>,
+    severity: &str,
+    category: &str,
+    pack_id: &str,
+    entry_id: &str,
+    message: String,
+    suggestion: &str,
+) {
+    if findings.len() >= MAX_AUDIT_FINDINGS {
+        return;
+    }
+    findings.push(json!({
+        "severity": severity,
+        "category": category,
+        "pack_id": pack_id,
+        "entry_id": entry_id,
+        "message": message,
+        "suggestion": suggestion,
+    }));
+}
+
+fn load_shelf_or_fallback(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    pack_id: &str,
+    fallback_json: &str,
+) -> Option<Value> {
+    if let Some(atlas) = atlas_state
+        && let Ok(cid) = CanonicalId::new(pack_id)
+        && let Some(pack) = atlas.shelf.get(&cid)
+        && let Ok(val) = serde_json::to_value(pack)
+    {
+        return Some(val);
+    }
+    serde_json::from_str::<Value>(fallback_json).ok()
+}
+
+/// Evaluate whole-project cross-pack referential integrity and live-world vs.
+/// shipped source drift for the Content Studio Auditor.
+fn build_project_audit(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    tacsim_store: Option<&TacsimStore>,
+    inputs: &AuditInputs<'_>,
+) -> Value {
+    let mut findings = Vec::new();
+    let mut drift = Vec::new();
+
+    // Index station rooms, known units, and known goods
+    let mut station_rooms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for st in inputs.stations {
+        let Some(pack_id) = st.get("pack_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let rooms_set = station_rooms.entry(pack_id.to_string()).or_default();
+        if let Some(rooms) = st.get("rooms").and_then(Value::as_array) {
+            for r in rooms {
+                if let Some(rid) = r.get("id").and_then(Value::as_str) {
+                    rooms_set.insert(rid.to_string());
+                }
+            }
+        }
+    }
+
+    let known_units: BTreeSet<String> = inputs
+        .units
+        .iter()
+        .filter_map(|u| u.get("unit_id").and_then(Value::as_str).map(String::from))
+        .collect();
+    let known_goods: BTreeSet<String> = inputs
+        .goods
+        .iter()
+        .filter_map(|g| g.get("id").and_then(Value::as_str).map(String::from))
+        .collect();
+
+    // 1. Live-world vs. shipped pack drift
+    audit_live_drift(atlas_state, tacsim_store, inputs.packs, &mut drift);
+
+    // 2. Port <-> Station room bindings
+    audit_ports_and_npcs(inputs.ports, inputs.npcs, &station_rooms, &mut findings);
+
+    // 3. Unit structural sanity + Space fits <-> Units & Mounts
+    audit_units_and_space_fits(atlas_state, inputs.units, &known_units, &mut findings);
+
+    // 4. Industry recipes & hull kits <-> Goods & Units
+    audit_industry_recipes(atlas_state, &known_goods, &known_units, &mut findings);
+
+    let error_count = findings
+        .iter()
+        .filter(|f| f.get("severity").and_then(Value::as_str) == Some("error"))
+        .count();
+    let warning_count = findings.len().saturating_sub(error_count);
+
+    json!({
+        "checked_packs": inputs.packs.len(),
+        "error_count": error_count,
+        "warning_count": warning_count,
+        "drift_count": drift.len(),
+        "findings": findings,
+        "drift": drift,
+    })
+}
+
+fn audit_live_drift(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    tacsim_store: Option<&TacsimStore>,
+    packs: &[Value],
+    drift: &mut Vec<Value>,
+) {
+    let specs = shipped_docs();
+    let shipped_digests: BTreeMap<&str, String> = specs
+        .iter()
+        .filter_map(|s| {
+            let v: Value = serde_json::from_str(s.bytes).ok()?;
+            let d = v.get("manifest")?.get("digest")?.as_str()?;
+            Some((s.id, d.to_string()))
+        })
+        .collect();
+
+    for p in packs {
+        if drift.len() >= MAX_AUDIT_DRIFT {
+            break;
+        }
+        let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
+        let repo_path = p
+            .get("repo_path")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let version = p.get("version").and_then(Value::as_u64).unwrap_or(1);
+        let latched = p.get("latched_version").and_then(Value::as_u64);
+        let retired = p.get("retired").and_then(Value::as_bool).unwrap_or(false);
+
+        if retired {
+            drift.push(json!({
+                "pack_id": id,
+                "repo_path": repo_path,
+                "status": "retired",
+                "shipped_version": version,
+                "live_version": latched,
+                "detail": "Pack is retired on the live world.",
+            }));
+            continue;
+        }
+        if let Some(lv) = latched
+            && lv != version
+        {
+            drift.push(json!({
+                "pack_id": id,
+                "repo_path": repo_path,
+                "status": "version_drift",
+                "shipped_version": version,
+                "live_version": lv,
+                "detail": format!("Live world latched v{lv} differs from shipped v{version}."),
+            }));
+            continue;
+        }
+        if let Some(store) = tacsim_store
+            && (store.studio_tables.contains_key(repo_path) || store.studio_tables.contains_key(id))
+        {
+            drift.push(json!({
+                "pack_id": id,
+                "repo_path": repo_path,
+                "status": "table_override",
+                "shipped_version": version,
+                "live_version": latched,
+                "detail": "Standalone table carries a live studio override not yet committed to source.",
+            }));
+            continue;
+        }
+        if let Some(atlas) = atlas_state
+            && let Some(shipped_dig) = shipped_digests.get(id)
+            && let Ok(cid) = CanonicalId::new(id)
+            && let Some(live_pack) = atlas.shelf.get(&cid)
+            && let Ok(live_val) = serde_json::to_value(live_pack)
+            && let Some(live_dig) = live_val
+                .get("manifest")
+                .and_then(|m| m.get("digest"))
+                .and_then(Value::as_str)
+            && live_dig != shipped_dig
+        {
+            drift.push(json!({
+                "pack_id": id,
+                "repo_path": repo_path,
+                "status": "digest_drift",
+                "shipped_version": version,
+                "live_version": latched,
+                "detail": "Live shelf manifest digest differs from compiled-in source pack.",
+            }));
+        }
+    }
+}
+
+fn audit_ports_and_npcs(
+    ports: &[Value],
+    npcs: &[Value],
+    station_rooms: &BTreeMap<String, BTreeSet<String>>,
+    findings: &mut Vec<Value>,
+) {
+    for port in ports {
+        let port_id = port.get("id").and_then(Value::as_str).unwrap_or_default();
+        let area = port.get("area").and_then(Value::as_str).unwrap_or_default();
+        if area.is_empty() {
+            continue;
+        }
+        let Some(rooms_in_area) = station_rooms.get(area) else {
+            push_audit_finding(
+                findings,
+                "error",
+                "station",
+                LANE_PACK,
+                port_id,
+                format!("Port `{port_id}` references unknown neighborhood `{area}`."),
+                "Update port.area or register the station neighborhood pack.",
+            );
+            continue;
+        };
+        if let Some(role_rooms) = port.get("rooms").and_then(Value::as_object) {
+            let prefix = format!("{area}.");
+            for (role, raw_ref) in role_rooms {
+                let Some(room_ref) = raw_ref.as_str() else {
+                    continue;
+                };
+                let room_id = room_ref.strip_prefix(&prefix).unwrap_or(room_ref);
+                if !rooms_in_area.contains(room_id) {
+                    push_audit_finding(
+                        findings,
+                        "error",
+                        "station",
+                        LANE_PACK,
+                        port_id,
+                        format!(
+                            "Port `{port_id}` role `{role}` points to missing room `{room_id}` in `{area}`."
+                        ),
+                        "Add the room in the Station Blueprint editor or update port.rooms.",
+                    );
+                }
+            }
+        }
+    }
+
+    for npc in npcs {
+        let pack_id = npc
+            .get("pack_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let entry_id = npc
+            .get("entry_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let room_pack = npc
+            .get("room_pack")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let room = npc.get("room").and_then(Value::as_str).unwrap_or_default();
+        if room_pack.is_empty() || room.is_empty() {
+            continue;
+        }
+        let valid = station_rooms
+            .get(room_pack)
+            .is_some_and(|set| set.contains(room));
+        if !valid {
+            push_audit_finding(
+                findings,
+                "error",
+                "npc",
+                pack_id,
+                entry_id,
+                format!("NPC `{entry_id}` assigned to missing room `{room_pack}::{room}`."),
+                "Relocate the NPC to an existing station room in NPC Studio.",
+            );
+        }
+    }
+}
+
+fn audit_units_and_space_fits(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    units: &[Value],
+    known_units: &BTreeSet<String>,
+    findings: &mut Vec<Value>,
+) {
+    for u in units {
+        let pack_id = u.get("pack_id").and_then(Value::as_str).unwrap_or_default();
+        let unit_id = u.get("unit_id").and_then(Value::as_str).unwrap_or_default();
+        let sections = u.get("section_count").and_then(Value::as_u64).unwrap_or(0);
+        let internals = u
+            .get("total_internals")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if sections == 0 || internals == 0 {
+            push_audit_finding(
+                findings,
+                "error",
+                "unit",
+                pack_id,
+                unit_id,
+                format!("Unit `{unit_id}` has empty sections ({sections}) or zero internals."),
+                "Add armor sections and internals in the Ship & Unit Designer.",
+            );
+        }
+    }
+
+    let known_mounts: BTreeSet<String> =
+        load_shelf_or_fallback(atlas_state, SPACE_MOUNTS_PACK, SPACE_MOUNTS_JSON)
+            .and_then(|v| {
+                v.get("entries")
+                    .and_then(Value::as_object)
+                    .map(|m| m.keys().cloned().collect())
+            })
+            .unwrap_or_default();
+
+    if let Some(fits_val) = load_shelf_or_fallback(atlas_state, SPACE_FITS_PACK, SPACE_FITS_JSON)
+        && let Some(entries) = fits_val.get("entries").and_then(Value::as_object)
+    {
+        for (fit_id, entry) in entries {
+            let Some(def) = entry.get("def") else {
+                continue;
+            };
+            if let Some(unit_ref) = def.get("unit").and_then(Value::as_str)
+                && !known_units.contains(unit_ref)
+            {
+                push_audit_finding(
+                    findings,
+                    "error",
+                    "unit",
+                    SPACE_FITS_PACK,
+                    fit_id,
+                    format!("Space fit `{fit_id}` targets unknown unit `{unit_ref}`."),
+                    "Point space_fit.unit to a valid hull unit in units/*.json.",
+                );
+            }
+            if let Some(mounts) = def.get("mounts").and_then(Value::as_array) {
+                for m in mounts {
+                    if let Some(m_ref) = m.get("mount").and_then(Value::as_str)
+                        && !known_mounts.contains(m_ref)
+                    {
+                        push_audit_finding(
+                            findings,
+                            "error",
+                            "component",
+                            SPACE_FITS_PACK,
+                            fit_id,
+                            format!(
+                                "Space fit `{fit_id}` references missing space mount `{m_ref}`."
+                            ),
+                            "Select a defined mount from space/mounts.json.",
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn audit_industry_recipes(
+    atlas_state: Option<&mush_atlas::AtlasState>,
+    known_goods: &BTreeSet<String>,
+    known_units: &BTreeSet<String>,
+    findings: &mut Vec<Value>,
+) {
+    for (pack_id, fallback_json) in [
+        (INDUSTRY_RECIPES_PACK, INDUSTRY_RECIPES_JSON),
+        (INDUSTRY_HULLS_PACK, INDUSTRY_HULLS_JSON),
+    ] {
+        let Some(doc) = load_shelf_or_fallback(atlas_state, pack_id, fallback_json) else {
+            continue;
+        };
+        let Some(entries) = doc.get("entries").and_then(Value::as_object) else {
+            continue;
+        };
+        for (recipe_id, entry) in entries {
+            let Some(def) = entry.get("def") else {
+                continue;
+            };
+            for side in ["inputs", "outputs"] {
+                let Some(lines) = def.get(side).and_then(Value::as_array) else {
+                    continue;
+                };
+                for line in lines {
+                    let Some(cid) = line.get("commodity").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if let Some(unit_slug) = cid.strip_prefix("tacsim.hull_kit.") {
+                        let unit_id = format!("tacsim.unit.{unit_slug}");
+                        if !known_units.contains(&unit_id) {
+                            push_audit_finding(
+                                findings,
+                                "error",
+                                "industry",
+                                pack_id,
+                                recipe_id,
+                                format!(
+                                    "Hull recipe `{recipe_id}` produces kit `{cid}` with no matching `{unit_id}`."
+                                ),
+                                "Create the unit pack or correct the hull_kit slug.",
+                            );
+                        }
+                    } else if !cid.starts_with("tacsim.") && !known_goods.contains(cid) {
+                        push_audit_finding(
+                            findings,
+                            "warning",
+                            "industry",
+                            pack_id,
+                            recipe_id,
+                            format!(
+                                "Recipe `{recipe_id}` {side} commodity `{cid}` has no row in market/goods.json."
+                            ),
+                            "Add a commodity definition in market/goods.json or check the id.",
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Extract a flat `[x0, y0, x1, y1]` footprint rectangle from a room `def` if authored.
@@ -3902,6 +4345,33 @@ mod tests {
                     "{table_id} publish refusals: {refusals:?}"
                 );
             }
+
+            // Whole-project integrity audit sees the live studio table overrides as drift
+            // and reports zero cross-pack referential errors on shipped content.
+            let post_catalog = build_catalog_from_world(ctx.w);
+            let audit = post_catalog
+                .get("audit")
+                .ok_or("expected audit section in catalog")?;
+            let err_count = audit
+                .get("error_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(99);
+            check!(
+                err_count == 0,
+                "expected 0 cross-pack integrity errors on shipped content, got {err_count}: {audit}"
+            );
+            let drift_arr = audit
+                .get("drift")
+                .and_then(Value::as_array)
+                .ok_or("expected drift array")?;
+            let has_tariff_drift = drift_arr.iter().any(|d| {
+                d.get("repo_path").and_then(Value::as_str) == Some("market/workshop_tariff.json")
+                    && d.get("status").and_then(Value::as_str) == Some("table_override")
+            });
+            check!(
+                has_tariff_drift,
+                "expected table_override drift for market/workshop_tariff.json: {drift_arr:?}"
+            );
 
             Ok(())
         })

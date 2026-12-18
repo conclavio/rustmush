@@ -15,6 +15,7 @@
   import ShipUnitStudio from "./ShipUnitStudio.svelte";
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
+  import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
   import {
     ContentWorkspace,
     type StagedWorkspaceFile,
@@ -533,6 +534,11 @@
           onError={(msg) => (errorMessage = msg)}
         />
       {:else if subTab === "workspace"}
+        <IntegrityAuditPanel
+          {catalog}
+          {stagedFiles}
+          onOpenPack={(id) => void loadPack(id)}
+        />
         <WorkspacePrDrawer
           {stagedFiles}
           {checkingAll}

@@ -479,6 +479,11 @@ namespace TacSim.UI
                 "main");
         }
 
+        public EvaluatedAuditReport RunProjectAudit()
+        {
+            return TacSimIntegrityAuditModel.EvaluateProjectAudit(Catalog, Workspace);
+        }
+
         public ulong RequestCheck(bool liveCheck = true)
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
@@ -1624,8 +1629,10 @@ namespace TacSim.UI
 
             if (ActiveTab == ContentStudioTab.Workspace)
             {
-                _inspectorTitleText.text = $"Source Tree Workspace & PR Coordinator ({Workspace.Count} staged file(s))";
+                var auditReport = RunProjectAudit();
+                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | Readiness {auditReport.ReadinessScore}%)";
                 var sb = new StringBuilder();
+                sb.AppendLine(auditReport.FormatCompactSummary());
                 sb.AppendLine(Workspace.BuildDigestPinSummary());
                 if (!string.IsNullOrEmpty(LastPrBranch))
                     sb.AppendLine($"Last PR Branch: {LastPrBranch}" + (!string.IsNullOrEmpty(LastPrUrl) ? $"  |  {LastPrUrl}" : string.Empty));

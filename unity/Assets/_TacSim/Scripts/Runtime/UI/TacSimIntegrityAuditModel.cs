@@ -1,0 +1,272 @@
+// Pure DOM-free C# Content Integrity Auditor & Live-World vs. Source Drift Engine
+// (Content Studio PR 9 — Web + Unity + Rust parity).
+using System;
+using System.Collections.Generic;
+using System.Text;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StudioAuditFinding
+    {
+        public string Severity = "warning";
+        public string Category = string.Empty;
+        public string PackId = string.Empty;
+        public string EntryId = string.Empty;
+        public string Message = string.Empty;
+        public string Suggestion = string.Empty;
+    }
+
+    public sealed class StudioAuditDrift
+    {
+        public string PackId = string.Empty;
+        public string RepoPath = string.Empty;
+        public string Status = string.Empty;
+        public int ShippedVersion = 1;
+        public int? LiveVersion;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StudioAuditSummary
+    {
+        public int CheckedPacks;
+        public int ErrorCount;
+        public int WarningCount;
+        public int DriftCount;
+        public readonly List<StudioAuditFinding> Findings = new List<StudioAuditFinding>();
+        public readonly List<StudioAuditDrift> Drift = new List<StudioAuditDrift>();
+
+        public static StudioAuditSummary Parse(JsonNode raw)
+        {
+            var s = new StudioAuditSummary();
+            if (raw == null || !raw.IsObject) return s;
+            s.CheckedPacks = raw.Int("checked_packs", 0);
+            s.ErrorCount = raw.Int("error_count", 0);
+            s.WarningCount = raw.Int("warning_count", 0);
+            s.DriftCount = raw.Int("drift_count", 0);
+
+            var fArr = raw["findings"].AsArray();
+            if (fArr != null)
+            {
+                for (int i = 0; i < fArr.Count; i++)
+                {
+                    var f = fArr[i];
+                    if (!f.IsObject) continue;
+                    s.Findings.Add(new StudioAuditFinding
+                    {
+                        Severity = f.Str("severity", "warning"),
+                        Category = f.Str("category", string.Empty),
+                        PackId = f.Str("pack_id", string.Empty),
+                        EntryId = f.Str("entry_id", string.Empty),
+                        Message = f.Str("message", string.Empty),
+                        Suggestion = f.Str("suggestion", string.Empty),
+                    });
+                }
+            }
+
+            var dArr = raw["drift"].AsArray();
+            if (dArr != null)
+            {
+                for (int i = 0; i < dArr.Count; i++)
+                {
+                    var d = dArr[i];
+                    if (!d.IsObject) continue;
+                    s.Drift.Add(new StudioAuditDrift
+                    {
+                        PackId = d.Str("pack_id", string.Empty),
+                        RepoPath = d.Str("repo_path", string.Empty),
+                        Status = d.Str("status", string.Empty),
+                        ShippedVersion = d.Int("shipped_version", 1),
+                        LiveVersion = d.ContainsKey("live_version") && !d["live_version"].IsNull
+                            ? (int?)d.Int("live_version", 1)
+                            : null,
+                        Detail = d.Str("detail", string.Empty),
+                    });
+                }
+            }
+            return s;
+        }
+    }
+
+    public sealed class EvaluatedAuditReport
+    {
+        public int CheckedPacks;
+        public int ErrorCount;
+        public int WarningCount;
+        public int DriftCount;
+        public int UncheckedStagedCount;
+        public int ReadinessScore = 100;
+        public bool ReleaseReady = true;
+        public readonly List<StudioAuditFinding> Findings = new List<StudioAuditFinding>();
+        public readonly List<StudioAuditDrift> Drift = new List<StudioAuditDrift>();
+
+        public string FormatCompactSummary()
+        {
+            var sb = new StringBuilder();
+            sb.Append($"Audit: Readiness {ReadinessScore}% ({(ReleaseReady ? "Ready" : "Action Needed")})");
+            sb.Append($" | {CheckedPacks} packs | {ErrorCount} err | {WarningCount} warn | {DriftCount} live drift");
+            int shown = Math.Min(3, Findings.Count);
+            for (int i = 0; i < shown; i++)
+                sb.Append($"\n  [{Findings[i].Severity}] {Findings[i].PackId}: {Findings[i].Message}");
+            if (Drift.Count > 0)
+                sb.Append($"\n  [drift] {Drift[0].RepoPath} ({Drift[0].Status}): {Drift[0].Detail}");
+            return sb.ToString();
+        }
+    }
+
+    public static class TacSimIntegrityAuditModel
+    {
+        public static EvaluatedAuditReport EvaluateProjectAudit(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var report = new EvaluatedAuditReport();
+            int checkedPacks = catalog != null ? catalog.Packs.Count : 0;
+
+            if (catalog != null && catalog.Audit != null)
+            {
+                checkedPacks = Math.Max(checkedPacks, catalog.Audit.CheckedPacks);
+                report.Findings.AddRange(catalog.Audit.Findings);
+                report.Drift.AddRange(catalog.Audit.Drift);
+            }
+            else if (catalog != null)
+            {
+                var stationRooms = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    var st = catalog.Stations[i];
+                    var set = new HashSet<string>(StringComparer.Ordinal);
+                    for (int r = 0; r < st.Rooms.Count; r++) set.Add(st.Rooms[r].Id);
+                    stationRooms[st.PackId] = set;
+                }
+
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                {
+                    var port = catalog.Ports[i];
+                    if (string.IsNullOrEmpty(port.Area)) continue;
+                    if (!stationRooms.TryGetValue(port.Area, out HashSet<string> rooms))
+                    {
+                        report.Findings.Add(new StudioAuditFinding
+                        {
+                            Severity = "error",
+                            Category = "station",
+                            PackId = "tacsim.lane.ceres_phobos",
+                            EntryId = port.Id,
+                            Message = $"Port {port.Id} references unknown neighborhood {port.Area}.",
+                        });
+                        continue;
+                    }
+                    string prefix = port.Area + ".";
+                    foreach (var kv in port.Rooms)
+                    {
+                        string rid = kv.Value.StartsWith(prefix, StringComparison.Ordinal)
+                            ? kv.Value.Substring(prefix.Length)
+                            : kv.Value;
+                        if (!rooms.Contains(rid))
+                        {
+                            report.Findings.Add(new StudioAuditFinding
+                            {
+                                Severity = "error",
+                                Category = "station",
+                                PackId = "tacsim.lane.ceres_phobos",
+                                EntryId = port.Id,
+                                Message = $"Port {port.Id} role {kv.Key} points to missing room {rid}.",
+                            });
+                        }
+                    }
+                }
+
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    var npc = catalog.Npcs[i];
+                    if (string.IsNullOrEmpty(npc.RoomPack) || string.IsNullOrEmpty(npc.Room)) continue;
+                    if (!stationRooms.TryGetValue(npc.RoomPack, out HashSet<string> rooms) || !rooms.Contains(npc.Room))
+                    {
+                        report.Findings.Add(new StudioAuditFinding
+                        {
+                            Severity = "error",
+                            Category = "npc",
+                            PackId = npc.PackId,
+                            EntryId = npc.EntryId,
+                            Message = $"NPC {npc.EntryId} assigned to missing room {npc.RoomPack}::{npc.Room}.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    if (pk.Retired)
+                    {
+                        report.Drift.Add(new StudioAuditDrift
+                        {
+                            PackId = pk.Id,
+                            RepoPath = pk.RepoPath,
+                            Status = "retired",
+                            ShippedVersion = pk.Version,
+                            LiveVersion = pk.LatchedVersion,
+                            Detail = "Pack is retired on the live world.",
+                        });
+                    }
+                    else if (pk.LatchedVersion.HasValue && pk.LatchedVersion.Value != pk.Version)
+                    {
+                        report.Drift.Add(new StudioAuditDrift
+                        {
+                            PackId = pk.Id,
+                            RepoPath = pk.RepoPath,
+                            Status = "version_drift",
+                            ShippedVersion = pk.Version,
+                            LiveVersion = pk.LatchedVersion,
+                            Detail = $"Live world latched v{pk.LatchedVersion.Value} differs from shipped v{pk.Version}.",
+                        });
+                    }
+                }
+            }
+
+            if (workspace != null)
+            {
+                var files = workspace.GetAllFiles();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    if (f.Refusals.Count > 0)
+                    {
+                        report.Findings.Insert(0, new StudioAuditFinding
+                        {
+                            Severity = "error",
+                            Category = "workspace",
+                            PackId = f.Id,
+                            EntryId = f.RepoPath,
+                            Message = $"Staged draft {f.RepoPath} has {f.Refusals.Count} validation refusal(s).",
+                        });
+                    }
+                    else if (!f.IsChecked)
+                    {
+                        report.UncheckedStagedCount++;
+                        report.Findings.Insert(0, new StudioAuditFinding
+                        {
+                            Severity = "warning",
+                            Category = "workspace",
+                            PackId = f.Id,
+                            EntryId = f.RepoPath,
+                            Message = $"Staged draft {f.RepoPath} has not been Check & Signed yet.",
+                        });
+                    }
+                }
+            }
+
+            int errors = 0;
+            for (int i = 0; i < report.Findings.Count; i++)
+                if (string.Equals(report.Findings[i].Severity, "error", StringComparison.Ordinal)) errors++;
+
+            report.CheckedPacks = checkedPacks;
+            report.ErrorCount = errors;
+            report.WarningCount = report.Findings.Count - errors;
+            report.DriftCount = report.Drift.Count;
+            int penalty = report.ErrorCount * 20 + report.WarningCount * 5 + report.DriftCount * 3;
+            report.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            report.ReleaseReady = report.ErrorCount == 0 && report.UncheckedStagedCount == 0;
+            return report;
+        }
+    }
+}
