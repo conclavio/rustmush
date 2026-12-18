@@ -3576,6 +3576,7 @@ export interface SpaceTorpedoInventorySummary {
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
+  isBlocked: boolean;
   statusSuffix: string | null;
   badgeLabel: string | null;
 }
@@ -3597,8 +3598,8 @@ export function summarizeTorpedoInventory(
   for (const m of mounts) {
     if (m.family !== "tubes") continue;
     tubeCount += 1;
-    if (m.state === "ready") readyTubeCount += 1;
-    else if (m.state === "empty") emptyTubeCount += 1;
+    if (m.state === "ready" && m.rounds !== 0) readyTubeCount += 1;
+    else if (m.state === "empty" || m.rounds === 0) emptyTubeCount += 1;
     else if (m.state === "too_hot") hotTubeCount += 1;
     else if (m.state === "past_reach") farTubeCount += 1;
     else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
@@ -3622,6 +3623,7 @@ export function summarizeTorpedoInventory(
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
+      isBlocked: false,
       statusSuffix: null,
       badgeLabel: null,
     };
@@ -3634,6 +3636,7 @@ export function summarizeTorpedoInventory(
     (roundsOut === null && emptyTubeCount === tubeCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
+  const isBlocked = isDry || (readyTubeCount === 0 && !Number.isFinite(minCycle));
   let statusSuffix: string | null = null;
   if (!isDry && readyTubeCount === 0) {
     if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
@@ -3663,6 +3666,7 @@ export function summarizeTorpedoInventory(
     totalRoundsMax: maxOut,
     isDry,
     isLow,
+    isBlocked,
     statusSuffix,
     badgeLabel,
   };
@@ -3730,6 +3734,7 @@ export interface SpaceSpinalInventorySummary {
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
+  isBlocked: boolean;
   statusSuffix: string | null;
   badgeLabel: string | null;
 }
@@ -3751,8 +3756,8 @@ export function summarizeSpinalInventory(
   for (const m of mounts) {
     if (m.family !== "spinal") continue;
     mountCount += 1;
-    if (m.state === "ready") readyMountCount += 1;
-    else if (m.state === "empty") emptyCount += 1;
+    if (m.state === "ready" && m.rounds !== 0) readyMountCount += 1;
+    else if (m.state === "empty" || m.rounds === 0) emptyCount += 1;
     else if (m.state === "too_hot") hotCount += 1;
     else if (m.state === "past_reach") farCount += 1;
     else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
@@ -3776,6 +3781,7 @@ export function summarizeSpinalInventory(
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
+      isBlocked: false,
       statusSuffix: null,
       badgeLabel: null,
     };
@@ -3788,6 +3794,7 @@ export function summarizeSpinalInventory(
     (roundsOut === null && emptyCount === mountCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
+  const isBlocked = isDry || (readyMountCount === 0 && !Number.isFinite(minCycle));
   let statusSuffix: string | null = null;
   if (!isDry && readyMountCount === 0) {
     if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
@@ -3817,6 +3824,7 @@ export function summarizeSpinalInventory(
     totalRoundsMax: maxOut,
     isDry,
     isLow,
+    isBlocked,
     statusSuffix,
     badgeLabel,
   };
@@ -3914,6 +3922,7 @@ export function summarizeBeamReadiness(
   let offenseLasers = 0;
   let readyOffenseCount = 0;
   let hotOffenseCount = 0;
+  let farOffenseCount = 0;
   let minCycle = Number.POSITIVE_INFINITY;
 
   for (const m of mounts) {
@@ -3923,6 +3932,7 @@ export function summarizeBeamReadiness(
     offenseLasers += 1;
     if (m.state === "ready") readyOffenseCount += 1;
     else if (m.state === "too_hot") hotOffenseCount += 1;
+    else if (m.state === "past_reach") farOffenseCount += 1;
     else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
       minCycle = m.readyInMs;
     }
@@ -3988,6 +3998,18 @@ export function summarizeBeamReadiness(
       isBlocked: true,
       tone: "danger",
       badgeLabel: "Hot",
+    };
+  }
+  if (farOffenseCount > 0) {
+    return {
+      totalLasers,
+      offenseLasers,
+      readyOffenseCount,
+      hotOffenseCount,
+      minCycleMs,
+      isBlocked: true,
+      tone: "warn",
+      badgeLabel: "Far",
     };
   }
   return {

@@ -144,7 +144,7 @@ namespace TacSim.Space
                 bool isDef = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
                 if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) && isDef)
                     defLasers++;
-                else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                     ready++;
                 else if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
                     minCycleMs = m.ReadyInMs;
@@ -1403,6 +1403,7 @@ namespace TacSim.Space
             public int TotalRoundsMax;
             public bool IsDry;
             public bool IsLow;
+            public bool IsBlocked;
             public string StatusSuffix;
         }
 
@@ -1424,9 +1425,9 @@ namespace TacSim.Space
                 res.HasTubes = true;
                 res.TubeCount++;
                 string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
-                if (st == "ready")
+                if (st == "ready" && m.Rounds != 0)
                     res.ReadyTubeCount++;
-                else if (st == "empty")
+                else if (st == "empty" || m.Rounds == 0)
                     emptyTubes++;
                 else if (st == "too_hot")
                     hotTubes++;
@@ -1452,6 +1453,7 @@ namespace TacSim.Space
                 && res.HasMagazineCount
                 && res.TotalRoundsMax > 0
                 && res.TotalRounds * 4 <= res.TotalRoundsMax;
+            res.IsBlocked = res.IsDry || (res.ReadyTubeCount == 0 && minCycle == int.MaxValue);
             if (!res.IsDry && res.ReadyTubeCount == 0)
             {
                 if (minCycle < int.MaxValue) res.StatusSuffix = $"{minCycle / 1000f:0.0}s";
@@ -1529,6 +1531,7 @@ namespace TacSim.Space
             public int TotalRoundsMax;
             public bool IsDry;
             public bool IsLow;
+            public bool IsBlocked;
             public string StatusSuffix;
             public string BadgeLabel;
         }
@@ -1551,9 +1554,9 @@ namespace TacSim.Space
                 res.HasSpinal = true;
                 res.MountCount++;
                 string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
-                if (st == "ready")
+                if (st == "ready" && m.Rounds != 0)
                     res.ReadyMountCount++;
-                else if (st == "empty")
+                else if (st == "empty" || m.Rounds == 0)
                     emptyCount++;
                 else if (st == "too_hot")
                     hotCount++;
@@ -1579,6 +1582,7 @@ namespace TacSim.Space
                 && res.HasMagazineCount
                 && res.TotalRoundsMax > 0
                 && res.TotalRounds * 4 <= res.TotalRoundsMax;
+            res.IsBlocked = res.IsDry || (res.ReadyMountCount == 0 && minCycle == int.MaxValue);
             if (!res.IsDry && res.ReadyMountCount == 0)
             {
                 if (minCycle < int.MaxValue) res.StatusSuffix = $"{minCycle / 1000f:0.0}s";
@@ -1673,6 +1677,7 @@ namespace TacSim.Space
             if (mounts == null || mounts.Count == 0)
                 return res;
 
+            int farOffenseCount = 0;
             int minCycle = int.MaxValue;
             for (int i = 0; i < mounts.Count; i++)
             {
@@ -1688,6 +1693,8 @@ namespace TacSim.Space
                     res.ReadyOffenseCount++;
                 else if (st == "too_hot")
                     res.HotOffenseCount++;
+                else if (st == "past_reach")
+                    farOffenseCount++;
                 else if (st == "cycling" && m.ReadyInMs > 0 && m.ReadyInMs < minCycle)
                     minCycle = m.ReadyInMs;
             }
@@ -1713,6 +1720,11 @@ namespace TacSim.Space
             {
                 res.IsBlocked = true;
                 res.BadgeLabel = "HOT";
+            }
+            else if (farOffenseCount > 0)
+            {
+                res.IsBlocked = true;
+                res.BadgeLabel = "FAR";
             }
             else
             {

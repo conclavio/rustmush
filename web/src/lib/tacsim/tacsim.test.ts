@@ -11398,4 +11398,84 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave GT: Space Bridge disables Fire Beam, Fire Railgun, and Launch Torpedo when past_reach, too_hot, or down and re-enables on cycling/ready", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 779,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 88,
+      heat_permille: 420,
+      delta_v_mps: 210,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gt",
+        mounts: [
+          { id: "laser_gt", family: "laser", mode: "offense", state: "past_reach", ready_in_ms: 0 },
+          { id: "rail_gt", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 5, rounds_max: 8 },
+          { id: "tube_gt", family: "tubes", state: "past_reach", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const beamBtn = screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement;
+    const railBtn = screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement;
+    const torpBtn = screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement;
+    expect(beamBtn.disabled).toBe(true);
+    expect(beamBtn.title).toBe("Target past beam reach");
+    expect(screen.getByLabelText("beam laser readiness").textContent).toBe("Far");
+    expect(railBtn.disabled).toBe(true);
+    expect(railBtn.getAttribute("data-blocked")).toBe("true");
+    expect(railBtn.title).toBe("Spinal railgun too hot");
+    expect(torpBtn.disabled).toBe(true);
+    expect(torpBtn.getAttribute("data-blocked")).toBe("true");
+    expect(torpBtn.title).toBe("Target past torpedo reach");
+
+    // Transition to cycling/ready -> buttons unlock cleanly
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 88,
+      heat_permille: 200,
+      delta_v_mps: 210,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gt",
+        mounts: [
+          { id: "laser_gt", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "rail_gt", family: "spinal", state: "cycling", ready_in_ms: 1900, rounds: 5, rounds_max: 8 },
+          { id: "tube_gt", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    await tick();
+    expect(beamBtn.disabled).toBe(false);
+    expect(railBtn.disabled).toBe(false);
+    expect(torpBtn.disabled).toBe(false);
+
+    deck.unmount();
+  });
 });

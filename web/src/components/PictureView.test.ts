@@ -1215,4 +1215,51 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(mountedReady.helm).toHaveBeenCalledWith("FIRE ALL");
     mountedReady.unmount();
   });
+
+  it("Wave GT: Space z/x/c hotkeys block past_reach, too_hot, and down mounts cleanly", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 400,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "raider_gt",
+        mounts: [
+          { id: "laser_1", family: "laser", state: "past_reach", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "down", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "holotank";
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "raider_gt",
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
+    sp.unmount();
+  });
 });

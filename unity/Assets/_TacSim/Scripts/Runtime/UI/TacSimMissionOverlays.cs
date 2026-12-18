@@ -3460,9 +3460,9 @@ namespace TacSim.UI
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
             if (_spaceRailgunSlotBtn != null)
-                _spaceRailgunSlotBtn.interactable = !spinalInv.IsDry;
+                _spaceRailgunSlotBtn.interactable = !spinalInv.IsBlocked;
             if (_spaceTorpedoSlotBtn != null)
-                _spaceTorpedoSlotBtn.interactable = !torpInv.IsDry;
+                _spaceTorpedoSlotBtn.interactable = !torpInv.IsBlocked;
             if (_spaceRailgunSlotLabel != null)
             {
                 _spaceRailgunSlotLabel.text = spinalInv.HasSpinal && !string.IsNullOrEmpty(spinalInv.BadgeLabel)
@@ -3593,7 +3593,7 @@ namespace TacSim.UI
                     if (showToggle && slot.ModeToggleLabel != null)
                         slot.ModeToggleLabel.text = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase) ? "TO OFF" : "TO DEF";
                 }
-                slot.Background.color = m.State == "down" || m.State == "empty"
+                slot.Background.color = m.State == "down" || m.State == "empty" || m.Rounds == 0
                     ? new Color(0.26f, 0.12f, 0.14f, 0.90f)
                     : (isBest
                         ? new Color(0.14f, 0.28f, 0.16f, 0.94f)
