@@ -31079,7 +31079,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsArenaStartupInteractable, "Offline power must enable STARTUP button");
                 Assert.IsTrue(hud.Overlays.IsArenaAllStopActiveSnapshot, "0 kph must highlight ALL STOP");
-                Assert.IsTrue(hud.Overlays.IsArenaAllStopInteractable);
+                Assert.IsFalse(hud.Overlays.IsArenaAllStopInteractable, "Offline power must disable ALL STOP button");
                 Assert.AreEqual("HOLD FIRE", hud.Overlays.ArenaWeaponsFreeLabelSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -37762,6 +37762,106 @@ namespace TacSim.Tests
                 pal.SetQuery("squad advance to [a]");
                 Assert.IsTrue(pal.ExecuteSelected());
                 CollectionAssert.AreEqual(new[] { "ORDER DT:9:1:2 ALL advance A" }, arenaCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveIP_SpaceSalvoCycleWrapAndGroundStanceVentAllStopGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIPTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Space Torpedo Salvo cycling wraps cleanly 1 -> 2 -> 1 when only 2 rounds remain (never trapped at 2),
+                //    and disables the salvo toggle when only 1 round remains.
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_ip"",
+                        ""lock"": { ""id"": ""raider_ip"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 2, ""rounds_max"": 8 } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceSalvoToggleInteractable);
+                Assert.AreEqual("SALVO x1 (2/8)", overlays.SpaceSalvoToggleLabelSnapshot);
+                overlays.CycleSpaceSalvoForTests();
+                Assert.AreEqual("SALVO x2 (2/8)", overlays.SpaceSalvoToggleLabelSnapshot);
+                overlays.CycleSpaceSalvoForTests();
+                Assert.AreEqual("SALVO x1 (2/8)", overlays.SpaceSalvoToggleLabelSnapshot,
+                    "With 2 torpedoes remaining, clicking SALVO x2 must wrap cleanly back to x1 instead of getting trapped at x2");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_ip"",
+                        ""lock"": { ""id"": ""raider_ip"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 1, ""rounds_max"": 8 } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceSalvoToggleInteractable,
+                    "With only 1 torpedo left, salvo size toggle must disable since x1 is the only valid size");
+
+                // 2. Ground Stance Presets (Ambush/Assault), Emergency Vent, and All Stop respect ecm:null, immobile, power offline, and wreck
+                var arenaVerbs = new List<string>();
+                overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 223, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""ecm"": null,
+                    ""weapons_free"": true, ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaAllStopInteractable);
+
+                arenaVerbs.Clear();
+                Assert.IsTrue(overlays.TriggerGroundStancePreset("ambush"));
+                CollectionAssert.AreEqual(new[] { "fire hold", "speed 0" }, arenaVerbs,
+                    "Hull with ecm:null must omit emcon off from Ambush");
+                arenaVerbs.Clear();
+                Assert.IsTrue(overlays.TriggerGroundStancePreset("assault"));
+                CollectionAssert.AreEqual(new[] { "fire free" }, arenaVerbs,
+                    "Hull with ecm:null must omit emcon on from Assault");
+
+                // Offline reactor disables All Stop and omits speed 0 from Ambush and Emergency Vent
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 223, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
+                    ""power"": ""offline"", ""wreck"": false, ""immobile"": false, ""ecm"": null,
+                    ""weapons_free"": true, ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaAllStopInteractable, "Offline reactor must disable All Stop");
+
+                arenaVerbs.Clear();
+                Assert.IsTrue(overlays.TriggerGroundStancePreset("ambush"));
+                CollectionAssert.AreEqual(new[] { "fire hold" }, arenaVerbs,
+                    "Cold reactor must omit speed 0 from Ambush");
+                arenaVerbs.Clear();
+                overlays.ClickArenaVentForTests();
+                CollectionAssert.AreEqual(new[] { "fire hold" }, arenaVerbs,
+                    "Cold reactor Emergency Vent must emit only fire hold, never speed 0");
+
+                // Wrecked hull blocks Ambush/Assault and Emergency Vent
+                arena.State.IsWreck = true;
+                arenaVerbs.Clear();
+                Assert.IsFalse(overlays.TriggerGroundStancePreset("ambush"));
+                overlays.ClickArenaVentForTests();
+                Assert.AreEqual(0, arenaVerbs.Count);
             }
             finally
             {

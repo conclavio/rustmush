@@ -2000,10 +2000,16 @@
           class="inline-btn"
           class:active={activeGroundStance === "ambush"}
           aria-pressed={activeGroundStance === "ambush"}
-          title="Silent Emcon + Hold Fire + Full Stop"
+          title={buildGroundStancePresetCommands("ambush", {
+            hasEcm: frame.ecm !== null,
+            canMove: !motionBlocked,
+          }).join(" + ")}
           disabled={frame.wreck}
           onclick={() => {
-            for (const cmd of buildGroundStancePresetCommands("ambush")) {
+            for (const cmd of buildGroundStancePresetCommands("ambush", {
+              hasEcm: frame.ecm !== null,
+              canMove: !motionBlocked,
+            })) {
               app.helm(cmd);
             }
           }}>Ambush</button
@@ -2013,10 +2019,16 @@
           class="inline-btn"
           class:active={activeGroundStance === "assault"}
           aria-pressed={activeGroundStance === "assault"}
-          title="Active ECM + Weapons Free"
+          title={buildGroundStancePresetCommands("assault", {
+            hasEcm: frame.ecm !== null,
+            canMove: !motionBlocked,
+          }).join(" + ")}
           disabled={frame.wreck}
           onclick={() => {
-            for (const cmd of buildGroundStancePresetCommands("assault")) {
+            for (const cmd of buildGroundStancePresetCommands("assault", {
+              hasEcm: frame.ecm !== null,
+              canMove: !motionBlocked,
+            })) {
               app.helm(cmd);
             }
           }}>Assault</button

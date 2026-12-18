@@ -1013,6 +1013,8 @@ export function evaluateGroundCombatAlerts(
 
   if (frame.heat && frame.heat.max > 0) {
     const heatPct = Math.max(0, Math.min(100, Math.round((frame.heat.heat * 100) / frame.heat.max)));
+    const ventCommands =
+      frame.immobile || powerNotOnline ? ["FIRE HOLD"] : ["FIRE HOLD", "SPEED 0 QUIET"];
     if (frame.heat.overheated) {
       alerts.push({
         id: "overheat",
@@ -1020,7 +1022,7 @@ export function evaluateGroundCombatAlerts(
         label: "Overheated",
         detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
         actionLabel: "Vent (Hold + Stop)",
-        actionCommands: ["FIRE HOLD", "SPEED 0 QUIET"],
+        actionCommands: ventCommands,
       });
     } else if (heatPct >= 85) {
       alerts.push({
@@ -1029,7 +1031,7 @@ export function evaluateGroundCombatAlerts(
         label: "Heat Critical",
         detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
         actionLabel: "Vent (Hold + Stop)",
-        actionCommands: ["FIRE HOLD", "SPEED 0 QUIET"],
+        actionCommands: ventCommands,
       });
     }
   }
@@ -1343,11 +1345,23 @@ export type GroundStancePreset = "ambush" | "assault";
  * Returns the ordered authoritative arena cockpit commands for a 1-click ground
  * tactical stance switch (`ambush` silences ECM/fire/drive; `assault` activates ECM + weapons free).
  */
-export function buildGroundStancePresetCommands(preset: GroundStancePreset): string[] {
+export function buildGroundStancePresetCommands(
+  preset: GroundStancePreset,
+  opts?: { hasEcm?: boolean; canMove?: boolean },
+): string[] {
+  const hasEcm = opts?.hasEcm ?? true;
+  const canMove = opts?.canMove ?? true;
   if (preset === "ambush") {
-    return ["EMCON off", "FIRE HOLD", "SPEED 0 QUIET"];
+    const cmds: string[] = [];
+    if (hasEcm) cmds.push("EMCON off");
+    cmds.push("FIRE HOLD");
+    if (canMove) cmds.push("SPEED 0 QUIET");
+    return cmds;
   }
-  return ["EMCON on", "FIRE FREE"];
+  const cmds: string[] = [];
+  if (hasEcm) cmds.push("EMCON on");
+  cmds.push("FIRE FREE");
+  return cmds;
 }
 
 export interface GroundVolleyPlan {
