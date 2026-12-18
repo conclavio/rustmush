@@ -43746,5 +43746,120 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLD_CharacterSheetGuardsSpaceFitDockingAndDryMountsArenaUnarmedDryAndPilotNextCmd()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLD_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var sheet = coord.Hud.CharacterSheet;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var trade = coord.TradeState;
+                var journal = coord.Hud.QuestJournal;
+
+                var cmds = new System.Collections.Generic.List<string>();
+                sheet.OnCommandRequested += cmds.Add;
+
+                // 1. SpaceFit: active docking disables TAC SCAN / EMCON Ghost / EMCON Standard, hides strike facet & DMG@LOCK,
+                //    and dry mounts (rounds 0/8) show EMPTY without DMG@LOCK even when undocked.
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 240,
+                    ""fire"": {
+                        ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 4200, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 36 },
+                            { ""id"": ""r1"", ""family"": ""railgun"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 8, ""damage"": 65 }
+                        ]
+                    }
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
+                Assert.IsTrue(sheet.IsSpaceTacScanInteractable);
+                StringAssert.Contains("REAR", sheet.SpaceFitHeaderSnapshot);
+                StringAssert.Contains("DMG@LOCK 36", sheet.SpaceMountsSnapshot);
+                StringAssert.Contains("EMPTY", sheet.SpaceMountsSnapshot);
+                StringAssert.DoesNotContain("DMG@LOCK 65", sheet.SpaceMountsSnapshot, "Dry mount must omit DMG@LOCK");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ld.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
+                Assert.IsFalse(sheet.IsSpaceTacScanInteractable, "Active docking must disable TAC SCAN");
+                Assert.IsFalse(sheet.IsSpaceEmconGhostInteractable, "Active docking must disable EMCON GHOST");
+                Assert.IsFalse(sheet.IsSpaceEmconStandardInteractable, "Active docking must disable EMCON STANDARD");
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("scan"));
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("ghost"));
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("standard"));
+                Assert.AreEqual(0, cmds.Count);
+                StringAssert.DoesNotContain("REAR", sheet.SpaceFitHeaderSnapshot, "Active docking must suppress strike facet");
+                StringAssert.DoesNotContain("DMG@LOCK 36", sheet.SpaceMountsSnapshot, "Active docking must suppress DMG@LOCK");
+                space.StopDockingSession();
+
+                // 2. GroundArena: unarmed hull tags [UNARMED], notes no weapons, omits hit %;
+                //    all-dry hull tags [ALL DRY], labels weapons DRY, and omits hit %
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""t_ms"": 12000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": false, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
+                    ""weapons"": []
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
+                StringAssert.Contains("[UNARMED]", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("unarmed hull", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain("74%", sheet.ArenaRigDossierSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 210, ""seated"": true, ""t_ms"": 15000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": true, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
+                    ""weapons"": [{ ""id"": ""autocannon"", ""ready"": true, ""rounds"": 0, ""rounds_max"": 20, ""hit_percent"": 74 }]
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
+                StringAssert.Contains("[ALL DRY]", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("autocannon: DRY", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain("74%", sheet.ArenaRigDossierSnapshot);
+
+                // 3. Pilot tab: Corridor Captain suppresses +market/jobs while aboard & under way (or wrecked)
+                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1, ""active"": [], ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""3"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_04_return_haul"", ""title"": ""4"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"", ""title"": ""5"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"", ""title"": ""6"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""7"" }
+                    ]
+                }")));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.Pilot);
+                StringAssert.Contains("+market/jobs", sheet.PilotSummarySnapshot);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] }
+                    }
+                }"));
+                sheet.RefreshContents();
+                StringAssert.DoesNotContain("+market/jobs", sheet.PilotSummarySnapshot, "Departing voyage must hide +market/jobs while aboard");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

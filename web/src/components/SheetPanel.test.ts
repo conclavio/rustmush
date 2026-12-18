@@ -648,4 +648,82 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(screen.getByLabelText("sheet next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
     rVoy.unmount();
   });
+
+  it("Wave LD: guards tracked quest suggested commands and Jobs Board CTA during hull wreck, docking, and active voyage", () => {
+    const makeSheetApp = (
+      quests: QuestsStore,
+      opts: { hullPct?: number; docking?: boolean; voyage?: { status: "departing" | "under_way"; destination: string } | null },
+    ) =>
+      ({
+        sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+        quests,
+        chart: { frame: null },
+        picture: {
+          spaceMode: opts.docking ? "docking" : "cockpit",
+          spaceDockingData: opts.docking ? { active: true, target_label: "Ceres Bay 2" } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          spaceFire: typeof opts.hullPct === "number" ? { hullPct: opts.hullPct } : null,
+          ambient: { ownHullName: "Drift Kestrel", port: "ceres", settledPad: false },
+          trade: { hullId: "#107", hullName: "Drift Kestrel", hullPort: "ceres", voyage: opts.voyage ?? null },
+        },
+        refreshSheet: vi.fn(),
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Active quest suggesting +market/list: visible when healthy docked, hidden aboard when hull wrecked, docking, or departing
+    const activeQuests = new QuestsStore();
+    activeQuests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "q.restock",
+          title: "Stock Locker",
+          category: "guided",
+          next_step: "Check listings (+market/list)",
+          checkpoints: [
+            { id: "c1", title: "Buy stores", instructions: "Run +market/list", checked: false, live_ready: false },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const rOk = render(SheetPanel, { props: { app: makeSheetApp(activeQuests, { hullPct: 90 }) } });
+    expect(screen.getByRole("button", { name: /\+market\/list/i })).toBeTruthy();
+    rOk.unmount();
+
+    const rWreck = render(SheetPanel, { props: { app: makeSheetApp(activeQuests, { hullPct: 0 }) } });
+    expect(screen.queryByRole("button", { name: /\+market\/list/i })).toBeNull();
+    rWreck.unmount();
+
+    const rDock = render(SheetPanel, { props: { app: makeSheetApp(activeQuests, { hullPct: 90, docking: true }) } });
+    expect(screen.queryByRole("button", { name: /\+market\/list/i })).toBeNull();
+    rDock.unmount();
+
+    const rDep = render(SheetPanel, {
+      props: { app: makeSheetApp(activeQuests, { hullPct: 90, voyage: { status: "departing", destination: "Stickney" } }) },
+    });
+    expect(screen.queryByRole("button", { name: /\+market\/list/i })).toBeNull();
+    rDep.unmount();
+
+    // 2. Completed all 7 guided steps: Jobs Board (+market/jobs) shown docked healthy, hidden aboard when wrecked/departing
+    const doneQuests = new QuestsStore();
+    doneQuests.applyFrame({
+      schema: 1,
+      active: [],
+      available: [],
+      completed: GUIDED_TOUR_KEYS.map((key, i) => ({ key, title: `Step ${i + 1}` })),
+    });
+
+    const rJobsOk = render(SheetPanel, { props: { app: makeSheetApp(doneQuests, { hullPct: 90 }) } });
+    expect(screen.getByRole("button", { name: "Jobs Board (+market/jobs)" })).toBeTruthy();
+    rJobsOk.unmount();
+
+    const rJobsWreck = render(SheetPanel, { props: { app: makeSheetApp(doneQuests, { hullPct: 0 }) } });
+    expect(screen.queryByRole("button", { name: "Jobs Board (+market/jobs)" })).toBeNull();
+    rJobsWreck.unmount();
+  });
 });

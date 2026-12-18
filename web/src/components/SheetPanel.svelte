@@ -135,10 +135,35 @@
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
       : null,
   );
+  function isBlockedSheetCmd(rawCmd: string): boolean {
+    const low = rawCmd.trim().toLowerCase();
+    if (!low) return false;
+    if (
+      aboardSailBlocked &&
+      (low.startsWith("+ship/plan") ||
+        low.startsWith("+ship/undock") ||
+        low.startsWith("+ship/order depart") ||
+        low === "sim" ||
+        low.startsWith("sim "))
+    ) {
+      return true;
+    }
+    if (
+      aboardAshoreBlocked &&
+      (low.startsWith("+ship/undock") ||
+        low.startsWith("+ship/order depart") ||
+        low.startsWith("+ship/leave") ||
+        low.startsWith("+market/") ||
+        low.startsWith("+tv/bay"))
+    ) {
+      return true;
+    }
+    return false;
+  }
   const suggestedAction = $derived.by(() => {
     const raw = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null;
     if (!raw) return null;
-    if (aboardSailBlocked && raw.command.trim().startsWith("+ship/plan ")) return null;
+    if (isBlockedSheetCmd(raw.command)) return null;
     return raw;
   });
   const trackedRecoverRigFirst = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
@@ -717,7 +742,7 @@
                 {/if}
               </div>
             {/if}
-          {:else if guidedTour?.allDone}
+          {:else if guidedTour?.allDone && !(app.tacsim?.isAboardShip && aboardAshoreBlocked)}
             <div class="qsum-actions">
               <button
                 type="button"

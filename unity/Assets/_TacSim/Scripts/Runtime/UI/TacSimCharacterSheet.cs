@@ -844,7 +844,7 @@ namespace TacSim.UI
 
         private bool DispatchSpaceFitAction(string actionKey)
         {
-            if (_space != null && _space.IsHullWrecked)
+            if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
                 return false;
             string k = (actionKey ?? string.Empty).Trim().ToLowerInvariant();
             switch (k)
@@ -1313,13 +1313,12 @@ namespace TacSim.UI
                         string pfHex = pfReady ? "#55EE99" : "#FFD166";
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfHex, MushProtocol.EscapeUnityRichText(pfSummary));
                     }
-                    bool spaceSailBlocked = _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
                     if (activeQuest.CanFinishNow && !recoverRigFirst)
                     {
                         sb.Append("<color=#55EE99><b>[?] READY TO TURN IN HERE</b></color> — Press <b>[J]</b>\n");
                     }
                     else if (_questJournal.TryGetStowageAwareSuggestedCommand(activeQuest, out string sugLbl, out string sugCmd) &&
-                             !(spaceSailBlocked && (sugCmd ?? string.Empty).Trim().StartsWith("+ship/plan ", StringComparison.OrdinalIgnoreCase)))
+                             !IsPilotNextCommandBlocked(sugCmd))
                     {
                         string cleanCmd = (sugCmd ?? string.Empty).Trim();
                         string displayAction = !string.IsNullOrEmpty(cleanCmd) &&
@@ -1402,9 +1401,11 @@ namespace TacSim.UI
                 }
                 else if (_questJournal.TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool allTourDone) && allTourDone)
                 {
-                    sb.AppendFormat("<color=#55EE99><b>★ CORRIDOR CAPTAIN ({0}/{1})</b></color> — Guided Tour Complete  |  <color=#77DDFF>Jobs Board:</color> +market/jobs  |  Completed: {2}\n",
+                    string jobsPart = IsAboardAshoreBlocked ? string.Empty : "  |  <color=#77DDFF>Jobs Board:</color> +market/jobs";
+                    sb.AppendFormat("<color=#55EE99><b>★ CORRIDOR CAPTAIN ({0}/{1})</b></color> — Guided Tour Complete{2}  |  Completed: {3}\n",
                         tourDone,
                         tourTotal,
+                        jobsPart,
                         qPanel.Completed.Count);
                 }
                 else if (qPanel.Completed.Count > 0)
@@ -1701,6 +1702,42 @@ namespace TacSim.UI
             }
         }
 
+        private bool IsAboardShipContext =>
+            _activeStage == TacSimActiveStage.ShipInteriorWalk ||
+            _activeStage == TacSimActiveStage.ShipHelmSeated ||
+            (_trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint));
+
+        private bool IsAboardSailBlocked =>
+            _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
+
+        private bool IsAboardAshoreBlocked =>
+            IsAboardShipContext && (IsAboardSailBlocked || (_trade != null && _trade.HasActiveVoyage));
+
+        private bool IsPilotNextCommandBlocked(string rawCmd)
+        {
+            if (string.IsNullOrWhiteSpace(rawCmd)) return false;
+            string cmd = rawCmd.Trim();
+            if (IsAboardSailBlocked &&
+                (cmd.StartsWith("+ship/plan", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+ship/undock", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+ship/order depart", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(cmd, "sim", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("sim ", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            if (IsAboardAshoreBlocked &&
+                (cmd.StartsWith("+ship/undock", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+ship/order depart", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+ship/leave", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+market/", StringComparison.OrdinalIgnoreCase) ||
+                 cmd.StartsWith("+tv/bay", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            return false;
+        }
+
         private void RefreshSpaceFitTab()
         {
             if (_spaceFitHeaderText == null || _spaceMountsText == null) return;
@@ -1713,15 +1750,18 @@ namespace TacSim.UI
 
             bool hullWrecked = _space.IsHullWrecked;
             bool dockingActive = _space.IsDockingActive;
+            bool spaceActionsBlocked = hullWrecked || dockingActive;
             bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
-            ApplyActionButtonState(_spaceTacScanBtn, !hullWrecked, new Color(0.16f, 0.46f, 0.40f));
-            ApplyActionButtonState(_spaceEmconGhostBtn, !hullWrecked, new Color(0.18f, 0.28f, 0.46f));
-            ApplyActionButtonState(_spaceEmconStdBtn, !hullWrecked, new Color(0.16f, 0.36f, 0.42f));
+            ApplyActionButtonState(_spaceTacScanBtn, !spaceActionsBlocked, new Color(0.16f, 0.46f, 0.40f));
+            ApplyActionButtonState(_spaceEmconGhostBtn, !spaceActionsBlocked, new Color(0.18f, 0.28f, 0.46f));
+            ApplyActionButtonState(_spaceEmconStdBtn, !spaceActionsBlocked, new Color(0.16f, 0.36f, 0.42f));
 
             string emcon = string.IsNullOrEmpty(_space.EmconPosture) ? "STANDARD" : _space.EmconPosture.ToUpperInvariant();
             int throttlePct = Mathf.RoundToInt(Mathf.Clamp01(_space.ThrottlePermille / 1000f) * 100f);
             string lockStr = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
-                ? $"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.ShipId : _space.ActiveLock.Label)}</b></color> ({_space.ActiveLock.RangeM / 1000.0:0.0} km, {_space.ActiveLock.Facet.ToUpperInvariant()})"
+                ? (spaceActionsBlocked
+                    ? $"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.ShipId : _space.ActiveLock.Label)}</b></color> ({_space.ActiveLock.RangeM / 1000.0:0.0} km)"
+                    : $"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.ShipId : _space.ActiveLock.Label)}</b></color> ({_space.ActiveLock.RangeM / 1000.0:0.0} km, {_space.ActiveLock.Facet.ToUpperInvariant()})")
                 : (!string.IsNullOrEmpty(_space.SelectedRockId)
                     ? $"<color=#FFCC55>ASTEROID {MushProtocol.EscapeUnityRichText(_space.SelectedRockId)}</color>"
                     : "NONE");
@@ -1746,15 +1786,19 @@ namespace TacSim.UI
                 for (int i = 0; i < _space.FireMounts.Count; i++)
                 {
                     var m = _space.FireMounts[i];
-                    string stLabel = hullWrecked ? "WRECKED" : m.State.ToUpperInvariant();
+                    bool mountDry = m.RoundsMax > 0 && m.Rounds == 0;
+                    bool mountInop = m.State == "down" || m.State == "empty" || mountDry;
+                    string stLabel = hullWrecked
+                        ? "WRECKED"
+                        : (mountDry && m.State != "down" ? "EMPTY" : m.State.ToUpperInvariant());
                     string stCol = hullWrecked
                         ? "#FF6655"
-                        : (m.State == "ready" ? "#66FF99" : (m.State == "down" || m.State == "empty" ? "#FF6655" : "#FFCC55"));
+                        : (mountInop ? "#FF6655" : (m.State == "ready" ? "#66FF99" : "#FFCC55"));
                     string ammo = m.Rounds >= 0 ? (m.RoundsMax > 0 ? $" | AMMO {m.Rounds}/{m.RoundsMax}" : $" | AMMO {m.Rounds}") : string.Empty;
-                    string lockEst = hullWrecked
+                    string lockEst = (spaceActionsBlocked || mountInop)
                         ? string.Empty
                         : (m.DamageAtLock >= 0 ? $" | DMG@LOCK {m.DamageAtLock}" : (m.FlightMsAtLock >= 0 ? $" | TOF {m.FlightMsAtLock}ms" : string.Empty));
-                    string cd = !hullWrecked && m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.0}s)" : string.Empty;
+                    string cd = !hullWrecked && !mountInop && m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.0}s)" : string.Empty;
                     sb.AppendFormat("• <b>{0}</b> [{1}] — <color={2}><b>{3}{4}</b></color>{5}{6}\n",
                         MushProtocol.EscapeUnityRichText(m.Id.ToUpperInvariant()),
                         MushProtocol.EscapeUnityRichText(m.Family.ToUpperInvariant()),
@@ -1807,7 +1851,9 @@ namespace TacSim.UI
             bool arenaWreck = _arena?.State != null && _arena.State.IsWreck;
             bool arenaPowerCold = !arenaWreck && _arena != null && _arena.IsPowerNotOnline;
             bool arenaPowerStarting = arenaPowerCold && string.Equals(_arena.State?.Power, "starting", StringComparison.OrdinalIgnoreCase);
-            bool arenaWeaponOffline = arenaWreck || arenaPowerCold;
+            bool arenaUnarmed = !arenaWreck && _arena != null && _arena.IsUnarmedHull;
+            bool arenaAllDry = !arenaWreck && !arenaUnarmed && _arena != null && _arena.AreAllArenaWeaponsDry();
+            bool arenaWeaponOffline = arenaWreck || arenaPowerCold || arenaUnarmed || arenaAllDry;
             bool arenaHasEcm = _arena?.State != null && _arena.State.HasEcm;
             ApplyActionButtonState(_arenaScanBtn, !arenaWreck, new Color(0.14f, 0.44f, 0.52f));
             ApplyActionButtonState(_arenaEmconBtn, !arenaWreck && arenaHasEcm, new Color(0.32f, 0.24f, 0.50f));
@@ -1819,7 +1865,11 @@ namespace TacSim.UI
                     ? "<color=#FF6655><b>OOC SIMULATOR COMBAT RIG [WRECKED]</b></color>"
                     : (arenaPowerCold
                         ? $"<color=#FFBB44><b>OOC SIMULATOR COMBAT RIG [{(arenaPowerStarting ? "BOOT" : "COLD")}]</b></color>"
-                        : "<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>"));
+                        : (arenaUnarmed
+                            ? "<color=#88CCEE><b>OOC SIMULATOR COMBAT RIG [UNARMED]</b></color>"
+                            : (arenaAllDry
+                                ? "<color=#FFBB44><b>OOC SIMULATOR COMBAT RIG [ALL DRY]</b></color>"
+                                : "<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>"))));
                 if (_arena != null && _arena.State != null)
                 {
                     var st = _arena.State;
@@ -1893,16 +1943,21 @@ namespace TacSim.UI
                         for (int i = 0; i < count; i++)
                         {
                             var w = st.Weapons[i];
+                            bool wDry = w.RoundsMax > 0 && w.Rounds <= 0;
                             string rdy = arenaWreck
                                 ? "WRECKED"
                                 : (arenaPowerCold
                                     ? (arenaPowerStarting ? "STARTING" : "OFFLINE")
-                                    : (w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.0}s"));
-                            string hitPart = arenaWeaponOffline ? string.Empty : $" | Hit {w.HitPercent}%";
+                                    : (wDry ? "DRY" : (w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.0}s")));
+                            string hitPart = (arenaWeaponOffline || wDry) ? string.Empty : $" | Hit {w.HitPercent}%";
                             string bandInfo = w.MaxRangeM > 1f ? $" · {w.MaxRangeM:0}m" : string.Empty;
                             sb.AppendFormat("• {0}: {1} | Ammo {2}/{3}{4}{5}\n",
                                 MushProtocol.EscapeUnityRichText(w.Id ?? $"W{i + 1}"), rdy, w.Rounds, w.RoundsMax, hitPart, bandInfo);
                         }
+                    }
+                    else if (arenaUnarmed)
+                    {
+                        sb.AppendLine("\n<color=#88CCEE><b>WEAPONS:</b></color> None mounted (unarmed hull)");
                     }
                 }
                 else
