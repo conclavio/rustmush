@@ -459,4 +459,48 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-blip-lock")?.getAttribute("data-kind")).toBe("friendly");
     expect(screen.getByLabelText("orbital radar locked target").getAttribute("data-lock-kind")).toBe("friendly");
   });
+
+  it("Wave IM: active 6-DOF docking disables Orbital Radar blip and ballistic lead-pip clicks", async () => {
+    const onCmd = vi.fn();
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "raider_im",
+      orbitalLeadFlightMs: 5000,
+      orbitalHolotank: {
+        range_km: 100,
+        lock: "raider_im",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "raider_im", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
+        ],
+      },
+      onCmd,
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: true } });
+    await tick();
+
+    const blip = screen.getByRole("button", { name: "Lock Corsair" });
+    const leadPip = screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" });
+    expect(blip.getAttribute("aria-disabled")).toBe("true");
+    expect(leadPip.getAttribute("aria-disabled")).toBe("true");
+
+    await fireEvent.click(blip);
+    await fireEvent.click(leadPip);
+    await fireEvent.keyDown(blip, { key: "Enter" });
+    await fireEvent.keyDown(leadPip, { key: "Enter" });
+    expect(onCmd).not.toHaveBeenCalled();
+
+    await view.rerender({ ...baseProps, orbitalDockingActive: false });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
+    expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_im");
+    await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
+    expect(onCmd.mock.calls.some((c) => typeof c[0] === "string" && c[0].startsWith("+helm/heading "))).toBe(true);
+  });
 });

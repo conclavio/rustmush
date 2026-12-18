@@ -574,6 +574,7 @@ namespace TacSim.Core
                 };
                 Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (isRock) TryOrderSpaceRockApproach(safeId);
                     else ExecutePlayerCommand($"+tac/lock {safeId}");
@@ -825,6 +826,7 @@ namespace TacSim.Core
             {
                 Hud.TacticalBrackets.OnOrbitalBracketClicked += (id, isRock) =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
@@ -856,6 +858,7 @@ namespace TacSim.Core
             {
                 Hud.TacticalOverview.OnSpaceRowClicked += (id, isRock) =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
@@ -869,19 +872,22 @@ namespace TacSim.Core
                 };
                 Hud.TacticalOverview.OnSpaceRowSecondaryAct += (id, isRock) =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (isRock)
                         ExecutePlayerCommand($"+helm/match {safeId}");
                     else
-                        ExecutePlayerCommand("+tac/beam");
+                        ExecutePlayerCommand($"+tac/beam {safeId}");
                 };
                 Hud.TacticalOverview.OnSpaceDerelictTowClicked += id =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     ExecutePlayerCommand(TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeId, release: false));
                 };
                 Hud.TacticalOverview.OnSpaceFriendlyHailClicked += id =>
                 {
+                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     ExecutePlayerCommand($"+tac/hail {safeId}");
                 };

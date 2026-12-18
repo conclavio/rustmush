@@ -437,6 +437,8 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
+                if (_space != null && _space.IsDockingActive)
+                    return false;
                 bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 string bestId = null;
                 bool bestRock = false;
@@ -1588,9 +1590,8 @@ namespace TacSim.UI
                         for (int ci = 0; ci < st.Contacts.Count; ci++)
                         {
                             var ct = st.Contacts[ci];
-                            if (ct == null || ct.IsWreck || ct.Friendly) continue;
+                            if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)) continue;
                             string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                            if (rel == "friend" || rel == "friendly" || rel == "own") continue;
                             if (rel == "unknown")
                                 unidCount++;
                             liveFoes++;
@@ -1853,7 +1854,7 @@ namespace TacSim.UI
                     Vector2 uv = CellToUv(ct.CellX + 0.5f, ct.CellY + 0.5f);
                     if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
                     string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
-                    bool isFriendly = ct.Friendly || cRel == "friend" || cRel == "friendly" || cRel == "own";
+                    bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
                     bool isUnknown = !isFriendly && cRel == "unknown";
                     Color32 col = ct.IsWreck
                         ? new Color32(110, 110, 115, 255)
