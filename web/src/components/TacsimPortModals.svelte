@@ -412,8 +412,23 @@
   const isBetweenStepsCrossPort = $derived(
     Boolean(!app.quests.trackedQuest && app.quests.nextGuidedOffer && questDestPort),
   );
+  const portDockingActive = $derived.by(() => {
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const portHullWrecked = $derived(
+    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
+  const portUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay);
+  const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const originRestockNeed = $derived(
-    questTradeReadyToSail || isPreExpeditionMining || isBetweenStepsCrossPort
+    !portAshoreBlocked && (questTradeReadyToSail || isPreExpeditionMining || isBetweenStepsCrossPort)
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -424,7 +439,7 @@
       : null,
   );
   const sailingRestockNeed = $derived(
-    sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
+    !portAshoreBlocked && sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
@@ -443,9 +458,10 @@
     const propellantOk = propellantTonnes > 0;
     const provisionsOk = provisionsDays > 0;
     const ready = propellantOk && provisionsOk;
-    const restockNeed = !ready
-      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
-      : null;
+    const restockNeed =
+      !ready && !portAshoreBlocked
+        ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+        : null;
     return {
       propellantTonnes,
       provisionsDays,
@@ -827,14 +843,13 @@
     ),
   );
   const sailingUndockBlock = $derived.by((): { label: string; reason: string } | null => {
-    const hullPct = app.tacsim?.spaceFire?.hullPct;
-    if (typeof hullPct === "number" && Number.isFinite(hullPct) && hullPct <= 0) {
+    if (portHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
     }
-    if (app.picture?.spaceDockingData) {
+    if (portDockingActive) {
       return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
     }
-    if (app.tacsim?.trade?.voyage) {
+    if (portUnderWay) {
       return { label: "Under Way", reason: "Ship is already under way" };
     }
     return null;
@@ -3663,9 +3678,12 @@
                 <div class="quest-banner" role="status" aria-label="active quest destination">
                   <div class="qb-text">
                     <span class="qtag">[QUEST ARRIVED]{questStepTag}</span>
-                    {#if app.tacsim.isAboardShip}
+                    {#if app.tacsim.isAboardShip && !portAshoreBlocked}
                       <strong>DOCKED AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">— Step ashore (+ship/leave) for {questDestPort.questTitle}</span>
+                    {:else if app.tacsim.isAboardShip}
+                      <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
+                      <span class="muted">— {questDestPort.questTitle}</span>
                     {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">
@@ -3688,7 +3706,7 @@
                     {/if}
                   </div>
                   <div class="qb-text">
-                    {#if app.tacsim.isAboardShip}
+                    {#if app.tacsim.isAboardShip && !portAshoreBlocked}
                       <button
                         type="button"
                         class="buybtn"
@@ -3698,6 +3716,14 @@
                         }}
                       >
                         Step Ashore (+ship/leave)
+                      </button>
+                    {:else if app.tacsim.isAboardShip}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => app.tacsim.closeModal()}
+                      >
+                        Close
                       </button>
                     {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       {#if questReadyTurnIn.canFinishNow}
@@ -3839,7 +3865,7 @@
                     {:else if sailingRestockNeed}
                       <span class="muted">· Restock {sailingRestockNeed.commoditySlug} at {sailingRestockNeed.roomName}</span>
                     {/if}
-                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy)}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && !portAshoreBlocked && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy)}
                       <button
                         type="button"
                         class="qbtn-gold"
@@ -3913,7 +3939,7 @@
                         · Restock {preExpeditionSailingPreflight.restockNeed.commoditySlug} at {preExpeditionSailingPreflight.restockNeed.roomName}
                       </span>
                     {/if}
-                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && !portAshoreBlocked}
                       <button
                         type="button"
                         class="qbtn-gold"
@@ -4061,7 +4087,7 @@
                     Hold empty — load cargo at Exchange before departing
                   </span>
                 {/if}
-                {#if !selectedRouteTelemetry.ready}
+                {#if !selectedRouteTelemetry.ready && !portAshoreBlocked}
                   {#if app.tacsim.isAboardShip}
                     <button
                       type="button"
@@ -5890,7 +5916,7 @@
                   >
                     Turn In Now (?)
                   </button>
-                {:else if questMiningReturnDest}
+                {:else if questMiningReturnDest && !portSailBlocked}
                   <button
                     type="button"
                     class="qbtn-gold"
@@ -5899,7 +5925,7 @@
                     Return → {questMiningReturnDest.portLabel} (+ship/plan {questMiningReturnDest.portId})
                   </button>
                 {/if}
-                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip && !portAshoreBlocked}
                   <button
                     type="button"
                     class="buybtn sm"
@@ -5932,7 +5958,7 @@
                   Recover Rig First (+tv/1 recover go)
                 </button>
               {:else if rigDockedPreflight && !rigDockedPreflight.ready}
-                {#if app.tacsim.isAboardShip}
+                {#if app.tacsim.isAboardShip && !portAshoreBlocked}
                   <button
                     type="button"
                     class="qbtn-gold"
@@ -5952,13 +5978,15 @@
                   Open Exchange
                 </button>
               {:else if rigDockedPreflight?.ready}
-                <button
-                  type="button"
-                  class="qbtn-gold"
-                  onclick={() => onCmd("+ship/plan commons")}
-                >
-                  Plan: Freeport Commons (+ship/plan commons)
-                </button>
+                {#if !portSailBlocked}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => onCmd("+ship/plan commons")}
+                  >
+                    Plan: Freeport Commons (+ship/plan commons)
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="ghost sm"
@@ -6069,7 +6097,7 @@
                   </button>
                 {/if}
               {:else if !rigVitals.ready}
-                {#if app.tacsim.isAboardShip}
+                {#if app.tacsim.isAboardShip && !portAshoreBlocked}
                   <button
                     type="button"
                     class="qbtn-gold"
@@ -6233,7 +6261,13 @@
 
         <section class="turnaround-strip" aria-label="docked turnaround bar">
           <div class="turnaround-left">
-            {#if inventoryTurnaroundPlan.bothReady}
+            {#if portHullWrecked}
+              <span class="turn-label">Hull Wrecked — turnaround unavailable</span>
+            {:else if portDockingActive}
+              <span class="turn-label">Docking Active — turnaround unavailable</span>
+            {:else if portUnderWay}
+              <span class="turn-label">Under Way — turnaround unavailable</span>
+            {:else if inventoryTurnaroundPlan.bothReady}
               <span class="turn-ready-pill">✓ Fuel &amp; Stores Topped Up</span>
             {:else}
               <span class="turn-label">Docked Turnaround:</span>

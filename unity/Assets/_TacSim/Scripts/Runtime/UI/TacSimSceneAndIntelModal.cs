@@ -338,6 +338,8 @@ namespace TacSim.UI
         public int SignalContactCount => IsArenaSignalModeActive ? (_arena.State != null ? _arena.State.Contacts.Count : 0) : _contacts.Count;
         public string ContactsHeaderSnapshot => _contactsHeaderText != null ? _contactsHeaderText.text : string.Empty;
         public string ContactDetailSnapshot => _contactDetailText != null ? _contactDetailText.text : string.Empty;
+        public bool IsIntelPrimaryActionInteractable => _ordersOrScanBtn != null && _ordersOrScanBtn.interactable;
+        public bool IsIntelSecondaryActionInteractable => _refreshOrEmconBtn != null && _refreshOrEmconBtn.interactable;
         public string FactionDossierSnapshot => _factionDossierText != null ? _factionDossierText.text : string.Empty;
         public string OperationSummarySnapshot => _operationSummaryText != null ? _operationSummaryText.text : string.Empty;
         public string ChronicleSnapshot => _chronicleBodyText != null ? _chronicleBodyText.text : string.Empty;
@@ -1373,6 +1375,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
+                if (_arena?.State != null && _arena.State.IsWreck) return;
                 OnCommandRequested?.Invoke("scan");
                 return;
             }
@@ -1383,6 +1386,7 @@ namespace TacSim.UI
         {
             if (IsArenaSignalModeActive)
             {
+                if (_arena?.State != null && (_arena.State.IsWreck || !_arena.State.HasEcm)) return;
                 OnCommandRequested?.Invoke("emcon");
                 return;
             }
@@ -1398,6 +1402,19 @@ namespace TacSim.UI
                     return;
                 _selectedContactId = safeDesig;
                 RefreshContactsUi();
+                var st = _arena != null ? _arena.State : null;
+                if (st == null || st.IsWreck)
+                    return;
+                for (int i = 0; i < st.Contacts.Count; i++)
+                {
+                    var c = st.Contacts[i];
+                    if (c != null && string.Equals(c.Designator, safeDesig, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (c.Friendly || c.IsWreck)
+                            return;
+                        break;
+                    }
+                }
                 OnCommandRequested?.Invoke($"lock {safeDesig}");
                 return;
             }
@@ -2383,6 +2400,8 @@ namespace TacSim.UI
 
             if (_arenaMindCardBtn != null && _arenaMindCardBtn.gameObject.activeSelf)
                 _arenaMindCardBtn.gameObject.SetActive(false);
+            if (_ordersOrScanBtn != null) _ordersOrScanBtn.interactable = true;
+            if (_refreshOrEmconBtn != null) _refreshOrEmconBtn.interactable = true;
             if (_ordersOrScanBtnLabel != null) _ordersOrScanBtnLabel.text = "ORDERS";
             if (_refreshOrEmconBtnLabel != null) _refreshOrEmconBtnLabel.text = "REFRESH";
 
@@ -2428,15 +2447,25 @@ namespace TacSim.UI
             var st = _arena != null ? _arena.State : null;
             if (st == null) return;
 
+            bool arenaWreck = st.IsWreck;
+            bool arenaPowerCold = !arenaWreck && _arena != null && _arena.IsPowerNotOnline;
+            bool arenaPowerStarting = arenaPowerCold && string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
+            bool suppressOdds = arenaWreck || arenaPowerCold;
+
             if (_arenaMindCardBtn != null && !_arenaMindCardBtn.gameObject.activeSelf)
                 _arenaMindCardBtn.gameObject.SetActive(true);
+            if (_ordersOrScanBtn != null) _ordersOrScanBtn.interactable = !arenaWreck;
+            if (_refreshOrEmconBtn != null) _refreshOrEmconBtn.interactable = !arenaWreck && st.HasEcm;
             if (_ordersOrScanBtnLabel != null) _ordersOrScanBtnLabel.text = "SCAN";
             if (_refreshOrEmconBtnLabel != null) _refreshOrEmconBtnLabel.text = st.EmconSilent ? "ECM ON" : "EMCON";
 
             if (_contactsHeaderText != null)
             {
                 string scopeTag = string.IsNullOrEmpty(st.Scope) ? "CLEAR" : st.Scope.ToUpperInvariant();
-                _contactsHeaderText.text = $"ARENA #{st.MatchId} SIGNAL & DETACHMENT INTEL  |  SCOPE: {scopeTag}  |  SIGHT: {st.SightMeters:0}m  |  CONTACTS: {st.Contacts.Count}";
+                string rigStateTag = arenaWreck
+                    ? " [WRECKED]"
+                    : (arenaPowerCold ? (arenaPowerStarting ? " [BOOT]" : " [COLD]") : string.Empty);
+                _contactsHeaderText.text = $"ARENA #{st.MatchId}{rigStateTag} SIGNAL & DETACHMENT INTEL  |  SCOPE: {scopeTag}  |  SIGHT: {st.SightMeters:0}m  |  CONTACTS: {st.Contacts.Count}";
             }
 
             _arenaSortedContacts.Clear();
@@ -2470,7 +2499,7 @@ namespace TacSim.UI
                 string relCol = c.IsWreck ? "#888899" : (c.Friendly ? "#55CCFF" : (string.Equals(c.Relation, "hostile", StringComparison.OrdinalIgnoreCase) ? "#FF6655" : "#FFCC55"));
                 string aspUpper = string.IsNullOrEmpty(c.Aspect) ? "FRONT" : c.Aspect.ToUpperInvariant();
                 string aspCol = aspUpper == "REAR" ? "#FFEE55" : (aspUpper == "LEFT" || aspUpper == "RIGHT" || aspUpper == "FLANK" ? "#FFAA44" : "#99BBCC");
-                string oddsPart = !c.Friendly && !c.IsWreck && c.HitOddsPct > 0 ? $"  |  ODDS: <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
+                string oddsPart = !suppressOdds && !c.Friendly && !c.IsWreck && c.HitOddsPct > 0 ? $"  |  ODDS: <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
                 string movePart = c.Moving ? " ▶" : string.Empty;
                 string agePart = c.AgeMs >= 1000 ? $"  ({c.AgeMs / 1000f:0.0}s)" : string.Empty;
                 string lockTag = isLocked ? "<color=#FFEE55>[LOCKED] </color>" : string.Empty;
@@ -2544,11 +2573,14 @@ namespace TacSim.UI
                     string cond = string.IsNullOrEmpty(focusContact.ConditionBands)
                         ? (string.IsNullOrEmpty(focusContact.HealthWord) ? "intact" : focusContact.HealthWord)
                         : focusContact.ConditionBands;
+                    string detailOddsPart = !suppressOdds && !focusContact.Friendly && !focusContact.IsWreck && focusContact.HitOddsPct > 0
+                        ? $" · Odds <b>{focusContact.HitOddsPct}%</b>"
+                        : string.Empty;
                     sb.Append(
                         $"<color=#FFEE66><b>TARGET {MushProtocol.EscapeUnityRichText(focusContact.Designator)}</b></color> " +
                         $"({MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(focusContact.ClassLabel) ? focusContact.UnitType : focusContact.ClassLabel)}) · " +
-                        $"{focusContact.RangeM:0}m brg {focusContact.BearingDeg:000}° · Aspect <b>{(focusContact.Aspect ?? "front").ToUpperInvariant()}</b> · " +
-                        $"Odds <b>{focusContact.HitOddsPct}%</b> · Cond: {MushProtocol.EscapeUnityRichText(cond)}");
+                        $"{focusContact.RangeM:0}m brg {focusContact.BearingDeg:000}° · Aspect <b>{(focusContact.Aspect ?? "front").ToUpperInvariant()}</b>" +
+                        $"{detailOddsPart} · Cond: {MushProtocol.EscapeUnityRichText(cond)}");
                 }
                 else if (st.Mind != null)
                 {
