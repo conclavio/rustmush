@@ -507,7 +507,13 @@
       return null;
     },
   );
-  const dockingActive = $derived(Boolean(app.picture?.spaceDockingData));
+  const dockingActive = $derived.by(() => {
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
   const activeVoyage = $derived(app.tacsim.trade.voyage);
   const isUnderWay = $derived(
     activeVoyage !== null ||
@@ -909,7 +915,7 @@
     if (app.tacsim.view3dOpen && showBridgeVisor) {
       const slots: ContextActionSlot[] = [];
       if (!isUnderWay) {
-        if (liveRoutePreflight && !liveRoutePreflight.ready) {
+        if (!spaceHullWrecked && !dockingActive && liveRoutePreflight && !liveRoutePreflight.ready) {
           slots.push({
             id: "helm.refuel",
             label: "Step Ashore (Refuel)",
@@ -918,12 +924,19 @@
             onTrigger: () => onCmd("+ship/leave"),
           });
         }
+        const planBlocked = spaceHullWrecked || dockingActive;
         slots.push({
           id: "helm.plan",
           label: `Plan ${primaryDestLabel}`,
-          title: `+ship/plan ${primaryDestPort}`,
-          accent: true,
+          title: spaceHullWrecked
+            ? "Hull wrecked — drive offline"
+            : dockingActive
+              ? "Complete or abort 6-DOF docking first"
+              : `+ship/plan ${primaryDestPort}`,
+          accent: !planBlocked,
+          disabled: planBlocked,
           onTrigger: () => {
+            if (planBlocked) return;
             app.tacsim.selectedDestination = primaryDestPort;
             onCmd(`+ship/plan ${primaryDestPort}`);
           },
@@ -969,9 +982,14 @@
         slots.push({
           id: "helm.orbital_view",
           label: "Orbital View",
-          title: "Switch to 3D orbital cruise view",
-          accent: true,
-          onTrigger: () => app.tacsim.setOrbitalCruiseView(true),
+          title: dockingActive
+            ? "6-DOF docking approach active — abort dock first"
+            : "Switch to 3D orbital cruise view",
+          accent: !dockingActive,
+          disabled: dockingActive,
+          onTrigger: () => {
+            if (!dockingActive) app.tacsim.setOrbitalCruiseView(true);
+          },
         });
         slots.push({
           id: "helm.eng_sim",
@@ -989,6 +1007,7 @@
           },
         });
       }
+      const dockLaunchBlocked = dockingActive || spaceHullWrecked || spaceBurnDry;
       slots.push({
         id: "helm.dock",
         label: `${dockTargetMatchesQuest ? "[Q] " : ""}60 Hz Dock (${app.tacsim.dockTarget})`,
@@ -996,13 +1015,15 @@
           ? "Hull wrecked — drive offline"
           : dockingActive
             ? "60 Hz docking approach already active"
-            : "Open 60 Hz docking approach",
+            : spaceBurnDry
+              ? "0 m/s delta-V — propellant tank empty"
+              : "Open 60 Hz docking approach",
         extraClass: dockTargetMatchesQuest ? "quest-dock" : undefined,
         tone: dockTargetMatchesQuest ? "quest" : "default",
         badge: dockingActive ? "Live" : undefined,
-        disabled: dockingActive || spaceHullWrecked,
+        disabled: dockLaunchBlocked,
         onTrigger: () => {
-          if (!dockingActive && !spaceHullWrecked) handleAction("ui:dock_destination");
+          if (!dockLaunchBlocked) handleAction("ui:dock_destination");
         },
       });
       if (dockingActive) {
@@ -1152,10 +1173,12 @@
           label: `60 Hz Dock (${app.tacsim.dockTarget})`,
           title: spaceHullWrecked
             ? "Hull wrecked — drive offline"
-            : "Open 60 Hz docking approach",
-          disabled: spaceHullWrecked,
+            : spaceBurnDry
+              ? "0 m/s delta-V — propellant tank empty"
+              : "Open 60 Hz docking approach",
+          disabled: spaceHullWrecked || spaceBurnDry,
           onTrigger: () => {
-            if (!spaceHullWrecked) handleAction("ui:dock_destination");
+            if (!spaceHullWrecked && !spaceBurnDry) handleAction("ui:dock_destination");
           },
         },
         {
@@ -1227,7 +1250,13 @@
       return { text: `Route → ${primaryDestLabel} · Ready`, tone: "ready" };
     }
     if (sceneActionBarContext === "Ship Deck") {
-      const hull = app.tacsim.ambient.hullName || "Ship";
+      const hull = app.tacsim.ambient.hullName || app.tacsim.trade.hullName || "Ship";
+      if (spaceHullWrecked) {
+        return { text: `${hull} · Hull Wrecked`, tone: "danger" };
+      }
+      if (dockingActive) {
+        return { text: `${hull} · 6-DOF Docking Active`, tone: "warn" };
+      }
       if (isUnderWay) {
         return {
           text: `${hull} · En Route ${activeVoyage?.destination ?? primaryDestLabel} (${liveVoyageProgressPct}%)`,

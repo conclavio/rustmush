@@ -42574,5 +42574,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKS_InventoryModalGuardsTurnaroundAndLockerTransfersWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKS_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var inv = coord.Hud.InventoryModal;
+                var trade = coord.TradeState;
+                var space = coord.SpaceStage;
+
+                var turnaroundCmds = new System.Collections.Generic.List<string>();
+                var transferCmds = new System.Collections.Generic.List<string>();
+                inv.OnTurnaroundCommandsRequested += list => turnaroundCmds.AddRange(list);
+                inv.OnTransferCommandRequested += cmd => transferCmds.Add(cmd);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5000.00cr"",
+                    ""listings"": [
+                        { ""id"": 501, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""available_qty"": 100, ""unit_price_minor"": 1200, ""price_text"": ""12.00cr"", ""vendor_name"": ""Occator Tankage"", ""funded"": true },
+                        { ""id"": 502, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Voyage Provisions"", ""available_qty"": 100, ""unit_price_minor"": 1500, ""price_text"": ""15.00cr"", ""vendor_name"": ""Co-op Chandlery"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""hold_vault_id"": ""#900"", ""locker_vault_id"": ""#901"", ""locker_open"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 2, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000 }]
+                        }
+                    }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
+                inv.SetOpen(true);
+                inv.RefreshContents();
+
+                // 1. Docked healthy baseline
+                Assert.IsTrue(inv.IsTurnaroundFuelButtonVisible);
+                Assert.IsTrue(inv.IsTurnaroundStoresButtonVisible);
+                Assert.IsTrue(inv.IsTurnaroundAllButtonVisible);
+                Assert.IsTrue(inv.TriggerTurnaroundAll());
+                Assert.AreEqual(2, turnaroundCmds.Count);
+
+                // 2. Hull wrecked blocks turnaround & locker transfers
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                inv.BindSpaceStage(space);
+                StringAssert.Contains("[HULL WRECKED]", inv.TurnaroundStatusSnapshot);
+                Assert.IsFalse(inv.IsTurnaroundFuelButtonVisible);
+                Assert.IsFalse(inv.IsTurnaroundStoresButtonVisible);
+                Assert.IsFalse(inv.IsTurnaroundAllButtonVisible);
+                Assert.IsFalse(inv.TriggerTurnaroundFuel());
+                Assert.IsFalse(inv.TriggerTurnaroundStores());
+                Assert.IsFalse(inv.TriggerTurnaroundAll());
+                Assert.IsFalse(inv.TriggerTransferToLockerForTests("metals", 1));
+                Assert.IsFalse(inv.TriggerTransferToHoldForTests("metals", 1));
+
+                // 3. Active 6-DOF docking blocks turnaround & locker transfers
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 250 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ks.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
+                }"));
+                inv.BindSpaceStage(space);
+                StringAssert.Contains("[DOCKING]", inv.TurnaroundStatusSnapshot);
+                Assert.IsFalse(inv.IsTurnaroundFuelButtonVisible);
+                Assert.IsFalse(inv.TriggerTurnaroundAll());
+                Assert.IsFalse(inv.TriggerTransferToLockerForTests("metals", 1));
+
+                // 4. Active voyage under way blocks turnaround & locker transfers
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5000.00cr"",
+                    ""listings"": [
+                        { ""id"": 501, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""available_qty"": 100, ""unit_price_minor"": 1200, ""price_text"": ""12.00cr"", ""vendor_name"": ""Occator Tankage"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"", ""hull_name"": ""Drift Kestrel"",
+                        ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""eta_real_seconds"": 600 },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                inv.BindSpaceStage(space);
+                StringAssert.Contains("[UNDER WAY]", inv.TurnaroundStatusSnapshot);
+                Assert.IsFalse(inv.IsTurnaroundFuelButtonVisible);
+                Assert.IsFalse(inv.TriggerTurnaroundFuel());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

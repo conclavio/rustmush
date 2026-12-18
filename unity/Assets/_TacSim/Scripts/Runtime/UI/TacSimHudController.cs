@@ -5982,6 +5982,7 @@ namespace TacSim.UI
             SolarMap?.BindSpaceStage(space);
             GroundChart?.BindSpaceStage(space);
             QuestJournal?.BindSpaceStage(space);
+            InventoryModal?.BindSpaceStage(space);
         }
 
         private bool IsSailingUndockBlocked(out string blockedLabel)
