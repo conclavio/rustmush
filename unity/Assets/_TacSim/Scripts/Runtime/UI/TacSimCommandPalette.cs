@@ -609,8 +609,19 @@ namespace TacSim.UI
                         _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Previous Combat Highlight [[]", "Previous hit or wreck timestamp", () => _arena.StepReplayToEvent(-1), "event kill shot previous back"));
                         _allEntries.Add(new PaletteEntry("REPLAY", "Toggle Replay Play / Pause [Space]", "Pause or resume match tape", () => _arena.ToggleReplayPlaying(), "play pause"));
                     }
+                    if (_arena.IsLiveObserverActive)
+                    {
+                        _allEntries.Add(new PaletteEntry("OBSERVER", "Stop Live Match Watch", "@arena/watch off", () => OnCommandRequested?.Invoke("@arena/watch off"), "stop leave exit watch observer"));
+                    }
                     _allEntries.Add(new PaletteEntry("REPLAY", "Cycle Spectator Optics Zoom [Q]", "Zoom 1x / 2.5x / 4x camera", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom camera"));
                 }
+            }
+            else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive)
+            {
+                _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", "Stabilize 6-DOF translation & rotation", () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
+                _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist [G]" : "Enable Guidance Assist [G]", "Toggle 6-DOF docking guidance assist", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: true, keyBackspaceDown: false), "dock guidance assist auto"));
+                _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
+                _allEntries.Add(new PaletteEntry("DOCKING", "Abort 6-DOF Docking [Backspace]", "+helm/dock abort", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true), "dock abort cancel exit"));
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && !_space.IsDockingActive)
             {

@@ -4115,4 +4115,80 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(wrkCmds).not.toContain("MIND PROFILE Sniper");
     expect(wrkCmds).toContain("exit");
   });
+
+  it("Wave GF: command palette surfaces Space dock/tow/prograde/decouple, 6-DOF docking orders, and live observer follow/stop actions", () => {
+    const { app } = boot();
+
+    // 1. Undocked Space Bridge with lock & speed: surfaces dock, tow, prograde, retrograde, decouple
+    app.tacsim.ambient = {
+      docked: false,
+      settledPad: false,
+      port: "",
+      ownStowage: null,
+      stowage: null,
+    } as unknown as typeof app.tacsim.ambient;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 240,
+      speed_mps: 120,
+      prograde_bearing_deg: 90,
+      prograde_pitch_deg: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_gf",
+        lock: { id: "hulk_gf", label: "Hulk", range_m: 8_000, facet: "front" },
+        mounts: [],
+      },
+    });
+    app.paletteQuery("/");
+    const spaceCmds = app.paletteEntries.map((e) => e.insert);
+    expect(spaceCmds).toContain("+helm/dock hulk_gf");
+    expect(spaceCmds).toContain("+helm/tow hulk_gf");
+    expect(spaceCmds).toContain("+helm/heading 90,0");
+    expect(spaceCmds).toContain("+helm/heading 270,0");
+    expect(spaceCmds).toContain("+helm/decouple");
+
+    // Active salvage tow switches palette shortcut to Release Salvage Tow
+    app.tacsim.spaceTowTarget = "hulk_gf";
+    app.paletteQuery("/release salvage");
+    expect(app.paletteEntries.some((e) => e.insert === "+helm/tow release")).toBe(true);
+
+    // 2. Active 6-DOF Docking mode surfaces dampeners, closure brake, and abort dock
+    app.picture.spaceMode = "docking";
+    app.paletteQuery("/dock");
+    const dockCmds = app.paletteEntries.map((e) => e.insert);
+    expect(dockCmds).toContain("+helm/dock DOCK DAMPENERS TOGGLE");
+    expect(dockCmds).toContain("+helm/dock DOCK CLOSURE REVERSE");
+    expect(dockCmds).toContain("+helm/dock abort");
+
+    // 3. Live Observer mode surfaces Follow Unit and Stop Live Match Watch
+    app.picture.spaceMode = null;
+    app.tacsim.seatedAtBridgeHelm = false;
+    app.replay.applyObserver(
+      {
+        watching: true,
+        match: 77,
+        arena: "proving_ground",
+        now_ms: 12_000,
+        tempo: "live",
+        in_flight: 1,
+        units: [
+          ["R1", "R", 6, 4, 90, 301, "p"],
+          ["B1", "B", 20, 14, 270, 302, "p"],
+        ],
+      },
+      10,
+      0,
+    );
+    app.paletteQuery("/follow B1");
+    const followIdx = app.paletteEntries.findIndex((e) => e.label === "Follow Unit B1");
+    expect(followIdx).toBeGreaterThanOrEqual(0);
+    app.paletteSelected = followIdx;
+    app.palettePick();
+    expect(app.replay.focus).toBe(1);
+
+    app.paletteQuery("/stop live");
+    expect(app.paletteEntries.some((e) => e.insert === "@arena/watch off")).toBe(true);
+  });
 });
