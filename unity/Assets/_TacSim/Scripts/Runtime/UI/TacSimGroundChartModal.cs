@@ -1294,6 +1294,24 @@ namespace TacSim.UI
             }
             if (!string.IsNullOrEmpty(active.BestLine))
                 sb.AppendLine($"READINGS: {MushProtocol.EscapeUnityRichText(active.BestLine)}");
+            if (_tradeState != null)
+            {
+                string hintText = !string.IsNullOrEmpty(active.BestLine) ? active.BestLine : (active.Best ?? string.Empty);
+                string lowHint = hintText.ToLowerInvariant();
+                string siteOreFamily = lowHint.Contains("strategic") ? "strategic"
+                    : lowHint.Contains("metal") ? "metals"
+                    : lowHint.Contains("carbon") ? "carbon"
+                    : (lowHint.Contains("ice") || lowHint.Contains("volatile")) ? "volatiles"
+                    : ActiveFamily;
+                if (_tradeState.TryResolveWashFamilyOreMarket(siteOreFamily, out var siteVal))
+                {
+                    long crPerT = (long)Math.Round(siteVal.BestBidMinor / 100.0);
+                    string freeHoldBit = siteVal.EstFullHoldMinor > 0
+                        ? $" · Free Hold ({siteVal.FreeHoldTonnes}t): ~{Math.Round(siteVal.EstFullHoldMinor / 100.0):0}cr"
+                        : string.Empty;
+                    sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}</color>");
+                }
+            }
 
             bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
             bool canUndockThisSite = !active.Here && !departBlocked;

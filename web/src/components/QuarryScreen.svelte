@@ -30,6 +30,7 @@
   import {
     estimateBestDestinationCargoPayout,
     formatMinorCredits,
+    resolveSurfaceReadingOreMarket,
     resolveWashFamilyOreMarket,
   } from "$lib/tacsim/trade";
   import { expandRows } from "$lib/stores/map.svelte";
@@ -385,6 +386,45 @@
       app.tacsim?.trade,
       liveStowage,
     );
+  });
+  const siteOreMarket = $derived.by(() => {
+    if (q.mode === "ground" || !block) return null;
+    return resolveSurfaceReadingOreMarket(
+      null,
+      block.family,
+      app.tacsim?.trade,
+      liveStowage,
+      surfacePipeline?.hopperT ?? 0,
+      surfacePipeline?.hopperCapT ?? 0,
+    );
+  });
+  const topValueSurfaceReading = $derived.by(() => {
+    if (q.mode === "ground" || !block || block.readings.length === 0) return null;
+    let best: {
+      reading: (typeof block.readings)[number];
+      market: NonNullable<ReturnType<typeof resolveSurfaceReadingOreMarket>>;
+      score: number;
+    } | null = null;
+    for (const r of block.readings) {
+      if (!r?.target) continue;
+      const mkt = resolveSurfaceReadingOreMarket(r.line, block.family, app.tacsim?.trade, liveStowage);
+      if (!mkt || mkt.bestBidMinor <= 0) continue;
+      const grade = classifySoundingYieldGrade(r.line).grade;
+      const mult = grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : 0.6;
+      const score = mkt.bestBidMinor * mult;
+      if (
+        !best ||
+        score > best.score ||
+        (score === best.score && (r.m ?? Infinity) < (best.reading.m ?? Infinity))
+      ) {
+        best = { reading: r, market: mkt, score };
+      }
+    }
+    if (!best) return null;
+    if (bestSurfaceReading && best.reading.target === bestSurfaceReading.reading.target) {
+      return null;
+    }
+    return best;
   });
 
   const groundShipPreflight = $derived.by(() => {
@@ -1022,6 +1062,18 @@
               {bestSurfaceReading.buttonLabel}
             </button>
           {/if}
+          {#if topValueSurfaceReading}
+            <button
+              type="button"
+              class="sp-drive-btn top-value"
+              aria-label="drive to highest value ore pocket"
+              title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`)}`}
+              onclick={() =>
+                prefill(rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`))}
+            >
+              Drive Top Value ({topValueSurfaceReading.market.oreLabel} · {Math.round(topValueSurfaceReading.market.bestBidMinor / 100)}cr/t)
+            </button>
+          {/if}
         </div>
       {/if}
       {#if !questMining && surfacePipeline && (sandboxBestPayout || surfacePipeline.hopperT > 0)}
@@ -1233,6 +1285,27 @@
       {/if}
     {:else if block}
       <h3>readings, {block.family}</h3>
+      {#if siteOreMarket}
+        <div class="site-ore-market-bar" role="status" aria-label="site ore market value">
+          <span>
+            <strong>{siteOreMarket.oreLabel}</strong> · {Math.round(siteOreMarket.bestBidMinor / 100)}cr/t @ {siteOreMarket.bestPortLabel}
+          </span>
+          {#if siteOreMarket.estHopperLoadedMinor > 0 && surfacePipeline}
+            <span class="som-pill">
+              Hopper ({surfacePipeline.hopperT}t): ~{Math.round(siteOreMarket.estHopperLoadedMinor / 100)}cr
+            </span>
+          {:else if siteOreMarket.estFullHopperMinor > 0 && surfacePipeline}
+            <span class="som-pill">
+              Full {surfacePipeline.hopperCapT}t Hopper: ~{Math.round(siteOreMarket.estFullHopperMinor / 100)}cr
+            </span>
+          {/if}
+          {#if siteOreMarket.estFullHoldMinor > 0}
+            <span class="som-pill hold">
+              Free Hold ({siteOreMarket.freeHoldTonnes}t): ~{Math.round(siteOreMarket.estFullHoldMinor / 100)}cr
+            </span>
+          {/if}
+        </div>
+      {/if}
       {#if block.readings.length === 0}
         {#if block.no_readings}<p class="muted">{block.no_readings}</p>{/if}
       {:else}
@@ -1240,6 +1313,7 @@
           {#each orderedReadings as r, i (i)}
             {@const isQuestReading = isQuestReadingMatch(r, block.family)}
             {@const rGrade = classifySoundingYieldGrade(r.line)}
+            {@const rMarket = resolveSurfaceReadingOreMarket(r.line, block.family, app.tacsim?.trade, liveStowage)}
             <li class="reading-row-item">
               <button
                 type="button"
@@ -1248,7 +1322,7 @@
                 onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${r.target}`))}
               >
                 <span class="grade-pill" style={`border-color: ${rGrade.color}; color: ${rGrade.color}`}>{rGrade.label}</span>{" "}
-                {#if isQuestReading}<span class="qm-badge">[QUEST]</span>{" "}{/if}{r.line}
+                {#if isQuestReading}<span class="qm-badge">[QUEST]</span>{" "}{/if}{r.line}{#if rMarket}{" "}<span class="reading-val-pill">{rMarket.oreLabel} {Math.round(rMarket.bestBidMinor / 100)}cr/t @ {rMarket.bestPortLabel}</span>{/if}
               </button>
               <div class="reading-quick-btns">
                 <button
@@ -2062,5 +2136,49 @@
     justify-content: space-between;
     gap: 0.3rem;
     font-size: 0.74rem;
+  }
+  .site-ore-market-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.32rem 0.48rem;
+    margin-bottom: 0.4rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    background: rgba(8, 38, 30, 0.62);
+    color: #d1fae5;
+    font-size: 0.74rem;
+  }
+  .som-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.06rem 0.34rem;
+    border-radius: 4px;
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    background: rgba(92, 56, 12, 0.48);
+    color: #fde68a;
+  }
+  .som-pill.hold {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(12, 54, 82, 0.52);
+    color: #bae6fd;
+  }
+  .reading-val-pill {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.02rem 0.3rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    background: rgba(6, 78, 59, 0.46);
+    color: #6ee7b7;
+  }
+  .sp-drive-btn.top-value {
+    border-color: rgba(250, 204, 21, 0.72);
+    background: rgba(113, 63, 18, 0.88);
+    color: #fef08a;
   }
 </style>

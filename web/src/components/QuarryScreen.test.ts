@@ -1323,4 +1323,90 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
     r.unmount();
   });
+
+  it("Wave MI: Site Map shows live ore market valuation, hopper & hold estimates, per-reading market badges, and 1-click Drive Top Value pocket", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    rawSite.site.family = "strategic";
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [
+      {
+        slot: 1,
+        mark: "#1",
+        cell: [2, 2],
+        charge_pct: 90,
+        hopper: "4 of 6 t",
+        act: null,
+        leg: null,
+        line: "1  #1  bat 90%  hopper 4 of 6 t",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+    ];
+    rawSite.site.readings = [
+      { target: "A", cell: [2, 5], m: 30, dir: "N", line: "A · 30 m N — rich carbon_ore pocket" },
+      { target: "B", cell: [6, 6], m: 90, dir: "NE", line: "B · 90 m NE — fair strategic_ore pocket" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.mode = "site";
+    quarry.rig = 1;
+    quarry.applySite(rawSite, Date.now());
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      quests: new QuestsStore(),
+      focusComposer,
+      refreshQuarry: vi.fn(),
+      tacsim: {
+        ambient: { docked: false, settledPad: true, port: "occator", ownStowage: null, stowage: null },
+        trade: {
+          stowage: {
+            cargoKg: 10_000,
+            cargoMaxKg: 86_000,
+            cargoL: 4_000,
+            cargoMaxL: 120_000,
+            propellantKg: 50_000,
+            propellantMaxKg: 80_000,
+            provisionsCrewDays: 30,
+            provisionsMaxCrewDays: 120,
+            cargoLines: [],
+          },
+          marketBulletins: {
+            publishedIcDay: 33,
+            publishedIcSecs: 2_851_200,
+            ageIcHours: 1,
+            cadence: "daily",
+            byGood: {
+              strategic_ore: [
+                { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 82_000, bestBidText: "820.00cr", bidQty: 150, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+              ],
+              carbon_ore: [
+                { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 6_500, bestBidText: "65.00cr", bidQty: 250, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+              ],
+            },
+          },
+        },
+        miningClaimsLines: [],
+      },
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+
+    // 1. Site ore market bar displays Strategic Ore 820cr/t @ Stickney Yards, 4t Hopper (~3280cr), and 76t Free Hold (~62320cr)
+    const marketBar = screen.getByRole("status", { name: "site ore market value" });
+    expect(marketBar.textContent).toContain("Strategic Ore · 820cr/t @ Stickney Yards");
+    expect(marketBar.textContent).toContain("Hopper (4t): ~3280cr");
+    expect(marketBar.textContent).toContain("Free Hold (76t): ~62320cr");
+
+    // 2. Per-reading market badges reflect each reading's distinct ore value
+    expect(document.body.textContent).toContain("Carbon Ore 65cr/t @ Ceres Freeport");
+    expect(document.body.textContent).toContain("Strategic Ore 820cr/t @ Stickney Yards");
+
+    // 3. Drive Top Value button targets higher-value fair Strategic Ore pocket B over rich Carbon Ore pocket A
+    const topValBtn = screen.getByRole("button", { name: "drive to highest value ore pocket" });
+    expect(topValBtn.textContent).toContain("Drive Top Value (Strategic Ore · 820cr/t)");
+    await fireEvent.click(topValBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive B");
+    r.unmount();
+  });
 });

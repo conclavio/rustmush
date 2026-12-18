@@ -4577,3 +4577,45 @@ export function evaluatePortLockerValuation(
     byGood,
   };
 }
+
+// ── Wave MI: Surface Site & Reading Ore Market Valuation ─────────────────────
+
+export interface SurfaceReadingOreMarketQuote extends WashFamilyOreMarketQuote {
+  estHopperLoadedMinor: number;
+  estFullHopperMinor: number;
+}
+
+/**
+ * Wave MI: Resolves the live market ore bid for an on-site mineral reading line (detecting
+ * explicit `strategic`, `metal`, `carbon`, or `ice`/`volatile` ore mentions before falling back
+ * to the site's wash family), plus estimated rig hopper and free hold payouts.
+ */
+export function resolveSurfaceReadingOreMarket(
+  readingLine: string | null | undefined,
+  fallbackFamily: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage?: StowageSnapshot | null,
+  hopperLoadedTonnes = 0,
+  hopperCapacityTonnes = 0,
+): SurfaceReadingOreMarketQuote | null {
+  const low = (readingLine ?? "").toLowerCase();
+  const familyKey = low.includes("strategic")
+    ? "strategic"
+    : low.includes("metal")
+      ? "metals"
+      : low.includes("carbon")
+        ? "carbon"
+        : low.includes("ice") || low.includes("volatile")
+          ? "volatiles"
+          : (fallbackFamily ?? "");
+  const base = resolveWashFamilyOreMarket(familyKey, trade ?? null, stowage ?? null);
+  if (!base) return null;
+
+  const safeLoaded = Math.max(0, Math.floor(hopperLoadedTonnes || 0));
+  const safeCap = Math.max(0, Math.floor(hopperCapacityTonnes || 0));
+  return {
+    ...base,
+    estHopperLoadedMinor: safeLoaded > 0 ? base.bestBidMinor * safeLoaded : 0,
+    estFullHopperMinor: safeCap > 0 ? base.bestBidMinor * safeCap : 0,
+  };
+}
