@@ -5274,3 +5274,129 @@ export function evaluateExchangeHoldLiquidation(
     topHoldBackExtraMinor,
   };
 }
+
+// ── Wave MP: Multi-Port Bulletin Two-Leg Round-Trip Trade Loop Finder ────────
+
+export interface BulletinRoundTripLoop {
+  portAId: string;
+  portAName: string;
+  portBId: string;
+  portBName: string;
+  startsAtCurrentPort: boolean;
+  outGoodSlug: string;
+  outGoodLabel: string;
+  outQty: number;
+  outBuyAskMinor: number;
+  outSellBidMinor: number;
+  outProfitMinor: number;
+  backGoodSlug: string;
+  backGoodLabel: string;
+  backQty: number;
+  backBuyAskMinor: number;
+  backSellBidMinor: number;
+  backProfitMinor: number;
+  combinedProfitMinor: number;
+}
+
+/**
+ * Wave MP: Pairs profitable outbound (`Port A -> Port B`) and return (`Port B -> Port A`)
+ * Daily Port Bulletin commodity spreads to find two-leg round-trip trade loops without deadheading.
+ * Prioritizes loops starting at the player's current port, then highest combined profit.
+ */
+export function computeBestRoundTripBulletinLoops(
+  spreads: readonly BulletinCommoditySpreadRow[],
+  onlyFromCurrentPort = false,
+): BulletinRoundTripLoop[] {
+  if (!spreads || spreads.length < 2) return [];
+
+  const loops: BulletinRoundTripLoop[] = [];
+  const seenPairs = new Set<string>();
+
+  for (let i = 0; i < spreads.length; i++) {
+    const outLeg = spreads[i]!;
+    if (onlyFromCurrentPort && !outLeg.isBuyAtCurrentPort) continue;
+    if (!outLeg.buyPortId || !outLeg.sellPortId) continue;
+
+    const outQty =
+      outLeg.holdLoadQty > 0
+        ? outLeg.holdLoadQty
+        : Math.min(25, Math.max(1, outLeg.bookDepthQty));
+    const outProfitMinor =
+      outLeg.holdLoadQty > 0
+        ? outLeg.estLoadProfitMinor
+        : outLeg.unitSpreadMinor * outQty;
+    if (outProfitMinor <= 0) continue;
+
+    let bestBack: BulletinCommoditySpreadRow | null = null;
+    let bestBackQty = 0;
+    let bestBackProfitMinor = 0;
+
+    for (let j = 0; j < spreads.length; j++) {
+      if (i === j) continue;
+      const retLeg = spreads[j]!;
+      if (
+        retLeg.buyPortId.toLowerCase() !== outLeg.sellPortId.toLowerCase() ||
+        retLeg.sellPortId.toLowerCase() !== outLeg.buyPortId.toLowerCase()
+      ) {
+        continue;
+      }
+      const bQty =
+        retLeg.holdLoadQty > 0
+          ? retLeg.holdLoadQty
+          : Math.min(25, Math.max(1, retLeg.bookDepthQty));
+      const bProfit =
+        retLeg.holdLoadQty > 0
+          ? retLeg.estLoadProfitMinor
+          : retLeg.unitSpreadMinor * bQty;
+      if (bProfit <= 0) continue;
+      if (!bestBack || bProfit > bestBackProfitMinor) {
+        bestBack = retLeg;
+        bestBackQty = bQty;
+        bestBackProfitMinor = bProfit;
+      }
+    }
+
+    if (!bestBack) continue;
+
+    const aLow = outLeg.buyPortId.toLowerCase();
+    const bLow = outLeg.sellPortId.toLowerCase();
+    const pairKey =
+      aLow <= bLow
+        ? `${aLow}:${bLow}:${outLeg.goodSlug}:${bestBack.goodSlug}`
+        : `${bLow}:${aLow}:${bestBack.goodSlug}:${outLeg.goodSlug}`;
+    if (!outLeg.isBuyAtCurrentPort && seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+
+    loops.push({
+      portAId: outLeg.buyPortId,
+      portAName: outLeg.buyPortName,
+      portBId: outLeg.sellPortId,
+      portBName: outLeg.sellPortName,
+      startsAtCurrentPort: outLeg.isBuyAtCurrentPort,
+      outGoodSlug: outLeg.goodSlug,
+      outGoodLabel: outLeg.goodLabel,
+      outQty,
+      outBuyAskMinor: outLeg.buyAskMinor,
+      outSellBidMinor: outLeg.sellBidMinor,
+      outProfitMinor,
+      backGoodSlug: bestBack.goodSlug,
+      backGoodLabel: bestBack.goodLabel,
+      backQty: bestBackQty,
+      backBuyAskMinor: bestBack.buyAskMinor,
+      backSellBidMinor: bestBack.sellBidMinor,
+      backProfitMinor: bestBackProfitMinor,
+      combinedProfitMinor: outProfitMinor + bestBackProfitMinor,
+    });
+  }
+
+  loops.sort((a, b) => {
+    if (a.startsAtCurrentPort !== b.startsAtCurrentPort) {
+      return a.startsAtCurrentPort ? -1 : 1;
+    }
+    if (b.combinedProfitMinor !== a.combinedProfitMinor) {
+      return b.combinedProfitMinor - a.combinedProfitMinor;
+    }
+    return a.portAId.localeCompare(b.portAId);
+  });
+  return loops;
+}

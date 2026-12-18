@@ -603,6 +603,11 @@ namespace TacSim.UI
         public int VisibleExchangeListingCardCount { get; private set; }
         public int VisibleBulletinSpreadCardCount { get; private set; }
         public string FirstBulletinSpreadSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsBulletinRoundTripVisible => _bulletinRoundTripBanner != null && _bulletinRoundTripBanner.activeSelf;
+        public bool IsBulletinRoundTripInteractable => _bulletinRoundTripBtn != null && _bulletinRoundTripBtn.gameObject.activeSelf && _bulletinRoundTripBtn.interactable;
+        public string BulletinRoundTripSummarySnapshot { get; private set; } = string.Empty;
+        public string BulletinRoundTripButtonLabelSnapshot => _bulletinRoundTripBtnLbl != null ? _bulletinRoundTripBtnLbl.text : string.Empty;
+        public bool TriggerQueueBulletinRoundTripForTests() => TriggerQueueBulletinRoundTrip();
         public InputField ChatInputForTests => _chatInput;
 
         /// <summary>
@@ -792,6 +797,13 @@ namespace TacSim.UI
         private readonly List<SellableCargoOffer> _exchangeLiquidationOffers = new List<SellableCargoOffer>();
         private bool _hasExchangeSellCargoOffer;
         private SellableCargoOffer _exchangeSellCargoOffer;
+        private GameObject _bulletinRoundTripBanner;
+        private Text _bulletinRoundTripText;
+        private Button _bulletinRoundTripBtn;
+        private Image _bulletinRoundTripBtnBg;
+        private Text _bulletinRoundTripBtnLbl;
+        private bool _hasBulletinRoundTrip;
+        private TacSimTradeAndShipState.BulletinRoundTripLoop _boundBulletinRoundTrip;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -2501,6 +2513,23 @@ namespace TacSim.UI
             listScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
             listScroll.verticalNormalizedPosition = 1f;
             _listingsContentRoot = contentGo.transform;
+
+            // Wave MP: Best Two-Leg Round-Trip Trade Loop banner (shown at top of Spreads view)
+            _bulletinRoundTripBanner = CreatePanel(_listingsContentRoot, "BulletinRoundTripLoopBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 46f), new Color(0.06f, 0.20f, 0.18f, 0.96f));
+            var rtLe = _bulletinRoundTripBanner.AddComponent<LayoutElement>();
+            rtLe.minHeight = 46f;
+            rtLe.preferredHeight = 46f;
+            CreatePanel(_bulletinRoundTripBanner.transform, "RoundTripAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.98f, 0.80f, 0.24f, 1f));
+            _bulletinRoundTripText = CreateText(_bulletinRoundTripBanner.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.98f, 0.92f));
+            _bulletinRoundTripText.supportRichText = true;
+            _bulletinRoundTripText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_bulletinRoundTripText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+            _bulletinRoundTripBtn = CreateButton(_bulletinRoundTripBanner.transform, "QUEUE ROUND-TRIP", new Color(0.56f, 0.42f, 0.10f), () => TriggerQueueBulletinRoundTrip());
+            _bulletinRoundTripBtnBg = _bulletinRoundTripBtn.GetComponent<Image>();
+            _bulletinRoundTripBtnLbl = _bulletinRoundTripBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_bulletinRoundTripBtn);
+            SetRect(_bulletinRoundTripBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 6f), new Vector2(-6f, -6f));
+            _bulletinRoundTripBanner.SetActive(false);
 
             // Split-Pane Right Pane: Live Your Cargo Hold & Supplies (updates live as you buy/sell!)
             var holdPane = CreatePanel(_exchangeTabBody.transform, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -78f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
@@ -7623,6 +7652,40 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TriggerQueueBulletinRoundTrip()
+        {
+            if (!_hasBulletinRoundTrip || !IsBulletinRoundTripVisible || !IsBulletinRoundTripInteractable)
+                return false;
+            if (IsSailingPlanBlocked(out _))
+                return false;
+
+            var lp = _boundBulletinRoundTrip;
+            var outCmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                lp.OutGoodSlug,
+                lp.OutQty,
+                lp.OutBuyAskMinor,
+                lp.PortBId,
+                lp.OutSellBidMinor,
+                includeConsumableFill: false);
+            var backCmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                lp.BackGoodSlug,
+                lp.BackQty,
+                lp.BackBuyAskMinor,
+                lp.PortAId,
+                lp.BackSellBidMinor,
+                includeConsumableFill: false);
+            if (outCmds.Count == 0 || backCmds.Count == 0)
+                return false;
+
+            for (int i = 0; i < outCmds.Count; i++)
+                OnCommandSubmitted?.Invoke(outCmds[i]);
+            for (int i = 0; i < backCmds.Count; i++)
+                OnCommandSubmitted?.Invoke(backCmds[i]);
+            OnCommandSubmitted?.Invoke("+ship/orders");
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            return true;
+        }
+
         public bool ApplyQuestTradeQuantity()
         {
             if (_boundTradeState == null || QuestJournal == null)
@@ -8743,7 +8806,9 @@ namespace TacSim.UI
 
                 if (visibleSpreads.Count == 0)
                 {
-                    for (int i = 0; i < _spreadCardPool.Count; i++)
+                    if (_bulletinRoundTripBanner != null && _bulletinRoundTripBanner.activeSelf)
+                _bulletinRoundTripBanner.SetActive(false);
+            for (int i = 0; i < _spreadCardPool.Count; i++)
                         _spreadCardPool[i].Root.SetActive(false);
                     _emptyListingsText.text = allBulletinSpreads.Count > 0
                         ? $"No bulletin spreads match the current search/filter ({allBulletinSpreads.Count} system-wide corridors available)."
@@ -8758,7 +8823,44 @@ namespace TacSim.UI
                 }
 
                 _emptyListingsRow.SetActive(false);
-                bool planBlocked = IsSailingPlanBlocked(out _);
+                bool planBlocked = IsSailingPlanBlocked(out string planBlockedLabel);
+
+                // Wave MP: Two-Leg Round-Trip Trade Loop Finder (A -> B -> A)
+                _hasBulletinRoundTrip = false;
+                _boundBulletinRoundTrip = default;
+                BulletinRoundTripSummarySnapshot = string.Empty;
+                var rtLoops = _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly);
+                bool showRtBanner = rtLoops.Count > 0;
+                if (showRtBanner && _bulletinRoundTripBanner != null)
+                {
+                    var lp = rtLoops[0];
+                    _hasBulletinRoundTrip = true;
+                    _boundBulletinRoundTrip = lp;
+                    long outCr = (long)Math.Round(lp.OutProfitMinor / 100.0);
+                    long backCr = (long)Math.Round(lp.BackProfitMinor / 100.0);
+                    long totalCr = (long)Math.Round(lp.CombinedProfitMinor / 100.0);
+                    BulletinRoundTripSummarySnapshot =
+                        $"ROUND-TRIP LOOP: {lp.PortAName} -> {lp.PortBName} -> {lp.PortAName} | Out {lp.OutQty}t {lp.OutGoodLabel} (+{outCr}cr) · Back {lp.BackQty}t {lp.BackGoodLabel} (+{backCr}cr) · Total +{totalCr}cr";
+                    if (_bulletinRoundTripText != null)
+                    {
+                        _bulletinRoundTripText.text =
+                            $"<color=#FFDD55><b>[ROUND-TRIP LOOP]</b></color> <b>{MushProtocol.EscapeUnityRichText(lp.PortAName)} → {MushProtocol.EscapeUnityRichText(lp.PortBName)} → {MushProtocol.EscapeUnityRichText(lp.PortAName)}</b> · Out {lp.OutQty}t {MushProtocol.EscapeUnityRichText(lp.OutGoodLabel)} (+{outCr}cr) · Back {lp.BackQty}t {MushProtocol.EscapeUnityRichText(lp.BackGoodLabel)} (+{backCr}cr) · <color=#66FFAA><b>Total +{totalCr}cr</b></color>";
+                    }
+                    if (_bulletinRoundTripBtn != null)
+                    {
+                        _bulletinRoundTripBtn.interactable = !planBlocked;
+                        if (_bulletinRoundTripBtnLbl != null)
+                            _bulletinRoundTripBtnLbl.text = planBlocked ? planBlockedLabel : $"QUEUE ROUND-TRIP (+{totalCr}cr)";
+                        if (_bulletinRoundTripBtnBg != null)
+                            _bulletinRoundTripBtnBg.color = planBlocked ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.56f, 0.42f, 0.10f);
+                    }
+                    _bulletinRoundTripBanner.SetActive(true);
+                }
+                else if (_bulletinRoundTripBanner != null)
+                {
+                    _bulletinRoundTripBanner.SetActive(false);
+                }
+
                 for (int i = 0; i < visibleSpreads.Count; i++)
                 {
                     var sp = visibleSpreads[i];
@@ -8824,7 +8926,8 @@ namespace TacSim.UI
                 }
                 if (contentRt != null)
                 {
-                    float computedHeight = 16f + visibleSpreads.Count * 62f + Math.Max(0, visibleSpreads.Count - 1) * 6f;
+                    float rtExtra = (_bulletinRoundTripBanner != null && _bulletinRoundTripBanner.activeSelf) ? 52f : 0f;
+                    float computedHeight = 16f + rtExtra + visibleSpreads.Count * 62f + Math.Max(0, visibleSpreads.Count - 1) * 6f;
                     contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
                     LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
                 }
@@ -8837,6 +8940,8 @@ namespace TacSim.UI
                 return;
             }
 
+            if (_bulletinRoundTripBanner != null && _bulletinRoundTripBanner.activeSelf)
+                _bulletinRoundTripBanner.SetActive(false);
             for (int i = 0; i < _spreadCardPool.Count; i++)
             {
                 if (_spreadCardPool[i].Root.activeSelf)
