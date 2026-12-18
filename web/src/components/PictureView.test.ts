@@ -1437,4 +1437,39 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
     sp.unmount();
   });
+
+  it("Wave HW: Ground PictureView disables quick-fire slots and blocks g / Shift+1 hotkeys on locked friendly (relation:'own')", async () => {
+    const raw = fixtureFrame();
+    raw.lock_designator = "R2";
+    raw.contacts = [
+      {
+        ...raw.contacts[0]!,
+        designator: "R2",
+        friendly: false,
+        relation: "own",
+        party: "R",
+        reads_dead: false,
+      },
+      ...raw.contacts,
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    const wpnBtns = [...document.querySelectorAll("button.wpn-slot-btn")] as HTMLButtonElement[];
+    expect(wpnBtns.length).toBeGreaterThan(0);
+    for (const btn of wpnBtns) {
+      expect(btn.disabled).toBe(true);
+      expect(btn.title).toContain("Friendly target locked");
+    }
+
+    mounted.helm.mockClear();
+    await fireEvent.keyDown(mounted.frame, { key: "g" });
+    await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    expect(mounted.helm).not.toHaveBeenCalled();
+
+    // Scan lock (`n`) remains usable on live friendly
+    await fireEvent.keyDown(mounted.frame, { key: "n" });
+    expect(mounted.helm).toHaveBeenCalledWith("SCAN R2");
+    mounted.unmount();
+  });
 });

@@ -113,6 +113,7 @@
     extractGroundVisorCombatFeedback,
     extractIncomingHullImpact,
     formatClockPosition,
+    isFriendlyGroundContact,
   } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
@@ -317,6 +318,19 @@
         ),
     ),
   );
+  const lockedContactFriendly = $derived(
+    Boolean(
+      frame &&
+        frame.lock_designator &&
+        frame.contacts.some(
+          (c) =>
+            c.designator.toLowerCase() === frame.lock_designator!.toLowerCase() &&
+            !c.reads_dead &&
+            isFriendlyGroundContact(c),
+        ),
+    ),
+  );
+  const lockedContactNonFireable = $derived(lockedContactWrecked || lockedContactFriendly);
   const allWeaponsDry = $derived(
     Boolean(
       frame &&
@@ -330,7 +344,7 @@
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
   const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
   const visorTargetTerrainCover = $derived(
-    spaceMode === null && frame !== null && frame.lock_designator && !lockedContactWrecked
+    spaceMode === null && frame !== null && frame.lock_designator && !lockedContactNonFireable
       ? (targetTerrainCover ?? null)
       : null,
   );
@@ -1119,7 +1133,7 @@
         if (
           !ev.repeat &&
           !frame?.wreck &&
-          !lockedContactWrecked &&
+          !lockedContactNonFireable &&
           !(
             frame &&
             frame.weapons.length > 0 &&
@@ -1131,7 +1145,7 @@
         }
         break;
       case "fireSlot":
-        if (!ev.repeat && !frame?.wreck && !lockedContactWrecked) {
+        if (!ev.repeat && !frame?.wreck && !lockedContactNonFireable) {
           const w = frame?.weapons[key.slot];
           if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
@@ -1204,7 +1218,7 @@
     );
     if (desig !== null) {
       const clicked = frame.contacts.find((c) => c.designator === desig);
-      if (clicked?.reads_dead) return;
+      if (clicked?.reads_dead || isFriendlyGroundContact(clicked)) return;
       app.picture.lockAsked = { designator: desig, at: Date.now() };
       app.helm(`LOCK ${desig}`);
     }
@@ -1313,18 +1327,20 @@
               <button
                 type="button"
                 class="toggle zoom-btn wpn-slot-btn"
-                class:armed={w.ready && !isDry && !lockedContactWrecked}
+                class:armed={w.ready && !isDry && !lockedContactNonFireable}
                 class:danger={isDry}
-                disabled={frame.wreck || isDry || lockedContactWrecked}
+                disabled={frame.wreck || isDry || lockedContactNonFireable}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
                 title={isDry
                   ? `${w.id} is out of ammo`
                   : lockedContactWrecked
                     ? "Locked target is wrecked"
-                    : isCycling
-                      ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
-                      : `Fire ${w.id} (Shift+${idx + 1})`}
+                    : lockedContactFriendly
+                      ? "Friendly target locked — fire blocked"
+                      : isCycling
+                        ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
+                        : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
@@ -1621,7 +1637,7 @@
       {#if viewKind === "cockpit" && glassOn}
         <div
           class="cockpit-glass-overlay"
-          class:power-off={frame?.power === "off"}
+          class:power-off={frame?.power === "off" || (frame?.power as string | undefined)?.toLowerCase() === "offline"}
           data-damage={glassDamageLevel}
           aria-label="cockpit glass overlay"
           style="--look-shift: {glassLookShift}px"

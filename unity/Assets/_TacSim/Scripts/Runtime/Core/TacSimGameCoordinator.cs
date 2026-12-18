@@ -2584,13 +2584,16 @@ namespace TacSim.Core
                             string bandMoveInfo = string.Empty;
                             string staleInfo = string.Empty;
                             bool targetWrecked = false;
+                            bool targetFriendly = false;
                             if (ArenaStage.TryGetLockedContact(out var lockedCt) && lockedCt != null)
                             {
                                 targetWrecked = lockedCt.IsWreck;
+                                targetFriendly = !targetWrecked && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
                                 string asp = !string.IsNullOrEmpty(lockedCt.Aspect) ? lockedCt.Aspect.ToUpperInvariant() : "FRONT";
                                 aspectInfo = $" · {asp}";
                                 string hw = (lockedCt.HealthWord ?? string.Empty).Trim().ToLowerInvariant();
                                 if (lockedCt.IsWreck) healthBadge = " [WRECK]";
+                                else if (targetFriendly) healthBadge = " [ALLY]";
                                 else if (hw == "crippled" || hw == "critical") healthBadge = " [CRIT]";
                                 else if (hw == "scarred" || hw == "damaged") healthBadge = " [SCAR]";
                                 else if (!string.IsNullOrEmpty(lockedCt.ConditionBands))
@@ -2603,10 +2606,11 @@ namespace TacSim.Core
                                     bandMoveInfo += $" · {lockedCt.Band.ToUpperInvariant()}";
                                 if (lockedCt.Moving)
                                     bandMoveInfo += " · MOV";
-                                if (!lockedCt.IsWreck && lockedCt.AgeMs >= 10000)
+                                if (!lockedCt.IsWreck && !targetFriendly && lockedCt.AgeMs >= 10000)
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
+                            bool canShowFireActions = canActOnTarget && !targetFriendly;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
                             int bestLoadedHitPct = -1;
@@ -2627,18 +2631,24 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = totalArenaWeapons == 0 || readyArenaWeapons > 0;
-                            string targetCrest = targetWrecked ? "WRECK" : "LOCK";
+                            bool canFireTarget = !targetFriendly && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : "LOCK");
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
-                                : new Color(0.76f, 0.20f, 0.18f, 0.96f);
-                            float targetBarFill = (targetWrecked || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
+                                : (targetFriendly
+                                    ? new Color(0.18f, 0.50f, 0.74f, 0.96f)
+                                    : new Color(0.76f, 0.20f, 0.18f, 0.96f));
+                            float targetBarFill = (targetWrecked || targetFriendly || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
                             string targetBarTxt = targetWrecked
                                 ? "TARGET WRECKED"
-                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%");
+                                : (targetFriendly
+                                    ? "FRIENDLY CONTACT"
+                                    : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"));
                             Color targetBarCol = targetWrecked
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
-                                : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f));
+                                : (targetFriendly
+                                    ? new Color(0.28f, 0.72f, 0.96f, 0.95f)
+                                    : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f)));
                             Hud.UnitFrames.SetTarget(
                                 targetCrest,
                                 targetCrestCol,
@@ -2647,12 +2657,12 @@ namespace TacSim.Core
                                 targetBarFill,
                                 targetBarTxt,
                                 targetBarCol,
-                                canActOnTarget ? "FIRE" : null,
-                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
+                                canShowFireActions ? "FIRE" : null,
+                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
                                 canActOnTarget ? "SCAN" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
-                                canActOnTarget ? "VOLLEY" : null,
-                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
+                                canShowFireActions ? "VOLLEY" : null,
+                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
                                 action1Interactable: canFireTarget,
                                 action2Interactable: true,
                                 action3Interactable: canFireTarget);

@@ -288,7 +288,7 @@
       ? null
       : computeGroundCompassTape(
           frame.heading_deg,
-          lockedDossier && !lockedDossier.readsDead ? lockedDossier.bearingDeg : null,
+          lockedDossier && !lockedDossier.readsDead && !lockedTargetFriendly ? lockedDossier.bearingDeg : null,
           objectiveTelemetry?.bearingDeg ?? null,
         ),
   );
