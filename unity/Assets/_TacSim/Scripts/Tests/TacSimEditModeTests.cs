@@ -43528,5 +43528,115 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLB_UnarmedAndAllDryGroundCombatHudAndWreckedSpaceOverviewGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLB_Root");
+            var camGo = new UnityEngine.GameObject("WaveLB_Cam");
+            try
+            {
+                var cam = camGo.AddComponent<UnityEngine.Camera>();
+                cam.transform.position = new UnityEngine.Vector3(-3200f, 18f, -15f);
+                cam.transform.LookAt(new UnityEngine.Vector3(-3200f, 0f, 60f));
+
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overview = coord.Hud.TacticalOverview;
+                var overlays = coord.Hud.Overlays;
+                var brackets = coord.Hud.TacticalBrackets;
+                var minimap = coord.Hud.Minimap;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // 1. Unarmed Arena hull ("armed": false): guards Overview, Overlays, Brackets, Optics & Minimap
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 88, ""mode"": ""skirmish"", ""callsign"": ""R5"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": false, ""weapons_free"": true,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 0, ""speed_kph"": 25, ""max_speed_kph"": 60,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 74,
+                    ""weapons"": [],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [12, 22], ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 0, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 74 },
+                        { ""designator"": ""B2"", ""callsign"": ""B2"", ""party"": ""B"", ""cell"": [14, 24], ""class"": ""scout"", ""range_m"": 240, ""bearing_deg"": 15, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 61 }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[UNARM]", overview.HeaderTextSnapshot);
+                for (int i = 0; i < overview.VisibleRowCount; i++)
+                    StringAssert.DoesNotContain("%", overview.GetRowBadgeSnapshotForTests(i), "Unarmed hull must not show hit odds % on Arena Overview");
+
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaFireMainInteractable, "Unarmed hull must disable FIRE MAIN");
+                Assert.IsFalse(overlays.IsArenaVolleyInteractable, "Unarmed hull must disable VOLLEY");
+                Assert.IsFalse(overlays.IsArenaWeaponsFreeInteractable, "Unarmed hull must disable HOLD/FREE");
+                Assert.AreEqual("UNARMED", overlays.ArenaWeaponsFreeLabelSnapshot);
+                Assert.IsFalse(overlays.IsAutoFireRuleInteractable, "Unarmed hull must disable AUTO-FIRE");
+
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: true);
+                StringAssert.Contains("[UNARM]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("74%", brackets.ArenaArmorSummarySnapshot);
+                Assert.AreEqual("UNARMED CHASSIS", brackets.ArenaGunnerySnapshot);
+                StringAssert.Contains("UNARMED", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.DoesNotContain("HIT 74%", brackets.GunnerOpticsRangefinderSnapshot);
+
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("[UNARM]", minimap.HeaderText);
+                Assert.IsFalse(minimap.LastArenaMinimapHasWeaponRangeRing, "Unarmed hull must not draw weapon range ring");
+                Assert.IsFalse(minimap.LastArenaMinimapHasLockLine, "Unarmed hull must not draw fire-control lock sightline");
+
+                // 2. Armed hull with all weapons dry: Overview shows [DRY] & omits %; Overlays disables HOLD/FREE with NO AMMO
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 88, ""mode"": ""skirmish"", ""callsign"": ""R5"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": true, ""weapons_free"": true,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 0, ""speed_kph"": 25, ""max_speed_kph"": 60,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 74,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 40000] }],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [12, 22], ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 0, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 74 },
+                        { ""designator"": ""B2"", ""callsign"": ""B2"", ""party"": ""B"", ""cell"": [14, 24], ""class"": ""scout"", ""range_m"": 240, ""bearing_deg"": 15, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 61 }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[DRY]", overview.HeaderTextSnapshot);
+                for (int i = 0; i < overview.VisibleRowCount; i++)
+                    StringAssert.DoesNotContain("%", overview.GetRowBadgeSnapshotForTests(i), "All-dry hull must not show hit odds % on Arena Overview");
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaWeaponsFreeInteractable, "All-dry hull must disable HOLD/FREE");
+                Assert.AreEqual("NO AMMO", overlays.ArenaWeaponsFreeLabelSnapshot);
+                arena.ResetSessionState();
+
+                // 3. Space Overview suppresses strike-band [AFT] tag on locked target when own ship hull is wrecked
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_lb"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 90,
+                    ""fire"": { ""lock_id"": ""raider_lb"", ""lock"": { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.Greater(overview.VisibleRowCount, 0);
+                StringAssert.Contains("[AFT]", overview.GetRowLabelSnapshotForTests(0));
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 0,
+                    ""fire"": { ""lock_id"": ""raider_lb"", ""lock"": { ""id"": ""raider_lb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.DoesNotContain("[AFT]", overview.GetRowLabelSnapshotForTests(0), "Wrecked ship must not display strike-band tag on Orbital Overview");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(camGo);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

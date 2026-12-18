@@ -1035,7 +1035,7 @@ namespace TacSim.Arena
             return true;
         }
 
-        private bool AreAllArenaWeaponsDry()
+        public bool AreAllArenaWeaponsDry()
         {
             if (State == null || State.Weapons == null || State.Weapons.Count == 0)
                 return false;

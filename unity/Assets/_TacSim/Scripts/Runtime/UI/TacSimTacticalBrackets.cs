@@ -1227,6 +1227,7 @@ namespace TacSim.UI
             string arenaPwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
             bool arenaPwrCold = arenaPwrLow == "off" || arenaPwrLow == "offline";
             bool arenaPwrStarting = arenaPwrLow == "starting";
+            bool arenaUnarmed = _arena != null && _arena.IsUnarmedHull;
             bool arenaAllWeaponsDry = false;
             if (st.Weapons != null && st.Weapons.Count > 0)
             {
@@ -1269,9 +1270,11 @@ namespace TacSim.UI
                                         ? $" | LOCK {st.LockedDesignator} [COLD]"
                                         : (arenaPwrStarting
                                             ? $" | LOCK {st.LockedDesignator} [BOOT]"
-                                            : (arenaAllWeaponsDry
-                                                ? $" | LOCK {st.LockedDesignator} [DRY]"
-                                                : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)"))))))
+                                            : (arenaUnarmed
+                                                ? $" | LOCK {st.LockedDesignator} [UNARM]"
+                                                : (arenaAllWeaponsDry
+                                                    ? $" | LOCK {st.LockedDesignator} [DRY]"
+                                                    : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))))))
                         : " | TAB: LOCK";
                     var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
                     string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
@@ -1295,6 +1298,10 @@ namespace TacSim.UI
                 else if (arenaPwrStarting)
                 {
                     gunTxt = "REACTOR STARTING";
+                }
+                else if (arenaUnarmed)
+                {
+                    gunTxt = "UNARMED CHASSIS";
                 }
                 else if (arenaAllWeaponsDry)
                 {
@@ -1320,7 +1327,7 @@ namespace TacSim.UI
                 _arenaGunneryStrip.text = gunTxt;
                 _arenaGunneryStrip.color = (st.IsWreck || arenaAllWeaponsDry)
                     ? new Color(1.0f, 0.36f, 0.30f)
-                    : ((arenaPwrCold || arenaPwrStarting)
+                    : ((arenaPwrCold || arenaPwrStarting || arenaUnarmed)
                         ? new Color(1.0f, 0.76f, 0.26f)
                         : (st.MovementBlocked
                             ? new Color(1.0f, 0.56f, 0.24f)
@@ -1444,16 +1451,18 @@ namespace TacSim.UI
                                 ? $"{prefix}[{ct.Designator}] COLD{aspectSuffix}"
                                 : (arenaPwrStarting
                                     ? $"{prefix}[{ct.Designator}] BOOT{aspectSuffix}"
-                                    : (arenaAllWeaponsDry
-                                        ? $"{prefix}[{ct.Designator}] DRY{aspectSuffix}"
-                                        : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}")))))
+                                    : (arenaUnarmed
+                                        ? $"{prefix}[{ct.Designator}] UNARM{aspectSuffix}"
+                                        : (arenaAllWeaponsDry
+                                            ? $"{prefix}[{ct.Designator}] DRY{aspectSuffix}"
+                                            : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))))))
                     : (isUnknown
                         ? $"{prefix}[{ct.Designator}] UNID"
                         : (isFriendly
                             ? $"{prefix}[{ct.Designator}] ALLY {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
                             : (isNeutral
                                 ? $"{prefix}[{ct.Designator}] NEUT {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
-                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaAllWeaponsDry && ct.HitOddsPct > 0
+                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry && ct.HitOddsPct > 0
                                     ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
                                     : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"))));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
@@ -1487,7 +1496,7 @@ namespace TacSim.UI
                         ? $"« [{ct.Designator}] THREAT"
                         : $"[{ct.Designator}] THREAT »";
                     string clockWord = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, st.HeadingDeg);
-                    string sub = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaAllWeaponsDry && ct.HitOddsPct > 0
+                    string sub = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry && ct.HitOddsPct > 0
                         ? $"{ct.RangeM:0}m · {clockWord} · {ct.HitOddsPct}%"
                         : $"{ct.RangeM:0}m · {clockWord}";
                     ConfigureBracket(
@@ -2707,14 +2716,17 @@ namespace TacSim.UI
                             }
                         }
                     }
+                    bool unarmedHull = _arena != null && _arena.IsUnarmedHull;
                     int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
                     string hitOrAmmoTag = powerCold
                         ? "REACTOR COLD"
                         : (powerStarting
                             ? "REACTOR STARTING"
-                            : (allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%"));
+                            : (unarmedHull
+                                ? "UNARMED"
+                                : (allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%")));
                     _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · {hitOrAmmoTag}{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = (powerCold || powerStarting)
+                    _opticsRangefinderLabel.color = (powerCold || powerStarting || unarmedHull)
                         ? new Color(1.0f, 0.76f, 0.26f)
                         : (allWeaponsDry
                             ? new Color(1.0f, 0.36f, 0.26f)

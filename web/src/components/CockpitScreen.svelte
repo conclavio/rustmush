@@ -1758,7 +1758,7 @@
               <span class="dossier-clock" aria-label="locked target clock bearing"
                 >{formatClockPosition(lockedDossier.bearingDeg, frame.heading_deg)}</span
               >
-              {#if !frame.wreck && !powerNotOnline && !lockedDossier.readsDead && !lockedTargetNonHostile && lockedDossier.hitPercent !== null}
+              {#if !frame.wreck && !powerNotOnline && frame.weapons.length > 0 && !isAllWeaponsDry() && !lockedDossier.readsDead && !lockedTargetNonHostile && lockedDossier.hitPercent !== null}
                 <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
               {/if}
               {#if !frame.wreck && !powerNotOnline && lockedDossier.bestWeaponId}
@@ -1798,7 +1798,7 @@
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
             {/if}
-            {#if !frame.wreck && !powerNotOnline && (lockedDossier.criticalVitals?.length ?? 0) > 0}
+            {#if !frame.wreck && !powerNotOnline && frame.weapons.length > 0 && !isAllWeaponsDry() && (lockedDossier.criticalVitals?.length ?? 0) > 0}
               <div class="dossier-vital-crit" aria-label="critical fatal section">
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
               </div>
@@ -2829,24 +2829,27 @@
               aria-label="weapons free toggle"
               disabled={frame.wreck ||
                 (!fireRuleArmed &&
-                  weaponsReadiness !== null &&
-                  weaponsReadiness.total > 0 &&
-                  weaponsReadiness.dry === weaponsReadiness.total)}
+                  (frame.weapons.length === 0 ||
+                    (weaponsReadiness !== null &&
+                      weaponsReadiness.total > 0 &&
+                      weaponsReadiness.dry === weaponsReadiness.total)))}
                 title={frame.wreck
                   ? "Vehicle destroyed"
                   : fireRuleArmed
                     ? `FIRE ${fireRuleWeapon} OFF`
-                    : weaponsReadiness !== null &&
-                        weaponsReadiness.total > 0 &&
-                        weaponsReadiness.dry === weaponsReadiness.total
-                      ? "All weapons out of ammo"
-                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                    : frame.weapons.length === 0
+                      ? "No weapons mounted"
+                      : weaponsReadiness !== null &&
+                          weaponsReadiness.total > 0 &&
+                          weaponsReadiness.dry === weaponsReadiness.total
+                        ? "All weapons out of ammo"
+                        : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
               class="wf-select"
               aria-label="weapons free weapon"
-              disabled={frame.wreck || (!fireRuleArmed && isAllWeaponsDry())}
+              disabled={frame.wreck || (!fireRuleArmed && (frame.weapons.length === 0 || isAllWeaponsDry()))}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -2859,7 +2862,7 @@
               type="range"
               class="wf-slider"
               aria-label="weapons free odds"
-              disabled={frame.wreck || (!fireRuleArmed && isAllWeaponsDry())}
+              disabled={frame.wreck || (!fireRuleArmed && (frame.weapons.length === 0 || isAllWeaponsDry()))}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"

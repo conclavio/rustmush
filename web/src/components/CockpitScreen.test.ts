@@ -4948,5 +4948,71 @@ describe("interactive cockpit controls", () => {
     expect(squadEngage.disabled).toBe(true);
     expect(squadEngage.title).toBe("Vehicle destroyed");
   });
+
+  it("Wave LB: hides Target Dossier Hit % and Kill Shot and disables weapons-free controls on unarmed or all-dry ground hulls", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as {
+      weapons: Array<Record<string, unknown>>;
+      contacts: Array<Record<string, unknown>>;
+    };
+    const baseWeapon = raw.weapons[0] ?? {};
+    const criticalContact = {
+      ...raw.contacts[0],
+      designator: "BA",
+      friendly: false,
+      relation: "hostile",
+      reads_dead: false,
+      fatal: ["turret"],
+      condition: { table: 0, bands: "grg", age_ms: 1000 },
+    };
+
+    // 1. Unarmed hull (weapons: []) hides Target Dossier Hit % and Kill Shot, and hides weapons-free controls
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: false,
+      weapons_free: false,
+      lock_designator: "BA",
+      lock_percent: 72,
+      lock_range_m: 320,
+      rules: [],
+      weapons: [],
+      scan_tables: [["hull", "turret", "drive"]],
+      contacts: [criticalContact],
+    });
+    await tick();
+
+    expect(document.querySelector(".dossier-odds")).toBeNull();
+    expect(screen.queryByLabelText("critical fatal section")).toBeNull();
+    expect(screen.queryByLabelText("weapons free toggle")).toBeNull();
+
+    // 2. Armed hull with all weapons dry hides Target Dossier Hit % and Kill Shot and disables weapons-free controls
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      weapons_free: false,
+      lock_designator: "BA",
+      lock_percent: 72,
+      lock_range_m: 320,
+      rules: [],
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+      scan_tables: [["hull", "turret", "drive"]],
+      contacts: [criticalContact],
+    });
+    await tick();
+
+    expect(document.querySelector(".dossier-odds")).toBeNull();
+    expect(screen.queryByLabelText("critical fatal section")).toBeNull();
+    const wfToggle = screen.getByLabelText("weapons free toggle") as HTMLButtonElement;
+    const wfSelect = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
+    const wfSlider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
+    expect(wfToggle.disabled).toBe(true);
+    expect(wfToggle.title).toBe("All weapons out of ammo");
+    expect(wfSelect.disabled).toBe(true);
+    expect(wfSlider.disabled).toBe(true);
+  });
 });
 

@@ -7099,12 +7099,18 @@ namespace TacSim.UI
                     ? new Color(0.16f, 0.18f, 0.24f)
                     : (s.EmconSilent ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.36f, 0.24f, 0.52f));
 
+            bool helmUnarmed = !s.Armed;
+            bool helmAllDry = _arena != null && _arena.AreAllArenaWeaponsDry();
             if (_arenaHelmWeaponsFreeBtn != null)
-                _arenaHelmWeaponsFreeBtn.interactable = !s.IsWreck;
+                _arenaHelmWeaponsFreeBtn.interactable = !s.IsWreck && !powerNotOnline && !helmUnarmed && !helmAllDry;
             if (_arenaWeaponsFreeLabel != null)
-                _arenaWeaponsFreeLabel.text = s.WeaponsFree ? "FIRE FREE" : "HOLD FIRE";
+                _arenaWeaponsFreeLabel.text = helmUnarmed
+                    ? "UNARMED"
+                    : (helmAllDry ? "NO AMMO" : (s.WeaponsFree ? "FIRE FREE" : "HOLD FIRE"));
             if (_arenaWeaponsFreeBg != null)
-                _arenaWeaponsFreeBg.color = s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f);
+                _arenaWeaponsFreeBg.color = (helmUnarmed || helmAllDry || powerNotOnline)
+                    ? new Color(0.18f, 0.20f, 0.26f)
+                    : (s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f));
 
             bool canMoveChassis = !s.IsWreck && !s.Immobile && !powerNotOnline;
             bool canSteerChassis = !s.IsWreck && !powerNotOnline;
@@ -8349,9 +8355,10 @@ namespace TacSim.UI
                 }
             }
             bool allWeaponsDry = wpnTotal > 0 && wpnNonDry == 0;
+            bool arenaUnarmed = !s.Armed;
             bool autoFireOn = _arena != null && _arena.HasAutoFireRule;
             if (_autoFireRuleBtn != null)
-                _autoFireRuleBtn.interactable = !s.IsWreck && (autoFireOn || !allWeaponsDry);
+                _autoFireRuleBtn.interactable = !s.IsWreck && (autoFireOn || (!arenaUnarmed && !allWeaponsDry));
             if (_autoFireRuleLabel != null)
                 _autoFireRuleLabel.text = autoFireOn ? "AUTO-FIRE: ON" : "AUTO-FIRE: OFF";
             if (_autoFireRuleBg != null)
@@ -8373,7 +8380,7 @@ namespace TacSim.UI
                 _autoFireOddsPct = Mathf.Clamp(s.OddsFloorPercent, 10, 100);
             IsAutoFireOddsArmedHighlight = autoFireOn;
             if (_autoFireOddsBtn != null)
-                _autoFireOddsBtn.interactable = !s.IsWreck;
+                _autoFireOddsBtn.interactable = !s.IsWreck && (autoFireOn || (!arenaUnarmed && !allWeaponsDry));
             if (_autoFireOddsBg != null)
                 _autoFireOddsBg.color = autoFireOn ? new Color(0.64f, 0.34f, 0.14f) : new Color(0.20f, 0.28f, 0.38f);
             if (_autoFireOddsLabel != null)
@@ -8392,14 +8399,16 @@ namespace TacSim.UI
             bool lockedTargetIsNeutral = hasLockedDeckCt && !lockedTargetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedWreckCt);
             bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly || lockedTargetIsNeutral;
             if (_fireMainBtn != null)
-                _fireMainBtn.interactable = !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _fireMainBtn.interactable = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
-                _hullVolleyBtn.interactable = !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _hullVolleyBtn.interactable = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)
             {
-                _hullVolleyLabel.text = wpnTotal > 0
-                    ? (volleyHot ? $"VOLLEY {wpnReady}/{wpnTotal} HOT [G]" : $"VOLLEY {wpnReady}/{wpnTotal} [G]")
-                    : "VOLLEY [G]";
+                _hullVolleyLabel.text = arenaUnarmed
+                    ? "UNARMED"
+                    : (wpnTotal > 0
+                        ? (volleyHot ? $"VOLLEY {wpnReady}/{wpnTotal} HOT [G]" : $"VOLLEY {wpnReady}/{wpnTotal} [G]")
+                        : "VOLLEY [G]");
             }
             if (_hullVolleyBg != null)
             {
