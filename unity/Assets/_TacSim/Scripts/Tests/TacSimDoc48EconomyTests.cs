@@ -2585,5 +2585,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMB_SailingPlanBurnAdjustedTripMarginRoundTripReserveAndEmptyHoldTip()
+        {
+            var rootGo = new GameObject("WaveMBSailingMarginTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // Seed 10t Metals purchased @ 200cr -> Stickney bid 300cr (+1000cr net)
+                // Fuel ask @ 10cr/t (50t = 500cr), Stores ask @ 20cr/d (5d = 100cr) -> Burn 600cr -> Net Trip +400cr!
+                // Tank has 60t vs 50t one-way (100t round-trip) -> One-Way Only (+40t at destination)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""balance_text"": ""1000.00cr"",
+                    ""listings"": [
+                        { ""id"": 901, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""available_qty"": 200, ""unit_price_minor"": 1000, ""price_text"": ""10.00cr"", ""vendor_name"": ""Occator Tank"", ""funded"": true },
+                        { ""id"": 902, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Crew Provisions"", ""available_qty"": 100, ""unit_price_minor"": 2000, ""price_text"": ""20.00cr"", ""vendor_name"": ""Freeport Stores"", ""funded"": true },
+                        { ""id"": 903, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 20, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Occator Foundry"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 28, ""published_ic_secs"": 2419200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#905"", ""hull_name"": ""Margin Swift"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 4000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 120000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""avg_cost_minor"": 20000, ""total_cost_minor"": 200000, ""cost_source"": ""purchased"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true },
+                            { ""id"": ""mars"", ""label"": ""Mars"", ""r_au"": 1.52 },
+                            { ""id"": ""phobos"", ""label"": ""Phobos"", ""parent"": ""mars"", ""r_au"": 1.52 }
+                        ],
+                        ""routes"": [
+                            { ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 356451, ""burn_t"": 50, ""crew_days"": 5 } }
+                        ]
+                    }
+                }")));
+
+                trade.SelectedDestinationPort = "stickney";
+                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
+
+                // 1. Round-trip reserve check shows One-Way Only (+40t at destination), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+                StringAssert.Contains("One-Way Only (60/100t — refuel +40t at destination)", hud.SailingOutputSnapshot);
+                StringAssert.Contains("+1000cr net", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
+
+                // 2. Fueling to 100t flips to Round-Trip Fuel OK (100/100t), and empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
+                trade.CargoLots.Clear();
+                trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 100000, TankLimitKg = 120000, StoresDays = 20, StoresLimitDays = 120 });
+                hud.RefreshTradeTerminal();
+                StringAssert.Contains("Round-Trip Fuel OK (100/100t)", hud.SailingOutputSnapshot);
+                StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SailingOutputSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

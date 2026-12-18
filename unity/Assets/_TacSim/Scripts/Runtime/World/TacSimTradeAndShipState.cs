@@ -1871,6 +1871,93 @@ namespace TacSim.World
             return results;
         }
 
+        public struct SailingTripEconomics
+        {
+            public int NeedFuelTonnes;
+            public int NeedStoresDays;
+            public int RoundTripFuelTonnes;
+            public bool RoundTripFuelReady;
+            public int RoundTripFuelDeficit;
+            public long FuelBurnCostMinor;
+            public long StoresBurnCostMinor;
+            public long TotalBurnCostMinor;
+            public bool HasCargoPayout;
+            public DestinationCargoNetPnl CargoNetPnl;
+            public long NetTripProfitMinor;
+        }
+
+        private long ResolveBestConsumableAskUnitMinor(string slug, long fallbackMinor)
+        {
+            long best = 0;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (g == slug && (best == 0 || price < best))
+                        best = price;
+                }
+            }
+            if (best > 0) return best;
+
+            var quotes = GetBulletinQuotesForGood(slug);
+            if (quotes != null)
+            {
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null || !q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0 || q.AskQuantity <= 0)
+                        continue;
+                    if (best == 0 || q.BestAskMinor.Value < best)
+                        best = q.BestAskMinor.Value;
+                }
+            }
+            return best > 0 ? best : fallbackMinor;
+        }
+
+        /// <summary>
+        /// Wave MB: Evaluates fuel &amp; provisions trip burn cost (using local asks, bulletin asks, or
+        /// corridor reference rates), round-trip fuel reserve sufficiency, and burn-adjusted net trip
+        /// profit for a planned passage to <paramref name="destPort"/>.
+        /// </summary>
+        public SailingTripEconomics EvaluateSailingTripEconomics(string destPort, int needFuelTonnes, int needStoresDays)
+        {
+            int safeFuel = Math.Max(0, needFuelTonnes);
+            int safeStores = Math.Max(0, needStoresDays);
+            int rtFuel = safeFuel * 2;
+            int haveFuel = Math.Max(0, TankTonnes);
+            long fuelUnitMinor = safeFuel > 0 ? ResolveBestConsumableAskUnitMinor("propellant", 1200L) : 0L;
+            long storesUnitMinor = safeStores > 0 ? ResolveBestConsumableAskUnitMinor("provisions", 1500L) : 0L;
+            long fuelCost = safeFuel * fuelUnitMinor;
+            long storesCost = safeStores * storesUnitMinor;
+            long totalBurn = fuelCost + storesCost;
+
+            bool hasCargo = TryEstimateDestinationCargoNetPnl(destPort, out var cargoNetPnl);
+            long baseReturn = hasCargo
+                ? (cargoNetPnl.HasCostBasis ? cargoNetPnl.NetPnlMinor : cargoNetPnl.Payout.EstimatedGrossMinor)
+                : 0L;
+
+            return new SailingTripEconomics
+            {
+                NeedFuelTonnes = safeFuel,
+                NeedStoresDays = safeStores,
+                RoundTripFuelTonnes = rtFuel,
+                RoundTripFuelReady = safeFuel <= 0 || haveFuel >= rtFuel,
+                RoundTripFuelDeficit = Math.Max(0, rtFuel - haveFuel),
+                FuelBurnCostMinor = fuelCost,
+                StoresBurnCostMinor = storesCost,
+                TotalBurnCostMinor = totalBurn,
+                HasCargoPayout = hasCargo,
+                CargoNetPnl = cargoNetPnl,
+                NetTripProfitMinor = baseReturn - totalBurn
+            };
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
