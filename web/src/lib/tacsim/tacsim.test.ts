@@ -12157,4 +12157,77 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave HQ: active tow disables Attach Tow & Tow Salvage and already-locked combat log event disables redundant re-lock", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 790,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_hq",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_hq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_hq",
+        lock: { id: "raider_hq", label: "Corsair", range_m: 20000, facet: "front" },
+        mounts: [{ id: "laser_hq", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+      },
+    });
+    app.tacsim.observeSys("Laser battery fired on `raider_hq`.");
+    app.tacsim.observeSys("Railgun salvo fired at `corsair_hq2`.");
+    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Active tow disables both Bridge Tow button and Salvage Opportunity Tow Salvage button
+    const bridgeTowBtn = screen.getByRole("button", { name: "Tow #42" }) as HTMLButtonElement;
+    const oppTowBtn = screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement;
+    expect(bridgeTowBtn.disabled).toBe(true);
+    expect(oppTowBtn.disabled).toBe(true);
+
+    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    await tick();
+    expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Already-locked combat log pill is disabled while other contact pill remains clickable
+    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Beam event" }) as HTMLButtonElement;
+    const otherLogBtn = screen.getByRole("button", { name: "Lock corsair_hq2 from Railgun event" }) as HTMLButtonElement;
+    expect(lockedLogBtn.disabled).toBe(true);
+    expect(otherLogBtn.disabled).toBe(false);
+
+    deck.unmount();
+  });
 });

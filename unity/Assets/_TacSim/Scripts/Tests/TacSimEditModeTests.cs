@@ -35510,5 +35510,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHQ_GroundHotbarMixedAmmoDebriefDismissAndSpaceTowLogLockParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHQTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Ground Combat [1] hotbar badge shows loaded weapon Hit % (35%) rather than dry primary LockHitPercent (74%)
+                coord.Hud.ShowLoginOverlay(false);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 121, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 74,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 74 },
+                        { ""id"": ""coax"", ""ready"": true, ""rounds"": 250, ""rounds_max"": 500, ""percent"": 35 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 0 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("35%", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0),
+                    "Ground Combat hotbar slot [1] must report best loaded weapon hit odds over dry primary");
+
+                // 2. Wreck Debrief Dismiss persists even when MatchId == 0 and resets on next live frame
+                arena.State.MatchId = 0;
+                arena.State.IsWreck = true;
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsDebriefCardVisible);
+                overlays.ClickDebriefDismissForTests();
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsDebriefCardVisible, "Dismissing match-0 wreck debrief must persist across refreshes");
+                arena.State.IsWreck = false;
+                overlays.RefreshArenaHud();
+                arena.State.IsWreck = true;
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsDebriefCardVisible, "Wreck debrief must re-appear on a subsequent wreck after returning alive");
+
+                // 3. Space active tow disables TOW button until released; engagement log lock chip reflects LOCKED state when target is locked
+                arena.ResetSessionState();
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_hq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_hq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hq"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200,
+                    ""fire"": { ""lock_id"": ""raider_hq"", ""lock"": { ""id"": ""raider_hq"", ""label"": ""Corsair"", ""range_m"": 20000 }, ""mounts"": [] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceTowInteractable);
+                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_hq`).");
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "TOW must disable while a salvage tow line is already attached");
+                Assert.IsTrue(overlays.IsSpaceRelTowInteractable);
+                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceTowInteractable, "TOW must re-enable after tow line is released");
+
+                overlays.ClearSpaceCombatLogForTests();
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_hq`.", out var ev));
+                overlays.AppendSpaceCombatEvent(ev);
+                Assert.IsTrue(overlays.IsSpaceLogLockTargetAlreadyLocked);
+                Assert.AreEqual("LOCKED RAIDER", overlays.SpaceLogLockLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

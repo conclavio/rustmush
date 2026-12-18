@@ -3522,5 +3522,41 @@ describe("interactive cockpit controls", () => {
     const wfToggleArmed = screen.getByRole("button", { name: "weapons free toggle" }) as HTMLButtonElement;
     expect(wfToggleArmed.disabled).toBe(false);
   });
+
+  it("Wave HQ: action bar lock badge uses loaded weapon hit odds over dry primary and null-match wreck debrief dismiss persists", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+
+    // 1. Mixed ammo: dry cannon (74%) + loaded coax (35%) -> action bar Lock slot reports 35%, not 74%
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "BA",
+      lock_percent: 74,
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: false, rounds: 0, rounds_max: 20, percent: 74 },
+        { ...weapons[1]!, id: "coax", ready: true, rounds: 250, rounds_max: 500, percent: 35 },
+      ],
+    });
+    await tick();
+    const lockSlotBtn = screen.getByRole("button", { name: /Lock Nearest|Cycle Lock/i });
+    expect(lockSlotBtn.textContent).toContain("35%");
+    expect(lockSlotBtn.textContent).not.toContain("74%");
+
+    // 2. Wreck debrief with match === 0 stays hidden after clicking Dismiss, and re-shows after returning alive
+    cockpit.applyFrame({ ...raw, match: 0, wreck: true });
+    await tick();
+    expect(screen.getByLabelText("post-combat wreck debrief")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await tick();
+    expect(screen.queryByLabelText("post-combat wreck debrief")).toBeNull();
+
+    cockpit.applyFrame({ ...raw, match: 0, wreck: false });
+    await tick();
+    cockpit.applyFrame({ ...raw, match: 0, wreck: true });
+    await tick();
+    expect(screen.getByLabelText("post-combat wreck debrief")).toBeTruthy();
+  });
 });
 

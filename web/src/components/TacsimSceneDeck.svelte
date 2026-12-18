@@ -2398,6 +2398,10 @@
                     class="qbtn"
                     class:active={derelictTowed}
                     aria-pressed={derelictTowed}
+                    disabled={Boolean(app.tacsim.spaceTowTarget)}
+                    title={app.tacsim.spaceTowTarget
+                      ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
+                      : `+helm/tow ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(buildSalvageTowCommand(nearestDerelictOrbital.id, false))}
                     >Tow Salvage</button
                   >
@@ -3259,6 +3263,10 @@
                     class="qbtn"
                     class:active={Boolean(app.tacsim.spaceTowTarget)}
                     aria-pressed={Boolean(app.tacsim.spaceTowTarget)}
+                    disabled={Boolean(app.tacsim.spaceTowTarget)}
+                    title={app.tacsim.spaceTowTarget
+                      ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
+                      : `+helm/tow ${lockTarget}`}
                     onclick={() => onCmd(buildSalvageTowCommand(lockTarget))}
                     >{app.tacsim.spaceTowTarget ? `Tow ${app.tacsim.spaceTowTarget}` : "Attach Tow"}</button
                   >
@@ -3518,9 +3526,10 @@
                         class="space-ev-pill clickable"
                         class:locked-ev={evLocked}
                         aria-pressed={evLocked}
+                        disabled={evLocked}
                         data-tone={ev.tone}
                         data-target-id={ev.targetId}
-                        title={`+tac/lock ${ev.targetId}`}
+                        title={evLocked ? `Already locked onto ${ev.targetId}` : `+tac/lock ${ev.targetId}`}
                         aria-label={`Lock ${ev.targetId} from ${ev.tag} event`}
                         onclick={() => sendTacCmd(`+tac/lock ${ev.targetId}`)}
                         ><strong>{ev.tag}</strong> {ev.summary}</button
