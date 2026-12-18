@@ -5972,6 +5972,7 @@ namespace TacSim.UI
         {
             _boundSpaceStage = space;
             SolarMap?.BindSpaceStage(space);
+            GroundChart?.BindSpaceStage(space);
         }
 
         private bool IsSailingUndockBlocked(out string blockedLabel)

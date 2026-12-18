@@ -40860,5 +40860,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJZ_GroundChartGuardsUndockAndQueueDepartWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJZ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var gc = coord.Hud.GroundChart;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+
+                var cmds = new List<string>();
+                gc.OnCommandRequested += cmds.Add;
+
+                gc.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""width"": 12, ""height"": 6, ""title"": ""Ceres Ground"",
+                    ""rows"": [""............"", ""............"", ""............"", ""............"", ""............"", ""............""],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""volatiles"", ""carbon""],
+                        ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": 0, ""lon_mdeg"": 0, ""passage"": ""passage 6 h 0 min, burn 12 t"", ""here"": false }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+                gc.SelectSite("ahuna", "A");
+                Assert.IsTrue(gc.IsUndockSiteButtonInteractable);
+                Assert.IsTrue(gc.IsQueueDepartButtonInteractable);
+
+                // 1. Wrecked hull disables Undock to Site and Queue Depart & blocks dispatch
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                gc.SelectSite("ahuna", "A");
+                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
+                Assert.AreEqual("Hull Wrecked", gc.UndockSiteLabelSnapshot);
+                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
+                Assert.AreEqual("Hull Wrecked", gc.QueueDepartButtonLabelSnapshot);
+                gc.DispatchUndockToSite();
+                gc.DispatchQueueDepart();
+                Assert.AreEqual(0, cmds.Count);
+
+                // 2. Restored hull + active 6-DOF docking disables Undock & Queue Depart
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jz.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                gc.SelectSite("ahuna", "A");
+                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
+                Assert.AreEqual("Docking Active", gc.UndockSiteLabelSnapshot);
+                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
+                space.StopDockingSession();
+
+                // 3. Under way disables Undock & Queue Depart
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 5f, out _);
+                gc.SelectSite("ahuna", "A");
+                Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
+                Assert.AreEqual("Under Way", gc.UndockSiteLabelSnapshot);
+                Assert.IsFalse(gc.IsQueueDepartButtonInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

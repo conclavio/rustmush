@@ -761,4 +761,61 @@ describe("QuarryScreen's side pane", () => {
     within(portfolio).getByRole("button", { name: "Stake Block" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+claim/stake");
   });
+
+  it("Wave JZ: Ground Chart disables Undock buttons when ship hull is wrecked, docking, or under way", () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: { sites: Array<{ venue: string; site: string; passage: string | null; here?: boolean }> };
+    };
+    const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
+    if (ahuna) {
+      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      ahuna.here = false;
+    }
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+    const focusComposer = vi.fn();
+
+    const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
+      ({
+        quarry,
+        picture: { spaceDockingData: opts.docking ? { active: true } : null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          trade: {
+            venueId: "ceres",
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+            stowage: {
+              cargoKg: 0,
+              cargoMaxKg: 100_000,
+              propellantKg: 25_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: 10,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer,
+        refreshQuarry: vi.fn(),
+      }) as unknown as GameApp;
+
+    const r1 = render(QuarryScreen, { props: { app: makeQuarryApp({ hullPct: 0 }) } });
+    const wreckBtns = screen.getAllByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement[];
+    expect(wreckBtns.length).toBeGreaterThanOrEqual(2);
+    for (const b of wreckBtns) expect(b.disabled).toBe(true);
+    r1.unmount();
+
+    const r2 = render(QuarryScreen, { props: { app: makeQuarryApp({ docking: true }) } });
+    const dockBtns = screen.getAllByRole("button", { name: "Docking Active" }) as HTMLButtonElement[];
+    expect(dockBtns.length).toBeGreaterThanOrEqual(2);
+    for (const b of dockBtns) expect(b.disabled).toBe(true);
+    r2.unmount();
+
+    const r3 = render(QuarryScreen, { props: { app: makeQuarryApp({ underway: true }) } });
+    const wayBtns = screen.getAllByRole("button", { name: "Under Way" }) as HTMLButtonElement[];
+    expect(wayBtns.length).toBeGreaterThanOrEqual(2);
+    for (const b of wayBtns) expect(b.disabled).toBe(true);
+    r3.unmount();
+  });
 });
