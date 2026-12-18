@@ -172,6 +172,7 @@ namespace TacSim.Space
         public IReadOnlyList<SpaceCanopyBodyInfo> CanopyBodies => _canopyBodies;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
+        public string ActiveTowTargetId { get; set; } = string.Empty;
         public string LockTetherState { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
         public int BestBallisticFlightMs
@@ -1886,6 +1887,7 @@ namespace TacSim.Space
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
+            ActiveTowTargetId = string.Empty;
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;
@@ -2014,6 +2016,7 @@ namespace TacSim.Space
                 BubbleTitle = holoTitle;
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
+            ActiveTowTargetId = string.Empty;
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;

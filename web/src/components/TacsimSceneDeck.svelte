@@ -3360,6 +3360,7 @@
                     !ct.isRock &&
                     !ct.isFriendly &&
                     !ct.isDerelict &&
+                    ct.isHostile &&
                     orbitalHolotankSummary.pdcRangeKm !== null &&
                     orbitalHolotankSummary.pdcRangeKm > 0 &&
                     ct.rangeKm !== null &&
@@ -3375,11 +3376,18 @@
                     disabled={ct.isRock && spaceBurnDry}
                     data-dry-dv={ct.isRock && spaceBurnDry ? "true" : undefined}
                     data-in-pdc={inPdc ? "true" : undefined}
+                    data-lock-tone={isLocked
+                      ? ct.isDerelict
+                        ? "derelict"
+                        : ct.isFriendly
+                          ? "friendly"
+                          : "hostile"
+                      : undefined}
                     title={ct.isRock && spaceBurnDry ? "Out of propellant (0 m/s dV)" : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
-                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{/if}{#if ct.isDerelict && Boolean(app.tacsim.spaceTowTarget) && (app.tacsim.spaceTowTarget ?? "").replace(/^#/, "").toLowerCase() === ct.id.replace(/^#/, "").toLowerCase()}{" "}[Towed]{/if}</span>
+                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{:else if ct.isFriendly}{" "}[Ally]{/if}{#if ct.isDerelict && Boolean(app.tacsim.spaceTowTarget) && (app.tacsim.spaceTowTarget ?? "").replace(/^(#|ship\.)/i, "").toLowerCase() === ct.id.replace(/^(#|ship\.)/i, "").toLowerCase()}{" "}[Towed]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
@@ -5070,6 +5078,18 @@
     border-color: #f59e0b;
     color: #fde68a;
     font-weight: 700;
+  }
+
+  .contact-pill.locked.friendly {
+    background: #0c2438;
+    border-color: #38bdf8;
+    color: #bae6fd;
+  }
+
+  .contact-pill.locked.derelict {
+    background: #0a2a20;
+    border-color: #34d399;
+    color: #a7f3d0;
   }
 
   .ct-range {

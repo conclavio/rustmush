@@ -36444,5 +36444,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIA_TacticalOverviewNonThreatLockTowGuardAndBestTargetFriendlyParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIA_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overview = coord.Hud.TacticalOverview;
+                var overlays = coord.Hud.Overlays;
+                var palette = coord.Hud.CommandPalette;
+
+                // 1. Arena Tactical Overview: PickBestArenaDesignator skips relation:"own" (friendly:false) and locks hostile B1;
+                //    locked friendly R2 preserves [ALLY] badge, sky-blue row bg, and omits [REAR] / CRIT tags.
+                string lockedArenaBest = null;
+                overview.OnArenaContactLockClicked += d => lockedArenaBest = d;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 131, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""R2"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""aspect"": ""rear"", ""health"": ""crippled"", ""range_m"": 120, ""bearing_deg"": 10, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 98 }] },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""aspect"": ""front"", ""range_m"": 300, ""bearing_deg"": 90, ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 65 }] }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(overview.LockBestArenaTarget());
+                Assert.AreEqual("B1", lockedArenaBest, "Overview LockBest must skip relation:'own' R2 and lock hostile B1");
+
+                string r2Row = overview.GetRowLabelSnapshotForTests(0);
+                StringAssert.Contains("[ALLY]", r2Row);
+                StringAssert.DoesNotContain("[LOCK]", r2Row);
+                StringAssert.DoesNotContain("[REAR]", r2Row);
+                StringAssert.DoesNotContain("CRIT", r2Row);
+                var r2Bg = overview.GetRowBgColorForTests(0);
+                Assert.Greater(r2Bg.b, r2Bg.r, "Locked friendly arena overview row bg must be sky-blue, not crimson");
+
+                // 2. Space Tactical Overview & Command Palette: locked derelict/friendly non-threat badge/bg + active tow guard
+                arena.ResetSessionState();
+                coord.Player.IsSeatedAtHelm = true;
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ship.42"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ship.42"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_ia"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""x_km"": 18, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[LOCK HULK]", overview.GetRowLabelSnapshotForTests(0));
+                var hulkBg = overview.GetRowBgColorForTests(0);
+                Assert.Greater(hulkBg.g, hulkBg.r, "Locked derelict overview row bg must be emerald, not crimson");
+                Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(0));
+                Assert.AreEqual("TOW", overview.GetRowSecondaryLabelSnapshotForTests(0));
+
+                // Active tow disables derelict TOW button, tags [TOWED]/TOWED, and swaps Command Palette to Release Salvage Tow
+                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42.");
+                Assert.AreEqual("#42", space.ActiveTowTargetId);
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[TOWED]", overview.GetRowLabelSnapshotForTests(0));
+                Assert.IsFalse(overview.GetRowSecondaryInteractableForTests(0), "Active tow must disable derelict TOW secondary button");
+                Assert.AreEqual("TOWED", overview.GetRowSecondaryLabelSnapshotForTests(0));
+
+                palette.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                palette.SetOpen(true);
+                palette.SetQuery("");
+                var palTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(palTitles.Contains("Release Salvage Tow (#42)"));
+                Assert.IsFalse(palTitles.Exists(t => t.StartsWith("Attach Salvage Tow:", System.StringComparison.Ordinal)));
+
+                // Locked friendly ship uses [LOCK ALLY] and sky-blue row bg
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_ia"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_ia"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[LOCK ALLY]", overview.GetRowLabelSnapshotForTests(0));
+                var allyBg = overview.GetRowBgColorForTests(0);
+                Assert.Greater(allyBg.b, allyBg.r, "Locked friendly space overview row bg must be sky-blue, not crimson");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

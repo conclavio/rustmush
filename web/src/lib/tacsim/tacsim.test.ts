@@ -12388,4 +12388,81 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IA: Orbital contact pills tag locked friendly/derelict non-threat tones, show [Ally], and restrict In PDC badge to hostiles", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 793,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 18,
+      lock: "ally_ia",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ally_ia", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "trader_ia", label: "Freighter", kind: "ship", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
+        { id: "hulk_ia", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 14, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "standard",
+      fire: {
+        lock_id: "ally_ia",
+        lock: { id: "ally_ia", label: "Escort", range_m: 10_000, facet: "front" },
+        mounts: [],
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const allyPill = document.querySelector("button.contact-pill.locked.friendly") as HTMLButtonElement;
+    expect(allyPill).not.toBeNull();
+    expect(allyPill.getAttribute("data-lock-tone")).toBe("friendly");
+    expect(allyPill.textContent).toContain("Escort [Ally]");
+    expect(screen.queryByLabelText("contact trader_ia inside pdc range")).toBeNull();
+
+    // Locking derelict tags data-lock-tone="derelict"
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "standard",
+      fire: {
+        lock_id: "hulk_ia",
+        lock: { id: "hulk_ia", label: "Drifter", range_m: 14_000, facet: "front" },
+        mounts: [],
+      },
+    });
+    await tick();
+    const hulkPill = document.querySelector("button.contact-pill.locked.derelict") as HTMLButtonElement;
+    expect(hulkPill).not.toBeNull();
+    expect(hulkPill.getAttribute("data-lock-tone")).toBe("derelict");
+
+    deck.unmount();
+  });
 });
