@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  ContentWorkspace,
+  buildOfflinePrBundle,
+  computeUnifiedDiff,
+  fullRepoPath,
+  submitContentPr,
+} from "./workspace-pr";
+
+describe("Content Studio multi-file workspace & PR coordinator", () => {
+  it("computes unified line diffs with accurate added/removed counts", () => {
+    const before = '{\n  "name": "Arrivals",\n  "kind": "indoor"\n}\n';
+    const after = '{\n  "name": "Port Watch Arrivals",\n  "kind": "indoor",\n  "access": "public"\n}\n';
+    const diff = computeUnifiedDiff(before, after, "atlas/neighborhood.ceres_freeport.json");
+    expect(diff.added).toBe(3);
+    expect(diff.removed).toBe(2);
+    expect(diff.lines.some((l) => l.kind === "del" && l.text.includes('"Arrivals"'))).toBe(true);
+    expect(diff.lines.some((l) => l.kind === "add" && l.text.includes('"Port Watch Arrivals"'))).toBe(true);
+    expect(diff.lines[0]?.text).toContain("crates/tacsim/content/atlas/neighborhood.ceres_freeport.json");
+  });
+
+  it("tracks multi-file edits, cascade packs, historical snapshots, and offline PR bundle", () => {
+    const ws = new ContentWorkspace();
+    ws.stageEdit(
+      "tacsim.lane.ceres_phobos",
+      "lane/ceres_phobos.json",
+      { manifest: { version: 55 } },
+      { manifest: { version: 56 } },
+      55,
+    );
+    ws.setPreserveHistorical("tacsim.lane.ceres_phobos", true);
+    ws.markChecked(
+      "tacsim.lane.ceres_phobos",
+      "lane/ceres_phobos.json",
+      { manifest: { version: 56 } },
+      "abcdef0123456789",
+      [],
+      [
+        {
+          id: "tacsim.relay.luna_ceres",
+          repo_path: "relays/luna_ceres.json",
+          version: 47,
+          digest: "1111222233334444",
+          pack: { manifest: { version: 47 } },
+        },
+      ],
+    );
+
+    expect(ws.count).toBe(2);
+    const files = ws.buildPrFiles();
+    expect(files.map((f) => f.path)).toEqual([
+      "crates/tacsim/content/lane/ceres_phobos.json",
+      "crates/tacsim/content/lane/ceres_phobos-v55.json",
+      "crates/tacsim/content/relays/luna_ceres.json",
+    ]);
+    expect(ws.buildDigestPinSummary()).toContain("lane/ceres_phobos.json [SIGNED]");
+    expect(ws.buildDigestPinSummary()).toContain("relays/luna_ceres.json [SIGNED]");
+
+    const bundle = buildOfflinePrBundle(files, {
+      branchSlug: "Ceres Trade Update",
+      title: "feat(content): adjust ceres market",
+      body: "Updated via Content Studio.",
+      baseBranch: "main",
+    });
+    expect(bundle.applyScript).toContain("git checkout -b content-studio/ceres-trade-update main");
+    expect(bundle.applyScript).toContain("gh pr create");
+    expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
+  });
+
+  it("submits PR payload to same-origin /api/content-studio/pr with bearer auth", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        dry_run: true,
+        branch: "content-studio/test-pr",
+        base_branch: "main",
+        base_sha: "abc1234",
+        commit_sha: null,
+        files_changed: ["crates/tacsim/content/units/dray.json"],
+        diff: "+edited",
+        diff_truncated: false,
+        pushed: false,
+        pr_url: null,
+        next_command: "git push -u origin content-studio/test-pr",
+      }),
+    });
+
+    const res = await submitContentPr(
+      "secret-token",
+      {
+        branch_slug: "test-pr",
+        title: "Update Dray",
+        body: "Test",
+        dry_run: true,
+        files: [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }],
+      },
+      mockFetch as unknown as typeof fetch,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.branch).toBe("content-studio/test-pr");
+      expect(res.data.files_changed).toHaveLength(1);
+    }
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/content-studio/pr",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer secret-token" }),
+      }),
+    );
+  });
+});

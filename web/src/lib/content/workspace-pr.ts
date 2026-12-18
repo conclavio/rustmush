@@ -1,0 +1,406 @@
+// Multi-file Content Studio Workspace Change Set, Unified Line Diff engine,
+// same-origin `/api/content-studio/*` PR client, and offline PR bundle export
+// (Content Studio PR 4).
+import type { JsonValue } from "../proto";
+import { historicalSnapshotPath } from "./store";
+
+export interface StagedWorkspaceFile {
+  id: string;
+  repoPath: string;
+  baselineDoc: JsonValue | null;
+  currentDoc: JsonValue;
+  checked: boolean;
+  digest: string | null;
+  refusals: string[];
+  cascade: boolean;
+  latchedVersion: number | null;
+  preserveHistorical: boolean;
+}
+
+export interface DiffLine {
+  kind: "context" | "add" | "del" | "meta";
+  text: string;
+}
+
+export interface UnifiedDiffSummary {
+  path: string;
+  added: number;
+  removed: number;
+  lines: DiffLine[];
+}
+
+export interface RepoStatusResponse {
+  enabled: boolean;
+  base_branch: string;
+  head_sha: string | null;
+  push_enabled: boolean;
+  gh_available: boolean;
+  allowlist: string[];
+  open_studio_branches: string[];
+}
+
+export interface SubmitContentPrRequest {
+  branch_slug: string;
+  title: string;
+  body: string;
+  base_branch?: string;
+  dry_run: boolean;
+  files: Array<{ path: string; content: string }>;
+}
+
+export interface SubmitContentPrResponse {
+  ok: boolean;
+  dry_run: boolean;
+  branch: string;
+  base_branch: string;
+  base_sha: string;
+  commit_sha: string | null;
+  files_changed: string[];
+  diff: string;
+  diff_truncated: boolean;
+  pushed: boolean;
+  pr_url: string | null;
+  next_command: string;
+}
+
+export function fullRepoPath(repoPath: string): string {
+  const trimmed = repoPath.trim();
+  if (
+    trimmed.startsWith("crates/tacsim/content/") ||
+    trimmed.startsWith("crates/mush-pixel/looks/")
+  ) {
+    return trimmed;
+  }
+  return `crates/tacsim/content/${trimmed}`;
+}
+
+export function formatCanonicalJson(doc: JsonValue): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * Compute a concise unified line diff between two texts using bounded LCS
+ * with automatic fallback for very large files.
+ */
+export function computeUnifiedDiff(
+  beforeText: string,
+  afterText: string,
+  path: string,
+  contextLines = 3,
+): UnifiedDiffSummary {
+  const a = beforeText.replace(/\r\n/g, "\n").split("\n");
+  const b = afterText.replace(/\r\n/g, "\n").split("\n");
+  if (a.length > 0 && a[a.length - 1] === "") a.pop();
+  if (b.length > 0 && b[b.length - 1] === "") b.pop();
+
+  // Trim identical prefix/suffix first so LCS matrix stays tiny for JSON edits
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
+    prefix++;
+  }
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const midA = a.slice(prefix, a.length - suffix);
+  const midB = b.slice(prefix, b.length - suffix);
+  if (midA.length === 0 && midB.length === 0) {
+    return { path, added: 0, removed: 0, lines: [] };
+  }
+
+  const rawOps: DiffLine[] = [];
+  for (let i = Math.max(0, prefix - contextLines); i < prefix; i++) {
+    rawOps.push({ kind: "context", text: ` ${a[i]}` });
+  }
+
+  let added = 0;
+  let removed = 0;
+
+  // Bounded LCS on changed middle slice (max 400x400 cells ~ 160k ops)
+  if (midA.length * midB.length <= 160_000) {
+    const n = midA.length;
+    const m = midB.length;
+    const dp: Int32Array[] = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      const row = dp[i]!;
+      const nextRow = dp[i + 1]!;
+      for (let j = m - 1; j >= 0; j--) {
+        if (midA[i] === midB[j]) {
+          row[j] = nextRow[j + 1]! + 1;
+        } else {
+          row[j] = Math.max(nextRow[j]!, row[j + 1]!);
+        }
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (midA[i] === midB[j]) {
+        rawOps.push({ kind: "context", text: ` ${midA[i]}` });
+        i++;
+        j++;
+      } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+        rawOps.push({ kind: "del", text: `-${midA[i]}` });
+        removed++;
+        i++;
+      } else {
+        rawOps.push({ kind: "add", text: `+${midB[j]}` });
+        added++;
+        j++;
+      }
+    }
+    while (i < n) {
+      rawOps.push({ kind: "del", text: `-${midA[i]}` });
+      removed++;
+      i++;
+    }
+    while (j < m) {
+      rawOps.push({ kind: "add", text: `+${midB[j]}` });
+      added++;
+      j++;
+    }
+  } else {
+    for (const line of midA) {
+      rawOps.push({ kind: "del", text: `-${line}` });
+      removed++;
+    }
+    for (const line of midB) {
+      rawOps.push({ kind: "add", text: `+${line}` });
+      added++;
+    }
+  }
+
+  for (let i = 0; i < Math.min(contextLines, suffix); i++) {
+    rawOps.push({ kind: "context", text: ` ${a[a.length - suffix + i]}` });
+  }
+
+  const lines: DiffLine[] = [
+    { kind: "meta", text: `--- a/${fullRepoPath(path)}` },
+    { kind: "meta", text: `+++ b/${fullRepoPath(path)}` },
+    {
+      kind: "meta",
+      text: `@@ -${prefix + 1},${midA.length} +${prefix + 1},${midB.length} @@`,
+    },
+    ...rawOps,
+  ];
+  return { path, added, removed, lines };
+}
+
+/** Multi-file staged workspace shared across all Content Studio tabs. */
+export class ContentWorkspace {
+  #files = new Map<string, StagedWorkspaceFile>();
+
+  stageEdit(
+    id: string,
+    repoPath: string,
+    baselineDoc: JsonValue | null,
+    currentDoc: JsonValue,
+    latchedVersion: number | null = null,
+  ): void {
+    const existing = this.#files.get(id);
+    this.#files.set(id, {
+      id,
+      repoPath,
+      baselineDoc: existing ? existing.baselineDoc : baselineDoc,
+      currentDoc: JSON.parse(JSON.stringify(currentDoc)) as JsonValue,
+      checked: false,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: existing ? existing.latchedVersion : latchedVersion,
+      preserveHistorical: existing?.preserveHistorical ?? false,
+    });
+  }
+
+  markChecked(
+    id: string,
+    repoPath: string,
+    signedDoc: JsonValue | null,
+    digest: string | null,
+    refusals: string[],
+    cascadePacks: JsonValue[],
+  ): void {
+    const existing = this.#files.get(id);
+    if (existing) {
+      if (signedDoc !== null) {
+        existing.currentDoc = JSON.parse(JSON.stringify(signedDoc)) as JsonValue;
+      }
+      existing.checked = refusals.length === 0;
+      existing.digest = digest;
+      existing.refusals = [...refusals];
+    }
+    for (const rawDep of cascadePacks) {
+      if (!rawDep || typeof rawDep !== "object" || Array.isArray(rawDep)) continue;
+      const dep = rawDep as Record<string, unknown>;
+      const depId = typeof dep.id === "string" ? dep.id : "";
+      const depPath = typeof dep.repo_path === "string" ? dep.repo_path : "";
+      const depDigest = typeof dep.digest === "string" ? dep.digest : null;
+      const depPack = dep.pack as JsonValue | undefined;
+      if (!depId || !depPath || !depPack) continue;
+      const prev = this.#files.get(depId);
+      this.#files.set(depId, {
+        id: depId,
+        repoPath: depPath,
+        baselineDoc: prev?.baselineDoc ?? null,
+        currentDoc: JSON.parse(JSON.stringify(depPack)) as JsonValue,
+        checked: true,
+        digest: depDigest,
+        refusals: [],
+        cascade: true,
+        latchedVersion: prev?.latchedVersion ?? null,
+        preserveHistorical: prev?.preserveHistorical ?? false,
+      });
+    }
+  }
+
+  setPreserveHistorical(id: string, preserve: boolean): void {
+    const entry = this.#files.get(id);
+    if (entry) entry.preserveHistorical = preserve;
+  }
+
+  revert(id: string): StagedWorkspaceFile | null {
+    const entry = this.#files.get(id) ?? null;
+    this.#files.delete(id);
+    return entry;
+  }
+
+  clear(): void {
+    this.#files.clear();
+  }
+
+  get(id: string): StagedWorkspaceFile | undefined {
+    return this.#files.get(id);
+  }
+
+  list(): StagedWorkspaceFile[] {
+    return Array.from(this.#files.values()).sort((a, b) => a.repoPath.localeCompare(b.repoPath));
+  }
+
+  get count(): number {
+    return this.#files.size;
+  }
+
+  /** Build the exact repo file payloads for `/api/content-studio/pr` or offline export. */
+  buildPrFiles(): Array<{ path: string; content: string }> {
+    const out: Array<{ path: string; content: string }> = [];
+    for (const f of this.list()) {
+      out.push({
+        path: fullRepoPath(f.repoPath),
+        content: formatCanonicalJson(f.currentDoc),
+      });
+      if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
+        const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
+        out.push({
+          path: fullRepoPath(snapPath),
+          content: formatCanonicalJson(f.baselineDoc),
+        });
+      }
+    }
+    return out;
+  }
+
+  buildDigestPinSummary(): string {
+    const rows = this.list();
+    if (rows.length === 0) return "No staged files in workspace.";
+    return rows
+      .map((f) => {
+        const tag = f.refusals.length > 0 ? "REFUSED" : f.checked ? "SIGNED" : "DRAFT";
+        const dig = f.digest ? ` sha256:${f.digest.slice(0, 12)}` : "";
+        const cas = f.cascade ? " (cascade)" : "";
+        return `${f.repoPath} [${tag}]${dig}${cas}`;
+      })
+      .join("\n");
+  }
+}
+
+export function buildOfflinePrBundle(
+  files: Array<{ path: string; content: string }>,
+  opts: { branchSlug: string; title: string; body: string; baseBranch: string },
+): { bundleJson: string; applyScript: string } {
+  const slug =
+    opts.branchSlug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "content-studio-edit";
+  const branch = `content-studio/${slug}`;
+  const bundle = {
+    schema: 1,
+    branch,
+    base_branch: opts.baseBranch || "main",
+    title: opts.title || "feat(content): Content Studio update",
+    body: opts.body || "Authored in RustMUSH Content Studio.",
+    files,
+  };
+  const applyScript = [
+    `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
+    `git checkout -b ${branch} ${bundle.base_branch}`,
+    `node -e "const fs=require('fs'),p=require('path'),b=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8'));for(const f of b.files){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,f.content);}"`,
+    `git add ${files.map((f) => f.path).join(" ")}`,
+    `git commit -m "${bundle.title.replace(/"/g, '\\"')}"`,
+    `git push -u origin ${branch}`,
+    `gh pr create --base ${bundle.base_branch} --head ${branch} --title "${bundle.title.replace(/"/g, '\\"')}" --body "${bundle.body.replace(/"/g, '\\"')}"`,
+  ].join("\n");
+  return {
+    bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
+    applyScript,
+  };
+}
+
+export async function fetchContentRepoStatus(
+  bearerToken: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: true; data: RepoStatusResponse } | { ok: false; error: string }> {
+  try {
+    const headers: Record<string, string> = {};
+    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
+    const res = await fetchFn("/api/content-studio/repo-status", { headers });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
+      };
+    }
+    return { ok: true, data: body as unknown as RepoStatusResponse };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/repo-status",
+    };
+  }
+}
+
+export async function submitContentPr(
+  bearerToken: string,
+  payload: SubmitContentPrRequest,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ok: true; data: SubmitContentPrResponse } | { ok: false; error: string }> {
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
+    const res = await fetchFn("/api/content-studio/pr", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
+      };
+    }
+    return { ok: true, data: body as unknown as SubmitContentPrResponse };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/pr",
+    };
+  }
+}

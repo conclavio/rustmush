@@ -1,0 +1,255 @@
+//! Integration tests for the opt-in Content Studio source-tree & PR coordinator
+//! (`/api/content-studio/repo-status` and `/api/content-studio/pr`).
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use common::{MockWebHooks, spawn_server, test_config};
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+
+static TEMP_REPO_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct TempGitRepo {
+    dir: PathBuf,
+}
+
+impl TempGitRepo {
+    fn create() -> Self {
+        let seq = TEMP_REPO_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "rustmush-content-pr-test-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crates/tacsim/content/units")).expect("mkdir units");
+        std::fs::create_dir_all(dir.join("crates/mush-pixel/looks")).expect("mkdir looks");
+        std::fs::write(
+            dir.join("crates/tacsim/content/units/dray.json"),
+            "{\n  \"label\": \"Dray\"\n}\n",
+        )
+        .expect("write initial dray.json");
+
+        run_git(&dir, &["init", "-b", "main"]);
+        run_git(&dir, &["config", "user.name", "Test Author"]);
+        run_git(&dir, &["config", "user.email", "test@rustmush.local"]);
+        run_git(&dir, &["add", "."]);
+        run_git(&dir, &["commit", "-m", "initial content"]);
+        Self { dir }
+    }
+}
+
+impl Drop for TempGitRepo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn run_git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[tokio::test]
+async fn content_pr_coordinator_disabled_by_default() {
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    let status_resp = client
+        .get(format!("http://{addr}/api/content-studio/repo-status"))
+        .send()
+        .await
+        .expect("repo-status");
+    assert_eq!(status_resp.status(), StatusCode::OK);
+    let body: Value = status_resp.json().await.expect("json");
+    assert_eq!(body["enabled"], json!(false));
+
+    let pr_resp = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .json(&json!({
+            "branch_slug": "test",
+            "title": "test",
+            "files": [{ "path": "units/dray.json", "content": "{}" }]
+        }))
+        .send()
+        .await
+        .expect("submit pr");
+    assert_eq!(pr_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_commit() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some("studio-secret-token-42".to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    cfg.content_studio_pr_push = false;
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // 1. Missing / wrong token rejected with 401
+    let unauth = client
+        .get(format!("http://{addr}/api/content-studio/repo-status"))
+        .send()
+        .await
+        .expect("unauth repo-status");
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let wrong_tok = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("wrong-token")
+        .json(&json!({
+            "branch_slug": "bad",
+            "files": [{ "path": "units/dray.json", "content": "{}" }]
+        }))
+        .send()
+        .await
+        .expect("wrong token");
+    assert_eq!(wrong_tok.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. Authorized repo-status returns enabled metadata
+    let ok_status = client
+        .get(format!("http://{addr}/api/content-studio/repo-status"))
+        .bearer_auth("studio-secret-token-42")
+        .send()
+        .await
+        .expect("ok repo-status");
+    assert_eq!(ok_status.status(), StatusCode::OK);
+    let status_json: Value = ok_status.json().await.expect("status json");
+    assert_eq!(status_json["enabled"], json!(true));
+    assert_eq!(status_json["base_branch"], json!("main"));
+    assert!(
+        status_json["head_sha"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+
+    // 3. Traversal, non-allowlisted paths, and invalid JSON are refused with 400
+    for bad_req in [
+        json!({ "files": [{ "path": "../Cargo.toml", "content": "{}" }] }),
+        json!({ "files": [{ "path": "crates/tacsim/src/lib.rs", "content": "fn main() {}" }] }),
+        json!({ "files": [{ "path": "crates/tacsim/content/../src/lib.rs", "content": "{}" }] }),
+        json!({ "files": [{ "path": "units/dray.json", "content": "{ not valid json" }] }),
+    ] {
+        let resp = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth("studio-secret-token-42")
+            .json(&bad_req)
+            .send()
+            .await
+            .expect("bad req");
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for {bad_req}"
+        );
+    }
+
+    // 4. Dry-run produces unified diff without creating branches or mutating main
+    let updated_dray = "{\n  \"label\": \"Dray Mk2\"\n}\n";
+    let dry_resp = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("studio-secret-token-42")
+        .json(&json!({
+            "branch_slug": "dray-mk2",
+            "title": "feat(content): upgrade Dray label",
+            "dry_run": true,
+            "files": [
+                { "path": "units/dray.json", "content": updated_dray }
+            ]
+        }))
+        .send()
+        .await
+        .expect("dry run");
+    assert_eq!(dry_resp.status(), StatusCode::OK);
+    let dry_json: Value = dry_resp.json().await.expect("dry json");
+    assert_eq!(dry_json["ok"], json!(true));
+    assert_eq!(dry_json["dry_run"], json!(true));
+    assert!(dry_json["commit_sha"].is_null());
+    assert_eq!(
+        dry_json["files_changed"],
+        json!(["crates/tacsim/content/units/dray.json"])
+    );
+    assert!(dry_json["diff"].as_str().is_some_and(
+        |d| d.contains("-  \"label\": \"Dray\"") && d.contains("+  \"label\": \"Dray Mk2\"")
+    ));
+    // Main checkout remains untouched and branch was not created
+    assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "");
+    assert_eq!(
+        run_git(&repo.dir, &["branch", "--list", "content-studio/*"]),
+        ""
+    );
+
+    // 5. Real commit creates isolated content-studio/dray-mk2 branch and keeps main clean
+    let commit_resp = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("studio-secret-token-42")
+        .json(&json!({
+            "branch_slug": "dray-mk2",
+            "title": "feat(content): upgrade Dray label",
+            "body": "Authoring test from Content Studio.",
+            "dry_run": false,
+            "files": [
+                { "path": "units/dray.json", "content": updated_dray },
+                { "path": "crates/mush-pixel/looks/dray_mk2.json", "content": "{\"model\":\"freighter\"}\n" }
+            ]
+        }))
+        .send()
+        .await
+        .expect("commit run");
+    assert_eq!(commit_resp.status(), StatusCode::OK);
+    let commit_json: Value = commit_resp.json().await.expect("commit json");
+    assert_eq!(commit_json["ok"], json!(true));
+    assert_eq!(commit_json["branch"], json!("content-studio/dray-mk2"));
+    assert_eq!(commit_json["pushed"], json!(false));
+    assert!(
+        commit_json["commit_sha"]
+            .as_str()
+            .is_some_and(|s| s.len() >= 7)
+    );
+
+    // Host main branch and working tree remain completely clean!
+    assert_eq!(
+        run_git(&repo.dir, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "main"
+    );
+    assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "");
+    // New branch contains the exact updated files
+    let branch_dray = run_git(
+        &repo.dir,
+        &[
+            "show",
+            "content-studio/dray-mk2:crates/tacsim/content/units/dray.json",
+        ],
+    );
+    assert!(branch_dray.contains("Dray Mk2"));
+    let branch_look = run_git(
+        &repo.dir,
+        &[
+            "show",
+            "content-studio/dray-mk2:crates/mush-pixel/looks/dray_mk2.json",
+        ],
+    );
+    assert!(branch_look.contains("freighter"));
+}

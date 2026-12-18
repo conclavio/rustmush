@@ -1,0 +1,556 @@
+<script lang="ts">
+  // Multi-file Content Studio Source-Tree Workspace, Unified Diff Viewer, and
+  // GitHub PR Coordinator panel (Content Studio PR 4).
+  import type {
+    RepoStatusResponse,
+    StagedWorkspaceFile,
+    SubmitContentPrResponse,
+    UnifiedDiffSummary,
+  } from "$lib/content/workspace-pr";
+  import {
+    buildOfflinePrBundle,
+    computeUnifiedDiff,
+    fetchContentRepoStatus,
+    formatCanonicalJson,
+    fullRepoPath,
+    submitContentPr,
+  } from "$lib/content/workspace-pr";
+
+  let {
+    stagedFiles,
+    checkingAll = false,
+    onCheckAll,
+    onSelectFile,
+    onRevertFile,
+    onToggleHistorical,
+    onStatus,
+    onError,
+  }: {
+    stagedFiles: StagedWorkspaceFile[];
+    checkingAll?: boolean;
+    onCheckAll: () => Promise<void>;
+    onSelectFile: (packId: string) => void;
+    onRevertFile: (packId: string) => void;
+    onToggleHistorical: (packId: string, preserve: boolean) => void;
+    onStatus?: (msg: string) => void;
+    onError?: (msg: string) => void;
+  } = $props();
+
+  let selectedId = $state<string>("");
+  let branchSlug = $state<string>("content-update");
+  let prTitle = $state<string>("feat(content): Content Studio update");
+  let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
+  let baseBranch = $state<string>("main");
+  let prToken = $state<string>("");
+
+  let repoStatus = $state<RepoStatusResponse | null>(null);
+  let prResponse = $state<SubmitContentPrResponse | null>(null);
+  let busy = $state<boolean>(false);
+  let localNotice = $state<string>("");
+  let localError = $state<string>("");
+
+  $effect(() => {
+    if (stagedFiles.length === 0) {
+      selectedId = "";
+    } else if (!stagedFiles.some((f) => f.id === selectedId)) {
+      selectedId = stagedFiles[0]!.id;
+    }
+  });
+
+  const activeFile = $derived<StagedWorkspaceFile | null>(
+    stagedFiles.find((f) => f.id === selectedId) ?? stagedFiles[0] ?? null,
+  );
+
+  const activeDiff = $derived<UnifiedDiffSummary | null>(
+    activeFile
+      ? computeUnifiedDiff(
+          activeFile.baselineDoc ? formatCanonicalJson(activeFile.baselineDoc) : "",
+          formatCanonicalJson(activeFile.currentDoc),
+          activeFile.repoPath,
+        )
+      : null,
+  );
+
+  const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
+
+  function buildPayloadFiles(): Array<{ path: string; content: string }> {
+    const out: Array<{ path: string; content: string }> = [];
+    for (const f of stagedFiles) {
+      out.push({
+        path: fullRepoPath(f.repoPath),
+        content: formatCanonicalJson(f.currentDoc),
+      });
+    }
+    return out;
+  }
+
+  async function refreshRepoStatus(): Promise<void> {
+    busy = true;
+    localError = "";
+    const res = await fetchContentRepoStatus(prToken);
+    busy = false;
+    if (!res.ok) {
+      localError = res.error;
+      onError?.(res.error);
+      return;
+    }
+    repoStatus = res.data;
+    if (res.data.base_branch) baseBranch = res.data.base_branch;
+    localNotice = res.data.enabled
+      ? `Source tree connected (${res.data.base_branch} @ ${res.data.head_sha ?? "HEAD"}, push=${res.data.push_enabled ? "on" : "local-branch"}).`
+      : "Server source-tree PR coordinator is disabled; use Offline PR Bundle below.";
+  }
+
+  async function runPrSubmission(dryRun: boolean): Promise<void> {
+    if (stagedFiles.length === 0) {
+      localError = "Stage at least one edited content file first.";
+      return;
+    }
+    busy = true;
+    localError = "";
+    localNotice = "";
+    const res = await submitContentPr(prToken, {
+      branch_slug: branchSlug,
+      title: prTitle,
+      body: prBody,
+      base_branch: baseBranch,
+      dry_run: dryRun,
+      files: buildPayloadFiles(),
+    });
+    busy = false;
+    if (!res.ok) {
+      localError = res.error;
+      onError?.(res.error);
+      return;
+    }
+    prResponse = res.data;
+    localNotice = dryRun
+      ? `Dry-run diff generated (${res.data.files_changed.length} file(s) changed on ${res.data.base_branch}).`
+      : res.data.pr_url
+        ? `Opened PR on ${res.data.branch}: ${res.data.pr_url}`
+        : `Committed ${res.data.files_changed.length} file(s) to branch ${res.data.branch} (${res.data.commit_sha?.slice(0, 8)}).`;
+    onStatus?.(localNotice);
+  }
+
+  function downloadOfflineBundle(): void {
+    const files = buildPayloadFiles();
+    if (files.length === 0 || typeof document === "undefined") return;
+    const { bundleJson } = buildOfflinePrBundle(files, {
+      branchSlug,
+      title: prTitle,
+      body: prBody,
+      baseBranch,
+    });
+    const blob = new Blob([bundleJson], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "content-studio-pr-bundle.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)).`;
+  }
+
+  async function copyApplyCommands(): Promise<void> {
+    const files = buildPayloadFiles();
+    if (files.length === 0) return;
+    const { applyScript } = buildOfflinePrBundle(files, {
+      branchSlug,
+      title: prTitle,
+      body: prBody,
+      baseBranch,
+    });
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(applyScript);
+      localNotice = "Copied git branch + gh pr create commands to clipboard.";
+    }
+  }
+</script>
+
+<div class="workspace-pr">
+  <div class="ws-toolbar">
+    <div>
+      <strong>Source-Tree Workspace ({stagedFiles.length} staged file{stagedFiles.length === 1 ? "" : "s"})</strong>
+      {#if unsignedCount > 0}
+        <span class="badge warn">{unsignedCount} unchecked</span>
+      {:else if stagedFiles.length > 0}
+        <span class="badge ok">All Signed</span>
+      {/if}
+    </div>
+    <div class="ws-actions">
+      <button
+        type="button"
+        class="primary-btn"
+        disabled={checkingAll || stagedFiles.length === 0}
+        onclick={() => void onCheckAll()}
+      >
+        {checkingAll ? "Checking All..." : "Check & Sign All"}
+      </button>
+      <button type="button" disabled={busy} onclick={() => void refreshRepoStatus()}>
+        Check Repo Connection
+      </button>
+      <button type="button" disabled={stagedFiles.length === 0} onclick={downloadOfflineBundle}>
+        Download PR Bundle
+      </button>
+      <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
+        Copy PR Commands
+      </button>
+    </div>
+  </div>
+
+  {#if localError}
+    <div class="ws-banner err" role="alert">{localError}</div>
+  {/if}
+  {#if localNotice}
+    <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  <div class="ws-grid">
+    <div class="staged-list">
+      <h4>Staged Changes</h4>
+      {#if stagedFiles.length === 0}
+        <p class="muted">
+          Edit any station layout, NPC cast, quest, ship/unit, component, or corridor pack to stage files for a multi-file source-tree PR.
+        </p>
+      {:else}
+        {#each stagedFiles as file (file.id)}
+          <div class="file-card" class:selected={file.id === activeFile?.id}>
+            <button type="button" class="file-pick" onclick={() => (selectedId = file.id)}>
+              <span class="file-path">{fullRepoPath(file.repoPath)}</span>
+              <span class="file-meta">
+                {#if file.refusals.length > 0}
+                  <em class="err-txt">Refused ({file.refusals.length})</em>
+                {:else if file.checked}
+                  <em class="ok-txt">Signed {file.digest ? file.digest.slice(0, 10) : ""}</em>
+                {:else}
+                  <em class="warn-txt">Modified</em>
+                {/if}
+                {#if file.cascade}
+                  <span>(cascade)</span>
+                {/if}
+              </span>
+            </button>
+            <div class="file-row-btns">
+              {#if file.latchedVersion !== null}
+                <label class="hist-check">
+                  <input
+                    type="checkbox"
+                    checked={file.preserveHistorical}
+                    onchange={(e) =>
+                      onToggleHistorical(file.id, (e.currentTarget as HTMLInputElement).checked)}
+                  />
+                  <span>Keep v{file.latchedVersion}</span>
+                </label>
+              {/if}
+              <button type="button" onclick={() => onSelectFile(file.id)}>Open</button>
+              <button type="button" class="danger-btn" onclick={() => onRevertFile(file.id)}>
+                Revert
+              </button>
+            </div>
+          </div>
+        {/each}
+      {/if}
+    </div>
+
+    <div class="diff-pane">
+      <h4>
+        Unified Diff
+        {#if activeDiff}
+          <span class="muted">
+            ({activeDiff.path}: +{activeDiff.added} / -{activeDiff.removed})
+          </span>
+        {/if}
+      </h4>
+      {#if activeDiff && activeDiff.lines.length > 0}
+        <pre class="diff-view">{#each activeDiff.lines as line, idx (idx)}<span class="diff-line {line.kind}">{line.text}
+</span>{/each}</pre>
+      {:else if activeFile}
+        <p class="muted">No diff lines relative to loaded baseline for {activeFile.repoPath}.</p>
+      {:else}
+        <p class="muted">Select a staged file to inspect its unified JSON diff.</p>
+      {/if}
+    </div>
+  </div>
+
+  <div class="pr-form">
+    <h4>Coordinate Source-Tree Branch &amp; GitHub PR</h4>
+    <div class="form-row">
+      <label class="field">
+        <span>Branch Slug (content-studio/...)</span>
+        <input type="text" bind:value={branchSlug} placeholder="ceres-bay-expansion" />
+      </label>
+      <label class="field">
+        <span>Base Branch</span>
+        <input type="text" bind:value={baseBranch} placeholder="main" />
+      </label>
+      <label class="field">
+        <span>Operator PR Token (Bearer)</span>
+        <input
+          type="password"
+          bind:value={prToken}
+          placeholder="RUSTMUSH_CONTENT_PR_TOKEN"
+          autocomplete="off"
+        />
+      </label>
+    </div>
+    <label class="field">
+      <span>PR Title</span>
+      <input type="text" bind:value={prTitle} />
+    </label>
+    <label class="field">
+      <span>PR Description</span>
+      <textarea rows="2" bind:value={prBody}></textarea>
+    </label>
+    <div class="ws-actions">
+      <button
+        type="button"
+        disabled={busy || stagedFiles.length === 0}
+        onclick={() => void runPrSubmission(true)}
+      >
+        Preview Server Diff (Dry Run)
+      </button>
+      <button
+        type="button"
+        class="primary-btn"
+        disabled={busy || stagedFiles.length === 0}
+        onclick={() => void runPrSubmission(false)}
+      >
+        {busy ? "Submitting..." : "Create Branch & Open PR"}
+      </button>
+      {#if repoStatus}
+        <span class="muted">
+          Repo: {repoStatus.enabled ? `${repoStatus.base_branch} @ ${repoStatus.head_sha ?? "?"}` : "Offline mode"}
+        </span>
+      {/if}
+    </div>
+
+    {#if prResponse}
+      <div class="pr-result">
+        <div>
+          <strong>Branch:</strong> <code>{prResponse.branch}</code>
+          {#if prResponse.commit_sha}
+            | <strong>Commit:</strong> <code>{prResponse.commit_sha.slice(0, 10)}</code>
+          {/if}
+          {#if prResponse.pr_url}
+            | <a href={prResponse.pr_url} target="_blank" rel="noreferrer">Open PR on GitHub</a>
+          {/if}
+        </div>
+        <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .workspace-pr {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ws-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 6px;
+  }
+  .ws-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .ws-actions button,
+  .file-row-btns button {
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .ws-actions button.primary-btn {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #f8fafc;
+  }
+  .file-row-btns button.danger-btn {
+    background: rgba(225, 29, 72, 0.22);
+    border-color: rgba(244, 63, 94, 0.45);
+    color: #fecdd3;
+  }
+  .ws-banner {
+    padding: 6px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  .ws-banner.ok {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    color: #a7f3d0;
+  }
+  .ws-banner.err {
+    background: rgba(244, 63, 94, 0.16);
+    border: 1px solid rgba(251, 113, 133, 0.45);
+    color: #fecdd3;
+  }
+  .ws-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 0.95fr) minmax(320px, 1.4fr);
+    gap: 10px;
+  }
+  .staged-list,
+  .diff-pane,
+  .pr-form {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .file-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 5px;
+  }
+  .file-card.selected {
+    border-color: #38bdf8;
+  }
+  .file-pick {
+    background: transparent;
+    border: none;
+    color: #f8fafc;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0;
+  }
+  .file-path {
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    word-break: break-all;
+  }
+  .file-meta {
+    font-size: 11px;
+    display: flex;
+    gap: 6px;
+  }
+  .file-row-btns {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  .hist-check {
+    font-size: 11px;
+    color: #cbd5e1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: auto;
+  }
+  .diff-view {
+    margin: 0;
+    padding: 8px;
+    background: #070d18;
+    border-radius: 4px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    max-height: 280px;
+    overflow: auto;
+    white-space: pre;
+  }
+  .diff-line.add {
+    color: #4ade80;
+    background: rgba(34, 197, 94, 0.12);
+    display: block;
+  }
+  .diff-line.del {
+    color: #fb7185;
+    background: rgba(244, 63, 94, 0.12);
+    display: block;
+  }
+  .diff-line.meta {
+    color: #38bdf8;
+    display: block;
+  }
+  .diff-line.context {
+    color: #94a3b8;
+    display: block;
+  }
+  .form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    flex: 1;
+  }
+  .field input,
+  .field textarea {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .pr-result {
+    padding: 6px 8px;
+    background: rgba(14, 165, 233, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 5px;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .badge {
+    display: inline-block;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 11px;
+    margin-left: 6px;
+  }
+  .badge.ok {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+  }
+  .badge.warn {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+  }
+  .ok-txt {
+    color: #6ee7b7;
+    font-style: normal;
+  }
+  .warn-txt {
+    color: #fde68a;
+    font-style: normal;
+  }
+  .err-txt {
+    color: #fda4af;
+    font-style: normal;
+  }
+  .muted {
+    color: #94a3b8;
+    font-size: 11px;
+  }
+</style>

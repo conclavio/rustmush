@@ -414,6 +414,37 @@ namespace TacSim.UI
             return id;
         }
 
+        public string PrBaseUrl { get; set; } = "http://127.0.0.1:8080";
+        public string LastPrUrl { get; private set; } = string.Empty;
+        public string LastPrBranch { get; private set; } = string.Empty;
+
+        public int RequestCheckAllStaged()
+        {
+            var staged = Workspace.GetAllFiles();
+            int sent = 0;
+            for (int i = 0; i < staged.Count; i++)
+            {
+                var f = staged[i];
+                if (f.CurrentDoc == null) continue;
+                SelectedDocumentId = f.Id;
+                SelectedRepoPath = f.RepoPath;
+                ActiveDocument = f.CurrentDoc.Clone();
+                if (RequestCheck(liveCheck: true) > 0)
+                    sent++;
+            }
+            return sent;
+        }
+
+        public string BuildCurrentPrBundleJson(string branchSlug = "content-update", string title = "feat(content): Content Studio update")
+        {
+            return TacSimContentPrCoordinator.BuildOfflineBundleJson(
+                Workspace,
+                branchSlug,
+                title,
+                "Authored in Unity Content Studio.",
+                "main");
+        }
+
         public ulong RequestCheck(bool liveCheck = true)
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
@@ -793,6 +824,37 @@ namespace TacSim.UI
 
             switch (ActiveTab)
             {
+                case ContentStudioTab.Workspace:
+                {
+                    if (Workspace.Count == 0)
+                    {
+                        ErrorMessage = "No staged files in workspace to bundle or open a PR.";
+                        RefreshBanner();
+                        return;
+                    }
+                    string slug = string.IsNullOrWhiteSpace(a) ? "content-update" : a.Trim();
+                    string prTitle = string.IsNullOrWhiteSpace(b) ? "feat(content): Content Studio update" : b.Trim();
+                    string token = (c ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(token))
+                    {
+                        GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
+                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
+                        RefreshBanner();
+                        return;
+                    }
+                    var payload = TacSimContentPrCoordinator.BuildPrRequestPayload(
+                        Workspace,
+                        slug,
+                        prTitle,
+                        "Authored in Unity Content Studio.",
+                        "main",
+                        dryRun: false);
+                    StatusMessage = $"Submitting PR ({Workspace.Count} file(s)) to {PrBaseUrl}/api/content-studio/pr...";
+                    RefreshBanner();
+                    SubmitWorkspacePrAsync(token, payload);
+                    return;
+                }
+
                 case ContentStudioTab.Npcs:
                 {
                     var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
@@ -919,6 +981,33 @@ namespace TacSim.UI
                     break;
                 }
             }
+        }
+
+        private async void SubmitWorkspacePrAsync(string token, JsonNode payload)
+        {
+            try
+            {
+                var resp = await TacSimContentPrCoordinator.SubmitPrAsync(PrBaseUrl, token, payload);
+                if (!resp.Ok)
+                {
+                    ErrorMessage = "PR submission failed: " + resp.Error;
+                    StatusMessage = string.Empty;
+                }
+                else
+                {
+                    ErrorMessage = string.Empty;
+                    LastPrBranch = resp.Branch;
+                    LastPrUrl = resp.PrUrl;
+                    StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
+                        ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
+                        : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = "PR coordinator error: " + ex.Message;
+            }
+            RefreshBanner();
         }
 
         private void AddEntryForActiveTab()
@@ -1424,18 +1513,29 @@ namespace TacSim.UI
 
             if (ActiveTab == ContentStudioTab.Workspace)
             {
-                _inspectorTitleText.text = $"Source Tree Workspace ({Workspace.Count} staged file(s))";
+                _inspectorTitleText.text = $"Source Tree Workspace & PR Coordinator ({Workspace.Count} staged file(s))";
                 var sb = new StringBuilder();
                 sb.AppendLine(Workspace.BuildDigestPinSummary());
-                if (!string.IsNullOrEmpty(SelectedDocumentId))
+                if (!string.IsNullOrEmpty(LastPrBranch))
+                    sb.AppendLine($"Last PR Branch: {LastPrBranch}" + (!string.IsNullOrEmpty(LastPrUrl) ? $"  |  {LastPrUrl}" : string.Empty));
+                string diffText = string.Empty;
+                var activeStaged = !string.IsNullOrEmpty(SelectedDocumentId) ? Workspace.Get(SelectedDocumentId) : null;
+                if (activeStaged == null)
                 {
-                    sb.AppendLine();
-                    sb.AppendLine("Historical snapshot path: " + TacSimContentStudioModel.HistoricalSnapshotPath(SelectedRepoPath, LatchedVersion ?? 1));
-                    sb.AppendLine(TacSimContentStudioModel.NewPackRegistrationSnippet(SelectedDocumentId, SelectedRepoPath));
+                    var all = Workspace.GetAllFiles();
+                    if (all.Count > 0) activeStaged = all[0];
                 }
-                _inspectorSummaryText.text = sb.ToString();
-                SetFieldLabels("Selected Pack ID", "Repo Path", "SHA-256 Digest", "Staged JSON Preview");
-                SetFieldValues(SelectedDocumentId, SelectedRepoPath, ComputedDigest, ActiveDocument != null ? ActiveDocument.ToPrettyJson() : string.Empty);
+                if (activeStaged != null && activeStaged.CurrentDoc != null)
+                {
+                    string beforeStr = activeStaged.BaselinePrettyJson ?? string.Empty;
+                    string afterStr = activeStaged.CurrentPrettyJson;
+                    var diff = TacSimContentPrCoordinator.ComputeUnifiedDiff(beforeStr, afterStr, activeStaged.RepoPath);
+                    sb.AppendLine($"Diff ({activeStaged.RepoPath}): +{diff.Added} / -{diff.Removed} lines");
+                    diffText = string.IsNullOrEmpty(diff.UnifiedText) ? afterStr : diff.UnifiedText;
+                }
+                _inspectorSummaryText.text = sb.ToString().TrimEnd();
+                SetFieldLabels("Branch Slug", "PR Title", "PR Bearer Token (blank=Copy Bundle)", "Unified Diff Preview");
+                SetFieldValues("content-update", "feat(content): Content Studio update", string.Empty, diffText);
                 return;
             }
 
