@@ -1119,4 +1119,127 @@ describe("QuarryScreen's side pane", () => {
     expect(wreckBtn.disabled).toBe(true);
     rWreck.unmount();
   });
+
+  it("Wave LY: ground chart wash family ore market value, round-trip fuel check, and All/Open/Rich site filters", async () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: {
+        family: string;
+        family_word: string;
+        sites: Array<{
+          letter: string;
+          site: string;
+          venue: string;
+          tenure: string;
+          passage: string | null;
+          here?: boolean;
+          best?: string;
+          best_line?: string;
+        }>;
+      };
+    };
+    rawGround.ground.family = "carbon";
+    rawGround.ground.family_word = "carbon";
+    rawGround.ground.sites = [
+      {
+        letter: "A",
+        site: "Ahuna Flank",
+        venue: "ahuna",
+        tenure: "open ground",
+        passage: "passage 4 h 0 min at this load, burn 8 t",
+        here: false,
+        best: "*",
+        best_line: "Rich carbon_ore pocket",
+      },
+      {
+        letter: "B",
+        site: "Occator Lease",
+        venue: "occator",
+        tenure: "claimed",
+        passage: "passage 2 h 0 min at this load, burn 3 t",
+        here: false,
+        best: "+",
+        best_line: "Fair carbon_ore seam",
+      },
+      {
+        letter: "C",
+        site: "Kerwan Floor",
+        venue: "kerwan",
+        tenure: "open commons",
+        passage: "passage 3 h 0 min at this load, burn 4 t",
+        here: false,
+        best: "-",
+        best_line: "Lean carbon_ore trace",
+      },
+    ];
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+
+    const app = {
+      quarry,
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        trade: {
+          venueId: "ceres",
+          voyage: null,
+          marketBulletins: {
+            publishedIcDay: 24,
+            publishedIcSecs: 2_073_600,
+            ageIcHours: 2,
+            cadence: "daily",
+            byGood: {
+              carbon_ore: [
+                { venue: "titan", portId: "titan", portName: "Ligeia Terminal", bestBidMinor: 11_000, bestBidText: "110.00cr", bidQty: 500, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+              ],
+            },
+          },
+          stowage: {
+            cargoKg: 10_000,
+            cargoMaxKg: 100_000,
+            cargoL: 12_000,
+            cargoMaxL: 120_000,
+            propellantKg: 10_000,
+            propellantMaxKg: 80_000,
+            provisionsCrewDays: 15,
+            provisionsMaxCrewDays: 120,
+            cargoLines: [],
+          },
+        },
+      },
+      focusComposer: vi.fn(),
+      refreshQuarry: vi.fn(),
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+
+    // 1. Wash market bar displays Carbon Ore daily bulletin bid (110.00 Cr/t at Ligeia Terminal) & Free Hold (90t) full-load value (9,900.00 Cr)
+    const washBar = screen.getByLabelText("wash family ore market");
+    expect(washBar.textContent).toContain("Carbon Ore");
+    expect(washBar.textContent).toContain("110.00 Cr/t");
+    expect(washBar.textContent).toContain("Ligeia Terminal");
+    expect(washBar.textContent).toContain("Free Hold (90t)");
+    expect(washBar.textContent).toContain("9,900.00 Cr");
+
+    // 2. Ground ship readiness warns Round-Trip Short (10/16t · +6t to return) for 8t one-way hop
+    const shipBar = screen.getByLabelText("ground chart ship readiness");
+    expect(shipBar.textContent).toContain("Round-Trip Short (10/16t · +6t to return)");
+
+    // 3. Site filter chips filter All (3) -> Open (2) -> Rich (1: Ahuna Flank)
+    const filterGroup = screen.getByRole("group", { name: "ground site filters" });
+    expect(document.querySelectorAll(".side button.row").length).toBe(3);
+
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "Open" }));
+    expect(document.querySelectorAll(".side button.row").length).toBe(2);
+    expect(document.querySelector(".side")?.textContent).not.toContain("Occator Lease");
+
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "Rich" }));
+    expect(document.querySelectorAll(".side button.row").length).toBe(1);
+    expect(document.querySelector(".side")?.textContent).toContain("Ahuna Flank");
+
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "All" }));
+    expect(document.querySelectorAll(".side button.row").length).toBe(3);
+    r.unmount();
+  });
 });

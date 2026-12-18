@@ -3503,3 +3503,83 @@ export function filterAndSortInventoryItems(
     return (a.label || a.good).localeCompare(b.label || b.good);
   });
 }
+
+// ── Wave LY: Ground Chart Wash Family Ore Market Valuation ───────────────────
+
+export interface WashFamilyOreMarketQuote {
+  oreSlug: string;
+  oreLabel: string;
+  bestBidMinor: number;
+  bestPortLabel: string;
+  isLiveBulletin: boolean;
+  freeHoldTonnes: number;
+  estFullHoldMinor: number;
+}
+
+/**
+ * Wave LY: Resolves the highest public port bid (preferring live Daily Port Bulletins,
+ * falling back to corridor reference bids) and estimated full-hold payout for a Ground Chart
+ * mineral wash family (`carbon`, `metals`, `volatiles`, `strategic`).
+ */
+export function resolveWashFamilyOreMarket(
+  family: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): WashFamilyOreMarketQuote | null {
+  const fam = (family ?? "").trim().toLowerCase();
+  if (!fam) return null;
+
+  let oreSlug: string;
+  let oreLabel: string;
+  let fallbackBidMinor: number;
+  let fallbackPort: string;
+
+  if (fam === "carbon" || fam === "carbon_ore") {
+    oreSlug = "carbon_ore";
+    oreLabel = "Carbon Ore";
+    fallbackBidMinor = 6000;
+    fallbackPort = "Stickney Yards";
+  } else if (fam === "metals" || fam === "metal" || fam === "metal_ore") {
+    oreSlug = "metal_ore";
+    oreLabel = "Metal Ore";
+    fallbackBidMinor = 7000;
+    fallbackPort = "Ceres Freeport";
+  } else if (fam === "volatiles" || fam === "ice" || fam === "ice_ore") {
+    oreSlug = "ice_ore";
+    oreLabel = "Ice Ore";
+    fallbackBidMinor = 3500;
+    fallbackPort = "Ceres Freeport";
+  } else if (fam === "strategic" || fam === "strategic_ore") {
+    oreSlug = "strategic_ore";
+    oreLabel = "Strategic Ore";
+    fallbackBidMinor = 70000;
+    fallbackPort = "Stickney Yards";
+  } else {
+    return null;
+  }
+
+  let bestBidMinor = fallbackBidMinor;
+  let bestPortLabel = fallbackPort;
+  let isLiveBulletin = false;
+  const bestQuote = getBestBulletinBid(trade, oreSlug, false);
+  if (bestQuote && bestQuote.bestBidMinor !== null && bestQuote.bestBidMinor > 0) {
+    bestBidMinor = bestQuote.bestBidMinor;
+    bestPortLabel = bestQuote.portName || fallbackPort;
+    isLiveBulletin = true;
+  }
+
+  const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
+  const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
+  const freeHoldTonnes = Math.max(0, maxT - usedT);
+  const estFullHoldMinor = freeHoldTonnes > 0 ? bestBidMinor * freeHoldTonnes : 0;
+
+  return {
+    oreSlug,
+    oreLabel,
+    bestBidMinor,
+    bestPortLabel,
+    isLiveBulletin,
+    freeHoldTonnes,
+    estFullHoldMinor,
+  };
+}

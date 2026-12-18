@@ -2310,5 +2310,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLY_GroundChartWashMarketValuationSiteFiltersAndRoundTripFuel()
+        {
+            var rootGo = new GameObject("WaveLYGroundChartTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 24, ""published_ic_secs"": 2073600, ""age_ic_hours"": 2, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""carbon_ore"": [
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 11000, ""best_bid_text"": ""110.00cr"", ""bid_qty"": 500, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#612"", ""hull_name"": ""Core Scout"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 15, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var chart = hud.GroundChart;
+                chart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"",
+                    ""width"": 16, ""height"": 8, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon"", ""metals"", ""volatiles"", ""strategic""],
+                        ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""open ground"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 8 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Lease"", ""venue"": ""occator"", ""tenure"": ""claimed"", ""best"": ""+"", ""best_line"": ""Fair carbon seam"", ""passage"": ""passage 2 h 0 min, burn 3 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""open commons"", ""best"": ""-"", ""best_line"": ""Lean carbon trace"", ""passage"": ""passage 3 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                // 1. Wash market summary shows live daily bulletin bid (110.00cr/t @ Ligeia Terminal) and 90t free hold full-load estimate (9900cr)
+                StringAssert.Contains("CARBON ORE:", chart.WashMarketSummaryForTests);
+                StringAssert.Contains("110.00cr/t", chart.WashMarketSummaryForTests);
+                StringAssert.Contains("Ligeia Terminal", chart.WashMarketSummaryForTests);
+                StringAssert.Contains("Free Hold (90t) ≈ <b>9900cr</b>", chart.WashMarketSummaryForTests);
+
+                // 2. Round-trip fuel check: 10t fuel vs 8t burn -> one-way ready, but Round-Trip Short (10/16t — +6t to return)
+                chart.SelectSite("ahuna", "A");
+                Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
+                Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
+                StringAssert.Contains("Round-Trip Short (10/16t — +6t to return)", chart.DossierTextSnapshot);
+
+                // Selecting Kerwan (4t burn, 8t round-trip <= 10t fuel) shows Round-Trip OK (8t)
+                chart.SelectSite("kerwan", "C");
+                Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
+                StringAssert.Contains("Round-Trip OK (8t)", chart.DossierTextSnapshot);
+
+                // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
+                Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
+                chart.SelectSiteFilter(GroundSiteFilter.Open);
+                Assert.AreEqual(2, chart.VisibleSiteRowCountForTests);
+                chart.SelectSiteFilter(GroundSiteFilter.Rich);
+                Assert.AreEqual(1, chart.VisibleSiteRowCountForTests);
+                Assert.AreEqual("ahuna", chart.FirstListedSiteVenueSnapshot);
+                chart.SelectSiteFilter(GroundSiteFilter.All);
+                Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

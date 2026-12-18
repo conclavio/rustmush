@@ -251,6 +251,13 @@ namespace TacSim.UI
         }
     }
 
+    public enum GroundSiteFilter
+    {
+        All = 0,
+        Open = 1,
+        Rich = 2
+    }
+
     /// <summary>
     /// Live `[G]` Planetary Ground Survey &amp; Landing Sites modal driven strictly by `mushd`'s `body.ground` feed.
     /// Renders the 56x28 equirectangular mineral survey wash map, port &amp; site beacons, ore-family wash switcher,
@@ -317,8 +324,15 @@ namespace TacSim.UI
         private Color32[] _pixelBuffer;
         private readonly List<PooledSiteRow> _sitePool = new List<PooledSiteRow>(MaxSiteRows);
         private readonly List<PooledFamilyBtn> _familyPool = new List<PooledFamilyBtn>(MaxFamilyButtons);
+        private readonly List<Image> _siteFilterImages = new List<Image>(3);
+        private GroundSiteFilter _siteFilter = GroundSiteFilter.All;
+        private Text _washMarketBannerText;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
+        public GroundSiteFilter ActiveSiteFilter => _siteFilter;
+        public int VisibleSiteRowCountForTests { get; private set; }
+        public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
+        public bool IsSelectedSiteRoundTripShort { get; private set; }
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;
         public string QuestBannerButtonLabelSnapshot => _questWashBtnLbl != null ? _questWashBtnLbl.text : string.Empty;
@@ -443,10 +457,30 @@ namespace TacSim.UI
             // Right pane: Prospecting Sites Ledger + Dossier + One-Click Actions
             var rightPane = CreatePanel(card.transform, "GroundSitesSidebar", new Vector2(0.58f, 0f), new Vector2(1f, 1f), new Vector2(8f, 14f), new Vector2(-16f, -52f), new Color(0.03f, 0.06f, 0.10f, 0.96f));
 
-            var listHdr = CreateText(rightPane.transform, "PLANETARY PROSPECTING SITES & LANDING VENUES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
-            SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -30f), new Vector2(-10f, -4f));
+            var listHdr = CreateText(rightPane.transform, "PROSPECTING SITES", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
+            SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.46f, 1f), new Vector2(10f, -30f), new Vector2(0f, -4f));
 
-            _questBanner = CreatePanel(rightPane.transform, "QuestMiningBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -64f), new Vector2(-10f, -34f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
+            var filterBar = CreatePanel(rightPane.transform, "GroundSiteFilterBar", new Vector2(0.46f, 1f), new Vector2(1f, 1f), new Vector2(4f, -28f), new Vector2(-10f, -6f), Color.clear);
+            var sfHlg = filterBar.AddComponent<HorizontalLayoutGroup>();
+            sfHlg.spacing = 4f; sfHlg.childControlWidth = true; sfHlg.childControlHeight = true; sfHlg.childForceExpandWidth = true;
+            _siteFilterImages.Clear();
+            string[] sfLabels = { "ALL", "OPEN", "RICH" };
+            for (int fi = 0; fi < sfLabels.Length; fi++)
+            {
+                var capturedFilter = (GroundSiteFilter)fi;
+                var fb = CreateButton(filterBar.transform, sfLabels[fi], new Color(0.11f, 0.21f, 0.31f), () => SelectSiteFilter(capturedFilter));
+                var fl = fb.GetComponentInChildren<Text>();
+                if (fl != null) fl.fontSize = 10;
+                _siteFilterImages.Add(fb.GetComponent<Image>());
+            }
+            RefreshSiteFilterVisuals();
+
+            var washMarketBox = CreatePanel(rightPane.transform, "WashMarketSummaryBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -56f), new Vector2(-10f, -32f), new Color(0.05f, 0.12f, 0.16f, 0.95f));
+            _washMarketBannerText = CreateText(washMarketBox.transform, "ORE MARKET: Select a mineral wash family to view live port bids", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.96f, 0.80f));
+            _washMarketBannerText.supportRichText = true;
+            SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+
+            _questBanner = CreatePanel(rightPane.transform, "QuestMiningBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -88f), new Vector2(-10f, -58f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
             _questBannerText = CreateText(_questBanner.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
             _questBannerText.supportRichText = true;
             SetRect(_questBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-112f, 0f));
@@ -839,14 +873,14 @@ namespace TacSim.UI
                 }
                 _questBanner.SetActive(true);
                 if (_sitesListBoxRect != null)
-                    _sitesListBoxRect.offsetMax = new Vector2(-10f, -68f);
+                    _sitesListBoxRect.offsetMax = new Vector2(-10f, -92f);
             }
             else
             {
                 _questRecommendedFamily = string.Empty;
                 _questBanner.SetActive(false);
                 if (_sitesListBoxRect != null)
-                    _sitesListBoxRect.offsetMax = new Vector2(-10f, -34f);
+                    _sitesListBoxRect.offsetMax = new Vector2(-10f, -60f);
             }
         }
 
@@ -856,12 +890,47 @@ namespace TacSim.UI
             SelectedSiteVenue = string.Empty;
             SelectedSiteLetter = string.Empty;
             ActiveFamily = "volatiles";
+            _siteFilter = GroundSiteFilter.All;
+            RefreshSiteFilterVisuals();
             _questNeedsRigRecovery = false;
             _questReturnPortId = string.Empty;
             _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
             SetOpen(false);
             RefreshUi();
+        }
+
+        public void SelectSiteFilter(GroundSiteFilter filter)
+        {
+            _siteFilter = filter;
+            RefreshSiteFilterVisuals();
+            RefreshSiteRowsAndDossier();
+        }
+
+        private void RefreshSiteFilterVisuals()
+        {
+            for (int i = 0; i < _siteFilterImages.Count; i++)
+            {
+                if (_siteFilterImages[i] == null) continue;
+                bool active = i == (int)_siteFilter;
+                _siteFilterImages[i].color = active
+                    ? new Color(0.18f, 0.56f, 0.72f, 1f)
+                    : new Color(0.11f, 0.21f, 0.31f, 0.92f);
+            }
+        }
+
+        private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter)
+        {
+            if (site == null) return false;
+            if (filter == GroundSiteFilter.All) return true;
+            if (filter == GroundSiteFilter.Open)
+            {
+                if (site.Here) return true;
+                string tenure = (site.Tenure ?? string.Empty).ToLowerInvariant();
+                return tenure.Contains("open") || tenure.Contains("commons") || tenure.Contains("unclaimed");
+            }
+            string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
+            return string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase);
         }
 
         public void SetOpen(bool open)
@@ -1032,8 +1101,27 @@ namespace TacSim.UI
             }
             RefreshQuestMiningBanner();
             RefreshFamilyButtons();
+            RefreshWashMarketBanner();
             RefreshSiteRowsAndDossier();
             RedrawMapTexture();
+        }
+
+        private void RefreshWashMarketBanner()
+        {
+            if (_washMarketBannerText == null) return;
+            if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var q))
+            {
+                string srcTag = q.IsLiveBulletin ? "daily" : "ref";
+                string holdPart = q.FreeHoldTonnes > 0 && q.EstFullHoldMinor > 0
+                    ? $" · Free Hold ({q.FreeHoldTonnes}t) ≈ <b>{q.EstFullHoldMinor / 100.0:0}cr</b>"
+                    : string.Empty;
+                _washMarketBannerText.text =
+                    $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(q.OreLabel.ToUpperInvariant())}:</b></color> Best <b>{q.BestBidMinor / 100.0:0.00}cr/t</b> @ {MushProtocol.EscapeUnityRichText(q.BestPortLabel)} ({srcTag}){holdPart}";
+            }
+            else
+            {
+                _washMarketBannerText.text = "ORE MARKET: Select a mineral wash family to view live port bids";
+            }
         }
 
         private void RefreshFamilyButtons()
@@ -1093,12 +1181,30 @@ namespace TacSim.UI
                     orderedSites = CurrentFrame.Sites;
                 }
             }
+            List<GroundChartSite> filteredSites = null;
+            if (orderedSites != null)
+            {
+                if (_siteFilter == GroundSiteFilter.All)
+                {
+                    filteredSites = orderedSites;
+                }
+                else
+                {
+                    filteredSites = new List<GroundChartSite>(orderedSites.Count);
+                    for (int i = 0; i < orderedSites.Count; i++)
+                    {
+                        if (MatchesSiteFilter(orderedSites[i], _siteFilter))
+                            filteredSites.Add(orderedSites[i]);
+                    }
+                }
+            }
+            VisibleSiteRowCountForTests = filteredSites != null ? Math.Min(filteredSites.Count, _sitePool.Count) : 0;
             for (int i = 0; i < _sitePool.Count; i++)
             {
                 var row = _sitePool[i];
-                if (orderedSites != null && i < orderedSites.Count)
+                if (filteredSites != null && i < filteredSites.Count)
                 {
-                    var s = orderedSites[i];
+                    var s = filteredSites[i];
                     row.BoundVenue = s.Venue;
                     row.BoundLetter = s.Letter;
                     bool sel = (!string.IsNullOrEmpty(SelectedSiteVenue) && string.Equals(s.Venue, SelectedSiteVenue, StringComparison.OrdinalIgnoreCase)) ||
@@ -1128,6 +1234,7 @@ namespace TacSim.UI
 
             if (_dossierText == null) return;
             IsSelectedSiteLowSupplies = false;
+            IsSelectedSiteRoundTripShort = false;
             bool planBlocked = IsPlanBlocked(out string planBlockedLabel);
             if (_planSiteBtn != null) _planSiteBtn.interactable = !planBlocked;
             if (_planSiteLbl != null) _planSiteLbl.text = planBlocked ? planBlockedLabel : "Plan (+ship/plan)";
@@ -1190,11 +1297,13 @@ namespace TacSim.UI
             else if (hasShipVitals)
             {
                 int needFuelT = Mathf.Max(1, siteBurnT);
+                int roundTripFuelT = needFuelT * 2;
                 int haveFuelT = _tradeState.TankTonnes;
                 int haveStoresD = _tradeState.StoresCrewDays;
                 bool lowFuel = haveFuelT < needFuelT;
                 bool lowStores = haveStoresD < 1;
                 IsSelectedSiteLowSupplies = lowFuel || lowStores;
+                IsSelectedSiteRoundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
                 string vitals = $"Ship: Fuel {haveFuelT}/{_tradeState.TankLimitTonnes}t · Stores {haveStoresD}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t";
                 if (IsSelectedSiteLowSupplies)
                 {
@@ -1208,7 +1317,10 @@ namespace TacSim.UI
                 else
                 {
                     string etaNote = !string.IsNullOrEmpty(siteRealEta) ? $" · {siteRealEta}" : string.Empty;
-                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t{etaNote}  |  {vitals}</color>");
+                    string rtNote = IsSelectedSiteRoundTripShort
+                        ? $" · <color=#FFCC55>Round-Trip Short ({haveFuelT}/{roundTripFuelT}t — +{roundTripFuelT - haveFuelT}t to return)</color>"
+                        : $" · Round-Trip OK ({roundTripFuelT}t)";
+                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t{etaNote}{rtNote}  |  {vitals}</color>");
                     if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
                     if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
                 }
