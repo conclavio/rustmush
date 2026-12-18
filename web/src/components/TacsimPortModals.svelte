@@ -81,6 +81,7 @@
     computeAskTradePreview,
     computeBidProfitPreview,
     computeBulletinArbitrageOpportunities,
+    computeBulletinSpreadMatrix,
     computeCargoPortfolioSummary,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
@@ -179,6 +180,8 @@
   let rowQtyOverrides = $state<Record<number, number>>({});
   let exchangeSearchQuery = $state<string>("");
   let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
+  let exchangeShowSpreads = $state(false);
+  let exchangeSpreadsFromHere = $state(false);
   let invCategory = $state<InventoryCategory>("all");
   let invSearchQuery = $state<string>("");
   let invSortMode = $state<InventorySortMode>("default");
@@ -218,6 +221,8 @@
       rowQtyOverrides = {};
       exchangeSearchQuery = "";
       exchangeQuickFilter = "all";
+      exchangeShowSpreads = false;
+      exchangeSpreadsFromHere = false;
     } else if (app.tacsim.activeModal === "inventory") {
       selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
       invCategory = "all";
@@ -741,6 +746,28 @@
           ),
         )
       : orderedBids,
+  );
+  const allBulletinSpreads = $derived(
+    computeBulletinSpreadMatrix({
+      marketBulletins: trade.marketBulletins,
+      goodsById: app.tacsim.goodsById,
+      stowage: st,
+      hasActiveHull: Boolean(trade.hullId),
+      currentVenue: currentVenueId || trade.venueId || trade.portName,
+    }),
+  );
+  const visibleBulletinSpreads = $derived(
+    exchangeSearchQuery.trim().length > 0 || exchangeSpreadsFromHere
+      ? computeBulletinSpreadMatrix({
+          marketBulletins: trade.marketBulletins,
+          goodsById: app.tacsim.goodsById,
+          stowage: st,
+          hasActiveHull: Boolean(trade.hullId),
+          currentVenue: currentVenueId || trade.venueId || trade.portName,
+          searchQuery: exchangeSearchQuery,
+          onlyFromCurrentPort: exchangeSpreadsFromHere,
+        })
+      : allBulletinSpreads,
   );
   const bayHullTarget = $derived(
     app.tacsim.activeHullRef ||
@@ -1926,15 +1953,141 @@
                 <button
                   type="button"
                   class="qchip"
-                  class:on={exchangeQuickFilter === chip.id}
-                  aria-pressed={exchangeQuickFilter === chip.id}
-                  onclick={() => (exchangeQuickFilter = chip.id)}
+                  class:on={!exchangeShowSpreads && exchangeQuickFilter === chip.id}
+                  aria-pressed={!exchangeShowSpreads && exchangeQuickFilter === chip.id}
+                  onclick={() => {
+                    exchangeShowSpreads = false;
+                    exchangeQuickFilter = chip.id;
+                  }}
                 >
                   {chip.label}
                 </button>
               {/each}
+              <button
+                type="button"
+                class="qchip spreads-toggle"
+                class:on={exchangeShowSpreads}
+                aria-pressed={exchangeShowSpreads}
+                onclick={() => (exchangeShowSpreads = !exchangeShowSpreads)}
+              >
+                Spreads ({allBulletinSpreads.length})
+              </button>
             </div>
           </div>
+
+          {#if exchangeShowSpreads}
+            <section class="spread-matrix-panel" aria-label="multi-port bulletin spread matrix">
+              <div class="spread-matrix-head">
+                <div>
+                  <h3>Multi-Port Bulletin Spread Matrix</h3>
+                  <span class="muted">{bulletinAgeText}</span>
+                </div>
+                <div class="exchange-quick-chips" role="group" aria-label="spread matrix scope">
+                  <button
+                    type="button"
+                    class="qchip"
+                    class:on={!exchangeSpreadsFromHere}
+                    aria-pressed={!exchangeSpreadsFromHere}
+                    onclick={() => (exchangeSpreadsFromHere = false)}
+                  >
+                    All Corridors
+                  </button>
+                  <button
+                    type="button"
+                    class="qchip"
+                    class:on={exchangeSpreadsFromHere}
+                    aria-pressed={exchangeSpreadsFromHere}
+                    onclick={() => (exchangeSpreadsFromHere = true)}
+                  >
+                    Buy From Here
+                  </button>
+                </div>
+              </div>
+              {#if visibleBulletinSpreads.length === 0}
+                <p class="muted">
+                  {#if allBulletinSpreads.length > 0}
+                    No bulletin spreads match the current search or scope ({allBulletinSpreads.length} system-wide available).
+                  {:else}
+                    No profitable multi-port bulletin spreads cached yet — refresh the Exchange to fetch the Daily Port Bulletin.
+                  {/if}
+                </p>
+              {:else}
+                <div class="spread-matrix-rows">
+                  {#each visibleBulletinSpreads as sp (sp.goodSlug + ":" + sp.buyPortId + ":" + sp.sellPortId)}
+                    {@const badge = getCommodityBadge(sp.goodSlug)}
+                    <div class="spread-matrix-row" class:buy-here={sp.isBuyAtCurrentPort}>
+                      <div class="spread-row-main">
+                        <span class="item-badge sm" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
+                        <div class="spread-row-copy">
+                          <div class="spread-row-title">
+                            {#if sp.isBuyAtCurrentPort}
+                              <span class="spread-here-pill">Buy Here</span>
+                            {/if}
+                            <strong>{sp.goodLabel}</strong>
+                            <span class="spread-margin">
+                              +{Math.floor(sp.unitSpreadMinor / 100)}cr/t (+{sp.roiPct}%)
+                            </span>
+                          </div>
+                          <div class="spread-row-sub muted">
+                            Buy {sp.buyPortName} @ {Math.floor(sp.buyAskMinor / 100)}cr → Sell {sp.sellPortName} @ {Math.floor(sp.sellBidMinor / 100)}cr
+                            {#if sp.holdLoadQty > 0}
+                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>
+                            {:else}
+                              {" "}· Book {sp.bookDepthQty}t
+                            {/if}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="act-row">
+                        {#if sp.isBuyAtCurrentPort}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => {
+                              exchangeShowSpreads = false;
+                              exchangeQuickFilter = "all";
+                              exchangeSearchQuery = sp.goodLabel;
+                            }}
+                          >
+                            Filter Buy
+                          </button>
+                        {:else}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            disabled={portSailBlocked}
+                            title={portSailBlocked ? "Hull wrecked or docking active" : `+ship/plan ${sp.buyPortId}`}
+                            onclick={() => {
+                              if (portSailBlocked) return;
+                              app.tacsim.selectedDestination = sp.buyPortId;
+                              app.tacsim.activeModal = "sailing";
+                              onCmd(formatCorridorPlanCommand("plan", sp.buyPortId, false, currentVenueId));
+                            }}
+                          >
+                            Plot Buy ({sp.buyPortId})
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          disabled={portSailBlocked}
+                          title={portSailBlocked ? "Hull wrecked or docking active" : `+ship/plan ${sp.sellPortId}`}
+                          onclick={() => {
+                            if (portSailBlocked) return;
+                            app.tacsim.selectedDestination = sp.sellPortId;
+                            app.tacsim.activeModal = "sailing";
+                            onCmd(formatCorridorPlanCommand("plan", sp.sellPortId, false, currentVenueId));
+                          }}
+                        >
+                          Plot Sell ({sp.sellPortId})
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          {/if}
 
           <div class="vendor-split">
             <div class="tables">
@@ -8195,6 +8348,102 @@
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
+  }
+
+  .spread-matrix-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid rgba(52, 211, 153, 0.36);
+    border-radius: 7px;
+    background: rgba(6, 22, 28, 0.86);
+  }
+
+  .spread-matrix-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .spread-matrix-head h3 {
+    margin: 0;
+    font-size: 0.88rem;
+    color: #a7f3d0;
+  }
+
+  .spread-matrix-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+
+  .spread-matrix-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid rgba(56, 130, 186, 0.28);
+    border-radius: 6px;
+    background: rgba(9, 19, 32, 0.85);
+  }
+
+  .spread-matrix-row.buy-here {
+    border-color: rgba(52, 211, 153, 0.55);
+    background: rgba(6, 44, 34, 0.42);
+  }
+
+  .spread-row-main {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .spread-row-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+  }
+
+  .spread-row-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+    font-size: 0.84rem;
+  }
+
+  .spread-here-pill {
+    font-family: var(--mono, monospace);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.04rem 0.32rem;
+    border-radius: 4px;
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.65);
+    border: 1px solid rgba(52, 211, 153, 0.65);
+  }
+
+  .spread-margin {
+    font-family: var(--mono, monospace);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #6ee7b7;
+  }
+
+  .spread-row-sub {
+    font-size: 0.76rem;
+  }
+
+  .spread-load {
+    color: #fde68a;
   }
 
   .lmeta-badges {

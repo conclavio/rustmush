@@ -553,7 +553,8 @@ namespace TacSim.UI
         {
             All = 0,
             BuyAsks = 1,
-            SellBids = 2
+            SellBids = 2,
+            Spreads = 3
         }
 
         private ExchangeListingFilter _exchangeListingFilter = ExchangeListingFilter.All;
@@ -563,11 +564,33 @@ namespace TacSim.UI
         private Image _exchangeQuickInHoldImg;
         private Button _exchangeQuickProfitableBtn;
         private Image _exchangeQuickProfitableImg;
+        private Button _exchangeSpreadsFromHereBtn;
+        private Image _exchangeSpreadsFromHereImg;
         private string _exchangeSearchQuery = string.Empty;
         private bool _exchangeOnlyInHold;
         private bool _exchangeOnlyProfitable;
+        private bool _exchangeSpreadsFromHereOnly;
         private int _chatFocusArmedFrame = -10;
         private string _chatFocusArmedPrefix;
+
+        private sealed class PooledSpreadCard
+        {
+            public GameObject Root;
+            public Image Background;
+            public Image IconImage;
+            public Text TitleText;
+            public Text SubText;
+            public Button PrimaryButton;
+            public Image PrimaryButtonBg;
+            public Text PrimaryButtonLabel;
+            public Action OnPrimaryClick;
+            public Button SellPlotButton;
+            public Image SellPlotButtonBg;
+            public Text SellPlotButtonLabel;
+            public Action OnSellPlotClick;
+        }
+
+        private readonly List<PooledSpreadCard> _spreadCardPool = new List<PooledSpreadCard>();
 
         public ScrollRect ListingsScrollRectForTests => _listingsScrollRect;
         public Scrollbar ListingsScrollbarForTests => _listingsScrollbar;
@@ -575,8 +598,11 @@ namespace TacSim.UI
         public string ActiveExchangeSearchQuery => _exchangeSearchQuery;
         public bool ExchangeOnlyInHold => _exchangeOnlyInHold;
         public bool ExchangeOnlyProfitable => _exchangeOnlyProfitable;
+        public bool ExchangeSpreadsFromHereOnly => _exchangeSpreadsFromHereOnly;
         public InputField ExchangeSearchInputForTests => _exchangeSearchInput;
         public int VisibleExchangeListingCardCount { get; private set; }
+        public int VisibleBulletinSpreadCardCount { get; private set; }
+        public string FirstBulletinSpreadSummarySnapshot { get; private set; } = string.Empty;
         public InputField ChatInputForTests => _chatInput;
 
         /// <summary>
@@ -2225,13 +2251,14 @@ namespace TacSim.UI
                 cursorX += w + 4f;
             }
 
-            // Side filter pills (`ALL`, `BUY`, `SELL`) so players can immediately isolate buyable asks
-            // (propellant, provisions, metals) or scroll the full book.
+            // Side filter pills (`ALL`, `BUY`, `SELL`, `SPREADS`) so players can isolate buyable asks,
+            // funded bids, or scan system-wide multi-port Daily Bulletin arbitrage spreads.
             (ExchangeListingFilter filter, string label, float width)[] filterSpecs =
             {
-                (ExchangeListingFilter.All, "ALL", 86f),
-                (ExchangeListingFilter.BuyAsks, "BUY (ASKS)", 126f),
-                (ExchangeListingFilter.SellBids, "SELL (BIDS)", 126f),
+                (ExchangeListingFilter.All, "ALL", 74f),
+                (ExchangeListingFilter.BuyAsks, "BUY", 96f),
+                (ExchangeListingFilter.SellBids, "SELL", 96f),
+                (ExchangeListingFilter.Spreads, "SPREADS", 112f),
             };
             float filterX = 408f;
             for (int i = 0; i < filterSpecs.Length; i++)
@@ -2244,7 +2271,7 @@ namespace TacSim.UI
                 ConfigureTopStripButtonLabel(fb);
                 _exchangeFilterImages.Add(fb.GetComponent<Image>());
                 _exchangeFilterLabels.Add(fb.GetComponentInChildren<Text>());
-                filterX += fw + 6f;
+                filterX += fw + 5f;
             }
             RefreshExchangeFilterVisuals();
 
@@ -2288,6 +2315,13 @@ namespace TacSim.UI
             SetRect(_exchangeQuickProfitableBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 2f), new Vector2(-6f, -2f));
             ConfigureTopStripButtonLabel(_exchangeQuickProfitableBtn);
             _exchangeQuickProfitableImg = _exchangeQuickProfitableBtn.GetComponent<Image>();
+
+            _exchangeSpreadsFromHereBtn = CreateButton(searchStrip.transform, "BUY FROM HERE", new Color(0.11f, 0.21f, 0.31f), () => SetExchangeSpreadsFromHereOnly(!_exchangeSpreadsFromHereOnly));
+            _exchangeSpreadsFromHereBtn.name = "ExchangeSpreadsFromHereBtn";
+            SetRect(_exchangeSpreadsFromHereBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-220f, 2f), new Vector2(-6f, -2f));
+            ConfigureTopStripButtonLabel(_exchangeSpreadsFromHereBtn);
+            _exchangeSpreadsFromHereImg = _exchangeSpreadsFromHereBtn.GetComponent<Image>();
+            _exchangeSpreadsFromHereBtn.gameObject.SetActive(false);
             RefreshExchangeQuickFilterVisuals();
 
             _exchangeQuestBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeQuestNeedBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -106f), new Vector2(0f, -74f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
@@ -6410,11 +6444,23 @@ namespace TacSim.UI
                 _listingsScrollRect.verticalNormalizedPosition = 1f;
         }
 
+        public void SetExchangeSpreadsFromHereOnly(bool enabled)
+        {
+            _exchangeSpreadsFromHereOnly = enabled;
+            RefreshExchangeQuickFilterVisuals();
+            _lastListingsSignature = null;
+            if (_boundTradeState != null)
+                RebuildListingCards();
+            if (_listingsScrollRect != null)
+                _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
         public void ResetExchangeSearchFilters(bool rebuild = true)
         {
             _exchangeSearchQuery = string.Empty;
             _exchangeOnlyInHold = false;
             _exchangeOnlyProfitable = false;
+            _exchangeSpreadsFromHereOnly = false;
             if (_exchangeSearchInput != null)
                 _exchangeSearchInput.SetTextWithoutNotify(string.Empty);
             if (_exchangeSearchClearBtn != null)
@@ -6427,12 +6473,23 @@ namespace TacSim.UI
 
         private void RefreshExchangeQuickFilterVisuals()
         {
+            bool spreadsActive = _exchangeListingFilter == ExchangeListingFilter.Spreads;
+            if (_exchangeQuickInHoldBtn != null)
+                _exchangeQuickInHoldBtn.gameObject.SetActive(!spreadsActive);
+            if (_exchangeQuickProfitableBtn != null)
+                _exchangeQuickProfitableBtn.gameObject.SetActive(!spreadsActive);
+            if (_exchangeSpreadsFromHereBtn != null)
+                _exchangeSpreadsFromHereBtn.gameObject.SetActive(spreadsActive);
             if (_exchangeQuickInHoldImg != null)
                 _exchangeQuickInHoldImg.color = _exchangeOnlyInHold
                     ? new Color(0.18f, 0.50f, 0.68f, 1f)
                     : new Color(0.11f, 0.21f, 0.31f, 0.92f);
             if (_exchangeQuickProfitableImg != null)
                 _exchangeQuickProfitableImg.color = _exchangeOnlyProfitable
+                    ? new Color(0.14f, 0.54f, 0.36f, 1f)
+                    : new Color(0.11f, 0.21f, 0.31f, 0.92f);
+            if (_exchangeSpreadsFromHereImg != null)
+                _exchangeSpreadsFromHereImg.color = _exchangeSpreadsFromHereOnly
                     ? new Color(0.14f, 0.54f, 0.36f, 1f)
                     : new Color(0.11f, 0.21f, 0.31f, 0.92f);
         }
@@ -6495,12 +6552,15 @@ namespace TacSim.UI
                     ? new Color(0.14f, 0.52f, 0.36f, 1f)
                     : (i == (int)ExchangeListingFilter.SellBids
                         ? new Color(0.56f, 0.36f, 0.12f, 1f)
-                        : new Color(0.20f, 0.58f, 0.74f, 1f));
+                        : (i == (int)ExchangeListingFilter.Spreads
+                            ? new Color(0.14f, 0.48f, 0.58f, 1f)
+                            : new Color(0.20f, 0.58f, 0.74f, 1f)));
                 _exchangeFilterImages[i].color = active ? activeColor : new Color(0.11f, 0.21f, 0.31f, 0.92f);
             }
+            RefreshExchangeQuickFilterVisuals();
         }
 
-        private void UpdateExchangeFilterCounts(int totalCount, int askCount, int bidCount)
+        private void UpdateExchangeFilterCounts(int totalCount, int askCount, int bidCount, int spreadCount)
         {
             if (_exchangeFilterLabels.Count >= 3)
             {
@@ -6508,6 +6568,84 @@ namespace TacSim.UI
                 if (_exchangeFilterLabels[1] != null) _exchangeFilterLabels[1].text = $"BUY ({askCount})";
                 if (_exchangeFilterLabels[2] != null) _exchangeFilterLabels[2].text = $"SELL ({bidCount})";
             }
+            if (_exchangeFilterLabels.Count >= 4 && _exchangeFilterLabels[3] != null)
+            {
+                _exchangeFilterLabels[3].text = $"SPREADS ({spreadCount})";
+            }
+        }
+
+        private bool PlotCorridorPortFromExchange(string portId)
+        {
+            if (IsSailingPlanBlocked(out _)) return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))
+                return false;
+            int idx = CorridorDestinationIndex(safePort);
+            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
+            else if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = safePort;
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OnCommandSubmitted?.Invoke($"+ship/plan {safePort}");
+            return true;
+        }
+
+        public bool TriggerBulletinSpreadActionForTests(int index, bool sellPort)
+        {
+            if (index < 0 || index >= _spreadCardPool.Count) return false;
+            var slot = _spreadCardPool[index];
+            if (slot == null || slot.Root == null || !slot.Root.activeSelf) return false;
+            var btn = sellPort ? slot.SellPlotButton : slot.PrimaryButton;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private PooledSpreadCard GetOrCreatePooledSpreadCard(int index)
+        {
+            while (_spreadCardPool.Count <= index)
+            {
+                var card = CreatePanel(_listingsContentRoot, $"PooledSpreadCard_{_spreadCardPool.Count}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.14f, 0.19f, 0.95f));
+                var cardRt = card.GetComponent<RectTransform>();
+                cardRt.pivot = new Vector2(0.5f, 1f);
+                cardRt.sizeDelta = new Vector2(0f, 62f);
+                var cardLe = card.AddComponent<LayoutElement>();
+                cardLe.minHeight = 62f;
+                cardLe.preferredHeight = 62f;
+                cardLe.flexibleHeight = 0f;
+
+                var slot = new PooledSpreadCard
+                {
+                    Root = card,
+                    Background = card.GetComponent<Image>()
+                };
+
+                var iconObj = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+                iconObj.transform.SetParent(card.transform, false);
+                SetRect(iconObj.GetComponent<RectTransform>(), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(10f, -18f), new Vector2(46f, 18f));
+                slot.IconImage = iconObj.GetComponent<Image>();
+
+                slot.TitleText = CreateText(card.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.92f, 0.97f, 1f));
+                slot.TitleText.supportRichText = true;
+                SetRect(slot.TitleText.rectTransform, new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(54f, 2f), new Vector2(-232f, -2f));
+
+                slot.SubText = CreateText(card.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.70f, 0.86f, 0.94f));
+                slot.SubText.supportRichText = true;
+                SetRect(slot.SubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(54f, 4f), new Vector2(-232f, -1f));
+
+                slot.PrimaryButton = CreateButton(card.transform, "PLOT BUY", new Color(0.14f, 0.50f, 0.36f), () => slot.OnPrimaryClick?.Invoke());
+                SetRect(slot.PrimaryButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 10f), new Vector2(-118f, -10f));
+                ConfigureTopStripButtonLabel(slot.PrimaryButton);
+                slot.PrimaryButtonBg = slot.PrimaryButton.GetComponent<Image>();
+                slot.PrimaryButtonLabel = slot.PrimaryButton.GetComponentInChildren<Text>();
+
+                slot.SellPlotButton = CreateButton(card.transform, "PLOT SELL", new Color(0.18f, 0.44f, 0.62f), () => slot.OnSellPlotClick?.Invoke());
+                SetRect(slot.SellPlotButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 10f), new Vector2(-8f, -10f));
+                ConfigureTopStripButtonLabel(slot.SellPlotButton);
+                slot.SellPlotButtonBg = slot.SellPlotButton.GetComponent<Image>();
+                slot.SellPlotButtonLabel = slot.SellPlotButton.GetComponentInChildren<Text>();
+
+                card.SetActive(false);
+                _spreadCardPool.Add(slot);
+            }
+            return _spreadCardPool[index];
         }
 
         private void SelectTradeQuantityPreset(int index, int val)
@@ -7467,6 +7605,9 @@ namespace TacSim.UI
               .Append(_exchangeSearchQuery ?? string.Empty).Append('|')
               .Append(_exchangeOnlyInHold ? '1' : '0').Append('|')
               .Append(_exchangeOnlyProfitable ? '1' : '0').Append('|')
+              .Append(_exchangeSpreadsFromHereOnly ? '1' : '0').Append('|')
+              .Append(_boundTradeState.BulletinByGood.Count).Append('|')
+              .Append(IsSailingPlanBlocked(out _) ? '1' : '0').Append('|')
               .Append(_boundTradeState.SelectedSellAll).Append('|')
               .Append(_boundTradeState.SelectedTradeQuantity).Append('|')
               .Append(_boundTradeState.HoldMassTonnes).Append('/')
@@ -8447,6 +8588,8 @@ namespace TacSim.UI
             FirstExchangeListingIdSnapshot = 0;
             FirstExchangeListingTextSnapshot = string.Empty;
             VisibleExchangeListingCardCount = 0;
+            VisibleBulletinSpreadCardCount = 0;
+            FirstBulletinSpreadSummarySnapshot = string.Empty;
 
             int totalListingCount = _boundTradeState.Listings.Count;
             int askListingCount = 0;
@@ -8456,9 +8599,123 @@ namespace TacSim.UI
                 if (_boundTradeState.Listings[i].IsWantedBid) bidListingCount++;
                 else askListingCount++;
             }
-            UpdateExchangeFilterCounts(totalListingCount, askListingCount, bidListingCount);
+            var allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix();
+            UpdateExchangeFilterCounts(totalListingCount, askListingCount, bidListingCount, allBulletinSpreads.Count);
 
             var contentRt = _listingsContentRoot.GetComponent<RectTransform>();
+            if (_exchangeListingFilter == ExchangeListingFilter.Spreads)
+            {
+                for (int i = 0; i < _listingCardPool.Count; i++)
+                    _listingCardPool[i].Root.SetActive(false);
+                _loadMoreListingsRow.SetActive(false);
+
+                var visibleSpreads = (!string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeSpreadsFromHereOnly)
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly)
+                    : allBulletinSpreads;
+                VisibleBulletinSpreadCardCount = visibleSpreads.Count;
+
+                if (visibleSpreads.Count == 0)
+                {
+                    for (int i = 0; i < _spreadCardPool.Count; i++)
+                        _spreadCardPool[i].Root.SetActive(false);
+                    _emptyListingsText.text = allBulletinSpreads.Count > 0
+                        ? $"No bulletin spreads match the current search/filter ({allBulletinSpreads.Count} system-wide corridors available)."
+                        : "No profitable multi-port bulletin spreads cached yet — click <b>REFRESH BOARD</b> to pull the Daily Port Bulletin.";
+                    _emptyListingsRow.SetActive(true);
+                    if (contentRt != null)
+                    {
+                        contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 74f);
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+                    }
+                    return;
+                }
+
+                _emptyListingsRow.SetActive(false);
+                bool planBlocked = IsSailingPlanBlocked(out _);
+                for (int i = 0; i < visibleSpreads.Count; i++)
+                {
+                    var sp = visibleSpreads[i];
+                    var slot = GetOrCreatePooledSpreadCard(i);
+                    slot.Root.name = $"Spread_{sp.GoodSlug}";
+                    slot.Background.color = sp.IsBuyAtCurrentPort
+                        ? new Color(0.06f, 0.22f, 0.17f, 0.96f)
+                        : new Color(0.05f, 0.13f, 0.20f, 0.95f);
+                    if (slot.IconImage != null)
+                    {
+                        var icon = TacSimUiTheme.GetCommodityIcon(sp.GoodSlug, out var tint);
+                        slot.IconImage.sprite = icon;
+                        slot.IconImage.color = tint;
+                    }
+                    string hereBadge = sp.IsBuyAtCurrentPort ? "<color=#55EE99><b>[BUY HERE]</b></color> " : string.Empty;
+                    string titleLine = $"{hereBadge}<b>{MushProtocol.EscapeUnityRichText(sp.GoodLabel.ToUpperInvariant())}</b>  <color=#66EEAA>+{sp.UnitSpreadMinor / 100.0:0}cr/t (+{sp.RoiPercent:0}%)</color>";
+                    string holdPart = sp.HoldLoadQty > 0
+                        ? $"  |  <color=#FFEE88>Hold {sp.HoldLoadQty}t → Est. +{sp.EstLoadProfitMinor / 100.0:0}cr</color>"
+                        : $"  |  <color=#99B8CC>Book {sp.BookDepthQty}t</color>";
+                    string subLine = $"Buy {MushProtocol.EscapeUnityRichText(sp.BuyPortName)} @ {sp.BuyAskMinor / 100.0:0}cr → Sell {MushProtocol.EscapeUnityRichText(sp.SellPortName)} @ {sp.SellBidMinor / 100.0:0}cr{holdPart}";
+                    slot.TitleText.text = titleLine;
+                    slot.SubText.text = subLine;
+                    if (i == 0)
+                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr";
+
+                    var capturedSp = sp;
+                    if (sp.IsBuyAtCurrentPort)
+                    {
+                        slot.PrimaryButtonLabel.text = "FILTER BUY";
+                        ApplyButtonNormalColor(slot.PrimaryButton, new Color(0.14f, 0.54f, 0.36f));
+                        slot.PrimaryButton.interactable = true;
+                        slot.OnPrimaryClick = () =>
+                        {
+                            _exchangeOnlyInHold = false;
+                            _exchangeOnlyProfitable = false;
+                            _exchangeSearchQuery = capturedSp.GoodLabel;
+                            if (_exchangeSearchInput != null)
+                                _exchangeSearchInput.SetTextWithoutNotify(capturedSp.GoodLabel);
+                            if (_exchangeSearchClearBtn != null)
+                                _exchangeSearchClearBtn.gameObject.SetActive(true);
+                            SelectExchangeListingFilter(ExchangeListingFilter.BuyAsks);
+                        };
+                    }
+                    else
+                    {
+                        slot.PrimaryButtonLabel.text = $"PLOT {sp.BuyPortId.ToUpperInvariant()}";
+                        ApplyButtonNormalColor(slot.PrimaryButton, planBlocked ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.14f, 0.44f, 0.56f));
+                        slot.PrimaryButton.interactable = !planBlocked;
+                        slot.OnPrimaryClick = planBlocked ? null : (Action)(() => PlotCorridorPortFromExchange(capturedSp.BuyPortId));
+                    }
+
+                    slot.SellPlotButtonLabel.text = $"SELL {sp.SellPortId.ToUpperInvariant()}";
+                    ApplyButtonNormalColor(slot.SellPlotButton, planBlocked ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.56f, 0.36f, 0.12f));
+                    slot.SellPlotButton.interactable = !planBlocked;
+                    slot.OnSellPlotClick = planBlocked ? null : (Action)(() => PlotCorridorPortFromExchange(capturedSp.SellPortId));
+
+                    if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+                }
+                for (int i = visibleSpreads.Count; i < _spreadCardPool.Count; i++)
+                {
+                    if (_spreadCardPool[i].Root.activeSelf)
+                        _spreadCardPool[i].Root.SetActive(false);
+                }
+                if (contentRt != null)
+                {
+                    float computedHeight = 16f + visibleSpreads.Count * 62f + Math.Max(0, visibleSpreads.Count - 1) * 6f;
+                    contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+                }
+                if (_listingsScrollbar != null && _listingsViewportRect != null && contentRt != null)
+                {
+                    float vpH = _listingsViewportRect.rect.height > 1f ? _listingsViewportRect.rect.height : 350f;
+                    float ctH = Math.Max(vpH, contentRt.sizeDelta.y);
+                    _listingsScrollbar.size = Mathf.Clamp(vpH / ctH, 0.12f, 1f);
+                }
+                return;
+            }
+
+            for (int i = 0; i < _spreadCardPool.Count; i++)
+            {
+                if (_spreadCardPool[i].Root.activeSelf)
+                    _spreadCardPool[i].Root.SetActive(false);
+            }
+
             if (totalListingCount == 0)
             {
                 for (int i = 0; i < _listingCardPool.Count; i++)

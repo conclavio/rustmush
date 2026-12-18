@@ -2490,5 +2490,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMA_MultiPortBulletinSpreadMatrixFilterAndPlotGuards()
+        {
+            var rootGo = new GameObject("WaveMASpreadMatrixTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // Seed multi-port daily bulletins: Metals (Ceres 200 -> Stickney 300, +100cr/t, buy here) and Industrial Parts (Stickney 400 -> Ceres 620, +220cr/t, remote corridor)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""balance_text"": ""5000.00cr"",
+                    ""listings"": [
+                        { ""id"": 801, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Occator Foundry"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 27, ""published_ic_secs"": 2332800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 80, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 60, ""is_current_port"": false }
+                            ],
+                            ""industrial_parts"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_text"": ""400.00cr"", ""ask_qty"": 25, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 62000, ""best_bid_text"": ""620.00cr"", ""bid_qty"": 40, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#810"", ""hull_name"": ""Spread Runner"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+
+                // 1. Both corridors appear sorted by hold-scaled Est. Profit: Metals (60t * 100cr = +6000cr) vs Industrial Parts (25t * 220cr = +5500cr)
+                Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
+                StringAssert.Contains("Metal Concentrate", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.Contains("+100cr/t (+50%)", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.Contains("+6000cr", hud.FirstBulletinSpreadSummarySnapshot);
+
+                // 2. Search narrows to Industrial Parts (remote corridor Stickney -> Ceres, +220cr/t, +55%)
+                hud.SetExchangeSearchQuery("stickney");
+                Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
+                hud.SetExchangeSearchQuery("industrial");
+                Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
+                StringAssert.Contains("+220cr/t (+55%)", hud.FirstBulletinSpreadSummarySnapshot);
+
+                // 3. Plot Sell button on remote corridor switches to Sailing & emits +ship/plan ceres
+                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
+                CollectionAssert.Contains(emitted, "+ship/plan ceres");
+
+                // 4. Reopen Spreads + toggle Buy From Here -> isolates Metals (buy at Ceres), and clicking FILTER BUY jumps to BuyAsks filtered to Metal Concentrate
+                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
+                hud.SetExchangeSearchQuery(string.Empty);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.SetExchangeSpreadsFromHereOnly(true);
+                Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
+                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
+                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual("Metal Concentrate", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
+
+                // 5. Wrecked hull disables Plot Buy / Plot Sell on spread cards
+                var spaceGo = new GameObject("WaveMASpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.BindSpaceStage(space);
+                hud.SetExchangeSearchQuery(string.Empty);
+                hud.SetExchangeSpreadsFromHereOnly(false);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                Assert.IsFalse(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
