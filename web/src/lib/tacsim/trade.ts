@@ -3780,3 +3780,185 @@ export function findBestOutboundArbitrageForPort(params: {
 
   return best;
 }
+
+// ── Wave MA: System-Wide Multi-Port Daily Bulletin Spread Matrix ─────────────
+
+export interface BulletinCommoditySpreadRow {
+  goodSlug: string;
+  goodLabel: string;
+  buyPortId: string;
+  buyPortName: string;
+  buyAskMinor: number;
+  buyAskQty: number;
+  isBuyAtCurrentPort: boolean;
+  sellPortId: string;
+  sellPortName: string;
+  sellBidMinor: number;
+  sellBidQty: number;
+  unitSpreadMinor: number;
+  roiPct: number;
+  bookDepthQty: number;
+  holdLoadQty: number;
+  estLoadProfitMinor: number;
+}
+
+function titleCaseGoodSlug(slug: string): string {
+  return slug
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+/**
+ * Wave MA: Scans every commodity across all ports in the Daily Port Bulletin to identify the
+ * highest-spread cross-port arbitrage corridors (lowest ask at Port A -> highest bid at Port B),
+ * scaled to remaining ship hold capacity when a hull is active.
+ */
+export function computeBulletinSpreadMatrix(params: {
+  marketBulletins: MarketBulletinSnapshot | null | undefined;
+  goodsById?: ReadonlyMap<string, GoodItemDef>;
+  stowage?: StowageSnapshot | null;
+  hasActiveHull?: boolean;
+  currentVenue?: string | null;
+  searchQuery?: string;
+  onlyFromCurrentPort?: boolean;
+}): BulletinCommoditySpreadRow[] {
+  const {
+    marketBulletins,
+    goodsById,
+    stowage,
+    hasActiveHull,
+    currentVenue,
+    searchQuery,
+    onlyFromCurrentPort,
+  } = params;
+  if (!marketBulletins?.byGood) return [];
+
+  const q = (searchQuery ?? "").trim().toLowerCase();
+  const curVen = (currentVenue ?? "").trim().toLowerCase();
+  const gMap = goodsById ?? new Map<string, GoodItemDef>();
+  const visitedSlugs = new Set<string>();
+  const results: BulletinCommoditySpreadRow[] = [];
+
+  for (const [rawKey, quotes] of Object.entries(marketBulletins.byGood)) {
+    if (!Array.isArray(quotes) || quotes.length < 2) continue;
+    const slug = canonicalCargoGoodSlug(rawKey);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    if (visitedSlugs.has(slug)) continue;
+    visitedSlugs.add(slug);
+
+    const goodDef = gMap.get(rawKey) ?? gMap.get(slug) ?? gMap.get(`tacsim:${slug}`);
+    const goodLabel = goodDef?.label || titleCaseGoodSlug(slug);
+
+    let holdFit: number | null = null;
+    if (stowage && hasActiveHull !== false) {
+      const dummyRow: PortListingRow = {
+        listingId: 0,
+        side: "ask",
+        goodId: goodDef?.id ?? slug,
+        itemName: goodLabel,
+        vendorName: "",
+        venue: "",
+        quantity: 999999,
+        unit: goodDef?.ledgerUnit ?? "t",
+        unitPriceMinor: 100,
+        unitPriceText: "1.00cr",
+        funded: true,
+      };
+      const fits = computeRemainingFitUnits(dummyRow, gMap, stowage);
+      if (fits !== null) {
+        holdFit = Math.max(0, fits);
+      } else if (typeof stowage.cargoMaxKg === "number" && stowage.cargoMaxKg > 0) {
+        holdFit = Math.floor(Math.max(0, stowage.cargoMaxKg - (stowage.cargoKg ?? 0)) / 1000);
+      }
+    }
+
+    let best: BulletinCommoditySpreadRow | null = null;
+    for (let b = 0; b < quotes.length; b++) {
+      const buyQ = quotes[b];
+      if (!buyQ || buyQ.bestAskMinor === null || buyQ.bestAskMinor <= 0 || buyQ.askQty <= 0) {
+        continue;
+      }
+      const buyPortId = (buyQ.portId || buyQ.venue || "").trim().toLowerCase();
+      if (!buyPortId) continue;
+      const isBuyHere =
+        Boolean(buyQ.isCurrentPort) ||
+        (curVen.length > 0 &&
+          (buyPortId === curVen || (buyQ.venue ?? "").trim().toLowerCase() === curVen));
+      if (onlyFromCurrentPort && !isBuyHere) continue;
+
+      const askMinor = buyQ.bestAskMinor;
+      for (let s = 0; s < quotes.length; s++) {
+        if (s === b) continue;
+        const sellQ = quotes[s];
+        if (!sellQ || sellQ.bestBidMinor === null || sellQ.bestBidMinor <= askMinor || sellQ.bidQty <= 0) {
+          continue;
+        }
+        const sellPortId = (sellQ.portId || sellQ.venue || "").trim().toLowerCase();
+        if (!sellPortId || sellPortId === buyPortId) continue;
+
+        const bidMinor = sellQ.bestBidMinor;
+        const unitSpreadMinor = bidMinor - askMinor;
+        const bookDepthQty = Math.min(buyQ.askQty, sellQ.bidQty);
+        const holdLoadQty = holdFit !== null ? Math.min(bookDepthQty, holdFit) : bookDepthQty;
+        const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
+        const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
+
+        const better =
+          !best ||
+          unitSpreadMinor > best.unitSpreadMinor ||
+          (unitSpreadMinor === best.unitSpreadMinor && estLoadProfitMinor > best.estLoadProfitMinor) ||
+          (unitSpreadMinor === best.unitSpreadMinor &&
+            estLoadProfitMinor === best.estLoadProfitMinor &&
+            isBuyHere &&
+            !best.isBuyAtCurrentPort);
+        if (better) {
+          best = {
+            goodSlug: slug,
+            goodLabel,
+            buyPortId,
+            buyPortName: buyQ.portName || buyPortId,
+            buyAskMinor: askMinor,
+            buyAskQty: buyQ.askQty,
+            isBuyAtCurrentPort: isBuyHere,
+            sellPortId,
+            sellPortName: sellQ.portName || sellPortId,
+            sellBidMinor: bidMinor,
+            sellBidQty: sellQ.bidQty,
+            unitSpreadMinor,
+            roiPct,
+            bookDepthQty,
+            holdLoadQty,
+            estLoadProfitMinor,
+          };
+        }
+      }
+    }
+
+    if (!best) continue;
+    if (q.length > 0) {
+      const hit =
+        best.goodLabel.toLowerCase().includes(q) ||
+        best.goodSlug.toLowerCase().includes(q) ||
+        best.buyPortName.toLowerCase().includes(q) ||
+        best.buyPortId.toLowerCase().includes(q) ||
+        best.sellPortName.toLowerCase().includes(q) ||
+        best.sellPortId.toLowerCase().includes(q);
+      if (!hit) continue;
+    }
+    results.push(best);
+  }
+
+  results.sort((a, b) => {
+    if (b.estLoadProfitMinor !== a.estLoadProfitMinor) {
+      return b.estLoadProfitMinor - a.estLoadProfitMinor;
+    }
+    if (b.unitSpreadMinor !== a.unitSpreadMinor) {
+      return b.unitSpreadMinor - a.unitSpreadMinor;
+    }
+    if (b.roiPct !== a.roiPct) return b.roiPct - a.roiPct;
+    return a.goodLabel.localeCompare(b.goodLabel);
+  });
+  return results;
+}

@@ -5428,4 +5428,96 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect((within(portfolioWreck).getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement).disabled).toBe(true);
     rWreck.unmount();
   });
+
+  it("Wave MA: renders multi-port Daily Bulletin Spread Matrix with From Here scope, Filter Buy jump, and wrecked-hull plot guards", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 20_000,
+      cargoMaxKg: 100_000,
+      cargoL: 20_000,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 801,
+        side: "ask",
+        goodId: "metals",
+        itemName: "Metals",
+        vendorName: "Occator Foundry",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 27,
+      publishedIcSecs: 2_332_800,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: null, bestBidText: null, bidQty: 0, bestAskMinor: 20_000, bestAskText: "200.00cr", askQty: 80, isCurrentPort: true },
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 30_000, bestBidText: "300.00cr", bidQty: 60, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        industrial_parts: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: null, bestBidText: null, bidQty: 0, bestAskMinor: 40_000, bestAskText: "400.00cr", askQty: 25, isCurrentPort: false },
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 62_000, bestBidText: "620.00cr", bidQty: 40, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Toggle Spreads (2) -> displays both corridors sorted by hold-scaled profit
+    const spreadsToggle = screen.getByRole("button", { name: "Spreads (2)" });
+    await fireEvent.click(spreadsToggle);
+    const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
+    expect(matrix.textContent).toContain("Metals");
+    expect(matrix.textContent).toContain("+100cr/t (+50%)");
+    expect(matrix.textContent).toContain("Hold 60t → Est. +6000cr");
+    expect(matrix.textContent).toContain("Industrial Parts");
+    expect(matrix.textContent).toContain("+220cr/t (+55%)");
+    expect(matrix.textContent).toContain("Hold 25t → Est. +5500cr");
+
+    // 2. Buy From Here scope isolates Ceres-origin Metals run
+    const scopeGroup = within(matrix).getByRole("group", { name: "spread matrix scope" });
+    await fireEvent.click(within(scopeGroup).getByRole("button", { name: "Buy From Here" }));
+    expect(matrix.textContent).toContain("Metals");
+    expect(matrix.textContent).not.toContain("Industrial Parts");
+
+    // 3. Clicking Filter Buy closes spread view and prefills Exchange search with Metals
+    await fireEvent.click(within(matrix).getByRole("button", { name: "Filter Buy" }));
+    expect(screen.queryByLabelText("multi-port bulletin spread matrix")).toBeNull();
+    const searchInput = screen.getByLabelText("filter exchange listings") as HTMLInputElement;
+    expect(searchInput.value).toBe("Metals");
+
+    // 4. Reopen Spreads (All Corridors) and click Plot Sell (ceres) on remote corridor -> emits +ship/plan ceres
+    await fireEvent.input(searchInput, { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+    const matrix2 = screen.getByLabelText("multi-port bulletin spread matrix");
+    await fireEvent.click(within(matrix2).getByRole("button", { name: "All Corridors" }));
+    await fireEvent.click(within(matrix2).getByRole("button", { name: "Plot Sell (ceres)" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/plan ceres");
+    r.unmount();
+
+    // 5. Wrecked hull disables Plot Buy / Plot Sell in Spread Matrix
+    app.tacsim.activeModal = "trade";
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const rW = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+    const matrixW = screen.getByLabelText("multi-port bulletin spread matrix");
+    expect((within(matrixW).getByRole("button", { name: "Plot Buy (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrixW).getByRole("button", { name: "Plot Sell (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
+    rW.unmount();
+  });
 });

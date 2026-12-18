@@ -1723,6 +1723,154 @@ namespace TacSim.World
             return found;
         }
 
+        public struct BulletinCommoditySpreadRow
+        {
+            public string GoodSlug;
+            public string GoodLabel;
+            public string BuyPortId;
+            public string BuyPortName;
+            public long BuyAskMinor;
+            public int BuyAskQty;
+            public bool IsBuyAtCurrentPort;
+            public string SellPortId;
+            public string SellPortName;
+            public long SellBidMinor;
+            public int SellBidQty;
+            public long UnitSpreadMinor;
+            public float RoiPercent;
+            public int BookDepthQty;
+            public int HoldLoadQty;
+            public long EstLoadProfitMinor;
+        }
+
+        /// <summary>
+        /// Wave MA: Scans every commodity across all ports in the Daily Port Bulletin to surface
+        /// the highest-spread cross-port arbitrage corridors (buy lowest ask at port A, sell highest
+        /// bid at port B), scaled to remaining ship hold capacity when a hull is active.
+        /// </summary>
+        public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(
+            string searchQuery = null,
+            bool onlyFromCurrentPort = false)
+        {
+            var results = new List<BulletinCommoditySpreadRow>();
+            if (BulletinByGood == null || BulletinByGood.Count == 0)
+                return results;
+
+            string q = (searchQuery ?? string.Empty).Trim();
+            string curVenue = (ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(curVenue))
+                curVenue = (AboardDockedPortHint ?? string.Empty).Trim().ToLowerInvariant();
+            bool hasHull = !string.IsNullOrEmpty(ShipHullId);
+
+            var visitedSlugs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var kv in BulletinByGood)
+            {
+                var quotes = kv.Value;
+                if (quotes == null || quotes.Count < 2) continue;
+                string slug = CanonicalCargoGoodSlug(kv.Key);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
+                    continue;
+                if (!visitedSlugs.Add(slug)) continue;
+
+                var goodDef = FindGoodByNameOrCode(slug);
+                string rawLabel = goodDef != null && !string.IsNullOrEmpty(goodDef.Label)
+                    ? goodDef.Label
+                    : slug.Replace('_', ' ');
+                string goodLabel = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(rawLabel);
+                int holdFit = hasHull ? ComputeMaxAdditionalUnitsForHold(slug) : int.MaxValue;
+
+                bool foundBest = false;
+                BulletinCommoditySpreadRow best = default;
+                for (int b = 0; b < quotes.Count; b++)
+                {
+                    var buyQ = quotes[b];
+                    if (buyQ == null || !buyQ.BestAskMinor.HasValue || buyQ.BestAskMinor.Value <= 0 || buyQ.AskQuantity <= 0)
+                        continue;
+                    string buyPortId = !string.IsNullOrEmpty(buyQ.PortId) ? buyQ.PortId : buyQ.Venue;
+                    if (string.IsNullOrWhiteSpace(buyPortId)) continue;
+                    bool isBuyHere = buyQ.IsCurrentPort ||
+                        (!string.IsNullOrEmpty(curVenue) &&
+                         (string.Equals(buyPortId.Trim(), curVenue, StringComparison.OrdinalIgnoreCase) ||
+                          (!string.IsNullOrEmpty(buyQ.Venue) && string.Equals(buyQ.Venue.Trim(), curVenue, StringComparison.OrdinalIgnoreCase))));
+                    if (onlyFromCurrentPort && !isBuyHere) continue;
+
+                    long askMinor = buyQ.BestAskMinor.Value;
+                    for (int s = 0; s < quotes.Count; s++)
+                    {
+                        if (s == b) continue;
+                        var sellQ = quotes[s];
+                        if (sellQ == null || !sellQ.BestBidMinor.HasValue || sellQ.BestBidMinor.Value <= askMinor || sellQ.BidQuantity <= 0)
+                            continue;
+                        string sellPortId = !string.IsNullOrEmpty(sellQ.PortId) ? sellQ.PortId : sellQ.Venue;
+                        if (string.IsNullOrWhiteSpace(sellPortId)) continue;
+                        if (string.Equals(buyPortId.Trim(), sellPortId.Trim(), StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        long bidMinor = sellQ.BestBidMinor.Value;
+                        long spreadMinor = bidMinor - askMinor;
+                        int bookDepth = Math.Min(buyQ.AskQuantity, sellQ.BidQuantity);
+                        int holdLoad = hasHull ? Math.Min(bookDepth, Math.Max(0, holdFit)) : bookDepth;
+                        long estProfit = holdLoad > 0 ? spreadMinor * holdLoad : 0;
+                        float roi = (float)(spreadMinor * 100.0 / askMinor);
+
+                        bool better = !foundBest ||
+                            spreadMinor > best.UnitSpreadMinor ||
+                            (spreadMinor == best.UnitSpreadMinor && estProfit > best.EstLoadProfitMinor) ||
+                            (spreadMinor == best.UnitSpreadMinor && estProfit == best.EstLoadProfitMinor && isBuyHere && !best.IsBuyAtCurrentPort);
+                        if (better)
+                        {
+                            foundBest = true;
+                            best = new BulletinCommoditySpreadRow
+                            {
+                                GoodSlug = slug,
+                                GoodLabel = goodLabel,
+                                BuyPortId = buyPortId.Trim().ToLowerInvariant(),
+                                BuyPortName = !string.IsNullOrEmpty(buyQ.PortName) ? buyQ.PortName : FormatArrivalPortDisplayName(buyPortId),
+                                BuyAskMinor = askMinor,
+                                BuyAskQty = buyQ.AskQuantity,
+                                IsBuyAtCurrentPort = isBuyHere,
+                                SellPortId = sellPortId.Trim().ToLowerInvariant(),
+                                SellPortName = !string.IsNullOrEmpty(sellQ.PortName) ? sellQ.PortName : FormatArrivalPortDisplayName(sellPortId),
+                                SellBidMinor = bidMinor,
+                                SellBidQty = sellQ.BidQuantity,
+                                UnitSpreadMinor = spreadMinor,
+                                RoiPercent = roi,
+                                BookDepthQty = bookDepth,
+                                HoldLoadQty = holdLoad,
+                                EstLoadProfitMinor = estProfit
+                            };
+                        }
+                    }
+                }
+
+                if (!foundBest) continue;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool hit =
+                        best.GoodLabel.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        best.GoodSlug.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        best.BuyPortName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        best.BuyPortId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        best.SellPortName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        best.SellPortId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!hit) continue;
+                }
+                results.Add(best);
+            }
+
+            results.Sort((a, b) =>
+            {
+                int pCmp = b.EstLoadProfitMinor.CompareTo(a.EstLoadProfitMinor);
+                if (pCmp != 0) return pCmp;
+                int sCmp = b.UnitSpreadMinor.CompareTo(a.UnitSpreadMinor);
+                if (sCmp != 0) return sCmp;
+                int rCmp = b.RoiPercent.CompareTo(a.RoiPercent);
+                if (rCmp != 0) return rCmp;
+                return string.Compare(a.GoodLabel, b.GoodLabel, StringComparison.OrdinalIgnoreCase);
+            });
+            return results;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
