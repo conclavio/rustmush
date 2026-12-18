@@ -34,6 +34,7 @@ namespace TacSim.UI
         public UnitShipModel CurrentModel => _model;
         public DuelSimulationResult LastDuelResult { get; private set; }
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
+        public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -116,6 +117,13 @@ namespace TacSim.UI
             string connectFrom = _model.InteriorRooms.Count > 0 ? _model.InteriorRooms[0].Id : string.Empty;
             var updated = TacSimUnitDesignerModel.AddInteriorRoom(_doc, "Compartment " + (_model.InteriorRooms.Count + 1), connectFrom, out string roomId);
             _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
+        }
+
+        public void TriggerNormalizeBandWeights(string band)
+        {
+            if (_doc == null || string.IsNullOrEmpty(band)) return;
+            var updated = TacSimUnitVulnerabilityModel.NormalizeFacetBandWeights(_doc, band);
+            _onCommitDoc?.Invoke(updated, $"Normalized {band} hit-attribution weights to 100%.");
         }
 
         private void BuildUi()
@@ -212,6 +220,13 @@ namespace TacSim.UI
             sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalEffectiveDps:0.##} eff DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
+            LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);
+            if (LastVulnerabilityReport != null)
+            {
+                string strong = string.IsNullOrEmpty(LastVulnerabilityReport.StrongestBand) ? "n/a" : LastVulnerabilityReport.StrongestBand;
+                string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
+                sb.AppendLine($"Vulnerability: Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor:0.#})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor:0.#}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
+            }
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
             UnitSectionInfo sel = null;

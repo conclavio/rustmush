@@ -38,8 +38,16 @@
     buildFleetBalanceReport,
     exportFleetBalanceMarkdown,
   } from "$lib/content/fleet-balance";
+  import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
-  type EditorSection = "armor" | "hardpoints" | "logistics" | "interior" | "duel" | "balance";
+  type EditorSection =
+    | "armor"
+    | "hardpoints"
+    | "logistics"
+    | "interior"
+    | "duel"
+    | "balance"
+    | "vulnerability";
 
   let {
     documentJson,
@@ -373,6 +381,13 @@
             onclick={() => (activeSectionTab = "balance")}
           >
             Fleet Balance ({fleetBalance.rows.length})
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "vulnerability"}
+            onclick={() => (activeSectionTab = "vulnerability")}
+          >
+            Vulnerability &amp; Consequences
           </button>
         </div>
 
@@ -969,6 +984,14 @@
               </table>
             </div>
           </div>
+        {:else if activeSectionTab === "vulnerability" && documentJson}
+          <UnitVulnerabilityPanel
+            doc={documentJson}
+            onChange={(nextDoc, note) => {
+              onChange(nextDoc);
+              onStatus?.(note);
+            }}
+          />
         {/if}
       </div>
     </div>
