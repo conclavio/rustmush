@@ -1293,7 +1293,7 @@
   }
 
   function onCanvasClick(ev: MouseEvent): void {
-    if (!active || frame === null || frame.wreck) return;
+    if (!active || app.picture.spaceMode !== null || frame === null || frame.wreck) return;
     const coords = canvasNormCoords(ev);
     if (!coords) return;
     if (viewKind === "cockpit") {
@@ -1342,6 +1342,7 @@
 
   function onCanvasDblClick(ev: MouseEvent): void {
     if (
+      app.picture.spaceMode !== null ||
       (viewKind !== "iso25d" && viewKind !== "overhead") ||
       !active ||
       frame?.wreck ||
@@ -1407,11 +1408,13 @@
             class:armed={fireRuleArmed && !frame.wreck}
             aria-pressed={fireRuleArmed && !frame.wreck}
             disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
-            title={fireRuleArmed
-              ? `FIRE ${fireRuleWeapon} OFF`
-              : allWeaponsDry
-                ? "All weapons out of ammo"
-                : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+            title={frame.wreck
+              ? "Vehicle destroyed"
+              : fireRuleArmed
+                ? `FIRE ${fireRuleWeapon} OFF`
+                : allWeaponsDry
+                  ? "All weapons out of ammo"
+                  : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
@@ -1452,7 +1455,7 @@
                 type="button"
                 class="toggle zoom-btn wpn-slot-btn"
                 class:armed={w.ready && !frame.wreck && !isDry && !powerNotOnline && !lockedContactNonFireable}
-                class:danger={isDry}
+                class:danger={!frame.wreck && isDry}
                 disabled={frame.wreck || powerNotOnline || isDry || lockedContactNonFireable}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
@@ -1474,6 +1477,7 @@
                               ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
                               : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
+                  if (frame?.wreck || powerNotOnline || isDry || lockedContactNonFireable) return;
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);
                 }}>{idx + 1}:{w.id}{isDry ? " Dry" : isCycling ? ` ${cdSec}s` : ""}</button

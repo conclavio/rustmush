@@ -308,8 +308,8 @@
       questShipCompartment: resolvedQuestShipTarget,
       stowageCargoKg: app.tacsim.trade.stowage.cargoKg,
       holotankData: app.picture.spaceHolotankData,
-      holotankLockSolution: spaceFireSolution?.kind ?? null,
-      holotankLeadFlightMs: orbitalLeadFlightMs,
+      holotankLockSolution: spaceHullWrecked ? null : (spaceFireSolution?.kind ?? null),
+      holotankLeadFlightMs: spaceHullWrecked ? null : orbitalLeadFlightMs,
       voyageTransit: activeVoyage
         ? {
             origin: activeVoyage.origin ?? null,

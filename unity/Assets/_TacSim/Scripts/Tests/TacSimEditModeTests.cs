@@ -41120,5 +41120,82 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKC_MacroGuardsOrbital3DClickAndArenaWreckVfxParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKC_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. SpaceFlightController 3D orbital click guards wreck, active docking, and 0 dV rocks
+                var clicks = new List<string>();
+                space.OnOrbitalTargetClicked += (id, isRock) => clicks.Add($"{id}:{(isRock ? "rock" : "ship")}");
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kc"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [ { ""id"": ""R8"", ""label"": ""Silicate"", ""x_km"": -10, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 100 }"));
+                Assert.IsFalse(space.TryHandleOrbital3DClick("raider_kc"), "Wrecked hull must block 3D ship click");
+                Assert.IsFalse(space.TryHandleOrbital3DClick("R8"), "Wrecked hull must block 3D rock click");
+                Assert.AreEqual(0, clicks.Count);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0 }"));
+                Assert.IsFalse(space.TryHandleOrbital3DClick("R8"), "0 dV must block 3D rock click");
+                Assert.IsTrue(space.TryHandleOrbital3DClick("raider_kc"), "Intact 0 dV hull must still allow 3D ship lock click");
+                CollectionAssert.AreEqual(new[] { "raider_kc:ship" }, clicks);
+                clicks.Clear();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kc.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                Assert.IsFalse(space.TryHandleOrbital3DClick("raider_kc"), "Active docking must block 3D orbital click");
+
+                // 2. Quick macro dispatch guards active docking and wrecked ship hull
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Cut Thrust", "+helm/thrust 0"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Fire Beam", "+tac/beam"));
+                Assert.IsTrue(coord.DispatchQuickMacroForTests("Tac Scan", "+tac/scan"));
+                Assert.IsTrue(coord.DispatchQuickMacroForTests("Abort Dock", "+helm/dock abort"));
+                space.StopDockingSession();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Tac Scan", "+tac/scan"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("PDC Auto", "+tac/pdc auto"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("EMCON Combat", "+helm/emcon combat"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Cut Thrust", "+helm/thrust 0"));
+                Assert.IsTrue(coord.DispatchQuickMacroForTests("Helm Status", "+helm/status"));
+                Assert.IsTrue(coord.DispatchQuickMacroForTests("Ship Status", "+ship"));
+
+                // 3. Arena wrecked rig suppresses radar pulse VFX and blocks active combat macros while allowing status/exit
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 163, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": true
+                }"));
+                arena.ExecuteCockpitAction("scan");
+                Assert.IsFalse(arena.IsRadarPulseVfxActive, "Wrecked arena rig must not fire radar pulse VFX");
+
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Sensor Scan", "scan"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("EMCON Toggle", "emcon"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("Squad Engage", "order all engage"));
+                Assert.IsFalse(coord.DispatchQuickMacroForTests("All Stop", "speed 0"));
+                Assert.IsTrue(coord.DispatchQuickMacroForTests("Status", "status"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

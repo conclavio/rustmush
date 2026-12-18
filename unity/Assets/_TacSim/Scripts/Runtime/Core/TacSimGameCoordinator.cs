@@ -1018,22 +1018,7 @@ namespace TacSim.Core
 
             if (Hud.KeybindHelp != null)
             {
-                Hud.KeybindHelp.OnMacroTriggered += (lbl, cmd) =>
-                {
-                    if (Audio != null) Audio.PlayUiClick();
-                    Hud.FloatingCallouts?.ShowCallout($"MACRO: {lbl.ToUpperInvariant()}", new Color(0.45f, 0.92f, 1f, 1f), 1.5f);
-                    if (ActiveStage == TacSimActiveStage.SimulatorArena &&
-                        ArenaStage != null && ArenaStage.IsArenaActive &&
-                        !string.IsNullOrWhiteSpace(cmd) &&
-                        !cmd.TrimStart().StartsWith("+", StringComparison.Ordinal))
-                    {
-                        HandleArenaCockpitVerb(cmd);
-                    }
-                    else
-                    {
-                        ExecutePlayerCommand(cmd);
-                    }
-                };
+                Hud.KeybindHelp.OnMacroTriggered += (lbl, cmd) => DispatchQuickMacroForTests(lbl, cmd);
             }
 
             if (Hud.SocialModal != null)
@@ -6499,6 +6484,74 @@ namespace TacSim.Core
                 else if (!string.IsNullOrEmpty(_serverStationRoomEntry))
                     Hud.RefreshContextualQuickActions(_serverStationRoomEntry, false);
             }
+        }
+
+        public bool DispatchQuickMacroForTests(string label, string command)
+        {
+            if (string.IsNullOrWhiteSpace(command) || MushProtocol.ContainsControlChars(command))
+                return false;
+            string trimmed = command.Trim();
+            string low = trimmed.ToLowerInvariant();
+
+            bool inActiveArena = ArenaStage != null && ArenaStage.IsArenaActive &&
+                                 !trimmed.StartsWith("+", StringComparison.Ordinal);
+            if (inActiveArena && ArenaStage.State != null && ArenaStage.State.IsWreck)
+            {
+                bool allowOnWreck =
+                    low == "exit" ||
+                    low == "status" ||
+                    low == "look" ||
+                    low == "mind card" ||
+                    low == "sim" ||
+                    low.StartsWith("sim ", StringComparison.Ordinal) ||
+                    low.StartsWith("say ", StringComparison.Ordinal);
+                if (!allowOnWreck)
+                {
+                    Hud?.FloatingCallouts?.ShowCallout("RIG WRECKED — MACRO BLOCKED", new Color(1f, 0.42f, 0.34f, 1f), 1.6f);
+                    return false;
+                }
+            }
+
+            if (SpaceStage != null && SpaceStage.IsHullWrecked &&
+                (low.StartsWith("+tac/", StringComparison.Ordinal) || low.StartsWith("+helm/", StringComparison.Ordinal)))
+            {
+                bool allowSpaceOnWreck =
+                    low == "+helm/status" ||
+                    low == "+helm/dock abort";
+                if (!allowSpaceOnWreck)
+                {
+                    Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — MACRO BLOCKED", new Color(1f, 0.42f, 0.34f, 1f), 1.6f);
+                    return false;
+                }
+            }
+
+            if (SpaceStage != null && SpaceStage.IsDockingActive)
+            {
+                bool blockedDuringDock =
+                    low.StartsWith("+helm/thrust", StringComparison.Ordinal) ||
+                    low.StartsWith("+helm/approach", StringComparison.Ordinal) ||
+                    low.StartsWith("+helm/match", StringComparison.Ordinal) ||
+                    low.StartsWith("+helm/heading", StringComparison.Ordinal) ||
+                    low.StartsWith("+helm/guidance", StringComparison.Ordinal) ||
+                    low.StartsWith("+tac/beam", StringComparison.Ordinal) ||
+                    low.StartsWith("+tac/railgun", StringComparison.Ordinal) ||
+                    low.StartsWith("+tac/torp", StringComparison.Ordinal) ||
+                    low.StartsWith("+tac/lock", StringComparison.Ordinal);
+                if (blockedDuringDock)
+                {
+                    Hud?.FloatingCallouts?.ShowCallout("6-DOF DOCKING ACTIVE — ABORT DOCK FIRST", new Color(1f, 0.78f, 0.32f, 1f), 1.6f);
+                    return false;
+                }
+            }
+
+            if (Audio != null) Audio.PlayUiClick();
+            string safeLabel = string.IsNullOrWhiteSpace(label) ? trimmed : label.Trim();
+            Hud?.FloatingCallouts?.ShowCallout($"MACRO: {safeLabel.ToUpperInvariant()}", new Color(0.45f, 0.92f, 1f, 1f), 1.5f);
+            if (inActiveArena)
+                HandleArenaCockpitVerb(trimmed);
+            else
+                ExecutePlayerCommand(trimmed);
+            return true;
         }
 
         private void HandleArenaCockpitVerb(string verb)
