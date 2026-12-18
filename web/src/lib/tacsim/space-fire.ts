@@ -3397,21 +3397,45 @@ export function evaluateSpaceCenterReticle(
     let cycleStr = "";
     if (snap.mounts.length > 0) {
       let hasOffensive = false;
+      let hasDefLaser = false;
       let anyReady = false;
+      let anyHot = false;
+      let anyFar = false;
+      let allDry = true;
       let minCycleMs = Number.POSITIVE_INFINITY;
       for (const m of snap.mounts) {
-        if (m.family === "point_defence" || m.mode === "defense") continue;
+        if (m.family === "point_defence") continue;
+        if (m.mode === "defense") {
+          if (m.family === "laser") hasDefLaser = true;
+          continue;
+        }
         hasOffensive = true;
-        if (m.state === "ready") {
+        const isEmpty = m.state === "empty" || m.rounds === 0;
+        if (!isEmpty) allDry = false;
+        if (m.state === "ready" && m.rounds !== 0) {
           anyReady = true;
           break;
         }
         if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycleMs) {
           minCycleMs = m.readyInMs;
+        } else if (m.state === "too_hot") {
+          anyHot = true;
+        } else if (m.state === "past_reach") {
+          anyFar = true;
         }
       }
-      if (hasOffensive && !anyReady && Number.isFinite(minCycleMs)) {
-        cycleStr = ` · Cycle ${(minCycleMs / 1000).toFixed(1)}s`;
+      if (hasOffensive && !anyReady) {
+        if (Number.isFinite(minCycleMs)) {
+          cycleStr = ` · Cycle ${(minCycleMs / 1000).toFixed(1)}s`;
+        } else if (anyHot) {
+          cycleStr = " · Wpn Hot";
+        } else if (anyFar) {
+          cycleStr = " · Past Reach";
+        } else if (allDry) {
+          cycleStr = " · Wpn Dry";
+        }
+      } else if (!hasOffensive && hasDefLaser) {
+        cycleStr = " · Def Screen";
       }
     }
     const baseTone: SpaceCenterReticleState["tone"] =

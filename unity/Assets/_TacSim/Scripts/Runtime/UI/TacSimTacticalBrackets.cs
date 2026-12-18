@@ -727,7 +727,7 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(band.ShortCode))
                             sub = $"{sub} · [{band.ShortCode}]";
                     }
-                    if (!b.IsFriendly && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
+                    if (!b.IsFriendly && !b.IsDerelict && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
                         sub = $"{sub} · [IN PDC]";
                 }
                 else if (b.IsRock && spaceDryDv)
@@ -807,26 +807,50 @@ namespace TacSim.UI
                 if (_space.FireMounts != null && _space.FireMounts.Count > 0)
                 {
                     bool hasOffensive = false;
+                    bool hasDefLaser = false;
                     bool anyReady = false;
+                    bool anyHot = false;
+                    bool anyFar = false;
+                    bool allDry = true;
                     int minCycleMs = int.MaxValue;
                     for (int mi = 0; mi < _space.FireMounts.Count; mi++)
                     {
                         var m = _space.FireMounts[mi];
                         if (m == null) continue;
-                        if (string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase))
                             continue;
+                        if (string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase))
+                                hasDefLaser = true;
+                            continue;
+                        }
                         hasOffensive = true;
-                        if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                        bool isEmpty = string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase) || m.Rounds == 0;
+                        if (!isEmpty) allDry = false;
+                        if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                         {
                             anyReady = true;
                             break;
                         }
                         if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
                             minCycleMs = m.ReadyInMs;
+                        else if (string.Equals(m.State, "too_hot", StringComparison.OrdinalIgnoreCase))
+                            anyHot = true;
+                        else if (string.Equals(m.State, "past_reach", StringComparison.OrdinalIgnoreCase))
+                            anyFar = true;
                     }
-                    if (hasOffensive && !anyReady && minCycleMs < int.MaxValue)
-                        cycleTag = $" · CYCLE {minCycleMs / 1000f:0.0}s";
+                    if (hasOffensive && !anyReady)
+                    {
+                        if (minCycleMs < int.MaxValue) cycleTag = $" · CYCLE {minCycleMs / 1000f:0.0}s";
+                        else if (anyHot) cycleTag = " · WPN HOT";
+                        else if (anyFar) cycleTag = " · PAST REACH";
+                        else if (allDry) cycleTag = " · WPN DRY";
+                    }
+                    else if (!hasOffensive && hasDefLaser)
+                    {
+                        cycleTag = " · DEF SCREEN";
+                    }
                 }
                 string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
                 string emconTag = emconUp == "GHOST"
