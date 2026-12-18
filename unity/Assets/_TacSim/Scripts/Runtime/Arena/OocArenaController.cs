@@ -3737,7 +3737,7 @@ namespace TacSim.Arena
                             TryLock3DContactDesignator(desig);
                             return;
                         }
-                        if (State != null && State.Immobile)
+                        if ((State != null && State.Immobile) || IsPowerNotOnline)
                             return;
                         if (hn.StartsWith("KeySpot_", StringComparison.OrdinalIgnoreCase))
                         {
@@ -3771,7 +3771,7 @@ namespace TacSim.Arena
                     var ct = State.Contacts[i];
                     if (ct != null && string.Equals(ct.Designator, safeDesig, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (ct.IsWreck || ct.Friendly)
+                        if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct))
                             return false;
                         break;
                     }
@@ -3781,6 +3781,8 @@ namespace TacSim.Arena
             return true;
         }
 
+        public bool CanSteerLiveArenaHelm => !KeyboardSuspended && (State == null || !State.IsWreck) && !IsPowerNotOnline;
+
         private void StepLiveClientInterpolationAndHelm(float dt)
         {
             long nowMs = CurrentHelmClockMs();
@@ -3788,7 +3790,7 @@ namespace TacSim.Arena
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;
 
-            if (!KeyboardSuspended && !wrecked)
+            if (!KeyboardSuspended && !wrecked && !IsPowerNotOnline)
             {
                 if (!immobile)
                 {

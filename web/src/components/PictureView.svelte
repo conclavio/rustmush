@@ -1115,7 +1115,7 @@
     ev.preventDefault();
     switch (key.kind) {
       case "turn":
-        if (!ev.repeat && !frame?.wreck) startTurn(key.dir);
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline) startTurn(key.dir);
         break;
       case "look":
         if (!ev.repeat) lookTurn = lookTurn === key.dir ? 0 : key.dir;
@@ -1150,10 +1150,10 @@
         }
         break;
       case "startup":
-        if (!ev.repeat && !frame?.wreck) app.helm("STARTUP");
+        if (!ev.repeat && !frame?.wreck && frame?.power !== "starting") app.helm("STARTUP");
         break;
       case "emcon":
-        if (!ev.repeat && !frame?.wreck) flipEmcon();
+        if (!ev.repeat && !frame?.wreck && frame?.ecm !== null) flipEmcon();
         break;
       case "autoTarget":
         if (!ev.repeat && !frame?.wreck) toggleAutoLock();

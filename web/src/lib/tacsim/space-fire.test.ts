@@ -2341,4 +2341,36 @@ describe("space-fire combat tactics", () => {
     expect(resolveSpaceBridgeHotkey("F2", snap, 2, null, true)).toBeNull();
     expect(resolveSpaceBridgeHotkey("F3", snap, 2, null, true)).toBeNull();
   });
+
+  it("Wave IH: holotank summary and orbital radar classify friendly/iff/enemy contacts and outbound torpedoes consistently", () => {
+    const holo = {
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "wing_ih", label: "Wingman", kind: "ship", friendly: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "foe_ih", label: "Raider", kind: "ship", iff: "enemy", x_km: 25, y_km: 0, z_km: 0 },
+        { id: "t_inline", kind: "torpedo", relation: "ally", x_km: 5, y_km: 0, z_km: 0, tti_s: 11 },
+      ],
+      torpedoes: [
+        { id: "t_own", iff: "own", x_km: 4, y_km: 0, z_km: 0, tti_s: 8 },
+      ],
+    };
+
+    const summary = extractOrbitalHolotankSummary(holo);
+    expect(summary.hostileCount).toBe(1);
+    expect(summary.contacts.find((c) => c.id === "wing_ih")?.isFriendly).toBe(true);
+    expect(summary.contacts.find((c) => c.id === "foe_ih")?.isHostile).toBe(true);
+    expect(summary.liveTorpedoCount).toBe(0);
+    expect(summary.outboundTorpedoCount).toBe(1);
+    expect(summary.inPdcEnvelopeCount).toBe(0);
+
+    const plot = computeOrbitalRadarPlot(holo, null, 0, 1);
+    expect(plot).not.toBeNull();
+    expect(plot!.incomingTorpedoCount).toBe(0);
+    expect(plot!.outgoingTorpedoCount).toBe(2);
+    expect(plot!.pdcAlert).toBe(false);
+    expect(plot!.blips.find((b) => b.id === "wing_ih")?.kind).toBe("friendly");
+    expect(plot!.blips.find((b) => b.id === "foe_ih")?.kind).toBe("hostile");
+  });
 });
