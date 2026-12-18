@@ -1063,4 +1063,168 @@ describe("ChartScreen quest destination guidance", () => {
     expect(screen.queryByRole("button", { name: /Step Ashore/i })).toBeNull();
     rD.unmount();
   });
+
+  it("Wave LZ: shows held-cargo net P/L, [BEST SELL] route badge, and outbound bulletin arbitrage load CTA with underway/wrecked guards", async () => {
+    const raw = skyChartFixture() as Record<string, unknown>;
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+
+    const loadedStowage = {
+      cargoKg: 15_000,
+      cargoMaxKg: 100_000,
+      cargoL: 8_000,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 20,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        {
+          good: "metals",
+          label: "Metal Concentrate",
+          qty: 10,
+          unit: "t",
+          avgCostMinor: 20_000,
+          totalCostMinor: 200_000,
+          costSource: "purchased",
+        },
+        {
+          good: "carbon_ore",
+          label: "Carbon Ore",
+          qty: 5,
+          unit: "t",
+          avgCostMinor: 0,
+          totalCostMinor: 0,
+          costSource: "mined",
+        },
+      ],
+    };
+
+    const bulletins = {
+      publishedIcDay: 25,
+      publishedIcSecs: 2_160_000,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 30_000,
+            bestBidText: "300.00cr",
+            bidQty: 200,
+            bestAskMinor: null,
+            bestAskText: "",
+            askQty: 0,
+            isCurrentPort: false,
+          },
+          {
+            venue: "luna",
+            portId: "luna",
+            portName: "Aitken Basin",
+            bestBidMinor: 23_000,
+            bestBidText: "230.00cr",
+            bidQty: 100,
+            bestAskMinor: null,
+            bestAskText: "",
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        carbon_ore: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 8_000,
+            bestBidText: "80.00cr",
+            bidQty: 200,
+            bestAskMinor: null,
+            bestAskText: "",
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+
+    const makeApp = (opts: { hullPct?: number; underway?: boolean; emptyHold?: boolean } = {}) => {
+      const submit = vi.fn();
+      const stowage = opts.emptyHold
+        ? { ...loadedStowage, cargoKg: 0, cargoL: 0, cargoLines: [] }
+        : loadedStowage;
+      const app = {
+        chart,
+        quests,
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          selectedDestination: "stickney",
+          goodsById: new Map(),
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false, ownStowage: stowage },
+          trade: {
+            hullId: "#701",
+            hullPort: "ceres",
+            creditsMinor: 100_000,
+            stowage,
+            marketBulletins: bulletins,
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+            asks: [
+              {
+                listingId: 701,
+                side: "ask",
+                goodId: "metals",
+                itemName: "Metal Concentrate",
+                vendorName: "Occator Foundry",
+                venue: "ceres",
+                quantity: 20,
+                unit: "t",
+                unitPriceMinor: 20_000,
+                unitPriceText: "200.00cr",
+                funded: true,
+              },
+            ],
+          },
+        },
+        submit,
+        focusComposer: vi.fn(),
+      } as unknown as GameApp;
+      return { app, submit };
+    };
+
+    // 1. Docked with loaded cargo: drawer + Stickney passage show [BEST SELL], ~3400cr (+1400cr net), and 1-click Load 5t Metal Concentrate
+    const ok = makeApp();
+    const r1 = render(ChartScreen, { props: { app: ok.app } });
+    const drawer = screen.getByLabelText("map route preflight drawer");
+    expect(drawer.textContent).toContain("[BEST SELL]");
+    expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr net)");
+    const arbBar = screen.getByLabelText("outbound trade arbitrage");
+    expect(arbBar.textContent).toContain("Metal Concentrate");
+    expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
+    await fireEvent.click(loadBtn);
+    expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
+
+    const passageText = document.querySelector("ul.passage-list")?.textContent ?? "";
+    expect(passageText).toContain("[BEST SELL]");
+    expect(passageText).toContain("Cargo ~3400cr (+1400cr net)");
+    r1.unmount();
+
+    // 2. Empty hold shows outbound arbitrage spread badge directly on passage row
+    const empty = makeApp({ emptyHold: true });
+    const r2 = render(ChartScreen, { props: { app: empty.app } });
+    expect(document.querySelector("ul.passage-list")?.textContent).toContain("Load Metal Concentrate +100cr/t");
+    r2.unmount();
+
+    // 3. Underway & wrecked hulls suppress outbound trade arbitrage bar
+    for (const opts of [{ underway: true }, { hullPct: 0 }]) {
+      const blocked = makeApp(opts);
+      const rB = render(ChartScreen, { props: { app: blocked.app } });
+      expect(screen.queryByLabelText("outbound trade arbitrage")).toBeNull();
+      rB.unmount();
+    }
+  });
 });

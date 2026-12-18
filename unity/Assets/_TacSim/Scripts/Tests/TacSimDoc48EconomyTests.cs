@@ -2393,5 +2393,102 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLZ_SolarMapNetCargoProfitBestSellAndOutboundArbitrage()
+        {
+            var rootGo = new GameObject("WaveLZSolarMapTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // Seed 10t Metals purchased @ 200cr + 5t mined Carbon Ore, plus local asks and Stickney vs Luna bulletins
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""balance_text"": ""1000.00cr"",
+                    ""listings"": [
+                        { ""id"": 701, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 20, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Occator Foundry"", ""funded"": true },
+                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Water Ice"", ""available_qty"": 15, ""unit_price_minor"": 12000, ""price_text"": ""120.00cr"", ""vendor_name"": ""Freeport Ice"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 25, ""published_ic_secs"": 2160000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Basin"", ""best_bid_minor"": 23000, ""best_bid_text"": ""230.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 8000, ""best_bid_text"": ""80.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#701"", ""hull_name"": ""Corridor Lark"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 15000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 8000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""avg_cost_minor"": 20000, ""total_cost_minor"": 200000, ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 5, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 5000, ""avg_cost_minor"": 0, ""total_cost_minor"": 0, ""cost_source"": ""mined"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                var chartFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true },
+                            { ""id"": ""earth"", ""label"": ""Earth"", ""r_au"": 1.00 },
+                            { ""id"": ""luna"", ""label"": ""Luna"", ""parent"": ""earth"", ""r_au"": 1.00 },
+                            { ""id"": ""mars"", ""label"": ""Mars"", ""r_au"": 1.52 },
+                            { ""id"": ""phobos"", ""label"": ""Phobos"", ""parent"": ""mars"", ""r_au"": 1.52 }
+                        ],
+                        ""routes"": [
+                            { ""to"": ""luna"", ""venue"": ""luna"", ""body"": ""luna"", ""loaded"": { ""total_s"": 500000, ""burn_t"": 55, ""crew_days"": 8 } },
+                            { ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 356451, ""burn_t"": 50, ""crew_days"": 5 } }
+                        ]
+                    }
+                }"));
+                hud.SolarMap.ApplyChartFrame(chartFrame);
+                hud.SolarMap.SelectBody("phobos", "stickney");
+
+                // 1. Stickney wins [BEST SELL] (3000 + 400 = 3400cr gross, +1400cr net vs 2000cr cost basis) over Luna (2300cr gross, +300cr net)
+                Assert.AreEqual("stickney", hud.SolarMap.BestSellRoutePortId);
+                StringAssert.Contains("BEST SELL ~3400cr +1400cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                StringAssert.Contains("~2300cr +300cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                StringAssert.Contains("Est. ~3400cr", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("+1400cr net", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("[BEST SELL]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("CARGO ~3400cr (+1400cr net)", hud.SolarMap.PreflightDrawerSnapshot);
+
+                // 2. Outbound bulletin arbitrage surfaces Metal Concentrate (+100cr/t, 5t affordable with 1000cr -> est. +500cr)
+                Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var arb));
+                Assert.AreEqual("metals", arb.GoodSlug);
+                Assert.AreEqual(10000L, arb.UnitSpreadMinor);
+                Assert.AreEqual(5, arb.LoadableQty);
+                Assert.AreEqual(50000L, arb.EstTotalProfitMinor);
+                Assert.AreEqual("+market/buy #701=5 go max=100000", arb.AtomicBuyCommand);
+                StringAssert.Contains("Outbound trade:", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SolarMap.DossierSnapshot);
+
+                // 3. Empty hold falls back to showing top outbound trade margin on preflight hold pill & sidebar route
+                trade.CargoLots.Clear();
+                trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 60000, TankLimitKg = 80000, StoresDays = 20, StoresLimitDays = 120 });
+                hud.SolarMap.SelectBody("phobos", "stickney");
+                StringAssert.Contains("TRADE Metal Concentrate +100cr/t", hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.Contains("[+100cr/t Metal Concentrate]", hud.SolarMap.SidebarRoutesSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

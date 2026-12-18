@@ -1535,6 +1535,194 @@ namespace TacSim.World
             return true;
         }
 
+        public struct DestinationCargoNetPnl
+        {
+            public DestinationCargoPayout Payout;
+            public bool HasCostBasis;
+            public long MatchedCostBasisMinor;
+            public long NetPnlMinor;
+        }
+
+        /// <summary>
+        /// Wave LZ: Computes destination cargo payout along with estimated net P/L against paid
+        /// cost basis (or zero-cost mined ore lots) for every matching cargo commodity.
+        /// </summary>
+        public bool TryEstimateDestinationCargoNetPnl(string destPort, out DestinationCargoNetPnl result)
+        {
+            result = default;
+            if (!TryEstimateDestinationCargoPayout(destPort, out var payout))
+                return false;
+
+            string d = destPort.Trim().ToLowerInvariant();
+            bool isStickney = d == "stickney" || d.Contains("stickney") || d == "phobos";
+            bool isCeres = d == "ceres" || d.Contains("ceres") || d.Contains("freeport");
+
+            var qtyBySlug = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
+                string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+                qtyBySlug[slug] = (qtyBySlug.TryGetValue(slug, out int cur) ? cur : 0) + lot.Quantity;
+            }
+
+            bool hasAnyBasis = false;
+            long costedGrossMinor = 0;
+            long totalBasisMinor = 0;
+            foreach (var kv in qtyBySlug)
+            {
+                long refBidMinor = ResolveDestinationBidMinor(destPort, kv.Key, isStickney, isCeres, out _);
+                if (refBidMinor <= 0) continue;
+                if (!TryGetHoldCostBasis(kv.Key, out long avgCostMinor, out string costSource))
+                    continue;
+                int matchedQty = kv.Value;
+                if (matchedQty <= 0) continue;
+                hasAnyBasis = true;
+                costedGrossMinor += matchedQty * refBidMinor;
+                if (!string.Equals(costSource, "mined", StringComparison.OrdinalIgnoreCase))
+                    totalBasisMinor += matchedQty * avgCostMinor;
+            }
+
+            result = new DestinationCargoNetPnl
+            {
+                Payout = payout,
+                HasCostBasis = hasAnyBasis,
+                MatchedCostBasisMinor = totalBasisMinor,
+                NetPnlMinor = hasAnyBasis ? (costedGrossMinor - totalBasisMinor) : 0
+            };
+            return true;
+        }
+
+        private long ResolveDestinationBidMinor(
+            string destPort,
+            string goodSlug,
+            bool isStickney,
+            bool isCeres,
+            out string destLabel)
+        {
+            destLabel = isStickney
+                ? "Stickney Yards"
+                : (isCeres ? "Ceres Freeport" : FormatArrivalPortDisplayName(destPort));
+            if (TryFindBulletinBidForPort(destPort, goodSlug, out long bulletinBid, out string bPortLabel))
+            {
+                if (!string.IsNullOrEmpty(bPortLabel))
+                    destLabel = bPortLabel;
+                return bulletinBid;
+            }
+            if (isStickney)
+            {
+                if (goodSlug == "metals") return 28000;
+                if (goodSlug == "volatiles") return 15000;
+                if (goodSlug == "strategic_ore") return 70000;
+                if (goodSlug == "carbon_ore") return 6000;
+            }
+            else if (isCeres)
+            {
+                if (goodSlug == "industrial_parts") return 60000;
+                if (goodSlug == "structural_alloys") return 45000;
+                if (goodSlug == "strategic_ore") return 60000;
+                if (goodSlug == "metal_ore") return 7000;
+                if (goodSlug == "carbon_ore") return 5000;
+                if (goodSlug == "ice_ore") return 3500;
+            }
+            return 0;
+        }
+
+        public struct OutboundRouteArbitrage
+        {
+            public ulong ListingId;
+            public string GoodSlug;
+            public string ItemLabel;
+            public string DestLabel;
+            public long AskUnitMinor;
+            public long DestBidMinor;
+            public long UnitSpreadMinor;
+            public int LoadableQty;
+            public long EstTotalProfitMinor;
+            public string AtomicBuyCommand;
+        }
+
+        /// <summary>
+        /// Wave LZ: Scans local Exchange asks against the destination port's Daily Bulletin bid
+        /// (falling back to corridor reference bids) to surface the highest-profit outbound cargo
+        /// trade a captain can load before departing for <paramref name="destPort"/>.
+        /// </summary>
+        public bool TryFindBestOutboundArbitrageForPort(string destPort, out OutboundRouteArbitrage arbitrage)
+        {
+            arbitrage = default;
+            if (string.IsNullOrWhiteSpace(destPort) || Listings == null || Listings.Count == 0)
+                return false;
+
+            string d = destPort.Trim().ToLowerInvariant();
+            bool isStickney = d == "stickney" || d.Contains("stickney") || d == "phobos";
+            bool isCeres = d == "ceres" || d.Contains("ceres") || d.Contains("freeport");
+            if (!isStickney && !isCeres && !HasMarketBulletin)
+                return false;
+
+            bool hasCreditBaseline = CreditsMinor > 0 ||
+                (!string.IsNullOrEmpty(CreditsText) && !string.Equals(CreditsText.Trim(), "— cr", StringComparison.Ordinal));
+            bool found = false;
+
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                long askMinor = row.UnitPriceMinor > 0
+                    ? row.UnitPriceMinor
+                    : (long)Math.Round(row.UnitPriceMajor * 100m);
+                if (askMinor <= 0) continue;
+
+                string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(row.ItemName);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
+                    continue;
+
+                long destBidMinor = ResolveDestinationBidMinor(destPort, slug, isStickney, isCeres, out string destLabel);
+                if (destBidMinor <= askMinor) continue;
+
+                long unitSpread = destBidMinor - askMinor;
+                int fitUnits = !string.IsNullOrEmpty(ShipHullId)
+                    ? ComputeMaxAdditionalUnitsForHold(slug)
+                    : row.Quantity;
+                int loadable = Math.Min(row.Quantity, Math.Max(0, fitUnits));
+                if (hasCreditBaseline)
+                {
+                    int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / askMinor);
+                    loadable = Math.Min(loadable, affordable);
+                }
+                long totalProfit = loadable > 0 ? unitSpread * loadable : 0;
+
+                bool better = !found ||
+                    (totalProfit > arbitrage.EstTotalProfitMinor) ||
+                    (totalProfit == arbitrage.EstTotalProfitMinor && unitSpread > arbitrage.UnitSpreadMinor) ||
+                    (totalProfit == arbitrage.EstTotalProfitMinor && unitSpread == arbitrage.UnitSpreadMinor && row.ListingId < arbitrage.ListingId);
+                if (better)
+                {
+                    found = true;
+                    string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug;
+                    string buyCmd = loadable > 0
+                        ? FormatOneClickAtomicBuyCommand(row.ListingId, loadable, askMinor)
+                        : string.Empty;
+                    arbitrage = new OutboundRouteArbitrage
+                    {
+                        ListingId = row.ListingId,
+                        GoodSlug = slug,
+                        ItemLabel = label,
+                        DestLabel = destLabel,
+                        AskUnitMinor = askMinor,
+                        DestBidMinor = destBidMinor,
+                        UnitSpreadMinor = unitSpread,
+                        LoadableQty = loadable,
+                        EstTotalProfitMinor = totalProfit,
+                        AtomicBuyCommand = buyCmd ?? string.Empty
+                    };
+                }
+            }
+            return found;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
