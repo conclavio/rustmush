@@ -47,6 +47,8 @@ namespace TacSim.UI
         public string SurfaceReturnPortButtonLabel => _surfReturnPortBtnLbl != null ? _surfReturnPortBtnLbl.text : string.Empty;
         public bool IsSurfaceDriveNearestVisible => _surfDriveNearestBtn != null && _surfDriveNearestBtn.gameObject.activeSelf;
         public string SurfaceDriveNearestLabelForTests => _surfDriveNearestBtnLbl != null ? _surfDriveNearestBtnLbl.text : string.Empty;
+        public string SurfaceRigButtonLabelsSnapshot { get; private set; } = string.Empty;
+        public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
             if (!IsSurfaceDriveNearestVisible || _surface == null) return false;
@@ -4721,6 +4723,9 @@ namespace TacSim.UI
             SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.BatteryPct}%", 1f - Mathf.Clamp01(_surface.BatteryPct / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
             SetOverlaySlotStatus("Surface Rig", 4, _surface.HopperLoadedTonnes > 0 ? $"{_surface.HopperLoadedTonnes}t" : "Empty", hopperFrac, new Color(0.55f, 0.90f, 1f, 0.95f));
 
+            SurfaceRigButtonLabelsSnapshot = string.Empty;
+            InactiveRigAlertCountForTests = 0;
+            var inactiveRigAlerts = new List<string>(3);
             if (_surfaceRigRow != null)
             {
                 var rigs = _surface.OwnedRigs;
@@ -4728,6 +4733,7 @@ namespace TacSim.UI
                 _surfaceRigRow.SetActive(multiRig);
                 if (multiRig)
                 {
+                    var rigBtnSb = new StringBuilder(160);
                     for (int i = 0; i < _surfaceRigBtnImages.Count; i++)
                     {
                         if (i < rigs.Count)
@@ -4735,12 +4741,39 @@ namespace TacSim.UI
                             var r = rigs[i];
                             _surfaceRigBtnSlots[i] = r.Slot;
                             bool sel = r.Slot == _surface.AddressedRigSlot;
-                            _surfaceRigBtnImages[i].color = sel
-                                ? new Color(0.20f, 0.60f, 0.78f, 1f)
-                                : new Color(0.12f, 0.22f, 0.32f, 0.94f);
+                            Color rigBtnCol;
+                            if (sel)
+                                rigBtnCol = new Color(0.20f, 0.60f, 0.78f, 1f);
+                            else if (r.IsLowBattery)
+                                rigBtnCol = new Color(0.62f, 0.18f, 0.16f, 0.96f);
+                            else if (r.IsHopperFull)
+                                rigBtnCol = new Color(0.60f, 0.38f, 0.10f, 0.96f);
+                            else
+                                rigBtnCol = new Color(0.12f, 0.22f, 0.32f, 0.94f);
+                            _surfaceRigBtnImages[i].color = rigBtnCol;
+
+                            string hopSuffix = r.HopperCapacityTonnes > 0
+                                ? $" · {r.HopperLoadedTonnes}/{r.HopperCapacityTonnes}t"
+                                : string.Empty;
+                            string alertTag = r.IsHopperFull && r.IsLowBattery
+                                ? " FULL/LOW"
+                                : (r.IsHopperFull ? " FULL" : (r.IsLowBattery ? " LOW" : string.Empty));
+                            string bayTag = r.OnGround ? string.Empty : " BAY";
+                            string btnTxt = $"RIG {r.Slot} ({r.ChargePct}%{hopSuffix}{alertTag}{bayTag})";
                             if (_surfaceRigBtnLabels[i] != null)
-                                _surfaceRigBtnLabels[i].text = $"RIG {r.Slot} ({r.ChargePct}%{(r.OnGround ? "" : " BAY")})";
+                                _surfaceRigBtnLabels[i].text = btnTxt;
+                            if (rigBtnSb.Length > 0) rigBtnSb.Append(" | ");
+                            rigBtnSb.Append(btnTxt);
                             _surfaceRigBtnImages[i].gameObject.SetActive(true);
+
+                            if (!sel && r.NeedsAttention)
+                            {
+                                InactiveRigAlertCountForTests++;
+                                string reason = r.IsHopperFull && r.IsLowBattery
+                                    ? "HOPPER FULL · LOW BATTERY"
+                                    : (r.IsHopperFull ? "HOPPER FULL" : $"LOW BATTERY ({r.ChargePct}%)");
+                                inactiveRigAlerts.Add($"<color=#FFAA44><b>[RIG {r.Slot} ALERT: {reason}]</b></color> Switch to Rig {r.Slot} to unload or recover.");
+                            }
                         }
                         else
                         {
@@ -4748,6 +4781,7 @@ namespace TacSim.UI
                             _surfaceRigBtnImages[i].gameObject.SetActive(false);
                         }
                     }
+                    SurfaceRigButtonLabelsSnapshot = rigBtnSb.ToString();
                 }
             }
 
@@ -4765,6 +4799,12 @@ namespace TacSim.UI
                 sb.AppendLine($"<color=#FFCC55><b>[HOPPER FULL — UNLOAD/RECOVER]</b></color> Hopper at {_surface.HopperLoadedTonnes}/{_surface.HopperCapacityTonnes}t — unload at pad or recover rig.");
             if (isLowBattery)
                 sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.BatteryPct}% — recover rig to recharge.");
+            for (int a = 0; a < inactiveRigAlerts.Count; a++)
+                sb.AppendLine(inactiveRigAlerts[a]);
+            if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
+                sb.AppendLine($"<color=#66DDFF><b>ACTIVE RUN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}");
+            if (!string.IsNullOrEmpty(_surface.ActivePlanSummary))
+                sb.AppendLine($"<color=#88CCEE><b>FILL PLAN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActivePlanSummary)}");
             string recommendedFam = string.Empty;
             QuestSurfaceMiningStatus activeQuestMine = default;
             bool hasIncompleteQuestMine = false;

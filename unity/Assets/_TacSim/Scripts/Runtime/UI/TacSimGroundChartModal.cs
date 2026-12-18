@@ -327,12 +327,23 @@ namespace TacSim.UI
         private readonly List<Image> _siteFilterImages = new List<Image>(3);
         private GroundSiteFilter _siteFilter = GroundSiteFilter.All;
         private Text _washMarketBannerText;
+        private Button _renewClaimBtn;
+        private Text _renewClaimBtnLbl;
+        private string _renewClaimCmd = string.Empty;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
         public GroundSiteFilter ActiveSiteFilter => _siteFilter;
         public int VisibleSiteRowCountForTests { get; private set; }
         public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
         public bool IsSelectedSiteRoundTripShort { get; private set; }
+        public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
+        public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
+        public bool TriggerRenewClaimForTests()
+        {
+            if (!IsRenewClaimButtonVisible || string.IsNullOrEmpty(_renewClaimCmd)) return false;
+            OnCommandRequested?.Invoke(_renewClaimCmd);
+            return true;
+        }
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;
         public string QuestBannerButtonLabelSnapshot => _questWashBtnLbl != null ? _questWashBtnLbl.text : string.Empty;
@@ -542,6 +553,13 @@ namespace TacSim.UI
             CreateButton(act2.transform, "MY CLAIMS", new Color(0.18f, 0.44f, 0.48f), DispatchMyClaims);
             CreateButton(act2.transform, "REGISTRY", new Color(0.24f, 0.38f, 0.52f), DispatchSiteRegistry);
             CreateButton(act2.transform, "STAKE BLOCK", new Color(0.16f, 0.50f, 0.34f), DispatchStakeBlock);
+            _renewClaimBtn = CreateButton(act2.transform, "RENEW CLAIM", new Color(0.14f, 0.58f, 0.38f), () =>
+            {
+                if (!string.IsNullOrEmpty(_renewClaimCmd))
+                    OnCommandRequested?.Invoke(_renewClaimCmd);
+            });
+            _renewClaimBtnLbl = _renewClaimBtn.GetComponentInChildren<Text>();
+            _renewClaimBtn.gameObject.SetActive(false);
             CreateButton(act2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
 
             RedrawMapTexture();
@@ -1351,20 +1369,35 @@ namespace TacSim.UI
                 ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
                 : new ParsedClaimsPortfolio();
             LatestClaimsPortfolio = portfolio;
+            _renewClaimCmd = string.Empty;
+            ParsedMiningClaim firstRenewable = null;
             if (portfolio.HasData)
             {
                 if (portfolio.Claims.Count > 0)
                 {
-                    sb.AppendFormat("<color=#66EECC><b>MY CLAIMS ({0}/{1}):</b></color> ", portfolio.ClaimsCount, portfolio.ClaimsCap);
-                    for (int c = 0; c < portfolio.Claims.Count && c < 2; c++)
+                    var orderedClaims = new List<ParsedMiningClaim>(portfolio.Claims);
+                    orderedClaims.Sort((a, b) =>
                     {
-                        var cl = portfolio.Claims[c];
+                        int rCmp = b.CanRenew.CompareTo(a.CanRenew);
+                        return rCmp != 0 ? rCmp : b.WorkedPct.CompareTo(a.WorkedPct);
+                    });
+                    if (orderedClaims[0].CanRenew)
+                        firstRenewable = orderedClaims[0];
+
+                    sb.AppendFormat("<color=#66EECC><b>MY CLAIMS ({0}/{1}):</b></color> ", portfolio.ClaimsCount, portfolio.ClaimsCap);
+                    for (int c = 0; c < orderedClaims.Count && c < 2; c++)
+                    {
+                        var cl = orderedClaims[c];
                         if (c > 0) sb.Append("  |  ");
-                        sb.AppendFormat("{0} Blk {1} ({2}/{3}t · {4}% to {5})",
+                        string renewTag = cl.CanRenew
+                            ? " <color=#55EE99><b>[RENEW READY]</b></color>"
+                            : (cl.FloorT > cl.WorkedT ? $" <color=#FFCC66>(need {cl.FloorT - cl.WorkedT}t)</color>" : string.Empty);
+                        sb.AppendFormat("{0} Blk {1} ({2}/{3}t · {4}% to {5}){6}",
                             MushProtocol.EscapeUnityRichText(cl.Site),
                             MushProtocol.EscapeUnityRichText(cl.Block),
                             cl.WorkedT, cl.FloorT, cl.WorkedPct,
-                            MushProtocol.EscapeUnityRichText(cl.UntilText));
+                            MushProtocol.EscapeUnityRichText(cl.UntilText),
+                            renewTag);
                     }
                     sb.AppendLine();
                 }
@@ -1378,6 +1411,17 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(portfolio.RegistrySite),
                         portfolio.RegistryBlocks.Count,
                         MushProtocol.EscapeUnityRichText(portfolio.RegistryOpenSummary));
+                }
+            }
+            if (_renewClaimBtn != null)
+            {
+                bool showRenew = firstRenewable != null && !string.IsNullOrEmpty(firstRenewable.RenewCommand);
+                _renewClaimBtn.gameObject.SetActive(showRenew);
+                if (showRenew)
+                {
+                    _renewClaimCmd = firstRenewable.RenewCommand;
+                    if (_renewClaimBtnLbl != null)
+                        _renewClaimBtnLbl.text = $"RENEW BLK {firstRenewable.Block}";
                 }
             }
             _dossierText.text = sb.ToString();

@@ -791,3 +791,81 @@ export function filterGroundSites<T extends Pick<GroundSite, "tenure" | "here" |
     return grade.grade === "rich";
   });
 }
+
+// ── Wave MC: Multi-Rig Fleet Telemetry & Inactive-Rig Alerts ─────────────────
+
+export interface RigFleetCardStatus {
+  slot: number;
+  chargePct: number;
+  hopperLoadedT: number;
+  hopperCapT: number;
+  isHopperFull: boolean;
+  isLowBattery: boolean;
+  needsAttention: boolean;
+  isSelected: boolean;
+  alertText: string;
+}
+
+const RIG_HOPPER_PAIR_RE = /(\d+)\s*(?:of|\/)\s*(\d+)\s*t\b/i;
+
+export function parseRigHopperLoad(hopper: string | null | undefined): { loadedT: number; capT: number } {
+  if (!hopper) return { loadedT: 0, capT: 0 };
+  const m = RIG_HOPPER_PAIR_RE.exec(hopper);
+  if (!m) return { loadedT: 0, capT: 0 };
+  return {
+    loadedT: Math.max(0, Number.parseInt(m[1]!, 10) || 0),
+    capT: Math.max(0, Number.parseInt(m[2]!, 10) || 0),
+  };
+}
+
+export function summarizeRigFleetStatus(
+  rigs: readonly SiteRig[] | null | undefined,
+  selectedRig: number | null | undefined,
+): {
+  cards: RigFleetCardStatus[];
+  bySlot: Map<number, RigFleetCardStatus>;
+  inactiveAlerts: RigFleetCardStatus[];
+} {
+  const cards: RigFleetCardStatus[] = [];
+  const bySlot = new Map<number, RigFleetCardStatus>();
+  const inactiveAlerts: RigFleetCardStatus[] = [];
+
+  for (const r of rigs ?? []) {
+    const chargePct =
+      typeof r.charge_pct === "number" && Number.isFinite(r.charge_pct)
+        ? Math.max(0, Math.min(100, Math.round(r.charge_pct)))
+        : 100;
+    const { loadedT, capT } = parseRigHopperLoad(r.hopper);
+    const isHopperFull = capT > 0 && loadedT >= capT;
+    const isLowBattery = chargePct <= 25;
+    const needsAttention = isHopperFull || isLowBattery;
+    const isSelected = selectedRig === r.slot;
+    const alertText =
+      isHopperFull && isLowBattery
+        ? "Hopper Full · Low Battery"
+        : isHopperFull
+          ? "Hopper Full"
+          : isLowBattery
+            ? `Low Battery (${chargePct}%)`
+            : "";
+
+    const card: RigFleetCardStatus = {
+      slot: r.slot,
+      chargePct,
+      hopperLoadedT: loadedT,
+      hopperCapT: capT,
+      isHopperFull,
+      isLowBattery,
+      needsAttention,
+      isSelected,
+      alertText,
+    };
+    cards.push(card);
+    bySlot.set(r.slot, card);
+    if (!isSelected && needsAttention) {
+      inactiveAlerts.push(card);
+    }
+  }
+
+  return { cards, bySlot, inactiveAlerts };
+}
