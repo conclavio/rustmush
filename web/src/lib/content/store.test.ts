@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DocumentHistory,
+  filterPacksForTab,
   historicalSnapshotPath,
   newPackRegistrationSnippet,
   parseCatalog,
@@ -67,5 +68,82 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
     const snippet = newPackRegistrationSnippet("tacsim.quests.ceres_arc", "quests/ceres_arc.json");
     expect(snippet).toContain('pub const TACSIM_QUESTS_CERES_ARC_PACK: &str = "tacsim.quests.ceres_arc";');
     expect(snippet).toContain("TACSIM_WRITE_CONTENT=1 cargo test -p tacsim");
+  });
+
+  it("parses units, enriched station floors/items/rects, and filters packs by tab", () => {
+    const catalog = parseCatalog({
+      ports: [],
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          repo_path: "atlas/neighborhood.ceres_freeport.json",
+          version: 4,
+          latched_version: 4,
+          floors: [
+            { structure: "structure.freeport_hub", index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4.5 },
+          ],
+          items: [
+            { id: "item.exchange_manifold", name: "Exchange manifold", room: "room.c15_maintenance" },
+          ],
+          exit_count: 13,
+          feature_count: 12,
+          rooms: [
+            {
+              id: "room.c01_berth_gallery",
+              name: "Visiting Berth Gallery",
+              zone: "",
+              kind: "indoor",
+              floor: 1,
+              rect: [110, 110, 210, 125],
+              tags: [],
+              markers: ["port.dock"],
+              details: ["berth board"],
+            },
+          ],
+        },
+      ],
+      npcs: [],
+      lore_pools: [],
+      goods: [],
+      units: [
+        {
+          pack_id: "tacsim.pack.dray",
+          repo_path: "units/dray.json",
+          unit_id: "tacsim.unit.dray",
+          label: "Dray-class bulk hauler",
+          class: "hauler",
+          is_ship: true,
+          total_armor: 570,
+          total_internals: 1250,
+          section_count: 3,
+          weapon_count: 0,
+          interior_room_count: 7,
+          dry_mass_t: 240,
+        },
+      ],
+      interfaces: [],
+      command_refs: [],
+      space_clusters: [],
+      outer_bodies: [],
+      packs: [
+        { id: "neighborhood.ceres_freeport", repo_path: "atlas/neighborhood.ceres_freeport.json", family: "corridor", kind: "neighborhood", version: 4, entry_count: 45, latched_version: 4, retired: false },
+        { id: "tacsim.pack.dray", repo_path: "units/dray.json", family: "unit", kind: "rules_definition", version: 5, entry_count: 1, latched_version: null, retired: false },
+        { id: "tacsim.industry.recipes", repo_path: "industry/recipes-v2.json", family: "component", kind: "rules_definition", version: 5, entry_count: 25, latched_version: null, retired: false },
+      ],
+    });
+    expect(catalog.units).toHaveLength(1);
+    expect(catalog.units[0]?.is_ship).toBe(true);
+    expect(catalog.stations[0]?.floors).toHaveLength(1);
+    expect(catalog.stations[0]?.items).toHaveLength(1);
+    expect(catalog.stations[0]?.rooms[0]?.rect).toEqual([110, 110, 210, 125]);
+    expect(filterPacksForTab(catalog.packs, "stations").map((p) => p.id)).toEqual([
+      "neighborhood.ceres_freeport",
+    ]);
+    expect(filterPacksForTab(catalog.packs, "units").map((p) => p.id)).toEqual([
+      "tacsim.pack.dray",
+    ]);
+    expect(filterPacksForTab(catalog.packs, "components").map((p) => p.id)).toEqual([
+      "tacsim.industry.recipes",
+    ]);
   });
 });

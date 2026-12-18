@@ -101,7 +101,10 @@ namespace TacSim.Tests
                     { ""id"": ""ceres_port"", ""venue"": ""ceres"", ""location"": ""ceres_freeport"", ""area"": ""neighborhood.ceres_freeport"", ""rooms"": { ""exchange"": ""room.c07_exchange"" }, ""orgs"": [""org.exchange""], ""vendors"": [""v.exchange""] }
                 ],
                 ""stations"": [
-                    { ""pack_id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""latched_version"": 4, ""rooms"": [
+                    { ""pack_id"": ""neighborhood.ceres_freeport"", ""repo_path"": ""atlas/neighborhood.ceres_freeport.json"", ""version"": 4, ""latched_version"": 4, ""exit_count"": 13, ""feature_count"": 12,
+                      ""floors"": [{ ""structure"": ""structure.freeport_hub"", ""index"": 1, ""name"": ""Public Deck"", ""z_offset_m"": 6, ""height_m"": 4.5 }],
+                      ""items"": [{ ""id"": ""item.exchange_manifold"", ""name"": ""Exchange manifold"", ""room"": ""room.c15_maintenance"" }],
+                      ""rooms"": [
                         { ""id"": ""room.c04_concourse"", ""name"": ""Freeport Concourse"", ""kind"": ""circulation"", ""floor"": 1, ""rect"": [140, 140, 175, 165], ""details"": [""map"", ""ticker""] }
                     ]}
                 ],
@@ -117,7 +120,7 @@ namespace TacSim.Tests
                     { ""id"": ""tacsim.pack.corvette"", ""repo_path"": ""units/corvette.json"", ""family"": ""unit"", ""kind"": ""rules_definition"", ""version"": 3, ""entry_count"": 1 }
                 ],
                 ""units"": [
-                    { ""pack_id"": ""tacsim.pack.corvette"", ""repo_path"": ""units/corvette.json"", ""unit_id"": ""tacsim.unit.corvette"", ""label"": ""Corvette"", ""class"": ""capital"", ""is_ship"": true, ""total_armor"": 570, ""total_internals"": 1250, ""interior_room_count"": 7, ""dry_mass_t"": 240 }
+                    { ""pack_id"": ""tacsim.pack.corvette"", ""repo_path"": ""units/corvette.json"", ""unit_id"": ""tacsim.unit.corvette"", ""label"": ""Corvette"", ""class"": ""capital"", ""is_ship"": true, ""total_armor"": 570, ""total_internals"": 1250, ""section_count"": 3, ""interior_room_count"": 7, ""dry_mass_t"": 240 }
                 ]
             }");
 
@@ -125,11 +128,17 @@ namespace TacSim.Tests
             Assert.AreEqual(1, cat.Ports.Count);
             Assert.AreEqual("room.c07_exchange", cat.Ports[0].Rooms["exchange"]);
             Assert.AreEqual(1, cat.Stations.Count);
+            Assert.AreEqual(1, cat.Stations[0].Floors.Count);
+            Assert.AreEqual("Public Deck", cat.Stations[0].Floors[0].Name);
+            Assert.AreEqual(1, cat.Stations[0].Items.Count);
+            Assert.AreEqual("item.exchange_manifold", cat.Stations[0].Items[0].Id);
+            Assert.AreEqual(13, cat.Stations[0].ExitCount);
             Assert.IsTrue(cat.Stations[0].Rooms[0].HasRect);
             Assert.AreEqual(140f, cat.Stations[0].Rooms[0].X0);
             Assert.AreEqual(1, cat.Npcs.Count);
             Assert.IsTrue(cat.Npcs[0].CodeBound);
             Assert.AreEqual(1, cat.Units.Count);
+            Assert.AreEqual(3, cat.Units[0].SectionCount);
             Assert.IsTrue(cat.Units[0].IsShip);
             Assert.AreEqual(1, cat.FilterPacksForTab(ContentStudioTab.Stations).Count);
             Assert.AreEqual(1, cat.FilterPacksForTab(ContentStudioTab.Npcs).Count);

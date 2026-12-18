@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::CanonicalId;
+use mush_core::{CanonicalId, DefinitionDigest};
 use serde::Deserialize;
 
 use crate::definitions::unit::{UnitClass, UnitSpec};
@@ -28,6 +28,9 @@ pub const CAB_TEMPLATES_JSON: &str = include_str!("../../content/industry/cab_te
 
 /// The table's version.
 pub const CAB_TEMPLATES_VERSION: u32 = 1;
+
+/// The canonical digest domain for `content/industry/cab_templates.json`.
+pub const CAB_TEMPLATES_DIGEST_DOMAIN: &str = "tacsim.cab_templates.v1";
 
 /// The armour template's id.
 pub const ARMOUR_CAB: &str = "armour_cab";
@@ -80,13 +83,14 @@ fn class_of_template(id: &str) -> Option<UnitClass> {
     }
 }
 
-/// **The shipped templates**, checked: the version, the two known ids, no design named twice.
+/// **Parse and validate a cab templates JSON table**: checks the version, the
+/// known class template ids, and that no design takes two templates.
 ///
 /// # Errors
 ///
 /// A [`DefinitionError`] naming what is wrong.
-pub fn templates() -> Result<BTreeMap<String, CabTemplate>, DefinitionError> {
-    let table: Table = serde_json::from_str(CAB_TEMPLATES_JSON)
+pub fn parse_templates(bytes: &str) -> Result<BTreeMap<String, CabTemplate>, DefinitionError> {
+    let table: Table = serde_json::from_str(bytes)
         .map_err(|error| DefinitionError::value("cab_templates.json", error.to_string()))?;
     if table.version != CAB_TEMPLATES_VERSION {
         return Err(DefinitionError::value(
@@ -112,6 +116,28 @@ pub fn templates() -> Result<BTreeMap<String, CabTemplate>, DefinitionError> {
         }
     }
     Ok(table.templates)
+}
+
+/// **The canonical digest** of a cab templates table under
+/// [`CAB_TEMPLATES_DIGEST_DOMAIN`].
+///
+/// # Errors
+///
+/// [`DefinitionError`] if `bytes` is not valid JSON or cannot be canonicalized.
+pub fn cab_templates_digest(bytes: &str) -> Result<DefinitionDigest, DefinitionError> {
+    let value: serde_json::Value = serde_json::from_str(bytes)
+        .map_err(|error| DefinitionError::value("cab_templates.json", error.to_string()))?;
+    DefinitionDigest::for_canonical_value(CAB_TEMPLATES_DIGEST_DOMAIN, &value)
+        .map_err(|error| DefinitionError::value("cab_templates.json", error.to_string()))
+}
+
+/// **The shipped templates**, checked: the version, the two known ids, no design named twice.
+///
+/// # Errors
+///
+/// A [`DefinitionError`] naming what is wrong.
+pub fn templates() -> Result<BTreeMap<String, CabTemplate>, DefinitionError> {
+    parse_templates(CAB_TEMPLATES_JSON)
 }
 
 /// **The template `design` takes**, with its id, if any.
