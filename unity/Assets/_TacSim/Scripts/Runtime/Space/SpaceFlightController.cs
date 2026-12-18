@@ -1625,7 +1625,7 @@ namespace TacSim.Space
             if (_burnVectorLine != null && PlayerShipTransform != null)
             {
                 float accelMps2 = OwnAccelUnityMps2.magnitude;
-                if (!IsHullWrecked && accelMps2 >= 0.5f)
+                if (!IsHullWrecked && !IsDockingActive && accelMps2 >= 0.5f)
                 {
                     Vector3 aDir = OwnAccelUnityMps2 / accelMps2;
                     float aLen = Mathf.Clamp(12f + Mathf.Log(1f + accelMps2) * 14f, 12f, 54f);
@@ -1653,7 +1653,7 @@ namespace TacSim.Space
                 string scanRock = !string.IsNullOrEmpty(AuthoritativeMatchedRockId)
                     ? AuthoritativeMatchedRockId
                     : (!string.IsNullOrEmpty(AuthoritativeApproachingRockId) ? AuthoritativeApproachingRockId : SelectedRockId);
-                if (!string.IsNullOrEmpty(scanRock) && _knownRockIds.Contains(scanRock) && TryGetTargetPosition(scanRock, out Vector3 rockPos))
+                if (!IsHullWrecked && !IsDockingActive && !string.IsNullOrEmpty(scanRock) && _knownRockIds.Contains(scanRock) && TryGetTargetPosition(scanRock, out Vector3 rockPos))
                 {
                     _rockScannerRing.position = rockPos;
                     if (!_rockScannerRing.gameObject.activeSelf) _rockScannerRing.gameObject.SetActive(true);
@@ -3225,6 +3225,8 @@ namespace TacSim.Space
             if (hasVitals)
             {
                 HullIntegrityPct = Mathf.Clamp(cockpit.Int("hull_pct", HullIntegrityPct), 0, 100);
+                if (IsHullWrecked)
+                    GuidanceAssistEnabled = false;
                 HeatPermille = Mathf.Clamp(cockpit.Int("heat_permille", HeatPermille), 0, 1000);
                 HasDeltaV = cockpit.ContainsKey("delta_v_mps");
                 DeltaVMps = Math.Max(0, cockpit.Int("delta_v_mps", DeltaVMps));
@@ -3681,9 +3683,7 @@ namespace TacSim.Space
             while (_dockingAccumulatorS >= StepDt && ActiveDockingSession != null && !_tapeSubmittedAwaitingServer)
             {
                 _dockingAccumulatorS -= StepDt;
-                DockingControlInput input = GuidanceAssistEnabled
-                    ? ActiveDockingSession.ComputeGuidanceAssistInput()
-                    : SamplePilotDockingInput();
+                DockingControlInput input = ResolveEffectiveDockingInput(SamplePilotDockingInput());
 
                 if (_pendingBrakePulseFrames > 0)
                 {
@@ -3961,6 +3961,20 @@ namespace TacSim.Space
             else if (Input.GetKey(KeyCode.Q)) inp.RollTrim = -1;
 
             return SanitizePilotDockingInput(inp);
+        }
+
+        public DockingControlInput ResolveEffectiveDockingInput(DockingControlInput manualInput)
+        {
+            if (IsHullWrecked)
+            {
+                GuidanceAssistEnabled = false;
+                return default;
+            }
+            if (GuidanceAssistEnabled && ActiveDockingSession != null)
+            {
+                return SanitizePilotDockingInput(ActiveDockingSession.ComputeGuidanceAssistInput());
+            }
+            return SanitizePilotDockingInput(manualInput);
         }
 
         public DockingControlInput SanitizePilotDockingInput(DockingControlInput inp)

@@ -44952,5 +44952,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLP_SpaceDockingGuidanceWreckRockRingAndArenaShiftFHotkeyGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLP_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Space 6-DOF Docking Guidance Assist drops automatically on hull wreck and outputs zero RCS thrust
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lp.1"", ""target_label"": ""Ceres Bay 8"",
+                    ""dx_mm"": 1200, ""dy_mm"": -800, ""dz_mm"": 4000, ""vz_mmps"": 0, ""dampeners"": true
+                }"));
+                Assert.IsTrue(space.TriggerDockingAssistToggle());
+                Assert.IsTrue(space.GuidanceAssistEnabled);
+                var liveAssist = space.ResolveEffectiveDockingInput(default);
+                Assert.IsTrue(
+                    liveAssist.TransX != 0 || liveAssist.TransY != 0 || liveAssist.ClosurePulse != 0,
+                    "Healthy Guidance Assist must issue corrective RCS input");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                Assert.IsFalse(space.GuidanceAssistEnabled, "Wrecked hull must immediately drop Guidance Assist");
+                space.GuidanceAssistEnabled = true; // even if forced on, ResolveEffectiveDockingInput must zero thrust and clear flag
+                var wreckedAssist = space.ResolveEffectiveDockingInput(new TacSim.Space.DockingControlInput { TransX = 1, ClosurePulse = 1 });
+                Assert.IsFalse(space.GuidanceAssistEnabled);
+                Assert.AreEqual(0, wreckedAssist.TransX);
+                Assert.AreEqual(0, wreckedAssist.TransY);
+                Assert.AreEqual(0, wreckedAssist.ClosurePulse);
+                space.StopDockingSession();
+
+                // 2. 3D Rock Scanner Ring & Burn Vector hide during active docking and hull wreck
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""rock_lp"" }
+                }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 12, ""ay_mps2"": 0, ""az_mps2"": 0 }],
+                    ""rocks"": [{ ""id"": ""rock_lp"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }]
+                }"));
+                Assert.IsTrue(space.IsRockScannerRingVisible, "Healthy undocked matched rock shows 3D scanner ring");
+                Assert.IsTrue(space.IsBurnVectorVisible, "Healthy undocked accelerating ship shows 3D burn vector");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lp.2"", ""target_label"": ""Ceres Bay 8"",
+                    ""dz_mm"": 2000
+                }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 12, ""ay_mps2"": 0, ""az_mps2"": 0 }],
+                    ""rocks"": [{ ""id"": ""rock_lp"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }]
+                }"));
+                Assert.IsFalse(space.IsRockScannerRingVisible, "Active docking must hide 3D rock scanner ring");
+                Assert.IsFalse(space.IsBurnVectorVisible, "Active docking must hide 3D burn vector");
+                space.StopDockingSession();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""mining"": { ""matched_rock"": ""rock_lp"" } }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 12, ""ay_mps2"": 0, ""az_mps2"": 0 }],
+                    ""rocks"": [{ ""id"": ""rock_lp"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }]
+                }"));
+                Assert.IsFalse(space.IsRockScannerRingVisible, "Wrecked ship must hide 3D rock scanner ring");
+
+                // 3. Ground Combat Shift+F auto-fire arming blocks on cold/starting reactor while keeping disarm live
+                var verbs = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += v => verbs.Add(v);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 778, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""off"", ""wreck"": false, ""armed"": true,
+                    ""rules"": [],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
+                }"));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Cold reactor must block Shift+F auto-fire arming");
+                Assert.AreEqual(0, verbs.Count);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 778, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""starting"", ""wreck"": false, ""armed"": true,
+                    ""rules"": [{ ""slot"": 2, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 60 }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
+                }"));
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Armed fire rule must stay disarmable via Shift+F while reactor starts");
+                CollectionAssert.Contains(verbs, "MIND RULE 2 OFF");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

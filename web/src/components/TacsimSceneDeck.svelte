@@ -2014,6 +2014,7 @@
         torpedoSalvoCount,
         aimCmd,
         lockedOrbitalNonThreat,
+        dockingActive,
       );
       if (action && action.commands.length > 0) {
         ev.preventDefault();

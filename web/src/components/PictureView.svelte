@@ -205,6 +205,10 @@
   }
 
   function runDockOrder(cmd: string, repeat = false): void {
+    if (cmd === "+helm/dock abort") {
+      if (!repeat) app.helm(cmd);
+      return;
+    }
     if (spaceHullWrecked) {
       return;
     }
@@ -1210,7 +1214,7 @@
         if (!ev.repeat) app.picture.kind = nextPictureKind(app.picture.kind);
         break;
       case "gate":
-        if (!ev.repeat && !frame?.wreck) flipGate();
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull && !allWeaponsDry) flipGate();
         break;
       case "glass":
         if (!ev.repeat) toggleGlass();
@@ -1224,7 +1228,7 @@
         if (!ev.repeat && !frame?.wreck && frame?.power !== "starting") app.helm("STARTUP");
         break;
       case "emcon":
-        if (!ev.repeat && !frame?.wreck && frame?.ecm !== null) flipEmcon();
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && frame?.ecm !== null) flipEmcon();
         break;
       case "autoTarget":
         if (!ev.repeat && !frame?.wreck) toggleAutoLock();
