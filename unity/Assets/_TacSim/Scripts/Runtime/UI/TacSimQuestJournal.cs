@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -409,7 +410,37 @@ namespace TacSim.UI
         private string _pendingChainCompletedQuestKey = string.Empty;
         private bool _hasHydratedPanel;
         private TacSimTradeAndShipState _boundTradeState;
+        private SpaceFlightController _boundSpaceStage;
         private TacSimSolarSystemMap _boundSolarMap;
+
+        public void BindSpaceStage(SpaceFlightController space)
+        {
+            _boundSpaceStage = space;
+            if (LatestPanel != null)
+            {
+                SyncStructuredTrackerCard();
+                RefreshJournalBody();
+                if (IsQuestDialogOpen)
+                    RefreshQuestDialogUi();
+            }
+        }
+
+        private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
+        private bool IsAboardDockingActive => _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
+        private bool IsAboardUnderWay => _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+        private bool IsAboardAshoreBlocked => IsAboardHullWrecked || IsAboardDockingActive || IsAboardUnderWay;
+        private bool IsAboardSailBlocked => IsAboardHullWrecked || IsAboardDockingActive;
+
+        private bool IsTrackerRouteSuppressed(string command)
+        {
+            if (string.IsNullOrEmpty(command)) return true;
+            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase) && IsAboardAshoreBlocked)
+                return true;
+            bool onStation = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ActiveVenue);
+            if (!onStation && (IsAboardDockingActive || IsAboardHullWrecked))
+                return true;
+            return false;
+        }
 
         public void BindSolarMap(TacSimSolarSystemMap map)
         {
@@ -2654,7 +2685,7 @@ namespace TacSim.UI
             string currentPortOverride = null)
         {
             restockNeed = default;
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) || IsAboardAshoreBlocked) return false;
 
             string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
                 ? currentPortOverride
@@ -3454,7 +3485,11 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(trkMining.FormatPrepHintLine()))
                       .Append("</color>\n");
                 }
-                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
+                bool showTrackerRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
+                    _trackerRouteHops > 0 &&
+                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
+                string activeRouteCmd = showTrackerRoute ? _trackerRouteCommand : string.Empty;
+                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && showTrackerRoute)
                 {
                     string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
                     sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
@@ -3525,14 +3560,14 @@ namespace TacSim.UI
                     {
                         if (needsRigRecovery)
                         {
-                            _trackerActionLbl.text = !string.IsNullOrEmpty(_trackerRouteCommand)
-                                ? FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops)
+                            _trackerActionLbl.text = !string.IsNullOrEmpty(activeRouteCmd)
+                                ? FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops)
                                 : "RECOVER RIG [!]";
                         }
                         else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
                         else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY & TURN IN";
-                        else if (!string.IsNullOrEmpty(_trackerRouteCommand))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops);
+                        else if (!string.IsNullOrEmpty(activeRouteCmd))
+                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops);
                         else if (!string.IsNullOrEmpty(active.NextRoomEntry)) _trackerActionLbl.text = "WAYFINDER";
                         else _trackerActionLbl.text = "OPEN DIALOG";
                     }
@@ -3583,8 +3618,13 @@ namespace TacSim.UI
                         : _boundTradeState.AboardDockedPortHint)
                     : string.Empty;
                 QuestDestinationHint sailDest = default;
-                bool hasSailDest = !string.IsNullOrEmpty(curPort) &&
+                bool hasSailDest = !IsAboardSailBlocked &&
+                    !string.IsNullOrEmpty(curPort) &&
                     TryGetNextGuidedOfferDestination(curPort, out sailDest);
+                bool showNextRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
+                    _trackerRouteHops > 0 &&
+                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
+                string nextRouteCmd = showNextRoute ? _trackerRouteCommand : string.Empty;
                 PinnedCategory = $"NEXT GUIDED ({nextOffer.Step}/7) [!]{tourSuffix}";
                 PinnedTitle = nextOffer.ShortLabel;
                 PinnedDetail = $"Speak with {nextOffer.GiverLabel} ({nextOffer.GiverRoomName})";
@@ -3594,7 +3634,7 @@ namespace TacSim.UI
                     var sb = new StringBuilder(160);
                     sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b>\n");
                     sb.Append($"<color=#77DDFF>Speak:</color> {MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)} ({MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)})");
-                    if (!string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
+                    if (showNextRoute)
                     {
                         sb.Append($"\n<color=#FFDD44>Route:</color> {MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops))}");
                     }
@@ -3609,8 +3649,8 @@ namespace TacSim.UI
                     _trackerActionBtn.gameObject.SetActive(true);
                     if (_trackerActionLbl != null)
                     {
-                        if (!string.IsNullOrEmpty(_trackerRouteCommand))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops);
+                        if (!string.IsNullOrEmpty(nextRouteCmd))
+                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(nextRouteCmd, _trackerRouteHops);
                         else if (hasSailDest)
                             _trackerActionLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
                         else
@@ -3716,7 +3756,7 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(active.CheckCmd);
                     return;
                 }
-                if (!string.IsNullOrEmpty(_trackerRouteCommand))
+                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
                 {
                     OnCommandRequested?.Invoke(_trackerRouteCommand);
                     return;
@@ -3744,7 +3784,7 @@ namespace TacSim.UI
             }
             if (TryGetNextGuidedOffer(out var nextOffer))
             {
-                if (!string.IsNullOrEmpty(_trackerRouteCommand))
+                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
                 {
                     OnCommandRequested?.Invoke(_trackerRouteCommand);
                     return;
@@ -3754,7 +3794,8 @@ namespace TacSim.UI
                         ? _boundTradeState.ActiveVenue
                         : _boundTradeState.AboardDockedPortHint)
                     : string.Empty;
-                if (!string.IsNullOrEmpty(curPort) &&
+                if (!IsAboardSailBlocked &&
+                    !string.IsNullOrEmpty(curPort) &&
                     TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                 {
                     OnCommandRequested?.Invoke($"+ship/plan {sailDest.PortId}");
@@ -4290,7 +4331,8 @@ namespace TacSim.UI
                             ? _boundTradeState.ActiveVenue
                             : _boundTradeState.AboardDockedPortHint)
                         : string.Empty;
-                    if (!string.IsNullOrEmpty(curPort) &&
+                    if (!IsAboardSailBlocked &&
+                        !string.IsNullOrEmpty(curPort) &&
                         TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                     {
                         SetOpen(false);
@@ -4686,7 +4728,8 @@ namespace TacSim.UI
                                     ? _boundTradeState.ActiveVenue
                                     : _boundTradeState.AboardDockedPortHint)
                                 : string.Empty;
-                            if (!string.IsNullOrEmpty(curPort) &&
+                            if (!IsAboardSailBlocked &&
+                                !string.IsNullOrEmpty(curPort) &&
                                 TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                             {
                                 sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
@@ -4869,7 +4912,8 @@ namespace TacSim.UI
                                 ? _boundTradeState.ActiveVenue
                                 : _boundTradeState.AboardDockedPortHint)
                             : string.Empty;
-                        if (!string.IsNullOrEmpty(curPort) &&
+                        if (!IsAboardSailBlocked &&
+                            !string.IsNullOrEmpty(curPort) &&
                             TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                         {
                             sb.Append($"<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})\n");

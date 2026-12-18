@@ -42203,5 +42203,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKO_QuestJournalGuardsRestockTrackerAndSailActionsWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKO_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var journal = coord.Hud.QuestJournal;
+                var trade = coord.TradeState;
+                var space = coord.SpaceStage;
+
+                var sentCommands = new System.Collections.Generic.List<string>();
+                var prefilledCommands = new System.Collections.Generic.List<string>();
+                journal.OnCommandRequested += cmd => sentCommands.Add(cmd);
+                journal.OnPrefillCommandRequested += cmd => prefilledCommands.Add(cmd);
+
+                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1, ""room_id"": ""#99"", ""room_name"": ""Bridge"",
+                    ""active"": [], ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 3"" }
+                    ]
+                }")));
+
+                // 1. Docked aboard at Ceres with 0d provisions -> restock need + ASHORE tracker route active
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
+                journal.SetTrackerRouteBreadcrumb("Cycle Ashore", "+ship/leave", 1);
+
+                Assert.IsTrue(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.IsTrue(journal.TryGetNextGuidedOfferPreflightSummary("ceres", out string dockedPf, out _));
+                StringAssert.Contains("Step ashore (+ship/leave)", dockedPf);
+                Assert.AreEqual("ASHORE", journal.TrackerActionLabelSnapshot);
+                StringAssert.Contains("+ship/leave (Cycle Ashore)", journal.TrackerDetailSnapshot);
+
+                // 2. Active 6-DOF docking -> suppresses restock need, Step ashore hint, ASHORE tracker action, and +ship/plan
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ko.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2200, ""vz_mmps"": 0 }
+                }"));
+                journal.BindSpaceStage(space);
+
+                Assert.IsFalse(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.IsTrue(journal.TryGetNextGuidedOfferPreflightSummary("ceres", out string dockPf, out _));
+                StringAssert.DoesNotContain("Step ashore (+ship/leave)", dockPf);
+                Assert.AreNotEqual("ASHORE", journal.TrackerActionLabelSnapshot);
+                StringAssert.DoesNotContain("+ship/leave", journal.TrackerDetailSnapshot);
+                StringAssert.DoesNotContain("+ship/plan", journal.TrackerDetailSnapshot);
+
+                sentCommands.Clear();
+                prefilledCommands.Clear();
+                journal.TriggerTrackerQuickAction();
+                Assert.IsFalse(sentCommands.Contains("+ship/leave"), "Active docking must not dispatch +ship/leave from tracker");
+                Assert.IsFalse(sentCommands.Contains("+ship/plan stickney"), "Active docking must not dispatch +ship/plan from tracker");
+                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "Active docking must block journal +ship/plan prefill");
+                Assert.AreEqual(0, prefilledCommands.Count);
+
+                // 3. Hull wrecked -> suppresses restock need, Step ashore hint, ASHORE tracker action, and +ship/plan
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                journal.BindSpaceStage(space);
+
+                Assert.IsFalse(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.IsTrue(journal.TryGetNextGuidedOfferPreflightSummary("ceres", out string wreckPf, out _));
+                StringAssert.DoesNotContain("Step ashore (+ship/leave)", wreckPf);
+                Assert.AreNotEqual("ASHORE", journal.TrackerActionLabelSnapshot);
+                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "Wrecked hull must block journal +ship/plan prefill");
+
+                // 4. Voyage under way -> suppresses restock need and +ship/leave tracker route
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""eta_real_seconds"": 600 },
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                journal.BindSpaceStage(space);
+
+                Assert.IsTrue(trade.IsVoyageUnderWay);
+                Assert.IsFalse(journal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.AreNotEqual("ASHORE", journal.TrackerActionLabelSnapshot);
+                sentCommands.Clear();
+                journal.TriggerTrackerQuickAction();
+                Assert.IsFalse(sentCommands.Contains("+ship/leave"), "Under-way voyage must not dispatch +ship/leave from tracker");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
