@@ -43186,5 +43186,142 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKY_GroundChartGuardsPlanPassageQuestReturnAshoreRestockAndDepartingVoyage()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKY_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var ground = coord.Hud.GroundChart;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var quests = coord.Hud.QuestJournal;
+
+                var sent = new System.Collections.Generic.List<string>();
+                ground.OnCommandRequested += sent.Add;
+
+                ground.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""width"": 8, ""height"": 4, ""title"": ""Ceres — Carbon Wash"",
+                    ""rows"": [ ""8."", ""4-4+"", ""2+4*2."", ""8."" ],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"",
+                        ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [ ""volatiles"", ""metals"", ""strategic"", ""carbon"" ],
+                        ""footer"": ""Registry R0 survey — Ceres"",
+                        ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best"": ""rich carbon_ore"", ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"" }
+                        ],
+                        ""lines"": [ ""A Ahuna Flank — rich carbon"" ]
+                    }
+                }"));
+                ground.SelectSite("ahuna", "A");
+
+                // 1. Pre-mining expedition quest with low stores + departing voyage blocks departure & restock
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""ahuna"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Surface Prospecting"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan"", ""title"": ""Scan Site"", ""instructions"": ""+tv/1 scan go"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""sound"", ""title"": ""Sound Pocket"", ""instructions"": ""+tv/1 sound go"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""mine"", ""title"": ""Mine carbon_ore"", ""instructions"": ""+tv/1 mine go"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                ground.BindSpaceStage(space);
+                Assert.IsFalse(ground.IsUndockSiteButtonInteractable, "Departing voyage must disable Undock to Site");
+                Assert.IsFalse(ground.IsQueueDepartButtonInteractable, "Departing voyage must disable Queue Depart");
+                Assert.AreEqual("Under Way", ground.UndockSiteLabelSnapshot);
+                StringAssert.DoesNotContain("+ship/leave", ground.QuestMiningBannerText);
+                StringAssert.DoesNotContain("+market/list", ground.QuestMiningBannerText);
+                Assert.IsTrue(ground.IsPlanSiteButtonInteractable, "Healthy ship may still inspect +ship/plan while departing");
+
+                // 2. Wrecked hull disables Plan (+ship/plan), blocks DispatchPlanPassage & TriggerPlotClaim, and strips +ship/plan hints
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                ground.BindSpaceStage(space);
+                Assert.IsFalse(ground.IsPlanSiteButtonInteractable, "Wrecked hull must disable Plan (+ship/plan)");
+                Assert.AreEqual("Hull Wrecked", ground.PlanSiteButtonLabelSnapshot);
+                StringAssert.DoesNotContain("+ship/plan", ground.QuestMiningBannerText);
+                StringAssert.DoesNotContain("+ship/plan", ground.DossierTextSnapshot);
+                sent.Clear();
+                ground.DispatchPlanPassage();
+                Assert.AreEqual(0, sent.Count, "DispatchPlanPassage must not fire when hull is wrecked");
+
+                // 3. Mined & stowed ore ready for return: wrecked hull & active docking block quest Return banner action
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ahuna"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": { ""cargo_kg"": 2000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""carbon_ore"", ""qty"": 2 }] }
+                    }
+                }"));
+                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Surface Prospecting"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan"", ""title"": ""Scan Site"", ""instructions"": ""+tv/1 scan go"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound"", ""title"": ""Sound Pocket"", ""instructions"": ""+tv/1 sound go"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine"", ""title"": ""Mine carbon_ore"", ""instructions"": ""+tv/1 mine go"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                ground.BindSpaceStage(space);
+                Assert.IsFalse(ground.IsQuestBannerButtonInteractable, "Wrecked hull must disable quest Return button");
+                Assert.AreEqual("HULL WRECKED", ground.QuestBannerButtonLabelSnapshot);
+                StringAssert.DoesNotContain("+ship/plan", ground.QuestMiningBannerText);
+                sent.Clear();
+                Assert.IsFalse(ground.TriggerQuestBannerAction(), "TriggerQuestBannerAction must refuse +ship/plan when hull is wrecked");
+                Assert.AreEqual(0, sent.Count);
+
+                // Active 6-DOF docking also disables Plan & quest Return
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ky.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                ground.BindSpaceStage(space);
+                Assert.IsFalse(ground.IsPlanSiteButtonInteractable, "Active docking must disable Plan (+ship/plan)");
+                Assert.AreEqual("Docking Active", ground.PlanSiteButtonLabelSnapshot);
+                Assert.IsFalse(ground.IsQuestBannerButtonInteractable, "Active docking must disable quest Return button");
+                Assert.AreEqual("DOCKING ACTIVE", ground.QuestBannerButtonLabelSnapshot);
+                sent.Clear();
+                Assert.IsFalse(ground.TriggerQuestBannerAction(), "TriggerQuestBannerAction must refuse +ship/plan during active docking");
+                Assert.AreEqual(0, sent.Count);
+
+                // Healthy non-docking restores Plan & quest Return
+                space.StopDockingSession();
+                ground.BindSpaceStage(space);
+                Assert.IsTrue(ground.IsPlanSiteButtonInteractable);
+                Assert.IsTrue(ground.IsQuestBannerButtonInteractable);
+                StringAssert.StartsWith("RETURN:", ground.QuestBannerButtonLabelSnapshot);
+                sent.Clear();
+                Assert.IsTrue(ground.TriggerQuestBannerAction());
+                Assert.AreEqual(1, sent.Count);
+                StringAssert.StartsWith("+ship/plan ", sent[0]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
