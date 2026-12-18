@@ -2985,7 +2985,7 @@
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
-                  >{spaceCombatReadiness.summary}</span
+                  >{spaceHullWrecked ? "Hull Wrecked" : spaceCombatReadiness.summary}</span
                 >
               {/if}
               {#if spaceMiningBadge}
@@ -3085,7 +3085,7 @@
                     sendTacCmd(lockId ? `+tac/beam ${lockId}` : "+tac/beam");
                   }}>Fire Beam</button
                 >
-                {#if spaceBeamReadiness.badgeLabel}
+                {#if !spaceHullWrecked && spaceBeamReadiness.badgeLabel}
                   <span
                     class="beam-state-badge"
                     data-tone={spaceBeamReadiness.tone}
@@ -3340,7 +3340,17 @@
                     >Clear Lock</button
                   >
                 {/if}
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — comms offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : "+helm/submit"}
+                  onclick={() => onCmd("+helm/submit")}>Customs Submit</button
+                >
                 <button
                   type="button"
                   class="qbtn danger"

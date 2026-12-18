@@ -2582,4 +2582,19 @@ describe("space-fire combat tactics", () => {
       },
     ]);
   });
+
+  it("Wave LI: evaluateSpaceEngagementSolution returns null when ship hull is wrecked (0%)", () => {
+    const wreckedSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      hull_pct: 0,
+      fire: {
+        lock_id: "raider_li",
+        lock: { id: "raider_li", label: "Corsair", range_m: 12_000, facet: "rear" },
+        mounts: [
+          { id: "laser_port", family: "laser", mode: "offense", state: "ready", damage_at_lock: 18 },
+        ],
+      },
+    });
+    expect(evaluateSpaceEngagementSolution(wreckedSnap, false)).toBeNull();
+  });
 });

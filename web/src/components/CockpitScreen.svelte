@@ -214,7 +214,14 @@
     }
   });
   const thermalTelemetry = $derived(
-    frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
+    frame === null
+      ? null
+      : evaluateThermalTelemetry(
+          frame.heat,
+          frame.wreck || isGroundPowerNotOnline(frame.power) || frame.armed === false
+            ? []
+            : frame.weapons,
+        ),
   );
   let wasOverheated = false;
   $effect(() => {
@@ -1908,7 +1915,7 @@
                       ? "Friendly target locked — fire blocked"
                       : lockedTargetNeutral
                         ? "Neutral target locked — fire blocked"
-                        : frame.weapons.length === 0
+                        : frame.armed === false || frame.weapons.length === 0
                           ? "No weapons mounted"
                           : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
                             ? weaponsReadiness.dry === weaponsReadiness.total
@@ -1917,6 +1924,7 @@
                             : "FIRE"}
                 disabled={frame.wreck ||
                   powerNotOnline ||
+                  frame.armed === false ||
                   lockedDossier.readsDead ||
                   lockedTargetNonHostile ||
                   frame.weapons.length === 0 ||
@@ -2934,6 +2942,7 @@
               data-overheat-risk={!frame.wreck && thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
               disabled={frame.wreck ||
                 powerNotOnline ||
+                frame.armed === false ||
                 lockedDossier?.readsDead === true ||
                 lockedTargetNonHostile ||
                 (weaponsReadiness !== null &&
@@ -2945,24 +2954,33 @@
                   ? powerStarting
                     ? "Reactor starting"
                     : "Reactor offline — click Startup"
-                  : lockedDossier?.readsDead
-                    ? "Locked target is wrecked"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — volley blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — volley blocked"
-                        : thermalTelemetry?.volleyWouldOverheat
-                          ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
-                          : weaponsReadiness && weaponsReadiness.total > 0
-                            ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
-                            : "FIRE ALL"}
+                  : frame.armed === false
+                    ? "No weapons mounted"
+                    : lockedDossier?.readsDead
+                      ? "Locked target is wrecked"
+                      : lockedTargetFriendly
+                        ? "Friendly target locked — volley blocked"
+                        : lockedTargetNeutral
+                          ? "Neutral target locked — volley blocked"
+                          : thermalTelemetry?.volleyWouldOverheat
+                            ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
+                            : weaponsReadiness && weaponsReadiness.total > 0
+                              ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
+                              : "FIRE ALL"}
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
             {#if weaponsReadiness}
               <span
                 class="wpn-summary-pill"
-                class:warn={weaponsReadiness.dry > 0 || weaponsReadiness.lowAmmo}
-                aria-label="weapon readiness summary">{weaponsReadiness.summary}</span
+                class:warn={!frame.wreck && !powerNotOnline && (weaponsReadiness.dry > 0 || weaponsReadiness.lowAmmo)}
+                aria-label="weapon readiness summary"
+                >{frame.wreck
+                  ? "Offline"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline"
+                    : weaponsReadiness.summary}</span
               >
             {/if}
             {#if oddsFloorBadge}

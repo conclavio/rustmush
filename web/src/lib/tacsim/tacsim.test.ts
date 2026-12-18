@@ -14865,4 +14865,78 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LI: Bridge Visor shows Hull Wrecked readiness, hides beam badge on wreck, and guards Customs Submit during docking & wreck", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 809,
+      name: "Phoenix — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#89",
+        hull_name: "Phoenix",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 300,
+      fire: {
+        lock_id: "raider_li",
+        lock: { id: "raider_li", label: "Corsair", range_m: 10_000, facet: "front" },
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage_at_lock: 14 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    expect(screen.getByLabelText("space weapon readiness summary").textContent).toContain("1/1 ready");
+    expect(screen.getByLabelText("beam laser readiness").textContent).toContain("1 Rdy");
+    expect((screen.getByRole("button", { name: "Customs Submit" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Active 6-DOF docking disables Customs Submit
+    app.picture.spaceDockingData = { active: true, target_label: "Ceres Bay 4" };
+    await tick();
+    const customsDock = screen.getByRole("button", { name: "Customs Submit" }) as HTMLButtonElement;
+    expect(customsDock.disabled).toBe(true);
+    expect(customsDock.title).toContain("6-DOF docking approach active");
+
+    // Hull wrecked shows Hull Wrecked readiness pill, hides beam laser readiness badge, and keeps Customs Submit disabled
+    app.picture.spaceDockingData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      fire: {
+        lock_id: "raider_li",
+        lock: { id: "raider_li", label: "Corsair", range_m: 10_000, facet: "front" },
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage_at_lock: 14 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("space weapon readiness summary").textContent?.trim()).toBe("Hull Wrecked");
+    expect(screen.queryByLabelText("beam laser readiness")).toBeNull();
+    const customsWreck = screen.getByRole("button", { name: "Customs Submit" }) as HTMLButtonElement;
+    expect(customsWreck.disabled).toBe(true);
+    expect(customsWreck.title).toContain("Hull wrecked");
+
+    deck.unmount();
+  });
 });

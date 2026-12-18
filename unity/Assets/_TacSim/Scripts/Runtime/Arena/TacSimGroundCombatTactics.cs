@@ -877,7 +877,12 @@ namespace TacSim.Arena
             float? lockRangeM)
         {
             var empty = new GroundVolleyPlanResult { SafeCommands = Array.Empty<string>(), ButtonLabel = "VOLLEY" };
-            if (s == null || s.IsWreck || s.Weapons == null || s.Weapons.Count == 0)
+            if (s == null || s.IsWreck || !s.Armed || s.Weapons == null || s.Weapons.Count == 0)
+                return empty;
+            bool powerNotOnline = string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Power, "starting", StringComparison.OrdinalIgnoreCase);
+            if (powerNotOnline)
                 return empty;
             if (!string.IsNullOrEmpty(s.LockedDesignator) && s.Contacts != null)
             {
@@ -1527,6 +1532,7 @@ namespace TacSim.Arena
             {
                 var w = weapons[i];
                 if (w == null || string.IsNullOrEmpty(w.Id) || w.HitPercent <= 0) continue;
+                if (w.RoundsMax > 0 && w.Rounds <= 0) continue;
                 string col = w.HitPercent >= 65 ? "#66FF99" : (w.HitPercent >= 40 ? "#FFCC55" : "#FF8877");
                 string safeId = TacSim.Net.MushProtocol.EscapeUnityRichText(w.Id.Replace("_", " ").ToUpperInvariant());
                 parts.Add($"<color={col}>{safeId} {w.HitPercent}%</color>");

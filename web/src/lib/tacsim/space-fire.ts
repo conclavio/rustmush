@@ -2676,6 +2676,9 @@ export function evaluateSpaceEngagementSolution(
   snap: SpaceFireSnapshot,
   lockedIsNonThreat = false,
 ): SpaceEngagementSolution | null {
+  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+    return null;
+  }
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   if (!lockId || snap.mounts.length === 0) return null;
 

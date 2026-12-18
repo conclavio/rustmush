@@ -44200,5 +44200,143 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLI_GroundThermalWeaponDeckScoreboardVolleyOddsAndSpaceWreckedReadinessGuards()
+        {
+            // 1. Pure Ground Combat Tactics: EvaluateGroundVolleyPlan guards cold/starting/unarmed; FormatLockedWeaponOddsRich skips dry weapons
+            var coldState = new TacSim.Arena.ArenaCockpitState
+            {
+                IsWreck = false,
+                Power = "off",
+                Armed = true,
+                Heat = 20,
+                HeatMax = 100,
+                LockedDesignator = "B1",
+            };
+            coldState.Weapons.Add(new TacSim.Arena.ArenaWeaponSlotState
+            {
+                Id = "cannon", Ready = true, Rounds = 10, RoundsMax = 12, HitPercent = 80, HeatPerShot = 15, MaxRangeM = 500
+            });
+            coldState.Weapons.Add(new TacSim.Arena.ArenaWeaponSlotState
+            {
+                Id = "laser", Ready = true, Rounds = 0, RoundsMax = 0, HitPercent = 72, HeatPerShot = 20, MaxRangeM = 400
+            });
+            Assert.AreEqual(0, TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(coldState, 200f).SafeCount,
+                "Cold reactor must not plan a ground volley");
+            coldState.Power = "starting";
+            Assert.AreEqual(0, TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(coldState, 200f).SafeCount,
+                "Starting reactor must not plan a ground volley");
+            coldState.Power = "online";
+            coldState.Armed = false;
+            Assert.AreEqual(0, TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(coldState, 200f).SafeCount,
+                "Unarmed hull must not plan a ground volley");
+            coldState.Armed = true;
+            Assert.AreEqual(2, TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(coldState, 200f).SafeCount,
+                "Online armed hull must plan both weapons");
+
+            var dryOnlyWeapons = new[]
+            {
+                new TacSim.Arena.ArenaWeaponSlotState { Id = "cannon", Ready = false, Rounds = 0, RoundsMax = 12, HitPercent = 82 },
+            };
+            Assert.AreEqual(string.Empty, TacSim.Arena.TacSimGroundCombatTactics.FormatLockedWeaponOddsRich(dryOnlyWeapons),
+                "Dry weapons must not advertise green hit odds in FormatLockedWeaponOddsRich");
+
+            // 2. Unity HUD integration: Arena scoreboard, vitals, heat bar, weapon deck & fire button + Space wrecked fire card header & vitals
+            var rootGo = new UnityEngine.GameObject("WaveLI_TestRoot");
+            try
+            {
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                var overlays = rootGo.AddComponent<TacSim.UI.TacSimMissionOverlays>();
+                overlays.BuildOverlays(rootGo.transform, null);
+                overlays.BindControllers(null, arena, space);
+
+                // Cold reactor with high heat & ready weapons: no volley overheat projection, weapon deck shows COLD (not RDY), vitals omit WPN RDY, scoreboard hides REAR OPEN / FINISH
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""armed"": true,
+                    ""heat"": { ""heat"": 90, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 80,
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""percent"": 80, ""heat_per_shot"": 25, ""bands_cm"": [15000, 35000, 50000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 10, ""aspect"": ""front"" },
+                        { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 140, ""bearing_deg"": 45, ""aspect"": ""rear"", ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 200 } }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                StringAssert.DoesNotContain("VOLLEY", overlays.ArenaHeatBarSnapshot, "Cold reactor must not project volley heat");
+                StringAssert.Contains("COLD", overlays.ArenaWeaponTextSnapshot, "Cold reactor weapon deck must show COLD");
+                StringAssert.DoesNotContain(">RDY<", overlays.ArenaWeaponTextSnapshot);
+                StringAssert.DoesNotContain("WPN ", overlays.ArenaOwnArmorSnapshot, "Cold reactor vitals must omit WPN RDY badge");
+                StringAssert.DoesNotContain("REAR OPEN", overlays.ArenaScoreboardSnapshot);
+                StringAssert.DoesNotContain("FINISH:", overlays.ArenaScoreboardSnapshot);
+
+                // Unarmed online hull: weapon deck shows UNARMED HULL, fire button shows UNARMED HULL, scoreboard hides REAR OPEN / FINISH
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""armed"": false,
+                    ""heat"": { ""heat"": 40, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 80,
+                    ""weapons"": [],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 10, ""aspect"": ""front"" },
+                        { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 140, ""bearing_deg"": 45, ""aspect"": ""rear"", ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 200 } }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                StringAssert.Contains("UNARMED HULL", overlays.ArenaWeaponTextSnapshot);
+                Assert.AreEqual("UNARMED HULL", overlays.ArenaFireButtonLabelSnapshot);
+                StringAssert.DoesNotContain("REAR OPEN", overlays.ArenaScoreboardSnapshot);
+                StringAssert.DoesNotContain("FINISH:", overlays.ArenaScoreboardSnapshot);
+
+                // Wrecked hull: scoreboard suppresses threat/rear/finish/unid tags, vitals omit WEAK & WPN, weapon deck shows OFFLINE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""armed"": true,
+                    ""heat"": { ""heat"": 88, ""max"": 100, ""overheated"": false },
+                    ""sections"": [{ ""id"": ""hull"", ""condition"": ""crippled"", ""internals"": 10, ""internals_max"": 100, ""facets"": [{ ""id"": ""front"", ""armor"": 5, ""armor_max"": 100 }, { ""id"": ""left"", ""armor"": 80, ""armor_max"": 100 }] }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""percent"": 80, ""heat_per_shot"": 25 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""class"": ""unknown"", ""party"": ""B"", ""relation"": ""unknown"", ""range_m"": 90, ""bearing_deg"": 180, ""aspect"": ""rear"" }]
+                }"));
+                overlays.RefreshArenaHud();
+                StringAssert.DoesNotContain("FOE B1", overlays.ArenaScoreboardSnapshot);
+                StringAssert.DoesNotContain("UNID B1", overlays.ArenaScoreboardSnapshot);
+                StringAssert.DoesNotContain("WEAK ", overlays.ArenaOwnArmorSnapshot, "Wrecked hull must suppress WEAK armor advisory");
+                StringAssert.Contains("OFFLINE", overlays.ArenaWeaponTextSnapshot);
+                StringAssert.DoesNotContain("VOLLEY", overlays.ArenaHeatBarSnapshot);
+
+                // Space Bridge Visor: wrecked ship header shows HULL WRECKED (not RDY), vitals suppress THERMAL LEFT & EMCON COLD
+                arena.ExitArena();
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_li"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 200, ""emcon"": ""ghost"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_li"",
+                        ""lock"": { ""id"": ""raider_li"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("HULL WRECKED", overlays.SpaceFireHeaderSnapshot);
+                StringAssert.DoesNotContain("RDY", overlays.SpaceFireHeaderSnapshot);
+                StringAssert.DoesNotContain("THERMAL ", overlays.SpaceVitalsSnapshot);
+                StringAssert.DoesNotContain("EMCON COLD", overlays.SpaceVitalsSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
