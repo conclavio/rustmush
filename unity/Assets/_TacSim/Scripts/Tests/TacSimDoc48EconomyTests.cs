@@ -1873,5 +1873,125 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLU_ExchangeLivePnlAffordabilityAndSearchQuickFilters()
+        {
+            var rootGo = new GameObject("WaveLUExchangeTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_minor"": 50000,
+                    ""balance_text"": ""500.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 18,
+                        ""published_ic_secs"": 1555200,
+                        ""age_ic_hours"": 2,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 500, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ],
+                            ""volatiles"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 9000, ""best_bid_text"": ""90.00cr"", ""bid_qty"": 400, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""listings"": [
+                        { ""id"": 63, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Ceres Ore Factor"", ""available_qty"": 25, ""unit"": ""t"", ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true },
+                        { ""id"": 64, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Water Ice"", ""vendor_name"": ""Freeport Ice Desk"", ""available_qty"": 20, ""unit"": ""t"", ""unit_price_minor"": 11000, ""price_text"": ""110.00cr"", ""funded"": true },
+                        { ""id"": 71, ""side"": ""bid"", ""good"": ""industrial_parts"", ""good_label"": ""Industrial Parts"", ""vendor_name"": ""Ceres Yard Quartermaster"", ""available_qty"": 10, ""unit"": ""t"", ""unit_price_minor"": 60000, ""price_text"": ""600.00cr"", ""funded"": true },
+                        { ""id"": 72, ""side"": ""bid"", ""good"": ""carbon_ore"", ""good_label"": ""Carbon Ore"", ""vendor_name"": ""Smelter Intake"", ""available_qty"": 20, ""unit"": ""t"", ""unit_price_minor"": 8000, ""price_text"": ""80.00cr"", ""funded"": true },
+                        { ""id"": 73, ""side"": ""bid"", ""good"": ""structural_alloys"", ""good_label"": ""Structural Alloys"", ""vendor_name"": ""Lowball Salvager"", ""available_qty"": 8, ""unit"": ""t"", ""unit_price_minor"": 30000, ""price_text"": ""300.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#401"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": true,
+                        ""port"": ""ceres_port"",
+                        ""stowage"": {
+                            ""cargo_kg"": 9000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 7000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 15, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
+                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
+                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
+
+                // 1. Stepping Metals ask (#63) to qty 2 shows [Est. +160cr total]; selecting lot preset 5 (1000cr > 500cr balance) shows [Short 500cr] and [Est. +400cr total]
+                hud.StepListingQuantityForTests(63UL, +1);
+                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
+                string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Est. +160cr total]", card63Combined);
+                StringAssert.DoesNotContain("[Short ", card63Combined);
+
+                hud.SelectCustomTradeQuantity(5);
+                card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Short 500cr]", card63Combined);
+                StringAssert.Contains("[Est. +400cr total]", card63Combined);
+                hud.SelectCustomTradeQuantity(1);
+
+                // 2. Standing bids show live P/L vs paid/mined cost basis
+                var card71Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_71").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Est. +150cr profit]", card71Combined);
+                hud.StepListingQuantityForTests(71UL, +1);
+                card71Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_71").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Est. +300cr profit]", card71Combined);
+
+                var card72Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_72").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Mined: +80cr net]", card72Combined);
+
+                var card73Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_73").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("[Est. -100cr loss]", card73Combined);
+
+                // 3. Vendor Hold pane shows live SELL ALL payout (+1200cr for 2t Industrial Parts @ 600cr) & net P/L
+                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
+                var partsHoldTexts = string.Join(" ", System.Array.ConvertAll(holdContent.Find("VendorHold_industrial_parts").GetComponentsInChildren<Text>(true), t => t.text));
+                StringAssert.Contains("SELL ALL (+1200cr)", partsHoldTexts);
+                StringAssert.Contains("(+300cr)", partsHoldTexts);
+
+                // 4. Instant search filters by vendor/item/#id
+                hud.SetExchangeSearchQuery("Smelter");
+                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
+                Assert.AreEqual(72UL, hud.FirstExchangeListingIdSnapshot);
+
+                hud.SetExchangeSearchQuery("does_not_exist_xyz");
+                Assert.AreEqual(0, hud.VisibleExchangeListingCardCount);
+
+                hud.ResetExchangeSearchFilters();
+                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
+
+                // 5. Quick filter: IN HOLD isolates the 3 held commodities (listings 71, 72, 73)
+                hud.SetExchangeOnlyInHold(true);
+                Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
+
+                // 6. Quick filter: PROFITABLE (with IN HOLD off) keeps Metals ask (#63, +80cr/u), Industrial Parts bid (#71, +150cr/u), and Mined Carbon Ore bid (#72), excluding Water Ice ask (#64, loss) and Structural Alloys bid (#73, loss)
+                hud.SetExchangeOnlyInHold(false);
+                hud.SetExchangeOnlyProfitable(true);
+                Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
+                Assert.IsNull(listingsRoot.Find("Listing_64")?.gameObject.activeSelf == true ? "64" : null);
+                Assert.IsNull(listingsRoot.Find("Listing_73")?.gameObject.activeSelf == true ? "73" : null);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

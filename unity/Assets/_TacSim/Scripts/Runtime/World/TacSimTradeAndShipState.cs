@@ -441,6 +441,145 @@ namespace TacSim.World
             return FormatCorridorMarginHint(venue, goodSlug, askUnitPriceMinor);
         }
 
+        /// <summary>
+        /// Wave LU: Resolves the weighted average unit cost basis and source ("purchased" / "mined")
+        /// for a held cargo or supply commodity so Standing Bids and the Vendor Hold pane can display
+        /// live P/L previews before selling.
+        /// </summary>
+        public bool TryGetHoldCostBasis(string goodCodeOrName, out long avgCostMinor, out string costSource)
+        {
+            avgCostMinor = 0;
+            costSource = "unknown";
+            string want = CanonicalCargoGoodSlug(goodCodeOrName);
+            if (string.IsNullOrEmpty(want)) return false;
+
+            long totalWeightedMinor = 0;
+            long totalBasisQty = 0;
+            bool sawMined = false;
+            string dominantSource = "unknown";
+
+            void ScanList(List<HoldCargoLot> lots)
+            {
+                if (lots == null) return;
+                for (int i = 0; i < lots.Count; i++)
+                {
+                    var lot = lots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (slug != want) continue;
+
+                    if (string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sawMined = true;
+                        totalBasisQty += lot.Quantity;
+                        if (dominantSource == "unknown") dominantSource = "mined";
+                    }
+                    else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                    {
+                        totalWeightedMinor += lot.AvgCostMinor.Value * lot.Quantity;
+                        totalBasisQty += lot.Quantity;
+                        dominantSource = string.IsNullOrEmpty(lot.CostSource) ? "purchased" : lot.CostSource;
+                    }
+                }
+            }
+
+            ScanList(CargoLots);
+            ScanList(SupplyLots);
+
+            if (totalBasisQty <= 0)
+                return false;
+
+            if (totalWeightedMinor == 0 && sawMined)
+            {
+                avgCostMinor = 0;
+                costSource = "mined";
+                return true;
+            }
+
+            avgCostMinor = (long)Math.Round((double)totalWeightedMinor / totalBasisQty);
+            costSource = dominantSource == "unknown" ? "purchased" : dominantSource;
+            return true;
+        }
+
+        /// <summary>
+        /// Wave LU: Computes live gross revenue and estimated net P/L vs paid/mined cost basis
+        /// for selling <paramref name="sellQty"/> units into a standing bid.
+        /// </summary>
+        public bool TryComputeBidProfitPreview(
+            MarketListingRow row,
+            int sellQty,
+            out long grossMinor,
+            out long netProfitMinor,
+            out string costSource,
+            out bool hasBasis)
+        {
+            grossMinor = 0;
+            netProfitMinor = 0;
+            costSource = "unknown";
+            hasBasis = false;
+            if (row == null || sellQty <= 0) return false;
+            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+            if (unitMinor <= 0) return false;
+
+            grossMinor = unitMinor * sellQty;
+            if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
+                TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
+            {
+                hasBasis = true;
+                costSource = src;
+                netProfitMinor = (unitMinor - avgBasis) * sellQty;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Wave LU: Computes projected total resale profit for buying <paramref name="buyQty"/> units
+        /// of an Ask and reselling at the best remote daily bulletin bid (or corridor reference bid).
+        /// </summary>
+        public bool TryComputeAskResaleProfit(
+            string venue,
+            MarketListingRow row,
+            int buyQty,
+            out long projectedProfitMinor,
+            out string destPortName)
+        {
+            projectedProfitMinor = 0;
+            destPortName = string.Empty;
+            if (row == null || row.IsWantedBid || buyQty <= 0) return false;
+            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+            if (unitMinor <= 0) return false;
+
+            if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true) &&
+                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > unitMinor)
+            {
+                projectedProfitMinor = (bestBid.BestBidMinor.Value - unitMinor) * buyQty;
+                destPortName = bestBid.PortName;
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(venue))
+            {
+                string v = venue.Trim().ToLowerInvariant();
+                string g = CanonicalCargoGoodSlug(row.GoodCode);
+                if ((v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport")) &&
+                    g == "metals" && unitMinor < 28000)
+                {
+                    projectedProfitMinor = (28000 - unitMinor) * buyQty;
+                    destPortName = "Stickney";
+                    return true;
+                }
+                if ((v.Contains("stickney") || v.Contains("phobos")) &&
+                    g == "industrial_parts" && unitMinor < 60000)
+                {
+                    projectedProfitMinor = (60000 - unitMinor) * buyQty;
+                    destPortName = "Ceres";
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public string FormatBulletinAgeSummary()
         {
             if (!HasMarketBulletin)

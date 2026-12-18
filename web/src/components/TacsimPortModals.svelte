@@ -78,6 +78,8 @@
     buildNpcTopics,
     classifyInventoryCategory,
     classifyShipSimMedal,
+    computeAskTradePreview,
+    computeBidProfitPreview,
     computeBulletinArbitrageOpportunities,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
@@ -106,12 +108,14 @@
     getBulletinQuotesForGood,
     getCommodityBadge,
     getOwnedQuantity,
+    matchesExchangeSearchAndFilter,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
     type CargoLine,
+    type ExchangeQuickFilter,
     type InventoryCategory,
     type PortListingRow,
     type TournamentBoardScope,
@@ -169,6 +173,8 @@
   let selectedSimAiMindProfile = $state<string | null>(null);
   let selectedSimOwnMindProfile = $state<string | null>(null);
   let rowQtyOverrides = $state<Record<number, number>>({});
+  let exchangeSearchQuery = $state<string>("");
+  let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
   let invCategory = $state<InventoryCategory>("all");
   let invSubView = $state<"hold" | "locker">("hold");
   let lockerTransferQty = $state<number | "all">(1);
@@ -204,6 +210,8 @@
     } else if (app.tacsim.activeModal === "trade") {
       tradeSubView = "book";
       rowQtyOverrides = {};
+      exchangeSearchQuery = "";
+      exchangeQuickFilter = "all";
     } else if (app.tacsim.activeModal === "inventory") {
       selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
       invCategory = "all";
@@ -700,6 +708,37 @@
               ...trade.bids.filter((r) => !sellableBidIds.has(r.listingId)),
             ]
           : trade.bids,
+  );
+  const hasExchangeFilterActive = $derived(
+    exchangeSearchQuery.trim().length > 0 || exchangeQuickFilter !== "all",
+  );
+  const filteredAsks = $derived(
+    hasExchangeFilterActive
+      ? orderedAsks.filter((r) =>
+          matchesExchangeSearchAndFilter(
+            r,
+            exchangeSearchQuery,
+            exchangeQuickFilter,
+            st,
+            trade,
+            currentVenueId || trade.venueId || trade.venueLabel,
+          ),
+        )
+      : orderedAsks,
+  );
+  const filteredBids = $derived(
+    hasExchangeFilterActive
+      ? orderedBids.filter((r) =>
+          matchesExchangeSearchAndFilter(
+            r,
+            exchangeSearchQuery,
+            exchangeQuickFilter,
+            st,
+            trade,
+            currentVenueId || trade.venueId || trade.venueLabel,
+          ),
+        )
+      : orderedBids,
   );
   const bayHullTarget = $derived(
     app.tacsim.activeHullRef ||
@@ -1857,15 +1896,70 @@
             </section>
           {/if}
 
+          <div class="exchange-filter-row" role="region" aria-label="exchange search and quick filters">
+            <input
+              type="search"
+              class="mini-input exchange-search-input"
+              aria-label="filter exchange listings"
+              placeholder="Filter by commodity, vendor, or #id..."
+              bind:value={exchangeSearchQuery}
+            />
+            {#if exchangeSearchQuery.trim().length > 0}
+              <button
+                type="button"
+                class="ghost sm"
+                aria-label="clear exchange filter"
+                onclick={() => (exchangeSearchQuery = "")}
+              >
+                Clear
+              </button>
+            {/if}
+            <div class="exchange-quick-chips" role="group" aria-label="exchange quick filters">
+              {#each [
+                { id: "all" as const, label: "All" },
+                { id: "in_hold" as const, label: "In Hold" },
+                { id: "profitable" as const, label: "Profitable" },
+              ] as chip (chip.id)}
+                <button
+                  type="button"
+                  class="qchip"
+                  class:on={exchangeQuickFilter === chip.id}
+                  aria-pressed={exchangeQuickFilter === chip.id}
+                  onclick={() => (exchangeQuickFilter = chip.id)}
+                >
+                  {chip.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+
           <div class="vendor-split">
             <div class="tables">
               <section class="tcol">
-                <h3>Port Asks (Buy Into Hold)</h3>
-                {#if orderedAsks.length === 0}
-                  <p class="muted">No active vendor asks at this port venue.</p>
+                <h3>
+                  Port Asks (Buy Into Hold){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredAsks.length}/{orderedAsks.length})</span>{/if}
+                </h3>
+                {#if filteredAsks.length === 0}
+                  {#if hasExchangeFilterActive && orderedAsks.length > 0}
+                    <p class="muted">
+                      No asks match current filter.
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          exchangeSearchQuery = "";
+                          exchangeQuickFilter = "all";
+                        }}
+                      >
+                        Reset Filter
+                      </button>
+                    </p>
+                  {:else}
+                    <p class="muted">No active vendor asks at this port venue.</p>
+                  {/if}
                 {:else}
                   <div class="rows">
-                    {#each orderedAsks as row (row.listingId)}
+                    {#each filteredAsks as row (row.listingId)}
                       {@const qty = resolveLotQty(row, false)}
                       {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
@@ -1878,11 +1972,17 @@
                         row.goodId,
                         row.unitPriceMinor,
                       )}
-                      {@const fitsNow =
-                        app.tacsim.activeHullRef || trade.hullId
-                          ? computeRemainingFitUnits(row, app.tacsim.goodsById, st)
-                          : null}
-                      {@const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * qty : 0}
+                      {@const askPreview = computeAskTradePreview(
+                        trade,
+                        currentVenueId || trade.venueId || trade.venueLabel,
+                        row,
+                        qty,
+                        app.tacsim.goodsById,
+                        st,
+                        Boolean(app.tacsim.activeHullRef || trade.hullId),
+                      )}
+                      {@const fitsNow = askPreview.fitsNow}
+                      {@const lineTotalMinor = askPreview.lineTotalMinor}
                       <div class="lrow" class:quest-match={isQuestMatch}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -1896,10 +1996,24 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint">Fits: {fitsNow} {row.unit}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
                             </span>
-                            {#if marginHint}
-                              <span class="corridor-margin-badge">{marginHint}</span>
+                            {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor) || askPreview.creditShortfallMinor > 0}
+                              <div class="lmeta-badges">
+                                {#if marginHint}
+                                  <span class="corridor-margin-badge">{marginHint}</span>
+                                {/if}
+                                {#if qty > 1 && askPreview.projectedProfitMinor && askPreview.projectedProfitMinor > 0}
+                                  <span class="pnl-pill" data-tone="profit">
+                                    Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}
+                                  </span>
+                                {/if}
+                                {#if askPreview.creditShortfallMinor > 0}
+                                  <span class="short-pill">
+                                    Short {formatMinorCredits(askPreview.creditShortfallMinor)}
+                                  </span>
+                                {/if}
+                              </div>
                             {/if}
                           </div>
                         </div>
@@ -1982,18 +2096,37 @@
               </section>
 
               <section class="tcol">
-                <h3>Standing Bids (Sell From Hold)</h3>
-                {#if orderedBids.length === 0}
-                  <p class="muted">No standing buyer bids at this port venue.</p>
+                <h3>
+                  Standing Bids (Sell From Hold){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredBids.length}/{orderedBids.length})</span>{/if}
+                </h3>
+                {#if filteredBids.length === 0}
+                  {#if hasExchangeFilterActive && orderedBids.length > 0}
+                    <p class="muted">
+                      No standing bids match current filter.
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          exchangeSearchQuery = "";
+                          exchangeQuickFilter = "all";
+                        }}
+                      >
+                        Reset Filter
+                      </button>
+                    </p>
+                  {:else}
+                    <p class="muted">No standing buyer bids at this port venue.</p>
+                  {/if}
                 {:else}
                   <div class="rows">
-                    {#each orderedBids as row (row.listingId)}
+                    {#each filteredBids as row (row.listingId)}
                       {@const qty = resolveLotQty(row, true)}
                       {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
                       {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                       {@const isQuestMatch = isTradeMatch || isRefitClear}
+                      {@const bidPreview = computeBidProfitPreview(row, qty, st)}
                       <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -2004,15 +2137,27 @@
                               {#if isRefitClear}<span class="qtag">[REFIT CLEAR]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                               {#if ownedQty > 0}
                                 <span class="owned-pill" aria-label={`Owned ${ownedQty} ${row.itemName}`}>Owned: {ownedQty}</span>
+                              {:else}
+                                <span class="muted none-in-hold">(none in hold)</span>
                               {/if}
                             </strong>
                             <span class="muted">
                               #{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){/if}
                             </span>
+                            {#if ownedQty > 0 && bidPreview.label}
+                              <div class="lmeta-badges">
+                                <span class="pnl-pill" data-tone={bidPreview.tone}>{bidPreview.label}</span>
+                              </div>
+                            {/if}
                           </div>
                         </div>
                         <div class="lact">
-                          <span class="price bid">{row.unitPriceText}</span>
+                          <div class="price-stack">
+                            <span class="price bid">{row.unitPriceText}</span>
+                            {#if bidPreview.grossMinor > 0}
+                              <span class="line-total bid-rev">=+{formatMinorCredits(bidPreview.grossMinor)}</span>
+                            {/if}
+                          </div>
                           <div class="qty-stepper" role="group" aria-label={`Sell quantity stepper for ${row.itemName}`}>
                             <button
                               type="button"
@@ -2033,12 +2178,21 @@
                             >
                               +
                             </button>
+                            <button
+                              type="button"
+                              class="step-btn max"
+                              aria-label={`Max sell quantity for ${row.itemName}`}
+                              disabled={!row.funded}
+                              onclick={() => setRowMaxQty(row, true)}
+                            >
+                              Max
+                            </button>
                           </div>
                           <button
                             type="button"
                             class="sellbtn"
                             disabled={!row.funded}
-                            title={row.funded ? undefined : "Buyer is not currently funded"}
+                            title={row.funded ? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}` : undefined) : "Buyer is not currently funded"}
                             onclick={() => app.tacsim.sellListing(row, qty, false)}
                           >
                             {row.funded ? `Sell ${qty}` : "Unfunded"}
@@ -2088,6 +2242,8 @@
                     {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
                     {@const localBid = findLocalFundedBidForItem(item)}
                     {@const bestRemote = getBestBulletinBid(trade, item.good, true)}
+                    {@const localSellQty = localBid ? Math.min(item.qty, localBid.quantity) : 0}
+                    {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
                         <span class="item-badge sm" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
@@ -2102,6 +2258,11 @@
                             </span>
                           {:else if item.costSource === "mined"}
                             <span class="hold-cost-line mined">Mined (0.00cr basis)</span>
+                          {/if}
+                          {#if localBidPreview && localBidPreview.label}
+                            <span class="hold-pnl-line" data-tone={localBidPreview.tone}>
+                              Local sell: {localBidPreview.label}
+                            </span>
                           {/if}
                           {#if bestRemote && bestRemote.bestBidText}
                             <span class="hold-bid-hint">
@@ -2119,21 +2280,22 @@
                           Details
                         </button>
                         {#if localBid}
+                          {@const sellAllGrossMinor = localBid.unitPriceMinor > 0 ? localBid.unitPriceMinor * localSellQty : 0}
                           <button
                             type="button"
                             class="sellbtn sm"
                             onclick={() => app.tacsim.sellListing(localBid, 1, false)}
                             title={`Sell 1 ${item.label} to ${localBid.vendorName} (${localBid.unitPriceText})`}
                           >
-                            Sell 1
+                            {localBid.unitPriceMinor > 0 ? `Sell 1 (+${Math.round(localBid.unitPriceMinor / 100)}cr)` : "Sell 1"}
                           </button>
                           <button
                             type="button"
                             class="ghost sm"
-                            onclick={() => app.tacsim.sellListing(localBid, Math.min(item.qty, localBid.quantity), true)}
+                            onclick={() => app.tacsim.sellListing(localBid, localSellQty, true)}
                             title={`Sell all ${item.label} to ${localBid.vendorName}`}
                           >
-                            Sell All
+                            {sellAllGrossMinor > 0 ? `Sell All (+${Math.round(sellAllGrossMinor / 100)}cr)` : "Sell All"}
                           </button>
                         {/if}
                       </div>
@@ -7920,6 +8082,109 @@
   .line-total {
     font-family: var(--font-mono);
     font-size: 0.66rem;
+    color: var(--fg-muted);
+  }
+
+  .line-total.bid-rev {
+    color: #86efac;
+  }
+
+  .exchange-filter-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid rgba(56, 130, 186, 0.28);
+    border-radius: 6px;
+    background: rgba(8, 17, 29, 0.72);
+  }
+
+  .exchange-search-input {
+    flex: 1 1 12rem;
+    min-width: 9rem;
+  }
+
+  .exchange-quick-chips {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .lmeta-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 0.14rem;
+  }
+
+  .pnl-pill {
+    display: inline-block;
+    padding: 0.04rem 0.38rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+  }
+
+  .pnl-pill[data-tone="profit"] {
+    background: rgba(16, 86, 54, 0.72);
+    border: 1px solid rgba(74, 222, 128, 0.42);
+    color: #a7f3d0;
+  }
+
+  .pnl-pill[data-tone="loss"] {
+    background: rgba(102, 28, 28, 0.72);
+    border: 1px solid rgba(248, 113, 113, 0.42);
+    color: #fecaca;
+  }
+
+  .pnl-pill[data-tone="even"] {
+    background: rgba(48, 66, 88, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.38);
+    color: #cbd5e1;
+  }
+
+  .short-pill {
+    display: inline-block;
+    padding: 0.04rem 0.38rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    background: rgba(112, 28, 28, 0.78);
+    border: 1px solid rgba(248, 113, 113, 0.48);
+    color: #fecaca;
+  }
+
+  .fits-hint.tight {
+    color: #fbbf24;
+    font-weight: 700;
+  }
+
+  .none-in-hold {
+    margin-left: 0.3rem;
+    font-size: 0.72rem;
+    font-weight: 400;
+  }
+
+  .hold-pnl-line {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+  }
+
+  .hold-pnl-line[data-tone="profit"] {
+    color: #86efac;
+  }
+
+  .hold-pnl-line[data-tone="loss"] {
+    color: #fca5a5;
+  }
+
+  .hold-pnl-line[data-tone="even"] {
     color: var(--fg-muted);
   }
 

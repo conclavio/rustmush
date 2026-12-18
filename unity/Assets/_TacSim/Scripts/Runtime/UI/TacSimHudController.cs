@@ -189,6 +189,7 @@ namespace TacSim.UI
                 var studio = ResolveActiveContentStudio();
                 return (_chatInput != null && _chatInput.isFocused) ||
                        (_commsSearchInput != null && _commsSearchInput.isFocused) ||
+                       (_exchangeSearchInput != null && _exchangeSearchInput.isFocused) ||
                        (_npcSayInput != null && _npcSayInput.isFocused) ||
                        (CommandPalette != null && CommandPalette.IsSearchFocused) ||
                        (KeybindHelp != null && KeybindHelp.IsAnyInputFocused) ||
@@ -555,12 +556,25 @@ namespace TacSim.UI
         }
 
         private ExchangeListingFilter _exchangeListingFilter = ExchangeListingFilter.All;
+        private InputField _exchangeSearchInput;
+        private Button _exchangeSearchClearBtn;
+        private Button _exchangeQuickInHoldBtn;
+        private Image _exchangeQuickInHoldImg;
+        private Button _exchangeQuickProfitableBtn;
+        private Image _exchangeQuickProfitableImg;
+        private string _exchangeSearchQuery = string.Empty;
+        private bool _exchangeOnlyInHold;
+        private bool _exchangeOnlyProfitable;
         private int _chatFocusArmedFrame = -10;
         private string _chatFocusArmedPrefix;
 
         public ScrollRect ListingsScrollRectForTests => _listingsScrollRect;
         public Scrollbar ListingsScrollbarForTests => _listingsScrollbar;
         public ExchangeListingFilter ActiveExchangeListingFilter => _exchangeListingFilter;
+        public string ActiveExchangeSearchQuery => _exchangeSearchQuery;
+        public bool ExchangeOnlyInHold => _exchangeOnlyInHold;
+        public bool ExchangeOnlyProfitable => _exchangeOnlyProfitable;
+        public InputField ExchangeSearchInputForTests => _exchangeSearchInput;
         public int VisibleExchangeListingCardCount { get; private set; }
         public InputField ChatInputForTests => _chatInput;
 
@@ -682,6 +696,7 @@ namespace TacSim.UI
             public Button SellOneButton;
             public Text SellOneLabel;
             public Button SellAllButton;
+            public Text SellAllLabel;
             public Action OnSellOne;
             public Action OnSellAll;
         }
@@ -2249,7 +2264,32 @@ namespace TacSim.UI
             SetRect(refreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-152f, 4f), new Vector2(-6f, -4f));
             ConfigureTopStripButtonLabel(refreshBtn);
 
-            _exchangeQuestBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeQuestNeedBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -44f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
+            // Wave LU: Instant commodity/vendor search + In Hold / Profitable quick filter strip
+            var searchStrip = CreatePanel(_exchangeTabBody.transform, "ExchangeSearchBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -70f), new Vector2(0f, -42f), new Color(0.04f, 0.09f, 0.14f, 0.94f));
+            _exchangeSearchInput = CreateInputField(searchStrip.transform, "Filter listings by commodity, vendor, or #id...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 2f), new Vector2(-260f, -2f));
+            _exchangeSearchInput.name = "ExchangeSearchInput";
+            _exchangeSearchInput.onValueChanged.AddListener(SetExchangeSearchQuery);
+
+            _exchangeSearchClearBtn = CreateButton(searchStrip.transform, "X", new Color(0.32f, 0.18f, 0.20f), () => SetExchangeSearchQuery(string.Empty));
+            _exchangeSearchClearBtn.name = "ExchangeSearchClearBtn";
+            SetRect(_exchangeSearchClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-254f, 2f), new Vector2(-226f, -2f));
+            ConfigureTopStripButtonLabel(_exchangeSearchClearBtn);
+            _exchangeSearchClearBtn.gameObject.SetActive(false);
+
+            _exchangeQuickInHoldBtn = CreateButton(searchStrip.transform, "IN HOLD", new Color(0.11f, 0.21f, 0.31f), () => SetExchangeOnlyInHold(!_exchangeOnlyInHold));
+            _exchangeQuickInHoldBtn.name = "ExchangeQuickInHoldBtn";
+            SetRect(_exchangeQuickInHoldBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-220f, 2f), new Vector2(-120f, -2f));
+            ConfigureTopStripButtonLabel(_exchangeQuickInHoldBtn);
+            _exchangeQuickInHoldImg = _exchangeQuickInHoldBtn.GetComponent<Image>();
+
+            _exchangeQuickProfitableBtn = CreateButton(searchStrip.transform, "PROFITABLE", new Color(0.11f, 0.21f, 0.31f), () => SetExchangeOnlyProfitable(!_exchangeOnlyProfitable));
+            _exchangeQuickProfitableBtn.name = "ExchangeQuickProfitableBtn";
+            SetRect(_exchangeQuickProfitableBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 2f), new Vector2(-6f, -2f));
+            ConfigureTopStripButtonLabel(_exchangeQuickProfitableBtn);
+            _exchangeQuickProfitableImg = _exchangeQuickProfitableBtn.GetComponent<Image>();
+            RefreshExchangeQuickFilterVisuals();
+
+            _exchangeQuestBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeQuestNeedBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -106f), new Vector2(0f, -74f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
             _exchangeQuestBannerImg = _exchangeQuestBanner.GetComponent<Image>();
             _exchangeQuestBannerText = CreateText(_exchangeQuestBanner.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
             _exchangeQuestBannerText.supportRichText = true;
@@ -2351,7 +2391,7 @@ namespace TacSim.UI
             _exchangeProfitLoadBanner.SetActive(false);
 
             // Split-Pane Vendor Shop: Left Pane = Vendor Stock Listings (`ListingsViewport`, kept as direct child of ExchangeTabBody)
-            var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(0.655f, 1f), new Vector2(0f, 0f), new Vector2(-4f, -46f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
+            var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(0.655f, 1f), new Vector2(0f, 0f), new Vector2(-4f, -78f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
             _listingsViewportRect = listViewport.GetComponent<RectTransform>();
             listViewport.AddComponent<RectMask2D>();
             var listScroll = listViewport.AddComponent<ScrollRect>();
@@ -2403,7 +2443,7 @@ namespace TacSim.UI
             _listingsContentRoot = contentGo.transform;
 
             // Split-Pane Right Pane: Live Your Cargo Hold & Supplies (updates live as you buy/sell!)
-            var holdPane = CreatePanel(_exchangeTabBody.transform, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -46f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
+            var holdPane = CreatePanel(_exchangeTabBody.transform, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -78f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
             _vendorHoldPaneRect = holdPane.GetComponent<RectTransform>();
 
             var holdHdr = CreatePanel(holdPane.transform, "VendorHoldHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -34f), Vector2.zero, new Color(0.06f, 0.13f, 0.20f, 0.96f));
@@ -6145,6 +6185,7 @@ namespace TacSim.UI
             _lastListingsSignature = null;
             if (suggestedQty > 0)
                 SelectCustomTradeQuantity(suggestedQty);
+            ResetExchangeSearchFilters(rebuild: false);
             SelectExchangeListingFilter(defaultFilter);
             SwitchTradeTab(sailingTab: false);
             RefreshTradeTerminal();
@@ -6329,6 +6370,118 @@ namespace TacSim.UI
                 RebuildListingCards();
             if (_listingsScrollRect != null)
                 _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void SetExchangeSearchQuery(string query)
+        {
+            string normalized = (query ?? string.Empty).Trim();
+            _exchangeSearchQuery = normalized;
+            if (_exchangeSearchInput != null && _exchangeSearchInput.text != (query ?? string.Empty))
+                _exchangeSearchInput.SetTextWithoutNotify(query ?? string.Empty);
+            if (_exchangeSearchClearBtn != null)
+                _exchangeSearchClearBtn.gameObject.SetActive(!string.IsNullOrEmpty(normalized));
+            _lastListingsSignature = null;
+            if (_boundTradeState != null)
+                RebuildListingCards();
+            if (_listingsScrollRect != null)
+                _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void SetExchangeOnlyInHold(bool enabled)
+        {
+            _exchangeOnlyInHold = enabled;
+            RefreshExchangeQuickFilterVisuals();
+            _lastListingsSignature = null;
+            if (_boundTradeState != null)
+                RebuildListingCards();
+            if (_listingsScrollRect != null)
+                _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void SetExchangeOnlyProfitable(bool enabled)
+        {
+            _exchangeOnlyProfitable = enabled;
+            RefreshExchangeQuickFilterVisuals();
+            _lastListingsSignature = null;
+            if (_boundTradeState != null)
+                RebuildListingCards();
+            if (_listingsScrollRect != null)
+                _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void ResetExchangeSearchFilters(bool rebuild = true)
+        {
+            _exchangeSearchQuery = string.Empty;
+            _exchangeOnlyInHold = false;
+            _exchangeOnlyProfitable = false;
+            if (_exchangeSearchInput != null)
+                _exchangeSearchInput.SetTextWithoutNotify(string.Empty);
+            if (_exchangeSearchClearBtn != null)
+                _exchangeSearchClearBtn.gameObject.SetActive(false);
+            RefreshExchangeQuickFilterVisuals();
+            _lastListingsSignature = null;
+            if (rebuild && _boundTradeState != null)
+                RebuildListingCards();
+        }
+
+        private void RefreshExchangeQuickFilterVisuals()
+        {
+            if (_exchangeQuickInHoldImg != null)
+                _exchangeQuickInHoldImg.color = _exchangeOnlyInHold
+                    ? new Color(0.18f, 0.50f, 0.68f, 1f)
+                    : new Color(0.11f, 0.21f, 0.31f, 0.92f);
+            if (_exchangeQuickProfitableImg != null)
+                _exchangeQuickProfitableImg.color = _exchangeOnlyProfitable
+                    ? new Color(0.14f, 0.54f, 0.36f, 1f)
+                    : new Color(0.11f, 0.21f, 0.31f, 0.92f);
+        }
+
+        private bool MatchesExchangeSearchAndQuickFilters(MarketListingRow row)
+        {
+            if (row == null || _boundTradeState == null) return false;
+            if (!string.IsNullOrEmpty(_exchangeSearchQuery))
+            {
+                string q = _exchangeSearchQuery;
+                string idToken = "#" + row.ListingId.ToString();
+                bool textHit =
+                    (!string.IsNullOrEmpty(row.ItemName) && row.ItemName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (!string.IsNullOrEmpty(row.GoodCode) && row.GoodCode.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (!string.IsNullOrEmpty(row.VendorName) && row.VendorName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (!string.IsNullOrEmpty(row.Venue) && row.Venue.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    idToken.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    row.ListingId.ToString().IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!textHit) return false;
+            }
+            if (_exchangeOnlyInHold)
+            {
+                int held = Math.Max(
+                    _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
+                    _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
+                if (held <= 0) return false;
+            }
+            if (_exchangeOnlyProfitable)
+            {
+                if (!row.IsWantedBid)
+                {
+                    string venueForHint = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : row.Venue;
+                    if (!_boundTradeState.TryComputeAskResaleProfit(venueForHint, row, 1, out long projMinor, out _) || projMinor <= 0)
+                        return false;
+                }
+                else
+                {
+                    if (!row.IsFunded) return false;
+                    int held = Math.Max(
+                        _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
+                        _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
+                    if (held <= 0) return false;
+                    if (_boundTradeState.TryComputeBidProfitPreview(row, 1, out _, out long netMinor, out string costSrc, out bool hasBasis))
+                    {
+                        if (hasBasis && !string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase) && netMinor <= 0)
+                            return false;
+                    }
+                }
+            }
+            return true;
         }
 
         private void RefreshExchangeFilterVisuals()
@@ -7310,6 +7463,9 @@ namespace TacSim.UI
             var sb = new StringBuilder(256);
             sb.Append(_boundTradeState.Listings.Count).Append('|')
               .Append((int)_exchangeListingFilter).Append('|')
+              .Append(_exchangeSearchQuery ?? string.Empty).Append('|')
+              .Append(_exchangeOnlyInHold ? '1' : '0').Append('|')
+              .Append(_exchangeOnlyProfitable ? '1' : '0').Append('|')
               .Append(_boundTradeState.SelectedSellAll).Append('|')
               .Append(_boundTradeState.SelectedTradeQuantity).Append('|')
               .Append(_boundTradeState.HoldMassTonnes).Append('/')
@@ -7552,8 +7708,14 @@ namespace TacSim.UI
 
                 slot.SellAllButton = CreateButton(row.transform, "SELL ALL", new Color(0.66f, 0.42f, 0.10f), () => slot.OnSellAll?.Invoke());
                 SetRect(slot.SellAllButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-100f, 4f), new Vector2(-6f, -2f));
-                var saLbl = slot.SellAllButton.GetComponentInChildren<Text>();
-                if (saLbl != null) saLbl.fontSize = 10;
+                slot.SellAllLabel = slot.SellAllButton.GetComponentInChildren<Text>();
+                if (slot.SellAllLabel != null)
+                {
+                    slot.SellAllLabel.fontSize = 10;
+                    slot.SellAllLabel.resizeTextForBestFit = true;
+                    slot.SellAllLabel.resizeTextMinSize = 8;
+                    slot.SellAllLabel.resizeTextMaxSize = 10;
+                }
 
                 row.SetActive(false);
                 _vendorHoldRowPool.Add(slot);
@@ -7616,9 +7778,41 @@ namespace TacSim.UI
                         matchingBid = cand;
                 }
 
-                string bidSuffix = matchingBid != null
-                    ? $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>"
-                    : string.Empty;
+                string bidSuffix;
+                if (matchingBid != null)
+                {
+                    int previewQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    string pnlPart = string.Empty;
+                    if (_boundTradeState.TryComputeBidProfitPreview(matchingBid, previewQty, out long grossMinor, out long netMinor, out string src, out bool hasBasis) && hasBasis)
+                    {
+                        if (string.Equals(src, "mined", StringComparison.OrdinalIgnoreCase))
+                            pnlPart = $" <color=#66EEAA>(+{grossMinor / 100.0:0}cr net)</color>";
+                        else if (netMinor > 0)
+                            pnlPart = $" <color=#66EEAA>(+{netMinor / 100.0:0}cr)</color>";
+                        else if (netMinor < 0)
+                            pnlPart = $" <color=#FF8877>(-{Math.Abs(netMinor) / 100.0:0}cr)</color>";
+                    }
+                    bidSuffix = $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>{pnlPart}";
+                }
+                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true) &&
+                         bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
+                {
+                    long remoteBidMinor = bestRemote.BestBidMinor.Value;
+                    string remotePnl = string.Empty;
+                    if (lot.CostSource == "mined")
+                        remotePnl = $" (+{(remoteBidMinor * lot.Quantity) / 100.0:0}cr)";
+                    else if (lot.AvgCostMinor.HasValue)
+                    {
+                        long delta = (remoteBidMinor - lot.AvgCostMinor.Value) * lot.Quantity;
+                        if (delta > 0) remotePnl = $" (+{delta / 100.0:0}cr)";
+                        else if (delta < 0) remotePnl = $" (-{Math.Abs(delta) / 100.0:0}cr)";
+                    }
+                    bidSuffix = $" · <color=#66EEAA>Best: {MushProtocol.EscapeUnityRichText(bestRemote.PortName)} {remoteBidMinor / 100.0:0}cr{remotePnl}</color>";
+                }
+                else
+                {
+                    bidSuffix = string.Empty;
+                }
                 slot.InfoText.text = $"<b>{safeName}</b>  <color=#77FFBB><b>×{lot.Quantity}{MushProtocol.EscapeUnityRichText(unitWord)}</b></color>\n<color=#99B8CC>{paidPart}{bidSuffix}</color>";
 
                 if (sumSb.Length > 0) sumSb.Append(", ");
@@ -7632,7 +7826,12 @@ namespace TacSim.UI
                     var capturedBid = matchingBid;
                     int sellAllQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
                     bool sellAllExact = sellAllQty >= lot.Quantity;
+                    long sellAllGrossMinor = matchingBid.UnitPriceMinor * sellAllQty;
                     slot.SellOneLabel.text = $"SELL 1 (+{matchingBid.UnitPriceMinor / 100.0:0}cr)";
+                    if (slot.SellAllLabel != null)
+                        slot.SellAllLabel.text = sellAllGrossMinor > 0
+                            ? $"SELL ALL (+{sellAllGrossMinor / 100.0:0}cr)"
+                            : "SELL ALL";
                     slot.OnSellOne = () => OnMarketSellRequested?.Invoke(capturedBid, 1, false);
                     slot.OnSellAll = () => OnMarketSellRequested?.Invoke(capturedBid, sellAllQty, sellAllExact);
                 }
@@ -8046,7 +8245,7 @@ namespace TacSim.UI
             // (suppressed during Step 5 Refit hold-clearing, which requires empty cargo & 0 stores)
             _hasExchangeRouteTopUpPlan = false;
             _exchangeRouteTopUpPlan = default;
-            float bannerCursorTop = showBanner ? -78f : -42f;
+            float bannerCursorTop = showBanner ? -110f : -74f;
             ResolveExchangeRouteNeeds(out _, out string routeDestLabel, out int needFuelT, out int needStoresD);
             if (!hasRefitPrep && _boundTradeState != null && _exchangeRouteTopUpBanner != null &&
                 (needFuelT > 0 || needStoresD > 0))
@@ -8321,19 +8520,23 @@ namespace TacSim.UI
                 orderedListings = _boundTradeState.Listings;
             }
 
+            bool hasSearchOrQuickFilter = !string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeOnlyInHold || _exchangeOnlyProfitable;
             List<MarketListingRow> visibleListings;
-            if (_exchangeListingFilter == ExchangeListingFilter.All)
+            if (_exchangeListingFilter == ExchangeListingFilter.All && !hasSearchOrQuickFilter)
             {
                 visibleListings = orderedListings;
             }
             else
             {
+                bool filterBySide = _exchangeListingFilter != ExchangeListingFilter.All;
                 bool wantBids = _exchangeListingFilter == ExchangeListingFilter.SellBids;
                 visibleListings = new List<MarketListingRow>(orderedListings.Count);
                 for (int i = 0; i < orderedListings.Count; i++)
                 {
-                    if (orderedListings[i].IsWantedBid == wantBids)
-                        visibleListings.Add(orderedListings[i]);
+                    var cand = orderedListings[i];
+                    if (filterBySide && cand.IsWantedBid != wantBids) continue;
+                    if (hasSearchOrQuickFilter && !MatchesExchangeSearchAndQuickFilters(cand)) continue;
+                    visibleListings.Add(cand);
                 }
             }
 
@@ -8344,9 +8547,16 @@ namespace TacSim.UI
                 for (int i = 0; i < _listingCardPool.Count; i++)
                     _listingCardPool[i].Root.SetActive(false);
                 _loadMoreListingsRow.SetActive(false);
-                _emptyListingsText.text = _exchangeListingFilter == ExchangeListingFilter.BuyAsks
-                    ? "No <b>BUY (ASK)</b> listings at this desk — click <b>ALL</b> or <b>SELL</b> to view bids."
-                    : "No <b>SELL (BID)</b> listings at this desk — click <b>ALL</b> or <b>BUY</b> to view asks.";
+                if (hasSearchOrQuickFilter)
+                {
+                    _emptyListingsText.text = $"No listings match the current search/filter ({totalListingCount} total at this desk) — clear the filter bar to show all.";
+                }
+                else
+                {
+                    _emptyListingsText.text = _exchangeListingFilter == ExchangeListingFilter.BuyAsks
+                        ? "No <b>BUY (ASK)</b> listings at this desk — click <b>ALL</b> or <b>SELL</b> to view bids."
+                        : "No <b>SELL (BID)</b> listings at this desk — click <b>ALL</b> or <b>BUY</b> to view asks.";
+                }
                 _emptyListingsRow.SetActive(true);
                 if (contentRt != null)
                 {
@@ -8383,6 +8593,22 @@ namespace TacSim.UI
                     slot.IconImage.color = iconTint;
                 }
 
+                bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
+                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
+                long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+
+                int ownedQty = Math.Max(
+                    _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
+                    _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
+
+                int freeUnits = !row.IsWantedBid ? ComputeFreeUnitsForGood(good) : 0;
+                int buyQty = !row.IsWantedBid
+                    ? (useMaxMode ? Mathf.Min(row.Quantity, freeUnits) : Mathf.Min(row.Quantity, desiredQty))
+                    : 0;
+                bool sellAll = row.IsWantedBid && useMaxMode;
+                int sellQty = row.IsWantedBid ? Mathf.Max(1, desiredQty) : 0;
+
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
                     : (isRestockAsk
@@ -8402,9 +8628,6 @@ namespace TacSim.UI
                 string safeItem = MushProtocol.EscapeUnityRichText((row.ItemName ?? string.Empty).ToUpperInvariant());
                 string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
 
-                int ownedQty = Math.Max(
-                    _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
-                    _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
                 string ownedBadge = ownedQty > 0
                     ? $"  <color=#55EEFF><b>[Owned: {ownedQty}]</b></color>"
                     : "  <color=#6E8799>[Owned: 0]</color>";
@@ -8416,11 +8639,41 @@ namespace TacSim.UI
                     string marginHint = _boundTradeState.FormatBulletinResaleHint(venueForHint, row.GoodCode, row.UnitPriceMinor);
                     if (!string.IsNullOrEmpty(marginHint))
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
+                    if (buyQty > 1 && _boundTradeState.TryComputeAskResaleProfit(venueForHint, row, buyQty, out long projProfitMinor, out _) && projProfitMinor > 0)
+                        askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total]</color>";
                     if (!string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                     {
-                        int fitNow = ComputeFreeUnitsForGood(good);
-                        if (fitNow >= 0)
-                            askGuidance += $"  <color=#88CCDD>(Fits: {fitNow})</color>";
+                        if (freeUnits >= 0)
+                        {
+                            askGuidance += buyQty > freeUnits
+                                ? $"  <color=#FFAA55>(Fits: {freeUnits} · Tight)</color>"
+                                : $"  <color=#88CCDD>(Fits: {freeUnits})</color>";
+                        }
+                    }
+                    if (unitMinor > 0 && buyQty > 0 && _boundTradeState.CreditsMinor >= 0 &&
+                        !string.Equals(_boundTradeState.CreditsText, "— cr", StringComparison.Ordinal))
+                    {
+                        long lineCostMinor = unitMinor * (long)buyQty;
+                        if (lineCostMinor > _boundTradeState.CreditsMinor)
+                        {
+                            long shortMinor = lineCostMinor - _boundTradeState.CreditsMinor;
+                            askGuidance += $"  <color=#FF8877>[Short {shortMinor / 100.0:0}cr]</color>";
+                        }
+                    }
+                }
+                else if (ownedQty > 0)
+                {
+                    int previewSellQty = sellAll ? Mathf.Min(ownedQty, Math.Max(1, row.Quantity)) : sellQty;
+                    if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis) && hasBasis)
+                    {
+                        if (string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase))
+                            askGuidance += $"  <color=#66EEAA>[Mined: +{grossMinor / 100.0:0}cr net]</color>";
+                        else if (netProfitMinor > 0)
+                            askGuidance += $"  <color=#66EEAA>[Est. +{netProfitMinor / 100.0:0}cr profit]</color>";
+                        else if (netProfitMinor < 0)
+                            askGuidance += $"  <color=#FF8877>[Est. -{Math.Abs(netProfitMinor) / 100.0:0}cr loss]</color>";
+                        else
+                            askGuidance += "  <color=#AABBCC>[Break-even]</color>";
                     }
                 }
                 string unfundedNote = row.IsWantedBid && !row.IsFunded
@@ -8429,9 +8682,6 @@ namespace TacSim.UI
                 slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
-                bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
-                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
-                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
                 ulong capturedId = row.ListingId;
                 slot.OnDecClick = () => StepListingQuantityForTests(capturedId, -1);
                 slot.OnIncClick = () => StepListingQuantityForTests(capturedId, +1);
@@ -8439,11 +8689,6 @@ namespace TacSim.UI
 
                 if (!row.IsWantedBid)
                 {
-                    int freeUnits = ComputeFreeUnitsForGood(good);
-                    int buyQty = useMaxMode
-                        ? Mathf.Min(row.Quantity, freeUnits)
-                        : Mathf.Min(row.Quantity, desiredQty);
-
                     bool canBuy = row.Quantity > 0 && (!useMaxMode || freeUnits > 0) && buyQty > 0;
                     var capturedRow = row;
                     int capturedQty = buyQty;
@@ -8452,7 +8697,6 @@ namespace TacSim.UI
                     if (slot.QtyStepText != null)
                         slot.QtyStepText.text = useMaxMode ? (buyQty > 0 ? buyQty.ToString() : "0") : desiredQty.ToString();
 
-                    long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
                     string costSuffix = unitMinor > 0 ? $"\n({(unitMinor * (long)buyQty / 100.0):0}cr)" : string.Empty;
 
                     slot.ActionButtonLabel.text = !canBuy
@@ -8466,13 +8710,22 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    bool sellAll = useMaxMode;
-                    int sellQty = Mathf.Max(1, desiredQty);
                     if (slot.QtyStepText != null)
                         slot.QtyStepText.text = sellAll ? "ALL" : sellQty.ToString();
-                    long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
-                    string revSuffix = (!sellAll && unitMinor > 0) ? $"\n(+{(unitMinor * (long)sellQty / 100.0):0}cr)" : string.Empty;
-                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? "SELL ALL" : $"SELL {sellQty}{revSuffix}");
+                    string revSuffix = string.Empty;
+                    if (unitMinor > 0)
+                    {
+                        if (sellAll && ownedQty > 0)
+                        {
+                            int allQty = Mathf.Min(ownedQty, Math.Max(1, row.Quantity));
+                            revSuffix = $"\n(+{(unitMinor * (long)allQty / 100.0):0}cr)";
+                        }
+                        else if (!sellAll)
+                        {
+                            revSuffix = $"\n(+{(unitMinor * (long)sellQty / 100.0):0}cr)";
+                        }
+                    }
+                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? $"SELL ALL{revSuffix}" : $"SELL {sellQty}{revSuffix}");
                     var capturedRow = row;
                     slot.ActionButtonLabel.text = btnLbl;
                     ApplyButtonNormalColor(slot.ActionButton, row.IsFunded ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
