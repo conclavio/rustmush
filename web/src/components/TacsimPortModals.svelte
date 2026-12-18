@@ -5290,6 +5290,15 @@
         {@const lastDebrief = trade.simulator?.lastDebrief ?? app.tacsim.ambient.shipSimLastDebrief ?? null}
         {@const simMatchStateRaw = trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "idle"}
         {@const simMatchRunning = simMatchStateRaw.trim().toLowerCase() === "running"}
+        {@const simShipWrecked =
+          isShipSimBay &&
+          typeof app.tacsim.spaceFire?.hullPct === "number" &&
+          Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+          app.tacsim.spaceFire.hullPct <= 0}
+        {@const simLaunchBlocked = simMatchRunning || simShipWrecked}
+        {@const simLaunchBlockReason = simShipWrecked
+          ? "Ship hull wrecked — Engineering simulator bay offline"
+          : "Finish or abort the active match first"}
         {@const serverSimTeam = (trade.simulator?.myTeam ?? "").trim().toLowerCase()}
         {@const effectiveSimTeam = selectedSimTeamOverride ?? (serverSimTeam === "red" || serverSimTeam === "blue" ? serverSimTeam : null)}
         {@const serverSimUnitRaw = (trade.simulator?.myUnit ?? "").trim().replace(/^tacsim\.unit\./i, "")}
@@ -5368,7 +5377,9 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.drillId}`); }}
+                disabled={simLaunchBlocked}
+                title={simLaunchBlocked ? simLaunchBlockReason : undefined}
+                onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.drillId}`); } }}
               >
                 Re-fly Drill
               </button>
@@ -5376,7 +5387,9 @@
                 <button
                   type="button"
                   class="qchip"
-                  onclick={() => { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.nextDrillId}`); }}
+                  disabled={simLaunchBlocked}
+                  title={simLaunchBlocked ? simLaunchBlockReason : undefined}
+                  onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.nextDrillId}`); } }}
                 >
                   Next: {lastDebrief.nextDrillId.replaceAll("_", " ").toUpperCase()}
                 </button>
@@ -5423,7 +5436,10 @@
               <button
                 type="button"
                 class="qbtn-gold"
+                disabled={simLaunchBlocked}
+                title={simLaunchBlocked ? simLaunchBlockReason : undefined}
                 onclick={() => {
+                  if (simLaunchBlocked) return;
                   app.tacsim.closeModal();
                   onCmd(`SIM DRILL ${simCareer.recommendedDrillId}`);
                 }}
@@ -5435,10 +5451,10 @@
         {/if}
         <div class="act-row" aria-label="async tournament drills">
           <span class="muted">Async Drills:</span>
-          <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); }}>Drill: Gunnery (1v3)</button>
-          <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); }}>Drill: Gauntlet (1v2)</button>
-          <button type="button" class="ghost" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); }}>Drill: Hold Ford (2v2)</button>
-          <button type="button" class="ghost" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); }}>Drill: Biped Duel (1v1)</button>
+          <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); } }}>Drill: Gunnery (1v3)</button>
+          <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); } }}>Drill: Gauntlet (1v2)</button>
+          <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); } }}>Drill: Hold Ford (2v2)</button>
+          <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); } }}>Drill: Biped Duel (1v1)</button>
           <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
         </div>
         {#if tourDrills.length > 0}
@@ -5618,25 +5634,31 @@
           <button
             type="button"
             class="ghost"
-            disabled={simMatchRunning}
-            title={simMatchRunning ? "A simulator match is already running" : undefined}
+            disabled={simLaunchBlocked}
+            title={simShipWrecked
+              ? simLaunchBlockReason
+              : (simMatchRunning ? "A simulator match is already running" : undefined)}
             onclick={() => {
-              if (simMatchRunning) return;
+              if (simLaunchBlocked) return;
               if (isShipSimBay) app.tacsim.closeModal();
               onCmd("SIM START");
             }}
           >
-            {simMatchRunning
-              ? "Match Running"
-              : (isShipSimBay ? "Jack In & Launch (SIM START)" : "Start Match (SIM START)")}
+            {simShipWrecked
+              ? "Hull Wrecked"
+              : (simMatchRunning
+                ? "Match Running"
+                : (isShipSimBay ? "Jack In & Launch (SIM START)" : "Start Match (SIM START)"))}
           </button>
           {#if isShipSimBay}
             <button
               type="button"
               class="ghost"
-              disabled={simMatchRunning}
-              title={simMatchRunning ? "Finish or abort the active match before launching the range" : undefined}
-              onclick={() => { if (!simMatchRunning) onCmd("SIM RANGE 3"); }}
+              disabled={simLaunchBlocked}
+              title={simShipWrecked
+                ? simLaunchBlockReason
+                : (simMatchRunning ? "Finish or abort the active match before launching the range" : undefined)}
+              onclick={() => { if (!simLaunchBlocked) onCmd("SIM RANGE 3"); }}
             >Target Range (3)</button>
           {:else}
             <button type="button" class="ghost" onclick={() => onCmd("board")}>Board Pod (board)</button>
@@ -5664,7 +5686,10 @@
               class="qchip"
               class:active-sim-chip={selectedSimMode === mode}
               aria-pressed={selectedSimMode === mode}
+              disabled={simLaunchBlocked}
+              title={simLaunchBlocked ? simLaunchBlockReason : undefined}
               onclick={() => {
+                if (simLaunchBlocked) return;
                 selectedSimMode = mode as "skirmish" | "hold";
                 onCmd(`SIM MODE ${mode}`);
               }}>{mode}</button
@@ -5673,9 +5698,11 @@
           <button
             type="button"
             class="qchip"
-            disabled={simMatchRunning}
-            title={simMatchRunning ? "Finish or abort the active match before launching the range" : undefined}
-            onclick={() => { if (!simMatchRunning) onCmd("SIM RANGE 1"); }}
+            disabled={simLaunchBlocked}
+            title={simShipWrecked
+              ? simLaunchBlockReason
+              : (simMatchRunning ? "Finish or abort the active match before launching the range" : undefined)}
+            onclick={() => { if (!simLaunchBlocked) onCmd("SIM RANGE 1"); }}
           >Range 1</button>
         </div>
         {@const chassisSpec = resolveSimChassisDossier(effectiveSimUnit)}
@@ -5697,7 +5724,10 @@
               class="qchip"
               class:active-sim-chip={activeSimAiFill === aiN}
               aria-pressed={activeSimAiFill === aiN}
+              disabled={simLaunchBlocked}
+              title={simLaunchBlocked ? simLaunchBlockReason : undefined}
               onclick={() => {
+                if (simLaunchBlocked) return;
                 selectedSimAiFillOverride = aiN;
                 onCmd(`sim ai ${aiN}`);
               }}>{aiN}v{aiN}</button
@@ -5710,7 +5740,10 @@
               class="qchip"
               class:active-sim-chip={selectedSimAiClass === tier.tier}
               aria-pressed={selectedSimAiClass === tier.tier}
+              disabled={simLaunchBlocked}
+              title={simLaunchBlocked ? simLaunchBlockReason : undefined}
               onclick={() => {
+                if (simLaunchBlocked) return;
                 selectedSimAiClass = tier.tier;
                 onCmd(buildSimAiClassCommand(tier.tier));
               }}>{tier.label}</button
@@ -5767,7 +5800,10 @@
             <button
               type="button"
               class="qchip"
+              disabled={simLaunchBlocked}
+              title={simLaunchBlocked ? simLaunchBlockReason : undefined}
               onclick={() => {
+                if (simLaunchBlocked) return;
                 selectedSimMode = preset.mode;
                 selectedSimAiFillOverride = effectiveAi;
                 const [aiCmd, modeCmd] = buildSimQuickPresetCommands(

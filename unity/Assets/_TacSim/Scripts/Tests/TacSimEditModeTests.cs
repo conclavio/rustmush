@@ -41525,5 +41525,95 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKG_GroundSimLobbyGuardsDrillsDebriefLaunchModeAiAndPresetsOnRunningMatchAndWreckedShipBay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKG_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                var cmds = new List<string>();
+                overlays.OnCommandRequested += cmds.Add;
+
+                arena.IsShipSimBay = true;
+                arena.ShipSimMaxAi = 3;
+                arena.ShipSimHullName = "Drift Kestrel";
+                arena.LiveLobbyMatchState = "idle";
+                arena.TournamentDrills.Clear();
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gunnery", Title = "Belt Gunnery Qualification", MyBestScore = 9400, MyBestRank = 2, MyBestMedal = "Gold" });
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gauntlet", Title = "Scout Screen Skirmish", MyBestScore = 0, MyBestRank = 0, MyBestMedal = "None" });
+                arena.LastShipSimDebrief = TacSimShipSimDebrief.TryParse(JsonNode.Parse(@"{
+                    ""match_id"": 510, ""drill_id"": ""gunnery"", ""drill_title"": ""Belt Gunnery Qualification"",
+                    ""outcome"": ""win"", ""score"": 9400, ""medal"": ""Gold"", ""elapsed_ms"": 62000,
+                    ""kills"": 3, ""hits"": 9, ""shots"": 10, ""integrity_pct"": 94, ""rank"": 2,
+                    ""is_new_pb"": false, ""digest"": ""aa11bb22"", ""relay_delay_s"": 0,
+                    ""next_drill_id"": ""gauntlet"", ""next_drill_title"": ""Scout Screen Skirmish""
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                overlays.ShowArenaLobbyModal(true);
+
+                // 1. Idle healthy ship bay: drills, recommended CTA, debrief refly/next, mode, AI fill/class, and quick presets are all enabled
+                Assert.IsTrue(overlays.IsLobbyStartInteractable);
+                Assert.IsTrue(overlays.IsLobbyDrillsInteractable);
+                Assert.IsTrue(overlays.IsLobbyRecommendedDrillInteractable);
+                Assert.IsTrue(overlays.IsLobbyDebriefReflyInteractable);
+                Assert.IsTrue(overlays.IsLobbyDebriefNextDrillInteractable);
+                Assert.IsTrue(overlays.IsLobbyModeInteractable);
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(0));
+                Assert.IsTrue(overlays.IsLobbyAiClassInteractable);
+                Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
+
+                // 2. Running match disables all drill launches, debrief refly/next, mode, AI fill/class, and quick presets
+                arena.LiveLobbyMatchState = "running";
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.IsFalse(overlays.IsLobbyStartInteractable);
+                Assert.AreEqual("MATCH RUNNING", overlays.LobbyStartButtonLabelForTests);
+                Assert.IsFalse(overlays.IsLobbyDrillsInteractable, "Running match must disable Async Drills");
+                Assert.IsFalse(overlays.IsLobbyRecommendedDrillInteractable, "Running match must disable recommended drill CTA");
+                Assert.IsFalse(overlays.IsLobbyDebriefReflyInteractable, "Running match must disable debrief Re-fly");
+                Assert.IsFalse(overlays.IsLobbyDebriefNextDrillInteractable, "Running match must disable debrief Next Drill");
+                Assert.IsFalse(overlays.IsLobbyModeInteractable, "Running match must disable Match Mode");
+                Assert.IsFalse(overlays.IsLobbyAiFillInteractableForTests(0), "Running match must disable AI Fill");
+                Assert.IsFalse(overlays.IsLobbyAiClassInteractable, "Running match must disable AI Core Class");
+                Assert.IsFalse(overlays.IsLobbyQuickPresetInteractable, "Running match must disable Quick Presets");
+
+                cmds.Clear();
+                overlays.LaunchTournamentDrillForTests("gunnery");
+                overlays.ApplyLobbyQuickPreset(1, "skirmish");
+                Assert.AreEqual(0, cmds.Count, "Running match must suppress drill launch and quick preset commands");
+
+                // 3. Idle match on wrecked ship bay disables all launches & labels Start HULL WRECKED; station OOC center stays enabled
+                arena.LiveLobbyMatchState = "idle";
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0, ""delta_v_mps"": 200 }"));
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.IsFalse(overlays.IsLobbyStartInteractable, "Wrecked ship bay must disable SIM START");
+                Assert.AreEqual("HULL WRECKED", overlays.LobbyStartButtonLabelForTests);
+                Assert.IsFalse(overlays.IsLobbyRangeInteractable);
+                Assert.IsFalse(overlays.IsLobbyDrillsInteractable);
+                Assert.IsFalse(overlays.IsLobbyRecommendedDrillInteractable);
+                Assert.IsFalse(overlays.IsLobbyDebriefReflyInteractable);
+                Assert.IsFalse(overlays.IsLobbyDebriefNextDrillInteractable);
+                Assert.IsFalse(overlays.IsLobbyModeInteractable);
+                Assert.IsFalse(overlays.IsLobbyQuickPresetInteractable);
+
+                arena.IsShipSimBay = false;
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.IsTrue(overlays.IsLobbyStartInteractable, "Station OOC Simulator Center must not be blocked by ship hull wreck");
+                Assert.IsTrue(overlays.IsLobbyDrillsInteractable);
+                Assert.IsTrue(overlays.IsLobbyModeInteractable);
+                Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
