@@ -38766,5 +38766,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJB_UnityArena3DHotkeysManeuversTacticsAndVisualsNeutralIff()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJBArenaNeutralIffTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arena = coord.ArenaStage;
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 312, ""unit_type"": ""tacsim.unit.line_tank"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""seated"": true, ""wreck"": false, ""power"": ""online"", ""weapons_free"": false,
+                    ""cell"": [10, 10], ""heading_deg"": 90, ""speed_kph"": 20, ""max_speed_kph"": 60,
+                    ""lock_designator"": ""N1"", ""lock_range_m"": 60, ""lock_percent"": 88,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 88, ""heat_per_shot"": 15, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [16, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""unknown"", ""range_m"": 60, ""bearing_deg"": 90, ""age_ms"": 14000, ""aspect"": ""rear"", ""odds"": 88 },
+                        { ""designator"": ""B1"", ""cell"": [22, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 120, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": 72 }
+                    ]
+                }"));
+
+                // 1. Offensive maneuvers, squad engage, fire/volley hotkeys, and 3D click-to-lock all block on neutral contacts
+                Assert.IsFalse(arena.FlankLockedTarget(90), "Flank must block when locked contact is neutral");
+                Assert.IsFalse(arena.EvadeBreakLockedTarget(), "Evade break must block when locked contact is neutral");
+                Assert.IsFalse(arena.EngageLockedTargetWithSquad(), "Squad engage must block when locked contact is neutral");
+                Assert.IsFalse(arena.TryLock3DContactDesignator("N1"), "3D contact click must not lock a neutral unit");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space fire hotkey must block on neutral lock");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G volley hotkey must block on neutral lock");
+                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted against a neutral lock");
+
+                // 2. Ground combat tactics alerts emit locked_neutral pointing at nearest live hostile B1,
+                //    suppress weapons_hold_lock and stale_lock, empty volley plan, and skip neutral from unscanned scan advisory
+                var alerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsTrue(alerts.Exists(a => a.Id == "locked_neutral" && a.NextTargetDesignator == "B1"),
+                    "Locked neutral contact must surface locked_neutral alert with next hostile B1");
+                Assert.IsFalse(alerts.Exists(a => a.Id == "weapons_hold_lock"),
+                    "Neutral lock must not warn WEAPONS HOLD");
+                Assert.IsFalse(alerts.Exists(a => a.Id == "stale_lock"),
+                    "Neutral lock must not emit stale_lock warning");
+                var volley = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(arena.State, 60f);
+                Assert.AreEqual(0, volley.TotalCount, "Volley plan must be empty when locked target is neutral");
+                Assert.AreEqual(0, volley.SafeCount);
+                var unscanned = TacSim.Arena.TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(new[] { arena.State.Contacts[0] });
+                Assert.IsFalse(unscanned.Found, "Neutral unknown contact must not trigger unscanned hostile scan advisory");
+
+                // 3. 3D lock beam, turret aim line, and ground target ring render slate-cyan neutral tint (not hostile red/gold)
+                Assert.AreEqual(0.68f, arena.LastLockedTargetRingColorForTests.r, 0.02f);
+                Assert.AreEqual(0.84f, arena.LastLockedTargetRingColorForTests.g, 0.02f);
+                Assert.AreEqual(0.94f, arena.LastLockedTargetRingColorForTests.b, 0.02f);
+                Assert.AreEqual(0.84f, arena.LastTurretAimLineColorForTests.g, 0.02f);
+                Assert.AreEqual(0.94f, arena.LastTurretAimLineColorForTests.b, 0.02f);
+                Assert.Greater(arena.LastArenaLockBeamColorForTests.b, 0.80f, "Neutral 3D lock beam must be slate-cyan, not crimson");
+
+                // 4. Clicking a hostile 3D contact still locks cleanly
+                Assert.IsTrue(arena.TryLock3DContactDesignator("B1"));
+                CollectionAssert.AreEqual(new[] { "lock B1" }, emitted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
