@@ -4463,3 +4463,117 @@ export function evaluateOrbitalOreHoldReturn(
     planCommand: `+ship/plan ${bestPortId}`,
   };
 }
+
+// ── Wave MH: Port Locker Market Valuation & Storage Arrears Summary ──────────
+
+export interface PortLockerLotValuation {
+  good: string;
+  goodSlug: string;
+  unitBidMinor: number;
+  estValueMinor: number;
+  bestPortName: string;
+}
+
+export interface PortLockerValuationSummary {
+  lotCount: number;
+  totalTonnes: number;
+  totalEstValueMinor: number;
+  bestPortLabel: string | null;
+  bestPortPayoutMinor: number;
+  hasArrears: boolean;
+  arrearsMinor: number;
+  arrearsText: string;
+  byGood: ReadonlyMap<string, PortLockerLotValuation>;
+}
+
+/**
+ * Wave MH: Evaluates stowed Port Locker cargo lots against live Daily Port Bulletins (falling
+ * back to local bids and corridor reference bids) to surface total locker market valuation,
+ * per-lot resale hints, best sell port, and arrears urgency.
+ */
+export function evaluatePortLockerValuation(
+  locker: PortLockerSnapshot | null | undefined,
+  trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
+): PortLockerValuationSummary {
+  const byGood = new Map<string, PortLockerLotValuation>();
+  if (!locker) {
+    return {
+      lotCount: 0,
+      totalTonnes: 0,
+      totalEstValueMinor: 0,
+      bestPortLabel: null,
+      bestPortPayoutMinor: 0,
+      hasArrears: false,
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      byGood,
+    };
+  }
+
+  let totalEstValueMinor = 0;
+  let totalTonnes = 0;
+  const portTotals = new Map<string, number>();
+
+  for (const item of locker.items ?? []) {
+    if (!item || item.qty <= 0) continue;
+    totalTonnes += item.qty;
+    const slug = canonicalCargoGoodSlug(item.good) || canonicalCargoGoodSlug(item.label);
+    if (!slug) continue;
+
+    let outSell = resolveWorksOutputBestSell(slug, trade);
+    if (!outSell) {
+      const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null);
+      if (oreQ && oreQ.bestBidMinor > 0) {
+        outSell = {
+          minor: oreQ.bestBidMinor,
+          portName: oreQ.bestPortLabel,
+          isLiveBulletin: oreQ.isLiveBulletin,
+        };
+      }
+    }
+    if (!outSell || outSell.minor <= 0) continue;
+
+    const estValueMinor = outSell.minor * item.qty;
+    totalEstValueMinor += estValueMinor;
+    if (outSell.portName) {
+      portTotals.set(outSell.portName, (portTotals.get(outSell.portName) ?? 0) + estValueMinor);
+    }
+    byGood.set(item.good, {
+      good: item.good,
+      goodSlug: slug,
+      unitBidMinor: outSell.minor,
+      estValueMinor,
+      bestPortName: outSell.portName,
+    });
+  }
+
+  let bestPortLabel: string | null = null;
+  let bestPortPayoutMinor = 0;
+  for (const [portName, minor] of portTotals.entries()) {
+    if (minor > bestPortPayoutMinor) {
+      bestPortPayoutMinor = minor;
+      bestPortLabel = portName;
+    }
+  }
+
+  let arrearsMinor = Math.max(0, Math.round(locker.arrearsMinor ?? 0));
+  if (arrearsMinor <= 0 && locker.arrearsText) {
+    const m = locker.arrearsText.replaceAll(",", "").match(/(\d+(?:\.\d+)?)/);
+    if (m) {
+      const parsed = Number(m[1]);
+      if (Number.isFinite(parsed) && parsed > 0) arrearsMinor = Math.round(parsed * 100);
+    }
+  }
+
+  return {
+    lotCount: (locker.items ?? []).length,
+    totalTonnes,
+    totalEstValueMinor,
+    bestPortLabel,
+    bestPortPayoutMinor,
+    hasArrears: arrearsMinor > 0,
+    arrearsMinor,
+    arrearsText: locker.arrearsText || "0.00cr",
+    byGood,
+  };
+}

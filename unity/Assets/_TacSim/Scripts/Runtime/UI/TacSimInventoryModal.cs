@@ -130,6 +130,9 @@ namespace TacSim.UI
         private Text _lockerModeToggleLbl;
         private Text _lockerStatusText;
         private Button _openLockerBtn;
+        private Button _lockerDebtsBtn;
+        private InputField _lockerSearchInput;
+        private string _lockerSearchQuery = string.Empty;
         private Transform _lockerHoldListRoot;
         private Transform _lockerVaultListRoot;
         private bool _lockerViewOpen;
@@ -180,7 +183,9 @@ namespace TacSim.UI
         private readonly List<PooledPortOfferRow> _offerPool = new List<PooledPortOfferRow>();
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsAnyInputFocused => _searchInput != null && _searchInput.isFocused;
+        public bool IsAnyInputFocused =>
+            (_searchInput != null && _searchInput.isFocused) ||
+            (_lockerSearchInput != null && _lockerSearchInput.isFocused);
         public InventoryCategoryFilter ActiveFilter => _activeFilter;
         public InventorySortMode ActiveSortMode => _sortMode;
         public string ActiveSearchQuery => _searchQuery;
@@ -213,6 +218,30 @@ namespace TacSim.UI
         public bool IsLockerViewOpen => _lockerViewOpen;
         public string LockerSummarySnapshot => _lockerStatusText != null ? _lockerStatusText.text : string.Empty;
         public int VisibleLockerItemCount => _trade != null ? _trade.PortLockerItems.Count : 0;
+        public string LockerSearchQuery => _lockerSearchQuery;
+        public int VisibleLockerFilteredHoldCount { get; private set; }
+        public int VisibleLockerFilteredVaultCount { get; private set; }
+        public bool HasLockerArrearsWarning { get; private set; }
+        public string LockerVaultRowsSnapshot { get; private set; } = string.Empty;
+
+        public void SetLockerSearchQuery(string query)
+        {
+            string normalized = (query ?? string.Empty).Trim();
+            if (string.Equals(_lockerSearchQuery, normalized, StringComparison.Ordinal))
+                return;
+            _lockerSearchQuery = normalized;
+            if (_lockerSearchInput != null && _lockerSearchInput.text != normalized)
+                _lockerSearchInput.SetTextWithoutNotify(normalized);
+            if (_lockerViewOpen) RefreshLockerTransferView();
+        }
+
+        public bool TriggerLockerCheckDebtsForTests()
+        {
+            if (!HasLockerArrearsWarning || _lockerDebtsBtn == null || !_lockerDebtsBtn.gameObject.activeSelf)
+                return false;
+            OnTransferCommandRequested?.Invoke("+debts");
+            return true;
+        }
 
         public void SetLockerViewOpen(bool open)
         {
@@ -405,7 +434,15 @@ namespace TacSim.UI
             _openLockerBtn = CreateButton(_lockerBodyGo.transform, "OPEN LOCKER", new Color(0.14f, 0.52f, 0.36f), () => OnTransferCommandRequested?.Invoke("+locker/open"));
             SetRect(_openLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-172f, -36f), new Vector2(-10f, -8f));
 
-            var lkLeft = CreatePanel(_lockerBodyGo.transform, "LockerShipHoldPane", new Vector2(0f, 0f), new Vector2(0.492f, 1f), new Vector2(8f, 8f), new Vector2(0f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            _lockerDebtsBtn = CreateButton(_lockerBodyGo.transform, "CHECK DEBTS", new Color(0.56f, 0.22f, 0.16f), () => OnTransferCommandRequested?.Invoke("+debts"));
+            SetRect(_lockerDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-172f, -36f), new Vector2(-10f, -8f));
+            _lockerDebtsBtn.gameObject.SetActive(false);
+
+            _lockerSearchInput = CreateInputField(_lockerBodyGo.transform, "Filter hold & locker...", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -68f), new Vector2(-10f, -42f));
+            _lockerSearchInput.name = "LockerSearchInput";
+            _lockerSearchInput.onValueChanged.AddListener(SetLockerSearchQuery);
+
+            var lkLeft = CreatePanel(_lockerBodyGo.transform, "LockerShipHoldPane", new Vector2(0f, 0f), new Vector2(0.492f, 1f), new Vector2(8f, 8f), new Vector2(0f, -74f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var lkLeftVlg = lkLeft.AddComponent<VerticalLayoutGroup>();
             lkLeftVlg.spacing = 4f;
             lkLeftVlg.padding = new RectOffset(6, 6, 6, 6);
@@ -415,7 +452,7 @@ namespace TacSim.UI
             lkLeftVlg.childForceExpandHeight = false;
             _lockerHoldListRoot = lkLeft.transform;
 
-            var lkRight = CreatePanel(_lockerBodyGo.transform, "LockerVaultPane", new Vector2(0.508f, 0f), new Vector2(1f, 1f), new Vector2(0f, 8f), new Vector2(-8f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var lkRight = CreatePanel(_lockerBodyGo.transform, "LockerVaultPane", new Vector2(0.508f, 0f), new Vector2(1f, 1f), new Vector2(0f, 8f), new Vector2(-8f, -74f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var lkRightVlg = lkRight.AddComponent<VerticalLayoutGroup>();
             lkRightVlg.spacing = 4f;
             lkRightVlg.padding = new RectOffset(6, 6, 6, 6);
@@ -840,8 +877,14 @@ namespace TacSim.UI
         private void RefreshLockerTransferView()
         {
             if (_lockerBodyGo == null || _trade == null) return;
+            var lkVal = _trade.EvaluatePortLockerValuation();
+            HasLockerArrearsWarning = _trade.PortLockerOpen && lkVal.HasArrears;
             if (_openLockerBtn != null)
                 _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen);
+            if (_lockerDebtsBtn != null)
+                _lockerDebtsBtn.gameObject.SetActive(HasLockerArrearsWarning);
+            if (_lockerSearchInput != null)
+                _lockerSearchInput.gameObject.SetActive(_trade.PortLockerOpen);
 
             if (_lockerStatusText != null)
             {
@@ -851,10 +894,17 @@ namespace TacSim.UI
                         ? "PORT"
                         : _trade.PortLockerVenue.ToUpperInvariant();
                     string lockTag = _trade.ShipHoldCharterLocked ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
+                    string valTag = lkVal.TotalEstValueMinor > 0
+                        ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>" +
+                          (!string.IsNullOrEmpty(lkVal.BestPortLabel) ? $" (Best: {MushProtocol.EscapeUnityRichText(lkVal.BestPortLabel)})" : string.Empty)
+                        : string.Empty;
+                    string arrearsTag = lkVal.HasArrears
+                        ? $"  <color=#FF7777><b>[ARREARS DUE: {MushProtocol.EscapeUnityRichText(lkVal.ArrearsText)}]</b></color>"
+                        : $" · Arrears {MushProtocol.EscapeUnityRichText(_trade.PortLockerArrearsText)}";
                     _lockerStatusText.text =
                         $"<color=#55FFAA><b>PORT LOCKER ({MushProtocol.EscapeUnityRichText(venueLbl)})</b></color>  ·  " +
                         $"{_trade.PortLockerMassKg / 1000f:0.0}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
-                        $"Rent {_trade.PortLockerRateText}/d · Arrears {_trade.PortLockerArrearsText}{lockTag}";
+                        $"Rent {_trade.PortLockerRateText}/d{arrearsTag}{valTag}{lockTag}";
                 }
                 else
                 {
@@ -864,6 +914,10 @@ namespace TacSim.UI
 
             ClearChildren(_lockerHoldListRoot);
             ClearChildren(_lockerVaultListRoot);
+            VisibleLockerFilteredHoldCount = 0;
+            VisibleLockerFilteredVaultCount = 0;
+            var vaultSb = new System.Text.StringBuilder();
+            string q = (_lockerSearchQuery ?? string.Empty).Trim();
 
             if (_lockerHoldListRoot != null)
             {
@@ -872,6 +926,13 @@ namespace TacSim.UI
                 for (int i = 0; i < _trade.CargoLots.Count; i++)
                 {
                     var lot = _trade.CargoLots[i];
+                    if (!string.IsNullOrEmpty(q) &&
+                        (lot.Label == null || lot.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) &&
+                        (lot.GoodId == null || lot.GoodId.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0))
+                    {
+                        continue;
+                    }
+                    VisibleLockerFilteredHoldCount++;
                     var row = CreatePanel(_lockerHoldListRoot, $"HoldTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
@@ -894,9 +955,25 @@ namespace TacSim.UI
                 for (int i = 0; i < _trade.PortLockerItems.Count; i++)
                 {
                     var lot = _trade.PortLockerItems[i];
+                    if (!string.IsNullOrEmpty(q) &&
+                        (lot.Label == null || lot.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) &&
+                        (lot.GoodId == null || lot.GoodId.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0))
+                    {
+                        continue;
+                    }
+                    VisibleLockerFilteredVaultCount++;
+                    string valSuffix = string.Empty;
+                    if (lkVal.ByGoodId != null && lkVal.ByGoodId.TryGetValue(lot.GoodId, out var lotVal) && lotVal.EstValueMinor > 0)
+                    {
+                        string portBit = !string.IsNullOrEmpty(lotVal.BestPortName) ? $" @ {lotVal.BestPortName}" : string.Empty;
+                        valSuffix = $" · ~{Math.Round(lotVal.EstValueMinor / 100.0):0}cr{portBit}";
+                    }
+                    string rowText = $"{lot.Label} · {lot.Quantity} {lot.Unit}{valSuffix}";
+                    if (vaultSb.Length > 0) vaultSb.Append("\n");
+                    vaultSb.Append(rowText);
                     var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
-                    var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    var lbl = CreateText(row.transform, rowText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
                     string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
                     bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
@@ -908,6 +985,7 @@ namespace TacSim.UI
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
             }
+            LockerVaultRowsSnapshot = vaultSb.ToString();
         }
 
         private static void ClearChildren(Transform root)
