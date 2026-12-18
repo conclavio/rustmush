@@ -469,6 +469,12 @@
     app.helm(`HEADING ${norm} QUIET`);
   }
 
+  const squadSupportTarget = $derived(
+    lockedTargetFriendly && lockedDossier && !lockedDossier.readsDead
+      ? lockedDossier.designator
+      : (frame?.callsign ?? null),
+  );
+
   function issueSquadOrder(
     objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
     arg?: string | number | null,
@@ -1913,8 +1919,12 @@
           class:active={activeSquadOrderObjective === "support"}
           aria-pressed={activeSquadOrderObjective === "support"}
           disabled={frame.wreck}
-          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "SUPPORT")}
-          onclick={() => issueSquadOrder("SUPPORT")}>Squad Support</button
+          title={formatSquadOrderCommand(
+            frame.detachment?.all_order_prefill,
+            "SUPPORT",
+            squadSupportTarget,
+          )}
+          onclick={() => issueSquadOrder("SUPPORT", squadSupportTarget)}>Squad Support</button
         >
         <button
           type="button"

@@ -890,7 +890,7 @@ describe("interactive cockpit controls", () => {
 
     // Wave AJ: Squad Support order & 1-click Clear All Rules
     await fireEvent.click(screen.getByRole("button", { name: "Squad Support" }));
-    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL SUPPORT");
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^ORDER ALL SUPPORT [A-Z0-9]+$/));
     const clearBtn = screen.queryByRole("button", { name: "Clear All Rules" });
     if (clearBtn) {
       await fireEvent.click(clearBtn);
@@ -3818,6 +3818,38 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Break" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Wave IK: Squad Support targets own callsign by default or locked live ally matching server ORDER SUPPORT contract", async () => {
+    const { cockpit, app } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    // Default (no friendly lock) -> ORDER ALL SUPPORT <own callsign>
+    const supportBtn = screen.getByRole("button", { name: "Squad Support" }) as HTMLButtonElement;
+    await fireEvent.click(supportBtn);
+    expect(app.helm).toHaveBeenLastCalledWith(`ORDER ALL SUPPORT ${cockpit.frame!.callsign}`);
+
+    // Locked onto live ally R2 -> ORDER ALL SUPPORT R2
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      lock_designator: "R2",
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "R2",
+          friendly: false,
+          relation: "own",
+          party: "R",
+          reads_dead: false,
+        },
+      ],
+    });
+    await tick();
+    await fireEvent.click(supportBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL SUPPORT R2");
   });
 });
 

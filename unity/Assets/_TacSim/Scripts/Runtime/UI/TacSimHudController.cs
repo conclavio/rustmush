@@ -3895,6 +3895,41 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// Wave IK: Dispatches Space Helm weapon combat hotkeys (`Space` beam, `T`/`F2` torpedo salvo,
+        /// `F`/`F3` spinal railgun, `P` PDC, `R` scan, `G` alpha strike) strictly when seated at the
+        /// Space Helm and not in 6-DOF docking, achieving 1:1 parity with Web and `[F1]` Keybind Help.
+        /// </summary>
+        public bool TryDispatchSpaceWeaponHotkey(KeyCode key, bool shiftHeld = false)
+        {
+            if (Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible)
+                return false;
+            switch (key)
+            {
+                case KeyCode.Space:
+                    OnSpaceQuickFireRequested?.Invoke();
+                    return true;
+                case KeyCode.T:
+                case KeyCode.F2:
+                    OnSpaceCombatHotkeyRequested?.Invoke("torp", shiftHeld);
+                    return true;
+                case KeyCode.F:
+                case KeyCode.F3:
+                    OnSpaceCombatHotkeyRequested?.Invoke("railgun", shiftHeld);
+                    return true;
+                case KeyCode.P:
+                    OnSpaceCombatHotkeyRequested?.Invoke("pdc", shiftHeld);
+                    return true;
+                case KeyCode.R:
+                    OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
+                    return true;
+                case KeyCode.G:
+                    return Overlays.TriggerSpaceAlphaStrike();
+                default:
+                    return false;
+            }
+        }
+
         public bool TryDispatchSpaceManeuverHotkey(KeyCode key)
         {
             if (Overlays == null) return false;
@@ -4118,7 +4153,12 @@ namespace TacSim.UI
                 }
                 else if (Input.GetKeyDown(KeyCode.T))
                 {
-                    TacticalOverview?.ToggleVisible();
+                    if (!TryDispatchSpaceWeaponHotkey(KeyCode.T, shiftHeld))
+                        TacticalOverview?.ToggleVisible();
+                }
+                else if (Input.GetKeyDown(KeyCode.F) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
+                {
+                    TryDispatchSpaceWeaponHotkey(KeyCode.F, shiftHeld);
                 }
                 else if (Input.GetKeyDown(KeyCode.Space))
                 {

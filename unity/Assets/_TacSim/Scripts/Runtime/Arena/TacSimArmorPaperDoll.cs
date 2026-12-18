@@ -428,11 +428,12 @@ namespace TacSim.Arena
             {
                 "tacsim.unit.line_tank", "tacsim.unit.line_tank_laser", "tacsim.unit.line_tank_thermal",
                 "tacsim.unit.line_tank_ecm", "tacsim.unit.line_tank_eccm", "tacsim.unit.target_mk1",
-                "tacsim.unit.tv_escort", "tacsim.unit.heavy_mk1"
+                "tacsim.unit.tv_escort"
             })
             {
                 reg[u] = tankDoll;
             }
+            reg["tacsim.unit.heavy_mk1"] = CompileGrid("Heavy tank", "top", tankRows, tankLegend);
 
             var bipedDoll = CompileGrid(
                 "Biped",
