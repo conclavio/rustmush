@@ -2505,4 +2505,30 @@ describe("space-fire combat tactics", () => {
     expect(readiness.summary).toContain("0/3 ready");
     expect(readiness.summary).toContain("next 2.5s");
   });
+
+  it("Wave JN: evaluateSpaceCenterReticle reports Hull Wrecked · Systems Offline at 0% hull", () => {
+    const wreckedSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      fire: {
+        lock_id: "raider_jn",
+        lock: { id: "raider_jn", label: "Corsair", range_m: 12000, facet: "rear" },
+        mounts: [
+          { id: "laser_jn", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    const reticle = evaluateSpaceCenterReticle(
+      wreckedSnap,
+      { bearingDeg: 0, pitchDeg: 0 },
+      { inPdcCount: 1, minTtiS: 4 },
+    );
+    expect(reticle).toEqual({
+      tone: "danger",
+      label: "Hull Wrecked · Systems Offline",
+    });
+  });
 });

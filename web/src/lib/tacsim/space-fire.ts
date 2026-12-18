@@ -3495,6 +3495,12 @@ export function evaluateSpaceCenterReticle(
   lockedIsNonThreat = false,
   lockedNonThreatRole?: "derelict" | "friendly" | null,
 ): SpaceCenterReticleState | null {
+  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+    return {
+      tone: "danger",
+      label: "Hull Wrecked · Systems Offline",
+    };
+  }
   if (torpThreat.inPdcCount > 0) {
     const pdcStr =
       snap.pdcMode === "MAN"

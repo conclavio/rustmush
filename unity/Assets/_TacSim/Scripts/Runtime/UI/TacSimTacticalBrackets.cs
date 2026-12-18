@@ -245,6 +245,12 @@ namespace TacSim.UI
         public string SurfaceCompassSnapshot => _surfaceCompassText != null ? _surfaceCompassText.text : string.Empty;
         public string ArenaArmorSummarySnapshot => _arenaDriveStrip != null ? _arenaDriveStrip.text : string.Empty;
         public string ArenaGunnerySnapshot => _arenaGunneryStrip != null ? _arenaGunneryStrip.text : string.Empty;
+        public string ArenaArmorPlatesSnapshot =>
+            $"{(_armorFrontTxt != null ? _armorFrontTxt.text : "")}|" +
+            $"{(_armorLeftTxt != null ? _armorLeftTxt.text : "")}|" +
+            $"{(_armorRightTxt != null ? _armorRightTxt.text : "")}|" +
+            $"{(_armorRearTxt != null ? _armorRearTxt.text : "")}|" +
+            $"{(_armorCoreTxt != null ? _armorCoreTxt.text : "")}";
         public bool ArenaObjectiveBracketActive { get; private set; }
         public bool ArenaDriveWaypointBracketActive { get; private set; }
         public int OffscreenThreatBracketCount { get; private set; }
@@ -649,6 +655,34 @@ namespace TacSim.UI
             }
         }
 
+        private static string ResolveEffectiveSpaceLockId(SpaceFlightController space)
+        {
+            if (space == null) return string.Empty;
+            string contactId = space.LockedContactId ?? string.Empty;
+            string activeId = space.ActiveLock?.ShipId ?? string.Empty;
+            var blips = space.RadarBlips;
+            if (blips != null && blips.Count > 0)
+            {
+                bool contactInBlips = false;
+                bool activeInBlips = false;
+                for (int i = 0; i < blips.Count; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                    if (!contactInBlips && !string.IsNullOrEmpty(contactId) &&
+                        string.Equals(b.Id, contactId, StringComparison.OrdinalIgnoreCase))
+                        contactInBlips = true;
+                    if (!activeInBlips && !string.IsNullOrEmpty(activeId) &&
+                        string.Equals(b.Id, activeId, StringComparison.OrdinalIgnoreCase))
+                        activeInBlips = true;
+                }
+                if (contactInBlips) return contactId;
+                if (activeInBlips) return activeId;
+                return string.Empty;
+            }
+            return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
+        }
+
         private void SyncSpaceBrackets(Camera cam, float sw, float sh, Vector2 canvasSize)
         {
             SyncSpaceCenterReticle();
@@ -659,12 +693,18 @@ namespace TacSim.UI
             }
 
             var blips = _space.RadarBlips;
+            string liveLockId = ResolveEffectiveSpaceLockId(_space);
+            bool hasLiveLockId = !string.IsNullOrEmpty(liveLockId);
             int used = 0;
             bool spaceDryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
             for (int i = 0; i < blips.Count && used < MaxBrackets; i++)
             {
                 var b = blips[i];
                 if (string.IsNullOrEmpty(b.Id)) continue;
+                bool blipLocked = !b.IsTorpedo &&
+                    (hasLiveLockId
+                        ? string.Equals(b.Id, liveLockId, StringComparison.OrdinalIgnoreCase)
+                        : b.IsLocked);
 
                 Vector3 worldPos;
                 if (b.IsTorpedo)
@@ -682,10 +722,10 @@ namespace TacSim.UI
                 Color col = b.IsTorpedo
                     ? (b.IsFriendly ? new Color(0.28f, 0.86f, 1.0f, 0.94f) : new Color(1.0f, 0.44f, 0.16f, 0.98f))
                     : (b.IsDerelict
-                        ? new Color(0.28f, 0.96f, 0.74f, b.IsLocked ? 0.98f : 0.94f)
+                        ? new Color(0.28f, 0.96f, 0.74f, blipLocked ? 0.98f : 0.94f)
                         : (b.IsFriendly
-                            ? new Color(0.32f, 0.92f, 1.0f, b.IsLocked ? 0.98f : 0.90f)
-                            : (b.IsLocked
+                            ? new Color(0.32f, 0.92f, 1.0f, blipLocked ? 0.98f : 0.90f)
+                            : (blipLocked
                                 ? new Color(1.0f, 0.34f, 0.24f, 0.96f)
                                 : (b.IsRock
                                     ? new Color(0.95f, 0.78f, 0.28f, 0.92f)
@@ -697,7 +737,7 @@ namespace TacSim.UI
                 string display = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
                 string tag = b.IsTorpedo
                     ? (b.IsFriendly ? $"{prefix}[SALVO] {display}" : $"{prefix}[TORP] {display}")
-                    : (b.IsLocked
+                    : (blipLocked
                         ? (b.IsDerelict
                             ? $"{prefix}[LOCK HULK] {display}"
                             : (b.IsFriendly ? $"{prefix}[LOCK ALLY] {display}" : $"{prefix}[LOCK] {display}"))
@@ -731,7 +771,7 @@ namespace TacSim.UI
                     string altTag = TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
                     if (!string.IsNullOrEmpty(altTag))
                         sub = $"{sub} · {altTag}";
-                    if (b.IsLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                    if (blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                         string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                     {
                         var band = TacSim.Space.TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -746,7 +786,7 @@ namespace TacSim.UI
                     sub = $"{sub} · 0 dV";
                 }
 
-                ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo && !(b.IsRock && spaceDryDv));
+                ConfigureBracket(_pool[used], pos, blipLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo && !(b.IsRock && spaceDryDv));
                 used++;
             }
 
@@ -759,7 +799,13 @@ namespace TacSim.UI
             Color pipCol = new Color(0.42f, 0.88f, 1.0f, 0.50f);
             Color txtCol = new Color(0.70f, 0.92f, 1.0f, 0.92f);
             string status;
-            if (_space.IncomingTorpedoesInPdcRange > 0)
+            if (_space.HasHullVitals && _space.HullIntegrityPct <= 0)
+            {
+                pipCol = new Color(1.0f, 0.24f, 0.20f, 0.94f);
+                txtCol = new Color(1.0f, 0.36f, 0.30f, 1.0f);
+                status = "HULL WRECKED · SYSTEMS OFFLINE";
+            }
+            else if (_space.IncomingTorpedoesInPdcRange > 0)
             {
                 pipCol = new Color(1.0f, 0.28f, 0.22f, 0.92f);
                 txtCol = new Color(1.0f, 0.45f, 0.36f, 1.0f);
@@ -1092,11 +1138,11 @@ namespace TacSim.UI
             }
 
             var st = _arena.State;
-            SetArmorPlate(_armorFrontImg, _armorFrontTxt, "F", st.ArmorFrontPct);
-            SetArmorPlate(_armorLeftImg, _armorLeftTxt, "L", st.ArmorLeftPct);
-            SetArmorPlate(_armorRightImg, _armorRightTxt, "R", st.ArmorRightPct);
-            SetArmorPlate(_armorRearImg, _armorRearTxt, "B", st.ArmorRearPct);
-            SetArmorPlate(_armorCoreImg, _armorCoreTxt, "INT", st.InternalsPct);
+            SetArmorPlate(_armorFrontImg, _armorFrontTxt, "F", st.IsWreck ? 0 : st.ArmorFrontPct);
+            SetArmorPlate(_armorLeftImg, _armorLeftTxt, "L", st.IsWreck ? 0 : st.ArmorLeftPct);
+            SetArmorPlate(_armorRightImg, _armorRightTxt, "R", st.IsWreck ? 0 : st.ArmorRightPct);
+            SetArmorPlate(_armorRearImg, _armorRearTxt, "B", st.IsWreck ? 0 : st.ArmorRearPct);
+            SetArmorPlate(_armorCoreImg, _armorCoreTxt, "INT", st.IsWreck ? 0 : st.InternalsPct);
             if (_arenaArmorHeaderTxt != null)
             {
                 int intCur = 0;
@@ -1166,33 +1212,44 @@ namespace TacSim.UI
             if (_arenaDriveStrip != null)
             {
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
-                string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
-                ArenaContactState driveLkCt = null;
-                bool hasDriveLkCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
-                    _arena.TryGetLockedContact(out driveLkCt) && driveLkCt != null;
-                bool lockedDriveWreck = hasDriveLkCt && driveLkCt.IsWreck;
-                bool lockedDriveFriendly = hasDriveLkCt && !lockedDriveWreck && TacSimGroundCombatTactics.IsFriendlyContact(driveLkCt);
-                bool lockedDriveNeutral = hasDriveLkCt && !lockedDriveWreck && !lockedDriveFriendly && TacSimGroundCombatTactics.IsNeutralContact(driveLkCt);
-                string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
-                    ? (lockedDriveWreck
-                        ? $" | LOCK {st.LockedDesignator} [WRECK]"
-                        : (lockedDriveFriendly
-                            ? $" | LOCK {st.LockedDesignator} [ALLY]"
-                            : (lockedDriveNeutral
-                                ? $" | LOCK {st.LockedDesignator} [NEUT]"
-                                : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))
-                    : " | TAB: LOCK";
-                var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
-                string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
-                    ? $" | WEAK {ownAdv.WeakestFacet.ToUpperInvariant()} {ownAdv.WeakestPct}%"
-                    : string.Empty;
-                _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}{weakTag}";
+                if (st.IsWreck)
+                {
+                    _arenaDriveStrip.text = $"HDG {hdg:000}° | 0 kph [WRECK] | SYSTEMS OFFLINE";
+                }
+                else
+                {
+                    string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
+                    ArenaContactState driveLkCt = null;
+                    bool hasDriveLkCt = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                        _arena.TryGetLockedContact(out driveLkCt) && driveLkCt != null;
+                    bool lockedDriveWreck = hasDriveLkCt && driveLkCt.IsWreck;
+                    bool lockedDriveFriendly = hasDriveLkCt && !lockedDriveWreck && TacSimGroundCombatTactics.IsFriendlyContact(driveLkCt);
+                    bool lockedDriveNeutral = hasDriveLkCt && !lockedDriveWreck && !lockedDriveFriendly && TacSimGroundCombatTactics.IsNeutralContact(driveLkCt);
+                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
+                        ? (lockedDriveWreck
+                            ? $" | LOCK {st.LockedDesignator} [WRECK]"
+                            : (lockedDriveFriendly
+                                ? $" | LOCK {st.LockedDesignator} [ALLY]"
+                                : (lockedDriveNeutral
+                                    ? $" | LOCK {st.LockedDesignator} [NEUT]"
+                                    : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))
+                        : " | TAB: LOCK";
+                    var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
+                    string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
+                        ? $" | WEAK {ownAdv.WeakestFacet.ToUpperInvariant()} {ownAdv.WeakestPct}%"
+                        : string.Empty;
+                    _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}{weakTag}";
+                }
             }
 
             if (_arenaGunneryStrip != null)
             {
                 string gunTxt;
-                if (_arena.TryGetPrimaryWeaponGunnery(out var primary) && primary.RangeBandTotal > 0)
+                if (st.IsWreck)
+                {
+                    gunTxt = "WEAPONS OFFLINE";
+                }
+                else if (_arena.TryGetPrimaryWeaponGunnery(out var primary) && primary.RangeBandTotal > 0)
                 {
                     gunTxt = $"BAND {primary.RangeBandIndex}/{primary.RangeBandTotal} · {primary.MaxRangeM:0}m · {primary.DispersionMrad}mr";
                 }
@@ -1207,12 +1264,14 @@ namespace TacSim.UI
                 int shots = st.MatchHits + st.MatchMisses;
                 if (shots > 0 || st.MatchKills > 0)
                     gunTxt += $" · {st.MatchKills}K {st.MatchHits}/{shots}H";
-                if (st.MovementBlocked)
+                if (!st.IsWreck && st.MovementBlocked)
                     gunTxt += " · [BLOCKED]";
                 _arenaGunneryStrip.text = gunTxt;
-                _arenaGunneryStrip.color = st.MovementBlocked
-                    ? new Color(1.0f, 0.56f, 0.24f)
-                    : new Color(0.68f, 0.90f, 0.96f);
+                _arenaGunneryStrip.color = st.IsWreck
+                    ? new Color(1.0f, 0.36f, 0.30f)
+                    : (st.MovementBlocked
+                        ? new Color(1.0f, 0.56f, 0.24f)
+                        : new Color(0.68f, 0.90f, 0.96f));
             }
 
             SyncArenaCompassTape();

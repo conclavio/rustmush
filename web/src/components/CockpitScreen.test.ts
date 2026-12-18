@@ -4519,5 +4519,40 @@ describe("interactive cockpit controls", () => {
     expect(interceptBtn.disabled).toBe(true);
     expect(interceptBtn.title).toContain("Reactor offline");
   });
+
+  it("Wave JN: wrecked ground hull zeroes Hull Integrity, grays DollView cells, and suppresses own-armor advisory", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = true;
+    raw["sections"] = [
+      {
+        id: "hull",
+        condition: "scarred",
+        internals: 65,
+        internals_max: 100,
+        facets: [
+          { id: "front", armor: 20, armor_max: 100 },
+          { id: "left", armor: 90, armor_max: 100 },
+          { id: "right", armor: 90, armor_max: 100 },
+          { id: "rear", armor: 90, armor_max: 100 },
+        ],
+      },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const hullBar = screen.getByLabelText("own hull integrity");
+    expect(hullBar.textContent).toContain("Hull Integrity 0%");
+    expect(hullBar.getAttribute("data-tone")).toBe("critical");
+    expect(screen.queryByLabelText("own hull armor advisory")).toBeNull();
+
+    const doll = screen.getByRole("img", { name: "Tracked tank armor" });
+    const rects = [...doll.querySelectorAll("rect")];
+    expect(rects.length).toBeGreaterThan(0);
+    for (const r of rects) {
+      expect(["#4a4a52", "#6a6a72"]).toContain(r.getAttribute("fill"));
+    }
+    expect(rects[0]?.querySelector("title")?.textContent).toContain("wrecked");
+  });
 });
 

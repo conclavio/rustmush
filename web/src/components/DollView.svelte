@@ -8,8 +8,12 @@
   import type { CockpitSection } from "$lib/cockpit";
   import { dollColour, dollCondition, dollTones, type Doll } from "$lib/look";
 
-  let { doll, sections, label }: { doll: Doll; sections: CockpitSection[]; label: string } =
-    $props();
+  let {
+    doll,
+    sections,
+    label,
+    wreck = false,
+  }: { doll: Doll; sections: CockpitSection[]; label: string; wreck?: boolean } = $props();
 
   const tones = $derived(dollTones(doll));
   const condition = $derived(dollCondition(doll, sections));
@@ -18,10 +22,14 @@
     doll.cells.flatMap((part, i) => {
       if (part === null) return [];
       const left = condition[part];
-      const fill = left ? dollColour(left[0], left[1], tones[part] ?? 0) : dollColour(0, 0, 0);
+      const fill = wreck
+        ? dollColour(0, left?.[1] ?? 100, tones[part] ?? 0)
+        : left
+          ? dollColour(left[0], left[1], tones[part] ?? 0)
+          : dollColour(0, 0, 0);
       const spec = doll.parts[part];
       const baseId = spec ? (spec.facet ? `${spec.section} (${spec.facet})` : spec.section) : "?";
-      const id = left ? `${baseId}: ${left[0]}/${left[1]}` : baseId;
+      const id = wreck ? `${baseId}: wrecked` : left ? `${baseId}: ${left[0]}/${left[1]}` : baseId;
       return [{ x: i % doll.width, y: Math.floor(i / doll.width), fill, id }];
     }),
   );
