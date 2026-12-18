@@ -33047,5 +33047,64 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGK_DockingTargetUnitFrameAndDerelictLockAction()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGKTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                // 1. Active 6-DOF Docking surfaces dedicated DOCK Target Unit Frame with BRAKE, DAMP, ABORT actions
+                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.gk.1"", ""target_label"": ""Ceres Bay 4"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 950 }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.IsTrue(coord.Hud.UnitFrames.IsTargetVisible);
+                Assert.AreEqual("DOCK", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("Ceres Bay 4", coord.Hud.UnitFrames.TargetTitleText);
+                StringAssert.Contains("OVER-SPEED!", coord.Hud.UnitFrames.TargetSubtitleText);
+                Assert.AreEqual("BRAKE", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("ABORT", coord.Hud.UnitFrames.TargetAction3Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(2);
+                Assert.IsTrue(coord.SpaceStage.HasPendingDockingAbort, "Docking Target Unit Frame ABORT must request abort");
+
+                // 2. Locked derelict contact swaps Target Unit Frame action 1 to TOW (+helm/tow <id>) even if beams are blocked
+                coord.SpaceStage.StopDockingSession();
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_gk"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_gk"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 4, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock"": { ""id"": ""hulk_gk"", ""label"": ""Drift Hulk"", ""range_m"": 4000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_gk"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" }]
+                    }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("HULK", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction1Interactable, "Derelict TOW stays active even when lasers are defense-only");
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "MATCH must still disable at 0 dV");
+                sent.Clear();
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                CollectionAssert.AreEqual(new[] { "+helm/tow hulk_gk" }, sent);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

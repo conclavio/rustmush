@@ -97,7 +97,13 @@
   import { storageGet, storageSet } from "$lib/storage";
   import { detachmentKeyPrefill } from "$lib/detachment";
   import { tacsimAudio } from "$lib/tacsim/audio";
-  import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
+  import {
+    decodeSpaceFireFeed,
+    evaluateDockingTelemetry,
+    summarizeBeamReadiness,
+    summarizeSpinalInventory,
+    summarizeTorpedoInventory,
+  } from "$lib/tacsim/space-fire";
   import {
     evaluateGroundVisorArmorQuads,
     evaluateGroundVisorObjective,
@@ -327,6 +333,11 @@
   const dockingHud = $derived(
     spaceMode === "docking"
       ? evaluateDockingTelemetry(liveDockingFeed ?? app.picture.spaceDockingData)
+      : null,
+  );
+  const spaceFireSnap = $derived(
+    spaceMode !== null && app.picture.spaceCockpitData
+      ? decodeSpaceFireFeed(app.picture.spaceCockpitData)
       : null,
   );
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
@@ -951,6 +962,17 @@
           break;
         case "spaceOrder":
           if (!ev.repeat) {
+            if (spaceFireSnap !== null) {
+              if (skey.cmd === "+tac/beam" && summarizeBeamReadiness(spaceFireSnap.mounts).isBlocked) {
+                break;
+              }
+              if (skey.cmd === "+tac/railgun" && summarizeSpinalInventory(spaceFireSnap.mounts).isDry) {
+                break;
+              }
+              if (skey.cmd === "+tac/torp" && summarizeTorpedoInventory(spaceFireSnap.mounts).isDry) {
+                break;
+              }
+            }
             tacsimAudio.playForCommand(skey.cmd);
             app.helm(skey.cmd);
           }
@@ -975,7 +997,7 @@
       // Always taken on the cockpit screen, so the browser's F1 help,
       // F5 reload and F6 address bar never fire from the cockpit.
       ev.preventDefault();
-      if (!ev.repeat) {
+      if (!ev.repeat && !frame?.wreck) {
         const line = detachmentKeyPrefill(frame?.detachment, key.slot === "ALL" ? 1 : key.slot);
         if (line !== null) prefill?.(line);
       }
@@ -1506,11 +1528,17 @@
       class="frame"
       tabindex="0"
       role="application"
-      aria-label={viewKind === "overhead"
-        ? "overhead view; the cockpit's flight keys work here, v switches to 2.5D tactical"
-        : viewKind === "iso25d"
-          ? "2.5D tactical view; the cockpit's flight keys work here, v returns to first person"
-          : "first-person view; a and d or the arrows turn, w and s set the speed, q and e swing the look, v switches view"}
+      aria-label={spaceMode === "docking"
+        ? "6-DOF docking view; WASD translates, arrows pitch and yaw, R and F adjust closure, X toggles dampeners, v switches view"
+        : spaceMode === "holotank"
+          ? "3D space holo-tank view; a and d orbit, z x c fire weapons, p toggles PDC, r scans, v switches view"
+          : spaceMode === "space_cockpit"
+            ? "space bridge canopy view; q and e look, z x c fire weapons, p toggles PDC, r scans, v switches view"
+            : viewKind === "overhead"
+              ? "overhead view; the cockpit's flight keys work here, v switches to 2.5D tactical"
+              : viewKind === "iso25d"
+                ? "2.5D tactical view; the cockpit's flight keys work here, v returns to first person"
+                : "first-person view; a and d or the arrows turn, w and s set the speed, q and e swing the look, v switches view"}
       onkeydown={onKeyDown}
       onkeyup={onKeyUp}
     >

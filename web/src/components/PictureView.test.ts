@@ -1111,4 +1111,72 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dock.helm).toHaveBeenLastCalledWith("+helm/dock DOCK CLOSURE REVERSE");
     dock.unmount();
   });
+
+  it("Wave GK: guards Space z/x/c hotkeys against blocked/dry mounts, blocks F1-F6 when wrecked, and exposes Space viewport aria-labels", async () => {
+    // 1. Wrecked hull blocks F1-F6 detachment order prefills
+    const wrk = mount(fixtureFrame({ wreck: true }));
+    await tick();
+    await fireEvent.keyDown(wrk.frame, { key: "F1" });
+    await fireEvent.keyDown(wrk.frame, { key: "F2" });
+    expect(wrk.prefill).not.toHaveBeenCalled();
+    wrk.unmount();
+
+    // 2. Space holotank/cockpit modes expose Space viewport aria-label and guard z/x/c against blocked lasers & dry railgun/torps
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceHolotank({
+      range_km: 100,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
+    });
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      fire: {
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+          { id: "rail_1", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "holotank";
+    await tick();
+    expect(sp.frame.getAttribute("aria-label")).toContain("3D space holo-tank view");
+
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+
+    // Scan (r) and PDC (p) still fire cleanly when weapons are blocked/dry
+    await fireEvent.keyDown(sp.frame, { key: "r" });
+    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
+
+    // Restoring offensive laser + loaded spinal & torpedo magazines re-enables z/x/c
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      fire: {
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
+
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+    expect(sp.frame.getAttribute("aria-label")).toContain("space bridge canopy view");
+
+    sp.picture.spaceMode = "docking";
+    await tick();
+    expect(sp.frame.getAttribute("aria-label")).toContain("6-DOF docking view");
+    sp.unmount();
+  });
 });
