@@ -20,11 +20,30 @@
 <dialog bind:this={dialog} aria-label="Sealed mind card and trace" oncancel={event => { event.preventDefault(); app.mindReadoutOpen = false; }}>
   <header><h2>{mind?.name ?? "Sealed mind"}</h2><button type="button" onclick={() => app.mindReadoutOpen = false}>Close</button></header>
   {#if mind}
+    {@const hullWrecked = app.cockpit.frame?.wreck === true}
+    {@const mindOnRom = mind.off === true || mind.class === "0"}
+    {@const switchCooling = (mind.next_switch_ms ?? 0) > 0}
     <p>Class {mind.class} · {mind.profiles[mind.active] ?? "no active profile"}. This is the sealed card; edits belong in a workshop working copy.</p>
     <div class="profiles">{#each mind.profiles as profile, i (i)}
-      <button type="button" disabled={i === mind.active} onclick={() => { app.mindReadoutOpen = false; app.focusComposer(`MIND PROFILE ${profile}`); }}>{profile}{i === mind.active ? " (active)" : ""}</button>
+      <button
+        type="button"
+        disabled={i === mind.active || hullWrecked || mindOnRom || switchCooling}
+        title={i === mind.active
+          ? "Active profile"
+          : hullWrecked
+            ? "Vehicle destroyed"
+            : mindOnRom
+              ? "Mind is on ROM — profile switch unavailable"
+              : switchCooling
+                ? "Mind profile switch cooling down"
+                : `Prepare MIND PROFILE ${profile}`}
+        onclick={() => {
+          if (hullWrecked || mindOnRom || switchCooling) return;
+          app.mindReadoutOpen = false;
+          app.focusComposer(`MIND PROFILE ${profile}`);
+        }}>{profile}{i === mind.active ? " (active)" : ""}</button>
     {/each}</div>
-    {#if mind.card}<MindCard card={mind.card} stations={app.cockpit.frame?.weapons.length ? ["helm", "sensors", "fire"] : ["helm", "sensors"]} />{/if}
+    {#if mind.card}<MindCard card={mind.card} stations={app.cockpit.frame?.armed !== false && app.cockpit.frame?.weapons.length ? ["helm", "sensors", "fire"] : ["helm", "sensors"]} />{/if}
     <h3>Sealed rules</h3><ol>{#each mind.sealedRules as rule, i (i)}<li><span title="Current truth is unavailable; sampled truth appears in the trace">?</span> {rule}</li>{/each}</ol>
   {/if}
   <h3>Mind trace</h3>

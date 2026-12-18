@@ -2873,19 +2873,28 @@ export function evaluateGroundVisorOwnVitals(
     const frac = frame.heat.heat / frame.heat.max;
     heatTone = frame.heat.overheated || frac >= 0.85 ? "danger" : frac >= 0.6 ? "warn" : "ok";
   }
+  const visorPowerNotOnline = isGroundPowerNotOnline(frame.power);
+  const visorAllWeaponsDry =
+    frame.weapons.length > 0 &&
+    frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
   let ewLabel: string | null = null;
   let ewTone: GroundVisorOwnVitals["ewTone"] = "ok";
   if (frame.receiver && frame.receiver.reach_percent < 100) {
     ewLabel = `Jammed ${frame.receiver.reach_percent}%`;
     ewTone = frame.receiver.reach_percent < 50 ? "danger" : "warn";
-  } else if (frame.ecm === "on") {
+  } else if (!visorPowerNotOnline && frame.ecm === "on") {
     ewLabel = "ECM On";
     ewTone = "ok";
-  } else if (frame.ecm === "off") {
+  } else if (!visorPowerNotOnline && frame.ecm === "off") {
     ewLabel = "ECM Off";
     ewTone = "warn";
   }
-  const holdFire = frame.weapons_free === false;
+  const holdFire =
+    frame.weapons_free === false &&
+    !visorPowerNotOnline &&
+    frame.armed !== false &&
+    frame.weapons.length > 0 &&
+    !visorAllWeaponsDry;
   const ruleCount = Array.isArray(frame.rules) ? frame.rules.length : 0;
   const rulesLabel = ruleCount > 0 ? `${ruleCount} ${ruleCount === 1 ? "Rule" : "Rules"}` : null;
   const throttle = evaluateGroundThrottleGauge(
@@ -2893,6 +2902,8 @@ export function evaluateGroundVisorOwnVitals(
     frame.max_speed_kph ?? 60,
     frame.reverse_kph ?? 20,
     frame.immobile,
+    frame.wreck,
+    frame.power,
   );
   const immobile = frame.immobile === true && !frame.wreck;
   const blocked = frame.blocked === true && !frame.wreck;
@@ -2923,7 +2934,9 @@ export function evaluateGroundVisorOwnVitals(
   const mindRom = mindStatus?.romFallback === true;
   const motorStatus = evaluateGroundMotorStatus(frame.motor, frame.posture);
   const motorLabel =
-    motorStatus && (motorStatus.motorState === "active" || motorStatus.motorState === "no_route")
+    motorStatus &&
+    (motorStatus.motorState === "no_route" ||
+      (motorStatus.motorState === "active" && !frame.immobile && !visorPowerNotOnline))
       ? (motorStatus.motorLabel ?? undefined)
       : undefined;
   const motorTone: "ok" | "danger" | undefined =

@@ -2194,4 +2194,70 @@ describe("groundCombatTactics", () => {
       label: "Scope: Hostile",
     });
   });
+
+  it("Wave LL: Gunner Visor own vitals guards ECM, Hold Fire, throttle, and active Auto-Drive on cold/starting/immobile/unarmed/all-dry rigs", () => {
+    const coldVitals = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        wreck: false,
+        power: "off",
+        immobile: false,
+        speed_kph: 30,
+        ecm: "on",
+        weapons_free: false,
+        motor: { goal: "B", outcome: null, goalCell: [12, 12] },
+        weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 12 })],
+      }),
+    );
+    expect(coldVitals?.ewLabel).toBeNull();
+    expect(coldVitals?.holdFire).toBe(false);
+    expect(coldVitals?.throttleLabel).toBe("Reactor Offline");
+    expect(coldVitals?.motorLabel).toBeUndefined();
+
+    const startingNoRoute = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        wreck: false,
+        power: "starting",
+        ecm: "off",
+        weapons_free: false,
+        motor: { goal: "C", outcome: "no_route", goalCell: null },
+        weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 12 })],
+      }),
+    );
+    expect(startingNoRoute?.ewLabel).toBeNull();
+    expect(startingNoRoute?.holdFire).toBe(false);
+    expect(startingNoRoute?.throttleLabel).toBe("Reactor Starting");
+    expect(startingNoRoute?.motorLabel).toBe("No Route: C");
+
+    const immActive = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        wreck: false,
+        power: "online",
+        immobile: true,
+        motor: { goal: "B", outcome: null, goalCell: [12, 12] },
+      }),
+    );
+    expect(immActive?.motorLabel).toBeUndefined();
+
+    const unarmedHold = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        wreck: false,
+        power: "online",
+        armed: false,
+        weapons_free: false,
+        weapons: [],
+      }),
+    );
+    expect(unarmedHold?.holdFire).toBe(false);
+
+    const dryHold = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        wreck: false,
+        power: "online",
+        armed: true,
+        weapons_free: false,
+        weapons: [makeWeapon({ id: "cannon", ready: false, rounds: 0, rounds_max: 12 })],
+      }),
+    );
+    expect(dryHold?.holdFire).toBe(false);
+  });
 });

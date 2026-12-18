@@ -44584,5 +44584,73 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLL_GunnerOpticsUnarmedAllDryAndWreckedDockingHudTelemetryGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLL_TestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var hud = coord.Hud;
+                var brackets = hud.TacticalBrackets;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // 1. Unarmed hull with Hold Fire or Weapons Free shows UNARMED HULL in Gunner Optics (never HOLD FIRE or WEAPONS READY)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
+                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""weapons_free"": false, ""weapons"": []
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                Assert.AreEqual("UNARMED HULL", brackets.GunnerOpticsWeaponStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
+                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""weapons_free"": true, ""weapons"": []
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                Assert.AreEqual("UNARMED HULL", brackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // 2. All-dry armed hull with Hold Fire shows EMPTY · CANNON (0/12) instead of HOLD FIRE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": false, ""weapons_free"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("EMPTY", brackets.GunnerOpticsWeaponStatusSnapshot);
+                StringAssert.DoesNotContain("HOLD FIRE", brackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // 3. Space 6-DOF Docking Telemetry Panel suppresses CAPTURE READY, OVER-SPEED, COUPLED, and ENGAGED when ship hull is wrecked
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ll.1"", ""target_label"": ""Ceres Bay 4"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 400, ""vz_mmps"": 200, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
+                }"));
+                hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
+                StringAssert.Contains("CAPTURE READY", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("COUPLED", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("ENGAGED", hud.DockingTelemetrySnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
+                StringAssert.Contains("HULL WRECKED", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("THRUSTERS OFFLINE", hud.DockingTelemetrySnapshot);
+                StringAssert.DoesNotContain("CAPTURE READY", hud.DockingTelemetrySnapshot);
+                StringAssert.DoesNotContain("COUPLED", hud.DockingTelemetrySnapshot);
+                StringAssert.DoesNotContain("ENGAGED", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("Dampeners [X]: <b>OFFLINE</b>", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("Guidance Assist [G]: <b>OFF</b>", hud.DockingTelemetrySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
