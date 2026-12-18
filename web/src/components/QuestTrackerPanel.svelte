@@ -89,8 +89,28 @@
       ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
       : null,
   );
+  const aboardDockingActive = $derived.by(() => {
+    if (!app.tacsim?.isAboardShip) return false;
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const aboardHullWrecked = $derived(
+    Boolean(
+      app.tacsim?.isAboardShip &&
+        typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+        Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+        app.tacsim.spaceFire.hullPct <= 0,
+    ),
+  );
+  const aboardUnderWay = $derived(
+    Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
+  );
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
       : null,
   );
@@ -181,7 +201,7 @@
     Boolean(nextOfferPreflight && nextOfferPreflight.ready && nextOfferFuelOk && nextOfferProvOk),
   );
   const trackedRestockNeed = $derived(
-    tracked && trackedPreflight && !trackedPreflightReady
+    tracked && trackedPreflight && !trackedPreflightReady && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([tracked], tracked.key, liveStowage, currentPort)
       : null,
   );
@@ -201,7 +221,7 @@
     if (!tracked) {
       if (firstOffer || !nextOffer) return null;
       if (tacsim.isAboardShip) {
-        if (tacsim.seatedAtBridgeHelm) return null;
+        if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
         const settledPad = Boolean(tacsim.ambient?.settledPad);
         const dockedPortId =
           tacsim.ambient?.docked && !settledPad
@@ -217,7 +237,9 @@
         );
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
-        return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
+        const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
+        if (crumb && crumb.nextExitCommand === "+ship/leave" && aboardAshoreBlocked) return null;
+        return crumb;
       }
       const currentEntry =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
@@ -228,7 +250,7 @@
       );
     }
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm) return null;
+      if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -244,7 +266,9 @@
       );
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
-      return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
+      const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
+      if (crumb && crumb.nextExitCommand === "+ship/leave" && aboardAshoreBlocked) return null;
+      return crumb;
     }
     const targetEntry =
       resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage, currentPort) ||
