@@ -4758,4 +4758,125 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(wayBtn.disabled).toBe(true);
     r3.unmount();
   });
+
+  it("Wave KG: Ground Sim modal disables drill launches, debrief refly/next, mode, AI fill/class, and quick presets during running match or wrecked ship bay while keeping station OOC center usable", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+
+    const makeSimBayApp = (matchState: string, hullPct: number, isShipSim = true) => {
+      const app = makeApp(quests, "sim");
+      (app.tacsim as unknown as { spaceFire: { hullPct: number | null } }).spaceFire = { hullPct };
+      app.tacsim.trade = {
+        ...app.tacsim.trade,
+        simulator: {
+          isShipSim,
+          rigName: "Engineering Sim Rig",
+          hullName: "Drift Kestrel",
+          relayDelayS: 0,
+          relaySummary: null,
+          activeDrill: "gunnery",
+          myTeam: "red",
+          myUnit: "tacsim.unit.line_tank",
+          maxPods: 2,
+          maxAiPerSide: 3,
+          matchState,
+          aiFill: 2,
+          slots: [],
+          tournaments: [
+            {
+              id: "gunnery",
+              title: "Belt Gunnery Qualification",
+              summary: "1v3 gunnery drill",
+              mode: "skirmish",
+              playerUnit: "tacsim.unit.line_tank",
+              enemyCount: 3,
+              targetS: 60,
+              myBestScore: 9400,
+              myBestRank: 2,
+              myBestMedal: "Gold",
+              leaderboard: [],
+            },
+            {
+              id: "gauntlet",
+              title: "Scout Screen Skirmish",
+              summary: "1v2 scout screen",
+              mode: "skirmish",
+              playerUnit: "tacsim.unit.line_tank",
+              enemyCount: 2,
+              targetS: 90,
+              myBestScore: null,
+              myBestRank: null,
+              myBestMedal: null,
+              leaderboard: [],
+            },
+          ],
+          lastDebrief: {
+            matchId: 88,
+            drillId: "gunnery",
+            drillTitle: "Belt Gunnery Qualification",
+            outcome: "win",
+            score: 9400,
+            medal: "Gold",
+            nextMedal: "Ace",
+            nextMedalScore: 10500,
+            elapsedMs: 62000,
+            kills: 3,
+            hits: 9,
+            shots: 10,
+            integrityPct: 94,
+            digest: "cc33dd44",
+            rank: 2,
+            isNewPb: false,
+            previousBestScore: 9500,
+            nextDrillId: "gauntlet",
+            nextDrillTitle: "Scout Screen Skirmish",
+            relayDelayS: 0,
+            finishedAtS: 1700000000,
+          },
+        },
+      };
+      return app;
+    };
+
+    // 1. Running match disables drill launches, debrief refly/next, recommended drill, mode, AI fill/class, and quick presets
+    const rRun = render(TacsimPortModals, { props: { app: makeSimBayApp("running", 95), onCmd } });
+    for (const label of [
+      "Re-fly Drill",
+      "Next: GAUNTLET",
+      "Launch Next: Scout Screen Skirmish",
+      "Drill: Gunnery (1v3)",
+      "Drill: Gauntlet (1v2)",
+      "Drill: Hold Ford (2v2)",
+      "Drill: Biped Duel (1v1)",
+      "Match Running",
+      "Target Range (3)",
+      "Range 1",
+      "skirmish",
+      "hold",
+      "1v1",
+      "2v2",
+      "1v1 Duel",
+    ]) {
+      const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable while match is running`).toBe(true);
+    }
+    expect((screen.getByRole("button", { name: "Leaderboard" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Abort" }) as HTMLButtonElement).disabled).toBe(false);
+    rRun.unmount();
+
+    // 2. Idle match in wrecked Ship Sim Bay disables launches & shows Hull Wrecked on start button
+    const rWreck = render(TacsimPortModals, { props: { app: makeSimBayApp("idle", 0, true), onCmd } });
+    expect((screen.getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Drill: Gunnery (1v3)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Re-fly Drill" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "skirmish" }) as HTMLButtonElement).disabled).toBe(true);
+    rWreck.unmount();
+
+    // 3. Station OOC Simulator Center stays enabled even when ship hullPct is 0
+    const rCenter = render(TacsimPortModals, { props: { app: makeSimBayApp("idle", 0, false), onCmd } });
+    expect((screen.getByRole("button", { name: "Start Match (SIM START)" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Drill: Gunnery (1v3)" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "skirmish" }) as HTMLButtonElement).disabled).toBe(false);
+    rCenter.unmount();
+  });
 });
