@@ -770,6 +770,11 @@ namespace TacSim.UI
         private Text _exchangeSellCargoText;
         private Button _exchangeSellCargoBtn;
         private Text _exchangeSellCargoBtnLbl;
+        private Button _exchangeSellAllBtn;
+        private Image _exchangeSellAllBtnBg;
+        private Text _exchangeSellAllBtnLbl;
+        private bool _exchangeSellAllArmed;
+        private readonly List<SellableCargoOffer> _exchangeLiquidationOffers = new List<SellableCargoOffer>();
         private bool _hasExchangeSellCargoOffer;
         private SellableCargoOffer _exchangeSellCargoOffer;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
@@ -843,6 +848,12 @@ namespace TacSim.UI
         public bool IsExchangeSellCargoVisible => _exchangeSellCargoBanner != null && _exchangeSellCargoBanner.activeSelf;
         public string ExchangeSellCargoTextSnapshot => _exchangeSellCargoText != null ? _exchangeSellCargoText.text : string.Empty;
         public string ExchangeSellCargoButtonLabelSnapshot => _exchangeSellCargoBtnLbl != null ? _exchangeSellCargoBtnLbl.text : string.Empty;
+        public bool IsExchangeSellAllVisible => _exchangeSellAllBtn != null && _exchangeSellAllBtn.gameObject.activeSelf;
+        public bool IsExchangeSellAllInteractable => _exchangeSellAllBtn != null && _exchangeSellAllBtn.gameObject.activeSelf && _exchangeSellAllBtn.interactable;
+        public bool IsExchangeSellAllArmed => _exchangeSellAllArmed;
+        public string ExchangeSellAllButtonLabelSnapshot => _exchangeSellAllBtnLbl != null ? _exchangeSellAllBtnLbl.text : string.Empty;
+        public string ExchangeHoldLiquidationSummarySnapshot { get; private set; } = string.Empty;
+        public bool TriggerExchangeSellAllForTests() => TriggerExchangeSellAll();
         public RectTransform ExchangeSellCargoBannerRectForTests => _exchangeSellCargoBannerRt;
         public bool TriggerExchangeProfitLoadForTests() => TriggerExchangeProfitLoadBuy();
         public bool IsSailingQuestBannerVisible => _sailingQuestBanner != null && _sailingQuestBanner.activeSelf;
@@ -2388,6 +2399,12 @@ namespace TacSim.UI
             _exchangeSellCargoText.resizeTextMinSize = 9;
             _exchangeSellCargoText.resizeTextMaxSize = 12;
             SetRect(_exchangeSellCargoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-248f, 0f));
+            _exchangeSellAllBtn = CreateButton(_exchangeSellCargoBanner.transform, "SELL ALL", new Color(0.16f, 0.50f, 0.36f), () => TriggerExchangeSellAll());
+            SetRect(_exchangeSellAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-450f, 3f), new Vector2(-246f, -3f));
+            _exchangeSellAllBtnBg = _exchangeSellAllBtn.GetComponent<Image>();
+            _exchangeSellAllBtnLbl = _exchangeSellAllBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeSellAllBtn);
+            _exchangeSellAllBtn.gameObject.SetActive(false);
             _exchangeSellCargoBtn = CreateButton(_exchangeSellCargoBanner.transform, "SELL CARGO", new Color(0.68f, 0.46f, 0.10f), () => TriggerExchangeSellCargo());
             SetRect(_exchangeSellCargoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 3f), new Vector2(-6f, -3f));
             _exchangeSellCargoBtnLbl = _exchangeSellCargoBtn.GetComponentInChildren<Text>();
@@ -7555,6 +7572,36 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TriggerExchangeSellAll()
+        {
+            if (!IsExchangeSellAllVisible || !IsExchangeSellAllInteractable || _exchangeLiquidationOffers.Count < 2)
+                return false;
+            bool blocked = (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
+                           (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
+            if (blocked)
+            {
+                _exchangeSellAllArmed = false;
+                return false;
+            }
+            if (!_exchangeSellAllArmed)
+            {
+                _exchangeSellAllArmed = true;
+                if (_exchangeSellAllBtnLbl != null)
+                    _exchangeSellAllBtnLbl.text = $"CONFIRM SELL ALL ({_exchangeLiquidationOffers.Count})";
+                if (_exchangeSellAllBtnBg != null)
+                    _exchangeSellAllBtnBg.color = new Color(0.76f, 0.24f, 0.14f, 1f);
+                return true;
+            }
+            _exchangeSellAllArmed = false;
+            for (int i = 0; i < _exchangeLiquidationOffers.Count; i++)
+            {
+                var o = _exchangeLiquidationOffers[i];
+                if (o.Bid != null && o.SellQuantity > 0)
+                    OnMarketSellRequested?.Invoke(o.Bid, o.SellQuantity, o.SellAll);
+            }
+            return true;
+        }
+
         public bool ApplyQuestTradeQuantity()
         {
             if (_boundTradeState == null || QuestJournal == null)
@@ -8481,15 +8528,21 @@ namespace TacSim.UI
             if (_exchangeRouteTopUpBanner != null)
                 _exchangeRouteTopUpBanner.SetActive(_hasExchangeRouteTopUpPlan);
 
-            // Wave 172: Update 1-click `[SELL CARGO]` arrival payday banner (suppressed during Step 5 Refit hold-clearing)
+            // Wave 172 + Wave MO: Update 1-click `[SELL CARGO]` arrival payday & bulk multi-lot liquidation banner (suppressed during Step 5 Refit hold-clearing)
             _hasExchangeSellCargoOffer = false;
             _exchangeSellCargoOffer = default;
+            _exchangeLiquidationOffers.Clear();
+            _exchangeSellAllArmed = false;
+            ExchangeHoldLiquidationSummarySnapshot = string.Empty;
+            bool showSellAllBtn = false;
             if (!hasRefitPrep && _boundTradeState != null && _exchangeSellCargoBanner != null)
             {
-                if (_boundTradeState.TryGetBestSellableCargoOffer(out var sellOffer))
+                if (_boundTradeState.TryEvaluateExchangeHoldLiquidation(out var liq) && liq.Offers != null && liq.Offers.Count > 0)
                 {
+                    var sellOffer = liq.Offers[0];
                     _hasExchangeSellCargoOffer = true;
                     _exchangeSellCargoOffer = sellOffer;
+                    _exchangeLiquidationOffers.AddRange(liq.Offers);
                     string itemShort = string.IsNullOrEmpty(sellOffer.Bid.ItemName)
                         ? sellOffer.Bid.GoodCode
                         : sellOffer.Bid.ItemName;
@@ -8500,15 +8553,69 @@ namespace TacSim.UI
                         ? string.Empty
                         : $" · bid cap {sellOffer.SellQuantity}/{sellOffer.HeldQuantity} {sellOffer.Unit}";
                     string grossTxt = $"{sellOffer.GrossMinor / 100.0:0.00}cr";
+
+                    var plainSb = new StringBuilder(160);
+                    plainSb.Append($"All {liq.TotalLotCount} lots: +{Math.Round(liq.TotalGrossMinor / 100.0):0}cr");
+                    string pnlRich = string.Empty;
+                    if (liq.HasCostBasis)
+                    {
+                        string sign = liq.EstRealizedNetPnlMinor >= 0 ? "+" : "-";
+                        long absPnlCr = (long)Math.Round(Math.Abs(liq.EstRealizedNetPnlMinor) / 100.0);
+                        string pnlCol = liq.EstRealizedNetPnlMinor >= 0 ? "#66FFAA" : "#FF8877";
+                        pnlRich = $" · <color={pnlCol}>Net {sign}{absPnlCr:0}cr</color>";
+                        plainSb.Append($" · Net {sign}{absPnlCr:0}cr");
+                    }
+                    string multiLotRich = liq.TotalLotCount >= 2
+                        ? $" · <color=#99EEFF>All {liq.TotalLotCount} lots: +{Math.Round(liq.TotalGrossMinor / 100.0):0}cr</color>"
+                        : string.Empty;
+                    string holdBackRich = string.Empty;
+                    if (liq.HoldBackCount > 0 && !string.IsNullOrEmpty(liq.TopHoldBackItemLabel))
+                    {
+                        long extraCr = (long)Math.Round(liq.TopHoldBackExtraMinor / 100.0);
+                        holdBackRich = $" · <color=#FFAA55>[HOLD BACK: {MushProtocol.EscapeUnityRichText(liq.TopHoldBackItemLabel)} +{extraCr:0}cr @ {MushProtocol.EscapeUnityRichText(liq.TopHoldBackPortLabel)}]</color>";
+                        plainSb.Append($" · HOLD BACK: {liq.TopHoldBackItemLabel} +{extraCr:0}cr @ {liq.TopHoldBackPortLabel}");
+                    }
+                    ExchangeHoldLiquidationSummarySnapshot = plainSb.ToString();
+
+                    showSellAllBtn = liq.TotalLotCount >= 2;
                     if (_exchangeSellCargoText != null)
                     {
+                        SetRect(_exchangeSellCargoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(showSellAllBtn ? -456f : -248f, 0f));
                         _exchangeSellCargoText.text =
-                            $"<color=#FFCC44><b>[SELL CARGO]</b></color> <b>{sellOffer.SellQuantity} {sellOffer.Unit} {MushProtocol.EscapeUnityRichText(itemShort)}</b>{vendorPart}  <color=#88FFAA>(+{grossTxt}{capPart})</color>";
+                            $"<color=#FFCC44><b>[SELL CARGO]</b></color> <b>{sellOffer.SellQuantity} {sellOffer.Unit} {MushProtocol.EscapeUnityRichText(itemShort)}</b>{vendorPart}  <color=#88FFAA>(+{grossTxt}{capPart})</color>{pnlRich}{multiLotRich}{holdBackRich}";
                     }
                     if (_exchangeSellCargoBtnLbl != null)
                     {
                         _exchangeSellCargoBtnLbl.text =
                             $"SELL {sellOffer.SellQuantity} {sellOffer.Unit} (+{grossTxt})";
+                    }
+                    if (_exchangeSellAllBtn != null)
+                    {
+                        bool hullWreckedSell = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
+                        bool dockingSell = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
+                        bool underWaySell = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+                        bool sellAllBlocked = hullWreckedSell || dockingSell || underWaySell;
+                        _exchangeSellAllBtn.gameObject.SetActive(showSellAllBtn);
+                        if (showSellAllBtn)
+                        {
+                            _exchangeSellAllBtn.interactable = !sellAllBlocked;
+                            if (_exchangeSellAllBtnLbl != null)
+                            {
+                                _exchangeSellAllBtnLbl.text = hullWreckedSell
+                                    ? "HULL WRECKED"
+                                    : dockingSell
+                                        ? "DOCKING"
+                                        : underWaySell
+                                            ? "UNDER WAY"
+                                            : $"SELL ALL {liq.TotalLotCount} LOTS (+{Math.Round(liq.TotalGrossMinor / 100.0):0}cr)";
+                            }
+                            if (_exchangeSellAllBtnBg != null)
+                            {
+                                _exchangeSellAllBtnBg.color = sellAllBlocked
+                                    ? new Color(0.26f, 0.22f, 0.22f, 0.88f)
+                                    : new Color(0.16f, 0.50f, 0.36f, 0.96f);
+                            }
+                        }
                     }
                     if (_exchangeSellCargoBannerRt != null)
                     {
@@ -8518,6 +8625,8 @@ namespace TacSim.UI
                     bannerCursorTop -= 36f;
                 }
             }
+            if (_exchangeSellAllBtn != null && !showSellAllBtn)
+                _exchangeSellAllBtn.gameObject.SetActive(false);
             if (_exchangeSellCargoBanner != null)
                 _exchangeSellCargoBanner.SetActive(_hasExchangeSellCargoOffer);
 

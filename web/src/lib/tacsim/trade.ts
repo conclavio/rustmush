@@ -5163,3 +5163,114 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
   const bestHop = ranked.find((r) => !r.site.here && Boolean(r.site.venue)) ?? bestOverall;
   return { byLetter, ranked, bestOverall, bestHop };
 }
+
+// ── Wave MO: Exchange Multi-Lot Bulk Hold Liquidation & Hold-Back Alert ──────
+
+export interface ExchangeHoldLiquidationSummary {
+  offers: SellableCargoOffer[];
+  totalLotCount: number;
+  totalSellTonnes: number;
+  totalGrossMinor: number;
+  hasCostBasis: boolean;
+  totalCostBasisMinor: number;
+  estRealizedNetPnlMinor: number;
+  holdBackCount: number;
+  topHoldBackItemLabel: string;
+  topHoldBackPortLabel: string;
+  topHoldBackExtraMinor: number;
+}
+
+/**
+ * Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
+ * revenue, realized net P/L against paid cost basis (treating mined ore as zero cost), and flagging
+ * any lot where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert).
+ */
+export function evaluateExchangeHoldLiquidation(
+  offers: readonly SellableCargoOffer[],
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): ExchangeHoldLiquidationSummary | null {
+  if (!offers || offers.length === 0) return null;
+
+  const costBySlug = new Map<string, { costedQty: number; totalCostMinor: number }>();
+  for (const line of stowage?.cargoLines ?? []) {
+    const qty = Math.floor(line.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    const isMined = (line.costSource ?? "").toLowerCase() === "mined";
+    let hasBasis = false;
+    let lotCost = 0;
+    if (isMined) {
+      hasBasis = true;
+      lotCost = 0;
+    } else if (typeof line.avgCostMinor === "number" && Number.isFinite(line.avgCostMinor) && line.avgCostMinor >= 0) {
+      hasBasis = true;
+      lotCost =
+        typeof line.totalCostMinor === "number" && Number.isFinite(line.totalCostMinor)
+          ? line.totalCostMinor
+          : Math.round(line.avgCostMinor * qty);
+    }
+    if (!hasBasis) continue;
+    const prev = costBySlug.get(slug);
+    costBySlug.set(slug, {
+      costedQty: (prev?.costedQty ?? 0) + qty,
+      totalCostMinor: (prev?.totalCostMinor ?? 0) + lotCost,
+    });
+  }
+
+  let totalGrossMinor = 0;
+  let totalSellTonnes = 0;
+  let hasCostBasis = false;
+  let costedGrossMinor = 0;
+  let totalCostBasisMinor = 0;
+  let holdBackCount = 0;
+  let topHoldBackItemLabel = "";
+  let topHoldBackPortLabel = "";
+  let topHoldBackExtraMinor = 0;
+
+  for (const o of offers) {
+    totalGrossMinor += o.grossMinor;
+    totalSellTonnes += o.sellQty;
+    const slug = canonicalCargoGoodSlug(o.bid.goodId) || canonicalCargoGoodSlug(o.bid.itemName);
+    if (!slug) continue;
+    const cb = costBySlug.get(slug);
+    if (cb && cb.costedQty > 0) {
+      hasCostBasis = true;
+      const matchedQty = Math.min(o.sellQty, cb.costedQty);
+      const unitCost = Math.round(cb.totalCostMinor / cb.costedQty);
+      costedGrossMinor += matchedQty * o.bid.unitPriceMinor;
+      totalCostBasisMinor += matchedQty * unitCost;
+    }
+    if (o.bid.unitPriceMinor > 0) {
+      const otherBid = getBestBulletinBid(trade, slug, true);
+      if (
+        otherBid &&
+        typeof otherBid.bestBidMinor === "number" &&
+        otherBid.bestBidMinor * 100 >= o.bid.unitPriceMinor * 115
+      ) {
+        holdBackCount++;
+        const extraMinor = (otherBid.bestBidMinor - o.bid.unitPriceMinor) * o.sellQty;
+        if (extraMinor > topHoldBackExtraMinor) {
+          topHoldBackExtraMinor = extraMinor;
+          topHoldBackItemLabel = o.bid.itemName || o.bid.goodId;
+          topHoldBackPortLabel = otherBid.portName || otherBid.portId || otherBid.venue;
+        }
+      }
+    }
+  }
+
+  return {
+    offers: [...offers],
+    totalLotCount: offers.length,
+    totalSellTonnes,
+    totalGrossMinor,
+    hasCostBasis,
+    totalCostBasisMinor,
+    estRealizedNetPnlMinor: hasCostBasis ? costedGrossMinor - totalCostBasisMinor : 0,
+    holdBackCount,
+    topHoldBackItemLabel,
+    topHoldBackPortLabel,
+    topHoldBackExtraMinor,
+  };
+}

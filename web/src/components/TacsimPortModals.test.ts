@@ -6110,4 +6110,101 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(wreckedBtn.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave MO: Exchange Sell Cargo strip shows bulk multi-lot liquidation, realized net P/L, Hold-Back alert, and guarded 2-click Sell All", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 30_000,
+      cargoMaxKg: 100_000,
+      cargoL: 30_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "strategic_ore", label: "Strategic Ore", qty: 10, unit: "t", massKg: 10_000, costSource: "mined" } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
+        { good: "metals", label: "Metal Concentrate", qty: 20, unit: "t", massKg: 20_000, avgCostMinor: 20_000, totalCostMinor: 400_000 } as unknown as { good: string; label: string; qty: number; unit: string; massKg: number },
+      ],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 100_000;
+    app.tacsim.trade.bids = [
+      {
+        listingId: 801,
+        side: "bid",
+        goodId: "strategic_ore",
+        itemName: "Strategic Ore",
+        vendorName: "Freeport Ore Desk",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 60_000,
+        unitPriceText: "600.00cr",
+        funded: true,
+      },
+      {
+        listingId: 802,
+        side: "bid",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Ceres Foundry",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 30_000,
+        unitPriceText: "300.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 38,
+      publishedIcSecs: 3_283_200,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        strategic_ore: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 60_000, bestBidText: "600.00cr", bidQty: 50, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 85_000, bestBidText: "850.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        metals: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 30_000, bestBidText: "300.00cr", bidQty: 50, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+        ],
+      },
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const sellBanner = screen.getByRole("status", { name: "sell cargo payday" });
+
+    // 1. Shows Est. Net +8000cr, All 2 lots: +12000cr, and Hold Back alert for Strategic Ore (+2500cr more at Stickney Yards)
+    expect(sellBanner.textContent).toContain("Est. Net +8000cr");
+    expect(sellBanner.textContent).toContain("All 2 lots: +12000cr");
+    expect(sellBanner.textContent).toContain("Hold Back: Strategic Ore pays +2500cr more at Stickney Yards");
+
+    // 2. 2-click armed Sell All: 1st click arms without sending commands, 2nd click sends both +market/sell commands
+    const sellAllBtn = sellBanner.querySelector("button.sell-all-lots-btn") as HTMLButtonElement;
+    expect(sellAllBtn).toBeTruthy();
+    expect(sellAllBtn.disabled).toBe(false);
+    expect(sellAllBtn.textContent).toContain("Sell All 2 Lots (+12000cr)");
+
+    await fireEvent.click(sellAllBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(sellAllBtn.textContent).toContain("Confirm Sell All (2)");
+
+    await fireEvent.click(sellAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("+market/sell 801=all");
+    expect(onCmd).toHaveBeenCalledWith("+market/sell 802=all");
+    r1.unmount();
+
+    // 3. Wrecked hull disables Sell All button
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const wreckedBanner = screen.getByRole("status", { name: "sell cargo payday" });
+    const wreckedBtn = wreckedBanner.querySelector("button.sell-all-lots-btn") as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    expect(wreckedBtn.textContent).toContain("Hull Wrecked");
+    r2.unmount();
+  });
 });
