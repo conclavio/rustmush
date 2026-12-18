@@ -706,7 +706,7 @@ namespace TacSim.UI
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
-                        row.RowBtn.interactable = !arenaWreck;
+                        row.RowBtn.interactable = !arenaWreck && !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
                     if (row.ActBtn != null)
                     {
                         bool secOk = !arenaWreck;
@@ -749,6 +749,8 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
+                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0)
+                    return;
                 OnSpaceRowClicked?.Invoke(e.Id, e.IsRock);
             }
         }

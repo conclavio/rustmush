@@ -32913,5 +32913,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGI_ReplayBracketLiveStatsAndOrbitalDryDvOverviewBracketGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGITestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var spaceRowClicks = new List<string>();
+                coord.Hud.TacticalOverview.OnSpaceRowClicked += (id, isRock) => spaceRowClicks.Add($"{(isRock ? "rock" : "ship")}:{id}");
+
+                // 1. Orbital Overview & 3D Tactical Brackets disable rock approach at 0 m/s dV while keeping ship lock active
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gi"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [
+                        { ""id"": ""R7"", ""label"": ""Silicate"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
+                }"));
+
+                coord.Hud.TacticalOverview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.AreEqual(2, coord.Hud.TacticalOverview.VisibleRowCount);
+                // R7 (6 km) sorts before Corsair (12 km)
+                Assert.IsFalse(coord.Hud.TacticalOverview.GetRowPrimaryInteractableForTests(0), "Rock primary row must disable at 0 dV");
+                Assert.IsFalse(coord.Hud.TacticalOverview.GetRowSecondaryInteractableForTests(0), "Rock secondary MATCH must disable at 0 dV");
+                Assert.IsTrue(coord.Hud.TacticalOverview.GetRowPrimaryInteractableForTests(1), "Ship primary LOCK row must stay active at 0 dV");
+
+                coord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null);
+                Assert.GreaterOrEqual(coord.Hud.TacticalBrackets.ActiveBracketCount, 2);
+                int rockBrIdx = -1, shipBrIdx = -1;
+                for (int i = 0; i < coord.Hud.TacticalBrackets.ActiveBracketCount; i++)
+                {
+                    string tag = coord.Hud.TacticalBrackets.GetActiveBracketTagSnapshot(i);
+                    if (tag.Contains("ROCK R7")) rockBrIdx = i;
+                    else if (tag.Contains("Corsair")) shipBrIdx = i;
+                }
+                Assert.GreaterOrEqual(rockBrIdx, 0, "Expected 3D bracket for ROCK R7");
+                Assert.GreaterOrEqual(shipBrIdx, 0, "Expected 3D bracket for Corsair");
+                Assert.IsFalse(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(rockBrIdx), "3D rock bracket must disable at 0 dV");
+                StringAssert.Contains("0 dV", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(rockBrIdx));
+                Assert.IsTrue(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(shipBrIdx), "3D ship bracket must remain clickable at 0 dV");
+
+                // Restoring dV re-enables Overview rock row & 3D rock bracket
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 120, ""emcon"": ""combat""
+                }"));
+                coord.Hud.TacticalOverview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(coord.Hud.TacticalOverview.GetRowPrimaryInteractableForTests(0), "Rock primary row must re-enable when dV > 0");
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null);
+                Assert.IsTrue(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(rockBrIdx), "3D rock bracket must re-enable when dV > 0");
+
+                // 2. 3D Replay Spectator Brackets display live cumulative hits/shots/kills per unit up to ReplayCursorMs
+                coord.ArenaStage.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 89, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""destroyed"": [ [15000, 1] ]
+                }"));
+                coord.ArenaStage.SeekReplayMs(20000f);
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
+                Assert.AreEqual(2, coord.Hud.TacticalBrackets.ActiveBracketCount);
+                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+                StringAssert.Contains("WRECK", coord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

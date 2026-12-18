@@ -2543,9 +2543,22 @@
                   aria-label="space weapon firing solution">{spaceFireSolution.label}</span
                 >
                 {#if spaceFireSolution.actionLabel && spaceFireSolution.actionCommand}
+                  {@const solNeedsDv =
+                    spaceFireSolution.actionCommand.startsWith("+helm/guidance") ||
+                    spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
+                    spaceFireSolution.actionCommand.startsWith("+helm/match")}
+                  {@const solCutIdle =
+                    spaceFireSolution.actionCommand === "+helm/thrust 0" &&
+                    app.tacsim.spaceFire.thrustPermille !== null &&
+                    app.tacsim.spaceFire.thrustPermille <= 0}
                   <button
                     type="button"
                     class="qbtn"
+                    disabled={(solNeedsDv && spaceBurnDry) || solCutIdle}
+                    data-dry-dv={solNeedsDv && spaceBurnDry ? "true" : undefined}
+                    title={solNeedsDv && spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : spaceFireSolution.actionCommand}
                     onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
                     >{spaceFireSolution.actionLabel}</button
                   >
@@ -2558,9 +2571,18 @@
                   aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
                 >
                 {#if spaceInterceptAdvisory.actionLabel && spaceInterceptAdvisory.actionCommand}
+                  {@const advNeedsDv =
+                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/guidance") ||
+                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/approach") ||
+                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/match")}
                   <button
                     type="button"
                     class="qbtn"
+                    disabled={advNeedsDv && spaceBurnDry}
+                    data-dry-dv={advNeedsDv && spaceBurnDry ? "true" : undefined}
+                    title={advNeedsDv && spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : spaceInterceptAdvisory.actionCommand}
                     onclick={() => onCmd(spaceInterceptAdvisory.actionCommand!)}
                     >{spaceInterceptAdvisory.actionLabel}</button
                   >

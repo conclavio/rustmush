@@ -256,6 +256,8 @@ namespace TacSim.UI
             (index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].SubLabel != null)
                 ? (_pool[index].SubLabel.text ?? string.Empty)
                 : string.Empty;
+        public bool IsActiveBracketInteractableForTests(int index) =>
+            index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].Button != null && _pool[index].Button.interactable;
         public bool ClickBracketForTests(int index)
         {
             if (index < 0 || index >= ActiveBracketCount || index >= _pool.Count) return false;
@@ -653,6 +655,7 @@ namespace TacSim.UI
 
             var blips = _space.RadarBlips;
             int used = 0;
+            bool spaceDryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
             for (int i = 0; i < blips.Count && used < MaxBrackets; i++)
             {
                 var b = blips[i];
@@ -727,8 +730,12 @@ namespace TacSim.UI
                     if (!b.IsFriendly && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
                         sub = $"{sub} · [IN PDC]";
                 }
+                else if (b.IsRock && spaceDryDv)
+                {
+                    sub = $"{sub} · 0 dV";
+                }
 
-                ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
+                ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo && !(b.IsRock && spaceDryDv));
                 used++;
             }
 
@@ -1282,7 +1289,7 @@ namespace TacSim.UI
             ArenaObjectiveBracketActive = false;
             ArenaDriveWaypointBracketActive = false;
             OffscreenThreatBracketCount = 0;
-            if (_arena == null || cam == null || _arena.ActiveReplayDoc == null)
+            if (_arena == null || (cam == null && ScreenProjectionOverrideForTests == null) || _arena.ActiveReplayDoc == null)
             {
                 HideAllBrackets();
                 return;
@@ -1290,6 +1297,49 @@ namespace TacSim.UI
 
             var doc = _arena.ActiveReplayDoc;
             var frame = _arena.LatestReplayFrame;
+            int nRoster = doc.Roster.Count;
+            int[] unitShots = null;
+            int[] unitHits = null;
+            int[] unitKills = null;
+            if (!_arena.IsLiveObserverActive && nRoster > 0)
+            {
+                unitShots = new int[nRoster];
+                unitHits = new int[nRoster];
+                unitKills = new int[nRoster];
+                float curMs = _arena.ReplayCursorMs;
+                for (int si = 0; si < doc.Shots.Count; si++)
+                {
+                    var shObj = doc.Shots[si];
+                    if (shObj.TimeMs > curMs) continue;
+                    if (shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster)
+                    {
+                        unitShots[shObj.ShooterIndex]++;
+                        if (string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
+                            unitHits[shObj.ShooterIndex]++;
+                    }
+                }
+                for (int wi = 0; wi < doc.Destroyed.Count; wi++)
+                {
+                    var wObj = doc.Destroyed[wi];
+                    if (wObj.TimeMs > curMs) continue;
+                    int killer = -1;
+                    long bestHitMs = -1;
+                    for (int si = 0; si < doc.Shots.Count; si++)
+                    {
+                        var shObj = doc.Shots[si];
+                        if (shObj.TimeMs > wObj.TimeMs) continue;
+                        if (shObj.TargetIndex == wObj.RosterIndex &&
+                            string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
+                            shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster &&
+                            shObj.TimeMs >= bestHitMs)
+                        {
+                            bestHitMs = shObj.TimeMs;
+                            killer = shObj.ShooterIndex;
+                        }
+                    }
+                    if (killer >= 0) unitKills[killer]++;
+                }
+            }
             int used = 0;
 
             for (int i = 0; i < doc.Roster.Count && used < MaxBrackets; i++)
@@ -1313,9 +1363,17 @@ namespace TacSim.UI
                 string tag = focused
                     ? $"{prefix}[CAM] {entry.Callsign}"
                     : $"{prefix}[{entry.Callsign}]";
-                string sub = wrecked
+                string tallyPart = string.Empty;
+                if (unitShots != null && i < unitShots.Length && (unitShots[i] > 0 || unitKills[i] > 0))
+                {
+                    tallyPart = unitKills[i] > 0
+                        ? $"{unitHits[i]}H/{unitShots[i]}S {unitKills[i]}K"
+                        : $"{unitHits[i]}H/{unitShots[i]}S";
+                }
+                string baseSub = wrecked
                     ? "WRECK"
                     : (entry.IsBlue ? "BLUE · CLICK CAM" : "RED · CLICK CAM");
+                string sub = !string.IsNullOrEmpty(tallyPart) ? $"{tallyPart} · {baseSub}" : baseSub;
 
                 ConfigureBracket(
                     _pool[used],
