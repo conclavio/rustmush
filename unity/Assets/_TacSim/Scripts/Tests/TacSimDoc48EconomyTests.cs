@@ -2991,5 +2991,61 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMG_JobsBoardRouteSynergyYieldPerTonneAndHoldFitRanking()
+        {
+            var rootGo = new GameObject("WaveMGJobsSynergyTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                trade.SelectedDestinationPort = "stickney";
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#950"", ""hull_name"": ""Corridor Freighter"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 80, ""unit"": ""t"", ""mass_kg"": 80000 }
+                            ]
+                        }
+                    }
+                }"));
+
+                // Ship has 20t free hold and is heading to Stickney Yards.
+                // 3 contracts:
+                //  - #101: 10t to Vesta (non-synergy, 300cr -> 30cr/t)
+                //  - #102: 30t to Stickney (synergy, OVER hold by +10t, 1200cr -> 40cr/t)
+                //  - #103: 15t to Stickney (synergy, FITS hold 15/20t free, 900cr -> 60cr/t) -> MUST sort first!
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Jobs on this board (3):",
+                    "Haul: 10 t volatiles to Vesta. Pays 300.00cr, bond 50.00cr.",
+                    "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
+                    "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
+                    "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
+                    "Haul: 15 t alloys to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
+                    "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103"
+                });
+
+                StringAssert.Contains("[ROUTE SYNERGY] 2 contracts -> Stickney Yards (+2100cr stackable)", hud.EconomyPanels.JobsSynergySummarySnapshot);
+                StringAssert.Contains("[ROUTE SYNERGY]", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("60cr/t", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("Fits hold (15/20t free)", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
