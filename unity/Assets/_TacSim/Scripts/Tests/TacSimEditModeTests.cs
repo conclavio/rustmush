@@ -39903,5 +39903,107 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJO_SpaceFireControlAndHotkeysGuardWreckedHullAndDockingAlignment()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJO_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                overlays.SetHelmSeatedVisible(true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jo"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_jo"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 5, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0 },
+                        { ""id"": ""raider_jo2"", ""label"": ""Raider Two"", ""relation"": ""hostile"", ""x_km"": 18, ""y_km"": -4, ""z_km"": 0 },
+                        { ""id"": ""hulk_jo"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -8, ""y_km"": 6, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
+                    ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
+                    ""hull_pct"": 0, ""heat_permille"": 900, ""delta_v_mps"": 300, ""thrust_permille"": 500,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jo"",
+                        ""lock"": { ""id"": ""raider_jo"", ""label"": ""Corsair"", ""range_m"": 11200, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_jo"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""ready_in_ms"": 0, ""damage"": 80 },
+                            { ""id"": ""rail_jo"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 4000, ""damage"": 120 },
+                            { ""id"": ""torp_jo"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""damage"": 200 }
+                        ]
+                    }
+                }"));
+
+                // 1. Wrecked ship hull (hull_pct: 0) disables Space Fire Control buttons, clears doctrine highlight, and blocks space hotkeys
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "Wrecked hull must disable Fire Beam");
+                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "Wrecked hull must disable Fire Railgun");
+                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Wrecked hull must disable Torpedo");
+                Assert.IsFalse(overlays.IsSpaceSalvoToggleInteractable, "Wrecked hull must disable Salvo Toggle");
+                Assert.IsFalse(overlays.IsSpaceLaserModeSlotsInteractable, "Wrecked hull must disable Laser mode toggles");
+                Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Wrecked hull must disable Cut Thrust");
+                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Wrecked hull must disable Lead Nose");
+                Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Wrecked hull must hide Slew Lock CTA");
+                Assert.IsFalse(overlays.IsSpaceApproachInteractable, "Wrecked hull must disable Approach");
+                Assert.IsFalse(overlays.IsSpaceMatchInteractable, "Wrecked hull must disable Match");
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "Wrecked hull must disable Dock");
+                Assert.IsFalse(overlays.IsSpaceNextHostileInteractable, "Wrecked hull must disable Next Foe");
+                Assert.IsFalse(overlays.IsSpaceLockHulkInteractable, "Wrecked hull must disable Lock Hulk");
+                Assert.AreEqual("HULL WRECKED", overlays.SpaceAlphaStrikeLabelSnapshot);
+                Assert.AreEqual(string.Empty, overlays.ActiveSpaceDoctrinePresetSnapshot);
+                Assert.AreEqual(string.Empty, overlays.ActiveSpaceVectorAlignmentSnapshot);
+
+                sent.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                coord.TriggerSpaceCombatHotkeyForTests("pdc");
+                coord.TriggerSpaceCombatHotkeyForTests("scan");
+                Assert.AreEqual(0, sent.Count, "Wrecked ship hull must suppress all space combat hotkeys");
+
+                // 2. Restored hull during active 6-DOF docking disables Lead Nose / Slew Lock / vector alignment while keeping ABORT DOCK live
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 120, ""pitch_deg"": 0, ""speed_mps"": 120,
+                    ""prograde_bearing_deg"": 120, ""prograde_pitch_deg"": 0,
+                    ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 300, ""thrust_permille"": 500,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jo"",
+                        ""lock"": { ""id"": ""raider_jo"", ""label"": ""Corsair"", ""range_m"": 11200, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_jo"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""ready_in_ms"": 0, ""damage"": 80 },
+                            { ""id"": ""rail_jo"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 4000, ""damage"": 120 }
+                        ]
+                    }
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jo.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Active docking must disable Lead Nose");
+                Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Active docking must hide Slew Lock CTA");
+                Assert.AreEqual(string.Empty, overlays.ActiveSpaceVectorAlignmentSnapshot);
+                Assert.IsTrue(overlays.IsSpaceDockInteractable, "Active docking must keep ABORT DOCK button interactable");
+                space.StopDockingSession();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

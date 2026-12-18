@@ -13471,4 +13471,135 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JO: Space Bridge Visor guards EMCON, Guidance, Doctrine, Laser Posture, Aim/Lead Nose, Autopilot, and Run Picket on wrecked hull & active docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 800,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.spaceGuidanceMode = "prograde";
+    app.tacsim.spaceDecoupled = true;
+    app.tacsim.spaceAutopilotDest = "ceres";
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "raider_jo",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        { id: "raider_jo", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.4, vz_kms: 0, bearing_deg: 0, pitch_deg: 0 },
+        { id: "raider_jo2", label: "Raider Two", kind: "ship", relation: "hostile", x_km: 20, y_km: 5, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      heat_permille: 850,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      pdc_mode: "auto",
+      fire: {
+        lock_id: "raider_jo",
+        lock: { id: "raider_jo", label: "Corsair", range_m: 10000, facet: "rear" },
+        mounts: [
+          { id: "laser_jo", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
+          { id: "rail_jo", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, flight_ms: 4000, damage: 120 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Wrecked hull disables bridge posture, guidance, aim/lead, doctrine, autopilot, and clears active/pressed flags
+    const tacStrip = screen.getByLabelText("space fire control and mounts");
+    expect(within(tacStrip).queryByRole("button", { name: "cut thrust to cool ship" })).toBeNull();
+    for (const label of [
+      "Laser Offense",
+      "Laser Defense",
+      "Auto Point Defense",
+      "Clear Lock",
+      "Run Picket",
+      "Prograde",
+      "Retrograde",
+      "Intercept",
+      "Match",
+      "Decoupled",
+      "Battle Stations",
+      "Silent Running",
+      "Ghost",
+      "Combat",
+      "Autopilot: ceres",
+    ]) {
+      const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable when hull is wrecked`).toBe(true);
+      expect(btn.getAttribute("aria-pressed")).not.toBe("true");
+    }
+    const emconPill = within(tacStrip).getByRole("button", { name: "ship emcon posture" }) as HTMLButtonElement;
+    expect(emconPill.disabled).toBe(true);
+    expect(emconPill.getAttribute("aria-pressed")).toBe("false");
+    const nextBtn = within(tacStrip).getByRole("button", { name: "cycle next orbital target" }) as HTMLButtonElement;
+    expect(nextBtn.disabled).toBe(true);
+    const leadBtn = within(tacStrip).getByRole("button", { name: "slew nose to ballistic lead solution" }) as HTMLButtonElement;
+    expect(leadBtn.disabled).toBe(true);
+
+    // 2. Restored hull during active 6-DOF docking keeps Guidance & Aim/Lead Nose disabled while re-enabling EMCON/PDC
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      pdc_mode: "auto",
+      fire: {
+        lock_id: "raider_jo",
+        lock: { id: "raider_jo", label: "Corsair", range_m: 10000, facet: "rear" },
+        mounts: [
+          { id: "laser_jo", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
+          { id: "rail_jo", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, flight_ms: 4000, damage: 120 },
+        ],
+      },
+    });
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.jo.web",
+      target_label: "Ceres Collar",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+
+    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
+      const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable during active 6-DOF docking`).toBe(true);
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+    }
+    expect((within(tacStrip).getByRole("button", { name: "slew nose to ballistic lead solution" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(tacStrip).getByRole("button", { name: "ship emcon posture" }) as HTMLButtonElement).disabled).toBe(false);
+
+    deck.unmount();
+  });
 });
