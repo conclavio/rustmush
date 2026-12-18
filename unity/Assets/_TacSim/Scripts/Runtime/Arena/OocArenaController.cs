@@ -318,6 +318,7 @@ namespace TacSim.Arena
         public float EcmRadiusMeters = 120f;
         public bool IsEcmJammingActive => HasEcm && !EmconSilent && !IsWreck;
         public bool WeaponsFree = true;
+        public bool Armed = true;
 
         public float Xm = 240f;
         public float Zm = 1280f;
@@ -688,9 +689,12 @@ namespace TacSim.Arena
             }
         }
 
+        public bool IsUnarmedHull => State != null && !State.Armed;
+
         public void SetAutoFireRule(int minOddsPct, bool enable, string weaponId = "ALL")
         {
             if (State != null && State.IsWreck) return;
+            if (enable && IsUnarmedHull) return;
             string safeWeapon = "ALL";
             if (!string.IsNullOrWhiteSpace(weaponId) && !string.Equals(weaponId, "ALL", StringComparison.OrdinalIgnoreCase))
             {
@@ -1066,6 +1070,7 @@ namespace TacSim.Arena
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;
             bool powerNotOnline = IsPowerNotOnline;
+            bool unarmed = IsUnarmedHull;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
             bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
             bool lockedTargetNeutral = lockedCt != null && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
@@ -1073,7 +1078,7 @@ namespace TacSim.Arena
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || powerNotOnline || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1113,14 +1118,15 @@ namespace TacSim.Arena
                     if (wrecked) return false;
                     if (shiftHeld)
                     {
-                        if (!HasAutoFireRule && AreAllArenaWeaponsDry()) return false;
+                        if (!HasAutoFireRule && (unarmed || AreAllArenaWeaponsDry())) return false;
                         ToggleAutoFireRule(minOddsPct: 60);
                         return true;
                     }
+                    if (unarmed || powerNotOnline || AreAllArenaWeaponsDry()) return false;
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || powerNotOnline || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || powerNotOnline || unarmed || lockedTargetNonFireable || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -2402,6 +2408,7 @@ namespace TacSim.Arena
             State.Power = d.Str("power", "online");
             State.IsWreck = d.Bool("wreck", false);
             State.Immobile = d.Bool("immobile", false);
+            State.Armed = d.Bool("armed", true);
             State.MovementBlocked = d.Bool("blocked", false);
             if (d["odds_floor_permille"].Kind == JsonKind.Int || d["odds_floor_permille"].Kind == JsonKind.Float)
                 State.OddsFloorPercent = Mathf.Clamp((d.Int("odds_floor_permille", 0) + 9) / 10, 0, 100);

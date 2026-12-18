@@ -43323,5 +43323,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKZ_CommandPaletteAndArenaHotkeysGuardUnarmedHullAllDryAndWreckedDockingShipActions()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKZ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var palette = coord.Hud.CommandPalette;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var solar = coord.Hud.SolarMap;
+
+                var verbs = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += verbs.Add;
+
+                // 1. Unarmed Arena hull ("armed": false): blocks Space/G/F/Shift+F hotkeys & omits weapons/odds from palette
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R3"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": false, ""weapons_free"": true,
+                    ""weapons"": [],
+                    ""contacts"": [{ ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [22, 10], ""class"": ""tank"", ""range_m"": 210, ""bearing_deg"": 90, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 68 }]
+                }"));
+                Assert.IsTrue(arena.IsUnarmedHull, "armed:false must mark arena hull unarmed");
+                verbs.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true));
+                Assert.AreEqual(0, verbs.Count);
+
+                palette.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                palette.SetOpen(true);
+                palette.SetQuery(string.Empty);
+                var unarmedTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(unarmedTitles.Exists(t => t.Contains("Fire Main Weapon")), "Unarmed hull must omit Fire Main Weapon");
+                Assert.IsFalse(unarmedTitles.Exists(t => t.Contains("Volley All Weapons")), "Unarmed hull must omit Volley All Weapons");
+                Assert.IsFalse(unarmedTitles.Exists(t => t.Contains("Set Weapons Hold") || t.Contains("Set Weapons Free")), "Unarmed hull must omit Weapons Hold/Free");
+                var lockTitle = unarmedTitles.Find(t => t.StartsWith("Lock B1"));
+                Assert.IsNotNull(lockTitle);
+                StringAssert.DoesNotContain("%", lockTitle, "Unarmed hull must not show stale hit odds on Lock entry");
+
+                // 2. Armed hull with all-dry weapons also omits Weapons Hold/Free & stale odds
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R3"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": true, ""weapons_free"": true,
+                    ""weapons"": [{ ""id"": ""main_gun"", ""name"": ""Railgun"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [22, 10], ""class"": ""tank"", ""range_m"": 210, ""bearing_deg"": 90, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 74 }]
+                }"));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F), "All-dry weapons must block bare F weapons-gate toggle");
+                palette.RebuildCatalog();
+                palette.SetQuery(string.Empty);
+                var dryTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(dryTitles.Exists(t => t.Contains("Set Weapons Hold") || t.Contains("Set Weapons Free")), "All-dry weapons must omit Weapons Hold/Free");
+                var dryLock = dryTitles.Find(t => t.StartsWith("Lock B1"));
+                Assert.IsNotNull(dryLock);
+                StringAssert.DoesNotContain("%", dryLock, "All-dry weapons must not show stale hit odds on Lock entry");
+                arena.ResetSessionState();
+
+                // 3. Aboard ship: hull wrecked & active docking suppress Step Ashore and Sail -> corridor actions
+                solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [{ ""id"": ""ceres"", ""label"": ""Ceres"", ""radius_au"": 2.77, ""angle_deg"": 0, ""here"": true },
+                                     { ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": false }],
+                        ""routes"": [{ ""to"": ""Stickney Yards"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 10, ""crew_days"": 2 } }]
+                    }
+                }")));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                palette.SetActiveStage(TacSimActiveStage.ShipInteriorWalk);
+                palette.RebuildCatalog();
+                palette.SetQuery(string.Empty);
+                var okTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(okTitles.Exists(t => t.StartsWith("Sail -> Stickney Yards")), "Healthy docked ship should surface corridor Sail -> action");
+
+                // Hull wrecked suppresses Sail -> and Step Ashore
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                palette.RebuildCatalog();
+                palette.SetQuery(string.Empty);
+                var wreckTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(wreckTitles.Exists(t => t.StartsWith("Sail ->")), "Wrecked hull must suppress corridor Sail -> action");
+                Assert.IsFalse(wreckTitles.Exists(t => t.StartsWith("Step Ashore")), "Wrecked hull must suppress Step Ashore actions");
+
+                // Active 6-DOF docking also suppresses Sail -> and Step Ashore
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kz.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                palette.RebuildCatalog();
+                palette.SetQuery(string.Empty);
+                var dockTitles = palette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(dockTitles.Exists(t => t.StartsWith("Sail ->")), "Active docking must suppress corridor Sail -> action");
+                Assert.IsFalse(dockTitles.Exists(t => t.StartsWith("Step Ashore")), "Active docking must suppress Step Ashore actions");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
