@@ -1,0 +1,195 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimQuestNpcTests
+    {
+        [Test]
+        public void QuestDagGraphModel_ComputesRanksCrossPackAnchorsCyclesAndValidation()
+        {
+            var catalog = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                ""npcs"": [
+                    { ""entry_id"": ""npc.oduya"", ""name"": ""Oduya"", ""interfaces"": [""quest""], ""quest_count"": 2, ""code_bound"": true }
+                ],
+                ""stations"": [
+                    { ""pack_id"": ""neighborhood.ceres_freeport"", ""rooms"": [{ ""id"": ""room.c05_registry"", ""name"": ""Registry"" }] }
+                ]
+            }"));
+
+            var q1 = new StudioQuestModel
+            {
+                EntryId = "quest.first_core",
+                Title = "First Core",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.first_steps/quest.harbour_walk",
+            };
+            q1.Checkpoints.Add(new StudioQuestCheckpoint { Id = "step_1", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry" });
+
+            var q2 = new StudioQuestModel
+            {
+                EntryId = "quest.second_core",
+                Title = "Second Core",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "quest.first_core",
+                ChoiceGroup = "path",
+                ChoicePath = "a",
+            };
+            q2.Checkpoints.Add(new StudioQuestCheckpoint { Id = "step_1", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry" });
+
+            var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.survey_work", new[] { q1, q2 }, catalog);
+            Assert.AreEqual(3, dag.Nodes.Count); // 1 external + 2 local
+            Assert.AreEqual(2, dag.Edges.Count);
+            Assert.AreEqual(2, dag.MaxRank);
+            Assert.AreEqual(0, dag.Warnings.Count);
+
+            // Cycle detection
+            var qa = new StudioQuestModel { EntryId = "quest.a", PrerequisiteKind = "completed", PrerequisiteQuest = "quest.b" };
+            var qb = new StudioQuestModel { EntryId = "quest.b", PrerequisiteKind = "completed", PrerequisiteQuest = "quest.a" };
+            var loop = TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.loop", new[] { qa, qb });
+            Assert.Greater(loop.Cycles.Count, 0);
+        }
+
+        [Test]
+        public void NpcNetworkModel_ClustersRoomsComputesByteBudgetsAndDetectsMissingRooms()
+        {
+            var catalog = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                ""npcs"": [
+                    { ""entry_id"": ""npc.oduya"", ""name"": ""Oduya"", ""code_bound"": true }
+                ],
+                ""stations"": [
+                    { ""pack_id"": ""neighborhood.ceres_freeport"", ""rooms"": [{ ""id"": ""room.c05_registry"", ""name"": ""Registry Desk"" }] }
+                ]
+            }"));
+
+            var n1 = new StudioNpcModel
+            {
+                EntryId = "npc.oduya",
+                Name = "Oduya",
+                RoomPack = "neighborhood.ceres_freeport",
+                Room = "room.c05_registry",
+                Persona = "Steady registrar.",
+                Background = "Long service on Ceres.",
+                SpeechStyle = "Crisp.",
+            };
+            n1.Tags.Add("corridor_trade");
+
+            var n2 = new StudioNpcModel
+            {
+                EntryId = "npc.ghost",
+                Name = "Ghost",
+                RoomPack = "neighborhood.ceres_freeport",
+                Room = "room.missing_bay",
+            };
+            n2.Tags.Add("corridor_trade");
+
+            var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(new[] { n1, n2 }, catalog);
+            Assert.AreEqual(2, net.Clusters.Count);
+            Assert.AreEqual(1, net.CodeBoundCount);
+            Assert.AreEqual(2, net.TotalLoreLinks);
+            Assert.AreEqual(1, net.Warnings.Count);
+
+            var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(n1);
+            Assert.AreEqual(3, budgets.Count);
+            Assert.IsFalse(budgets[0].Over);
+        }
+
+        [Test]
+        public void ContentStudioModal_MountsQuestDagViewAndChainsNewQuest()
+        {
+            var go = new GameObject("TestQuestNpcModal");
+            var modal = go.AddComponent<TacSimContentStudioModal>();
+            modal.BuildStudioUi();
+
+            using (var ws = new MushWsClient())
+            {
+                modal.BindClient(ws);
+                modal.SetStudioOpen(true);
+                Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                ulong catId = JsonNode.Parse(catWire)["d"].ULong("id");
+
+                ws.InjectSyntheticEnvelope(new MushEnvelope
+                {
+                    Seq = 1,
+                    EventType = "invoke_result",
+                    Data = JsonNode.Parse($@"{{
+                        ""id"": {catId},
+                        ""result"": {{
+                            ""service"": ""content_studio"",
+                            ""result"": {{
+                                ""status"": ""catalog"",
+                                ""catalog"": {{
+                                    ""packs"": [
+                                        {{ ""id"": ""tacsim.quests.survey_work"", ""repo_path"": ""quests/survey_work.json"", ""family"": ""quest"", ""kind"": ""campaign_seed"", ""version"": 1, ""entry_count"": 1 }}
+                                    ]
+                                }}
+                            }}
+                        }}
+                    }}")
+                });
+                ws.PumpMainThread();
+
+                modal.SelectTab(ContentStudioTab.Quests);
+                Assert.IsTrue(ws.TryDequeueOutbound(out string readWire));
+                ulong readId = JsonNode.Parse(readWire)["d"].ULong("id");
+
+                ws.InjectSyntheticEnvelope(new MushEnvelope
+                {
+                    Seq = 2,
+                    EventType = "invoke_result",
+                    Data = JsonNode.Parse($@"{{
+                        ""id"": {readId},
+                        ""result"": {{
+                            ""service"": ""content_studio"",
+                            ""result"": {{
+                                ""status"": ""document"",
+                                ""id"": ""tacsim.quests.survey_work"",
+                                ""repo_path"": ""quests/survey_work.json"",
+                                ""latched_version"": 1,
+                                ""retired"": false,
+                                ""content"": {{
+                                    ""manifest"": {{ ""id"": ""tacsim.quests.survey_work"", ""version"": 1, ""requires"": [] }},
+                                    ""entries"": {{
+                                        ""quest.first_core"": {{
+                                            ""kind"": ""quest"",
+                                            ""def"": {{
+                                                ""npc"": ""npc.oduya"",
+                                                ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                                ""title"": ""First Core"",
+                                                ""prerequisite"": {{ ""open"": {{}} }},
+                                                ""checkpoints"": [{{ ""id"": ""step_1"", ""title"": ""Scan"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c05_registry"" }}]
+                                            }}
+                                        }}
+                                    }}
+                                }}
+                            }}
+                        }}
+                    }}")
+                });
+                ws.PumpMainThread();
+
+                Assert.IsNotNull(modal.QuestNpcView);
+                Assert.IsTrue(modal.QuestNpcView.Root.activeSelf);
+                Assert.AreEqual(1, modal.QuestNpcView.ActiveTileCount);
+
+                // Chain a new quest directly from the DAG view (slot 1)
+                modal.QuestNpcView.TriggerQuickAction(1);
+                Assert.AreEqual(2, TacSimContentStudioModel.ExtractQuestModels(modal.ActiveDocument).Count);
+                Assert.AreEqual(1, modal.Workspace.Count);
+
+                // Switching to Form View reveals structured inspector
+                modal.SetQuestNpcGraphVisible(false);
+                Assert.IsFalse(modal.QuestNpcView.Root.activeSelf);
+            }
+
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+}

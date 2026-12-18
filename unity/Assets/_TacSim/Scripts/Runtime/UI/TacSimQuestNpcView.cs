@@ -1,0 +1,467 @@
+// Procedural UGUI Visual Quest DAG & NPC Station Roster Network view mounted
+// inside TacSimContentStudioModal (Content Studio PR 7).
+using System;
+using System.Collections.Generic;
+using System.Text;
+using TacSim.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    public sealed class TacSimQuestNpcView
+    {
+        private const int MaxGraphTiles = 16;
+
+        private readonly GameObject _root;
+        private readonly Font _font;
+        private readonly Action<JsonNode, string> _onCommitDoc;
+        private readonly Action<string> _onSelectEntry;
+        private readonly Action _onSwitchToForm;
+
+        private Text _headerText;
+        private Text _telemetryText;
+        private Text _detailText;
+        private Transform _canvasArea;
+        private readonly List<Button> _tiles = new List<Button>();
+        private readonly List<Image> _tileImages = new List<Image>();
+        private readonly List<Text> _tileLabels = new List<Text>();
+        private readonly List<string> _tileIds = new List<string>();
+        private readonly List<bool> _tileSelectable = new List<bool>();
+
+        private Text _actionLbl1;
+        private Text _actionLbl2;
+        private Text _actionLbl3;
+
+        private ContentStudioTab _mode = ContentStudioTab.Quests;
+        private string _packId = string.Empty;
+        private JsonNode _doc;
+        private string _selectedEntryId = string.Empty;
+        private ContentStudioCatalog _catalog;
+
+        public GameObject Root => _root;
+        public int ActiveTileCount { get; private set; }
+        public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+
+        public TacSimQuestNpcView(
+            Transform parent,
+            Font font,
+            Action<JsonNode, string> onCommitDoc,
+            Action<string> onSelectEntry,
+            Action onSwitchToForm)
+        {
+            _font = font;
+            _onCommitDoc = onCommitDoc;
+            _onSelectEntry = onSelectEntry;
+            _onSwitchToForm = onSwitchToForm;
+            _root = CreatePanel(parent, "QuestNpcVisualView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
+            BuildUi();
+            _root.SetActive(false);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
+        {
+            _mode = mode;
+            _packId = packId ?? string.Empty;
+            _doc = doc;
+            _selectedEntryId = selectedEntryId ?? string.Empty;
+            _catalog = catalog ?? ContentStudioCatalog.Empty();
+
+            if (_doc == null || !_doc.IsObject)
+            {
+                _headerText.text = mode == ContentStudioTab.Quests ? "Quest Prerequisite DAG" : "NPC Station Roster Network";
+                _telemetryText.text = "Select a pack to visualize.";
+                _detailText.text = string.Empty;
+                HideAllTiles();
+                return;
+            }
+
+            if (mode == ContentStudioTab.Quests)
+                RenderQuestDag();
+            else
+                RenderNpcNetwork();
+        }
+
+        public void TriggerQuickAction(int slot)
+        {
+            if (_doc == null || !_doc.IsObject) return;
+            if (_mode == ContentStudioTab.Quests)
+            {
+                var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+                StudioQuestModel active = FindQuest(quests, _selectedEntryId);
+                if (slot == 1)
+                {
+                    string slug = "quest_" + (quests.Count + 1);
+                    var q = new StudioQuestModel
+                    {
+                        EntryId = "quest." + slug,
+                        Title = "New Corridor Invitation",
+                        Npc = "npc.oduya",
+                        NpcPack = "neighborhood.ceres_freeport",
+                        Destination = "ceres",
+                        Introduction = "Bring the record back to my desk when the run is done.",
+                        Completion = "The captain completed the work and returned.",
+                    };
+                    if (active != null)
+                    {
+                        q.PrerequisiteKind = "completed";
+                        q.PrerequisiteQuest = active.EntryId;
+                    }
+                    q.Checkpoints.Add(new StudioQuestCheckpoint
+                    {
+                        Id = "step_1",
+                        Title = "Check Registry",
+                        RoomPack = "neighborhood.ceres_freeport",
+                        RoomEntry = "room.c05_registry",
+                    });
+                    _selectedEntryId = q.EntryId;
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q), "Added chained quest " + q.EntryId + ".");
+                }
+                else if (slot == 2 && active != null && active.Checkpoints.Count < TacSimContentStudioModel.MaxQuestCheckpoints)
+                {
+                    int idx = active.Checkpoints.Count + 1;
+                    active.Checkpoints.Add(new StudioQuestCheckpoint
+                    {
+                        Id = "step_" + idx,
+                        Title = "Checkpoint " + idx,
+                        RoomPack = "neighborhood.ceres_freeport",
+                        RoomEntry = "room.c05_registry",
+                    });
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
+                }
+                else if (slot == 3 && active != null)
+                {
+                    active.PrerequisiteKind = "open";
+                    active.PrerequisiteQuest = string.Empty;
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Cleared prerequisite on " + active.EntryId + ".");
+                }
+            }
+            else
+            {
+                var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+                StudioNpcModel active = FindNpc(npcs, _selectedEntryId);
+                if (slot == 1)
+                {
+                    string slug = "specialist_" + (npcs.Count + 1);
+                    var npc = new StudioNpcModel
+                    {
+                        Slug = slug,
+                        EntryId = "npc." + slug,
+                        Name = "New Corridor Specialist",
+                        Tier = "minor",
+                        RoomPack = "neighborhood.ceres_freeport",
+                        Room = "room.c10_slack_line",
+                        Persona = "Practical corridor hand with clean logbooks.",
+                        Background = "Worked Freeport drydocks and Belt hauler watches.",
+                        SpeechStyle = "Clipped and direct.",
+                        Role = "station",
+                    };
+                    npc.Tags.Add("corridor_trade");
+                    _selectedEntryId = npc.EntryId;
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, npc), "Added station NPC " + npc.EntryId + ".");
+                }
+                else if (slot == 2 && active != null)
+                {
+                    active.Role = active.Role == "station" ? "crew" : (active.Role == "crew" ? "passenger" : "station");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Switched " + active.EntryId + " role to " + active.Role + ".");
+                }
+                else if (slot == 3 && active != null)
+                {
+                    if (!active.Tags.Contains("corridor_trade")) active.Tags.Add("corridor_trade");
+                    else active.Tags.Add("port_ceres");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Updated lore tags on " + active.EntryId + ".");
+                }
+            }
+        }
+
+        private void RenderQuestDag()
+        {
+            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+            var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
+            var active = FindQuest(quests, _selectedEntryId);
+            if (active != null) _selectedEntryId = active.EntryId;
+
+            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges)";
+            var tel = new StringBuilder();
+            tel.AppendLine(dag.Warnings.Count == 0
+                ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"
+                : $"Warnings ({dag.Warnings.Count}): {dag.Warnings[0]}");
+            if (active != null)
+            {
+                tel.Append($"Selected: {active.Title} ({active.EntryId})  |  Giver: {active.Npc}  |  Steps: {active.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints}");
+            }
+            _telemetryText.text = tel.ToString();
+
+            int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+
+            int cols = Math.Max(1, dag.MaxRank + 1);
+            var rowsPerRank = new Dictionary<int, int>();
+            for (int i = 0; i < count; i++)
+            {
+                int r = dag.Nodes[i].Rank;
+                rowsPerRank.TryGetValue(r, out int c);
+                rowsPerRank[r] = c + 1;
+            }
+
+            float colW = 1f / cols;
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var n = dag.Nodes[i];
+                int rowsInCol = Math.Max(1, rowsPerRank[n.Rank]);
+                float rowH = 1f / rowsInCol;
+                float x0 = n.Rank * colW;
+                float y1 = 1f - n.Row * rowH;
+                float y0 = Math.Max(0f, y1 - rowH);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(x0, y0), new Vector2(x0 + colW, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+                _tileIds[i] = n.EntryId;
+                _tileSelectable[i] = !n.External;
+                bool selected = !n.External && string.Equals(n.EntryId, _selectedEntryId, StringComparison.Ordinal);
+
+                Color bg = n.External
+                    ? new Color(0.24f, 0.20f, 0.10f)
+                    : n.Warnings.Count > 0
+                        ? new Color(0.38f, 0.14f, 0.16f)
+                        : selected
+                            ? new Color(0.16f, 0.42f, 0.58f)
+                            : new Color(0.09f, 0.16f, 0.24f);
+                _tileImages[i].color = bg;
+                string tag = n.External ? "[EXT]" : $"[{n.CheckpointCount} steps]";
+                string choice = !string.IsNullOrEmpty(n.ChoiceGroup) ? $"\nchoice {n.ChoiceGroup}:{n.ChoicePath}" : string.Empty;
+                _tileLabels[i].text = $"{n.Title}\n{n.Npc} {tag}{choice}";
+            }
+
+            if (active != null)
+            {
+                var sb = new StringBuilder("Checkpoint Flow: ");
+                for (int i = 0; i < active.Checkpoints.Count; i++)
+                {
+                    if (i > 0) sb.Append(" -> ");
+                    sb.Append($"{i + 1}.{active.Checkpoints[i].Title} ({active.Checkpoints[i].RoomEntry})");
+                }
+                _detailText.text = sb.ToString();
+            }
+            else
+            {
+                _detailText.text = "Click any quest node above or add a chained quest below.";
+            }
+
+            SetActions("Chain Quest", "Add Checkpoint", "Clear Prereq");
+        }
+
+        private void RenderNpcNetwork()
+        {
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+            var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
+            var active = FindNpc(npcs, _selectedEntryId);
+            if (active != null) _selectedEntryId = active.EntryId;
+
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs across {net.Clusters.Count} rooms)";
+            var tel = new StringBuilder();
+            tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
+            if (active != null)
+            {
+                var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);
+                tel.Append($"Selected {active.Name} ({active.Role})  |  ");
+                for (int i = 0; i < budgets.Count; i++)
+                {
+                    if (i > 0) tel.Append("  |  ");
+                    tel.Append($"{budgets[i].Label}: {budgets[i].Bytes}/{budgets[i].MaxBytes} B ({budgets[i].Percent}%)");
+                }
+            }
+            _telemetryText.text = tel.ToString();
+
+            int count = Math.Min(npcs.Count, MaxGraphTiles);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+
+            int cols = Math.Max(1, Math.Min(4, count));
+            int rows = Math.Max(1, (count + cols - 1) / cols);
+            float w = 1f / cols;
+            float h = 1f / rows;
+
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var n = npcs[i];
+                int col = i % cols;
+                int row = i / cols;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+                _tileIds[i] = n.EntryId;
+                _tileSelectable[i] = true;
+                bool selected = string.Equals(n.EntryId, _selectedEntryId, StringComparison.Ordinal);
+                Color roleBg = n.Role == "crew"
+                    ? new Color(0.12f, 0.28f, 0.22f)
+                    : n.Role == "passenger"
+                        ? new Color(0.24f, 0.16f, 0.30f)
+                        : new Color(0.10f, 0.18f, 0.28f);
+                _tileImages[i].color = selected ? new Color(0.18f, 0.44f, 0.60f) : roleBg;
+                _tileLabels[i].text = $"{n.Name} [{n.Role}]\n{n.Room}\ntags: {n.Tags.Count}";
+            }
+
+            if (net.Warnings.Count > 0)
+                _detailText.text = "Warnings: " + string.Join(" | ", net.Warnings);
+            else if (active != null)
+                _detailText.text = $"Room: {active.RoomPack} :: {active.Room}  |  Tags: {string.Join(", ", active.Tags)}";
+            else
+                _detailText.text = "Select an NPC tile above or switch to Form View to edit full prose.";
+
+            SetActions("Add NPC", "Cycle Role", "Add Lore Tag");
+        }
+
+        private void BuildUi()
+        {
+            _headerText = CreateText(_root.transform, "Quest DAG & NPC Network", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.78f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            var formBtn = CreateButton(_root.transform, "Form View", new Color(0.20f, 0.24f, 0.34f), () => _onSwitchToForm?.Invoke());
+            SetRect(formBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            var telBg = CreatePanel(_root.transform, "GraphTelemetry", new Vector2(0f, 0.76f), new Vector2(1f, 1f), new Vector2(0f, 2f), new Vector2(0f, -28f), new Color(0.03f, 0.06f, 0.11f, 0.96f), TacSimUiTheme.ChromeKind.Input);
+            _telemetryText = CreateText(telBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.92f, 0.96f));
+            SetRect(_telemetryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+
+            var canvasBg = CreatePanel(_root.transform, "GraphCanvas", new Vector2(0f, 0.26f), new Vector2(1f, 0.75f), Vector2.zero, Vector2.zero, new Color(0.02f, 0.05f, 0.09f, 0.98f), TacSimUiTheme.ChromeKind.Card);
+            _canvasArea = CreatePanel(canvasBg.transform, "GraphTiles", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -6f), Color.clear).transform;
+
+            var ctrlBg = CreatePanel(_root.transform, "GraphControls", new Vector2(0f, 0f), new Vector2(1f, 0.25f), Vector2.zero, Vector2.zero, new Color(0.04f, 0.07f, 0.12f, 0.95f), TacSimUiTheme.ChromeKind.Input);
+            _detailText = CreateText(ctrlBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.82f, 0.88f, 0.96f));
+            SetRect(_detailText.rectTransform, new Vector2(0f, 0.38f), new Vector2(1f, 1f), new Vector2(8f, 2f), new Vector2(-8f, -4f));
+
+            AddActionChip(ctrlBg.transform, "Action 1", 0.01f, 0.32f, () => TriggerQuickAction(1), out _actionLbl1);
+            AddActionChip(ctrlBg.transform, "Action 2", 0.34f, 0.65f, () => TriggerQuickAction(2), out _actionLbl2);
+            AddActionChip(ctrlBg.transform, "Action 3", 0.67f, 0.99f, () => TriggerQuickAction(3), out _actionLbl3);
+        }
+
+        private void EnsureTiles(int needed)
+        {
+            while (_tiles.Count < needed)
+            {
+                int idx = _tiles.Count;
+                var btn = CreateButton(_canvasArea, string.Empty, new Color(0.10f, 0.18f, 0.28f), () => OnTileClicked(idx));
+                var lbl = btn.GetComponentInChildren<Text>();
+                if (lbl != null) lbl.fontSize = 10;
+                _tiles.Add(btn);
+                _tileImages.Add(btn.GetComponent<Image>());
+                _tileLabels.Add(lbl);
+                _tileIds.Add(string.Empty);
+                _tileSelectable.Add(false);
+            }
+        }
+
+        private void HideAllTiles()
+        {
+            ActiveTileCount = 0;
+            for (int i = 0; i < _tiles.Count; i++) _tiles[i].gameObject.SetActive(false);
+        }
+
+        private void OnTileClicked(int idx)
+        {
+            if (idx < 0 || idx >= _tileIds.Count || !_tileSelectable[idx]) return;
+            _selectedEntryId = _tileIds[idx];
+            _onSelectEntry?.Invoke(_selectedEntryId);
+        }
+
+        private void SetActions(string a, string b, string c)
+        {
+            if (_actionLbl1 != null) _actionLbl1.text = a;
+            if (_actionLbl2 != null) _actionLbl2.text = b;
+            if (_actionLbl3 != null) _actionLbl3.text = c;
+        }
+
+        private static int CountCrossPack(List<StudioQuestDagEdge> edges)
+        {
+            int c = 0;
+            for (int i = 0; i < edges.Count; i++) if (edges[i].CrossPack) c++;
+            return c;
+        }
+
+        private static StudioQuestModel FindQuest(List<StudioQuestModel> list, string id)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (string.Equals(list[i].EntryId, id, StringComparison.Ordinal)) return list[i];
+            return list.Count > 0 ? list[0] : null;
+        }
+
+        private static StudioNpcModel FindNpc(List<StudioNpcModel> list, string id)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (string.Equals(list[i].EntryId, id, StringComparison.Ordinal)) return list[i];
+            return list.Count > 0 ? list[0] : null;
+        }
+
+        private void AddActionChip(Transform parent, string label, float x0, float x1, Action onClick, out Text lblText)
+        {
+            var btn = CreateButton(parent, label, new Color(0.14f, 0.24f, 0.34f), onClick);
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(x0, 0.06f), new Vector2(x1, 0.36f), Vector2.zero, Vector2.zero);
+            lblText = btn.GetComponentInChildren<Text>();
+            if (lblText != null) lblText.fontSize = 11;
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = oMin;
+            rt.offsetMax = oMax;
+        }
+
+        private static GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg, TacSimUiTheme.ChromeKind kind = TacSimUiTheme.ChromeKind.Panel)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            SetRect(rt, aMin, aMax, oMin, oMax);
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg, kind);
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string text, int size, FontStyle style, TextAnchor align, Color color)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.text = text;
+            t.fontSize = size;
+            t.fontStyle = style;
+            t.alignment = align;
+            t.color = color;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            var btn = go.AddComponent<Button>();
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true, accent: false);
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var txt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
+            return btn;
+        }
+    }
+}

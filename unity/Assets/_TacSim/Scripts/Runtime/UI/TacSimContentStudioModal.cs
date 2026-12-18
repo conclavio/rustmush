@@ -96,6 +96,8 @@ namespace TacSim.UI
         public TacSimStationLayoutView StationLayoutView => _stationLayoutView;
         public TacSimUnitDesignerView UnitDesignerView => _unitDesignerView;
         public TacSimComponentStudioView ComponentStudioView => _componentStudioView;
+        public TacSimQuestNpcView QuestNpcView => _questNpcView;
+        public bool ShowQuestNpcGraph { get; private set; } = true;
 
         public event Action<ContentStudioCatalog> OnCatalogUpdated;
         public event Action<string, JsonNode> OnDocumentLoaded;
@@ -157,6 +159,7 @@ namespace TacSim.UI
         private TacSimStationLayoutView _stationLayoutView;
         private TacSimUnitDesignerView _unitDesignerView;
         private TacSimComponentStudioView _componentStudioView;
+        private TacSimQuestNpcView _questNpcView;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -337,16 +340,27 @@ namespace TacSim.UI
                 _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
         }
 
+        public void SetQuestNpcGraphVisible(bool visible)
+        {
+            ShowQuestNpcGraph = visible;
+            UpdateRightPaneVisibility();
+            RefreshInspector();
+        }
+
         private void UpdateRightPaneVisibility()
         {
             bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
             bool showUnitDesigner = !ShowRawJson && ActiveTab == ContentStudioTab.Units && ActiveDocument != null;
             bool showComponentStudio = !ShowRawJson && ActiveTab == ContentStudioTab.Components && ActiveDocument != null;
+            bool showQuestNpcGraph = !ShowRawJson && ShowQuestNpcGraph &&
+                (ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) &&
+                ActiveDocument != null;
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
             if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
             if (_componentStudioView != null) _componentStudioView.SetVisible(showComponentStudio);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio);
+            if (_questNpcView != null) _questNpcView.SetVisible(showQuestNpcGraph);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio && !showQuestNpcGraph);
         }
 
         // ---- Server RPC Requests ----
@@ -1297,6 +1311,24 @@ namespace TacSim.UI
                     RefreshBanner();
                 });
 
+            // Visual Quest DAG & NPC Station Roster Network View (Quests / NPCs tabs)
+            _questNpcView = new TacSimQuestNpcView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                },
+                (entryId) =>
+                {
+                    SelectedEntryId = entryId;
+                    RefreshEntryList();
+                    RefreshInspector();
+                },
+                () => SetQuestNpcGraphVisible(false));
+
             _windowRoot.SetActive(false);
             RefreshAllViews();
         }
@@ -1602,6 +1634,10 @@ namespace TacSim.UI
             else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null && _unitDesignerView != null)
             {
                 _unitDesignerView.Refresh(ActiveDocument);
+            }
+            else if ((ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && ActiveDocument != null && _questNpcView != null && ShowQuestNpcGraph)
+            {
+                _questNpcView.Refresh(ActiveTab, SelectedDocumentId, ActiveDocument, SelectedEntryId, Catalog);
             }
 
             switch (ActiveTab)

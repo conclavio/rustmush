@@ -19,6 +19,10 @@
     relocateNpcToPort,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
+  import {
+    buildNpcNetworkGraph,
+    computeNpcByteBudgets,
+  } from "$lib/content/quest-npc-graph";
 
   let {
     documentJson,
@@ -40,6 +44,7 @@
 
   let roleFilter = $state<NpcRoleFilter>("all");
   let selectedEntryId = $state<string>("");
+  let showRosterGraph = $state<boolean>(true);
   let assistBrief = $state<string>(
     "Create a new crew member who specializes in maintenance/repair, based on ceres, heavily experienced",
   );
@@ -47,6 +52,7 @@
 
   const npcs = $derived<NpcEditorModel[]>(extractNpcModels(documentJson));
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
+  const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
     npcs.filter((n) => {
@@ -59,6 +65,7 @@
   const activeNpc = $derived<NpcEditorModel | null>(
     npcs.find((n) => n.entryId === selectedEntryId) ?? npcs[0] ?? null,
   );
+  const activeNpcBudgets = $derived(computeNpcByteBudgets(activeNpc));
 
   const activeLorePool = $derived<LorePoolEditorModel | null>(
     lorePools.find((l) => l.entryId === selectedEntryId) ??
@@ -377,12 +384,101 @@
       </button>
     </div>
     <div class="add-buttons">
+      <button type="button" onclick={() => (showRosterGraph = !showRosterGraph)}>
+        {showRosterGraph ? "Hide Roster Network" : "Show Roster Network"}
+      </button>
       <button type="button" onclick={() => addNewNpc("crew")}>+ New Crew</button>
       <button type="button" onclick={() => addNewNpc("passenger")}>+ New Passenger</button>
       <button type="button" onclick={() => addNewNpc("station")}>+ New Station NPC</button>
       <button type="button" onclick={addNewLorePool}>+ New Lore Pool</button>
     </div>
   </div>
+
+  {#if showRosterGraph && npcs.length > 0}
+    <div class="network-box">
+      <div class="section-head">
+        <strong>Station Roster &amp; Shared Lore-Pool Network ({npcs.length} NPCs · {networkGraph.edges.length} links)</strong>
+        {#if networkGraph.warnings.length > 0}
+          <span class="warn-badge">{networkGraph.warnings.length} unresolved room(s)</span>
+        {/if}
+      </div>
+      <div class="network-scroll">
+        <svg
+          class="network-svg"
+          width={networkGraph.width}
+          height={networkGraph.height}
+          viewBox={`0 0 ${networkGraph.width} ${networkGraph.height}`}
+          role="img"
+          aria-label="Station roster and lore-pool network"
+        >
+          {#each networkGraph.edges as edge (edge.id)}
+            <line
+              x1={edge.x1}
+              y1={edge.y1}
+              x2={edge.x2}
+              y2={edge.y2}
+              stroke={edge.kind === "room" ? "#388bfd" : "#a371f7"}
+              stroke-opacity="0.6"
+              stroke-width="1.5"
+            />
+          {/each}
+
+          {#each networkGraph.nodes as node (node.id)}
+            {@const isSelected = node.kind === "npc" && activeNpc?.entryId === node.id}
+            <g
+              class:clickable={node.kind === "npc"}
+              role="button"
+              tabindex={node.kind === "npc" ? 0 : -1}
+              onclick={() => {
+                if (node.kind === "npc") {
+                  roleFilter = "all";
+                  selectedEntryId = node.id;
+                }
+              }}
+              onkeydown={(e) => {
+                if (node.kind === "npc" && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  roleFilter = "all";
+                  selectedEntryId = node.id;
+                }
+              }}
+            >
+              <rect
+                x={node.x}
+                y={node.y}
+                width={node.width}
+                height={node.height}
+                rx="5"
+                fill={isSelected
+                  ? "#1c2d42"
+                  : node.kind === "room"
+                    ? "#0d1522"
+                    : node.kind === "lore"
+                      ? "#1a1326"
+                      : "#0d1117"}
+                stroke={node.roomMissing
+                  ? "#f85149"
+                  : isSelected
+                    ? "#79c0ff"
+                    : node.codeBound
+                      ? "#d29922"
+                      : node.kind === "lore"
+                        ? "#8957e5"
+                        : "#30363d"}
+                stroke-width={isSelected ? "2" : "1.2"}
+              />
+              <text x={node.x + 8} y={node.y + 15} fill="#e6edf3" font-size="10.5" font-weight="600">
+                {node.label.length > 21 ? `${node.label.slice(0, 20)}…` : node.label}
+              </text>
+              <text x={node.x + 8} y={node.y + 29} fill="#8b949e" font-size="9">
+                {node.sublabel}{node.codeBound ? " · code-bound" : ""}
+              </text>
+            </g>
+          {/each}
+        </svg>
+      </div>
+    </div>
+  {/if}
 
   <div class="npc-workspace">
     <!-- Left Card Grid -->
@@ -537,6 +633,24 @@
               <code>{activeCatalogMeta.code_bindings.join(", ")}</code>. Entry ID cannot be renamed or retired.
             </div>
           {/if}
+        </div>
+
+        <div class="budget-grid" aria-label="Character profile byte budget gauges">
+          {#each activeNpcBudgets as b (b.label)}
+            <div class="budget-item">
+              <div class="budget-top">
+                <span>{b.label}</span>
+                <span class:over-budget={b.over}>{b.bytes} / {b.maxBytes} B</span>
+              </div>
+              <div class="budget-track">
+                <div
+                  class="budget-fill"
+                  class:over-fill={b.over}
+                  style={`width: ${b.pct}%`}
+                ></div>
+              </div>
+            </div>
+          {/each}
         </div>
 
         <div class="field-grid">
@@ -1175,5 +1289,64 @@
     grid-template-columns: 90px 140px 1fr;
     gap: 6px;
     margin-top: 4px;
+  }
+  .network-box {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .network-scroll {
+    overflow: auto;
+    max-height: 220px;
+    background: #090d13;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+  }
+  .network-svg {
+    display: block;
+  }
+  .clickable {
+    cursor: pointer;
+  }
+  .budget-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 6px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+  }
+  .budget-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 10px;
+  }
+  .budget-top {
+    display: flex;
+    justify-content: space-between;
+    color: #8b949e;
+  }
+  .over-budget {
+    color: #ff7b72;
+    font-weight: 700;
+  }
+  .budget-track {
+    height: 6px;
+    background: #161b22;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .budget-fill {
+    height: 100%;
+    background: #3fb950;
+  }
+  .budget-fill.over-fill {
+    background: #f85149;
   }
 </style>

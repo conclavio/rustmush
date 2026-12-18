@@ -19,6 +19,10 @@
     type QuestEditorModel,
     utf8ByteLength,
   } from "$lib/content/quest-editor";
+  import {
+    buildCheckpointFlow,
+    buildQuestDagLayout,
+  } from "$lib/content/quest-npc-graph";
 
   let {
     packId,
@@ -48,9 +52,11 @@
 
   const quests = $derived<QuestEditorModel[]>(extractQuestModels(documentJson));
   const dagEdges = $derived(buildQuestDagEdges(packId, quests));
+  const dagLayout = $derived(buildQuestDagLayout(packId, quests, catalog));
   const activeQuest = $derived<QuestEditorModel | null>(
     quests.find((q) => q.entryId === selectedEntryId) ?? quests[0] ?? null,
   );
+  const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
 
   const giverMeta = $derived(
     activeQuest
@@ -194,32 +200,147 @@
     <button type="button" onclick={addNewQuest}>+ New Quest</button>
   </div>
 
-  <!-- Prerequisite & Choice DAG Banner -->
+  <!-- Interactive Visual Prerequisite & Choice DAG Canvas -->
   <div class="dag-box">
     <div class="dag-head">
       <strong>Quest Chain &amp; Choice DAG ({quests.length} quests in <code>{packId}</code>)</strong>
+      {#if dagLayout.warnings.length > 0}
+        <span class="dag-warn-pill">{dagLayout.warnings.length} warning(s)</span>
+      {:else}
+        <span class="dag-ok-pill">DAG Valid</span>
+      {/if}
     </div>
-    <div class="dag-nodes">
-      {#each quests as q (q.entryId)}
-        <div class="dag-pill">
-          <code>{q.entryId}</code>
-          <span>({q.npc})</span>
-          {#if q.prerequisiteKind === "completed"}
-            <span class="edge-tag">← {q.prerequisiteQuest}</span>
-          {:else}
-            <span class="open-tag">open</span>
+
+    {#if dagLayout.nodes.length > 0}
+      <div class="dag-canvas-scroll">
+        <svg
+          class="dag-svg"
+          width={dagLayout.width}
+          height={dagLayout.height}
+          viewBox={`0 0 ${dagLayout.width} ${dagLayout.height}`}
+          role="img"
+          aria-label="Quest prerequisite and choice graph"
+        >
+          <defs>
+            <marker
+              id="quest-arrow"
+              markerWidth="8"
+              markerHeight="6"
+              refX="7"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 8 3, 0 6" fill="#58a6ff" />
+            </marker>
+            <marker
+              id="quest-arrow-ext"
+              markerWidth="8"
+              markerHeight="6"
+              refX="7"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 8 3, 0 6" fill="#d29922" />
+            </marker>
+          </defs>
+
+          {#each dagLayout.edges as edge (edge.id)}
+            <path
+              d={edge.path}
+              fill="none"
+              stroke={edge.isCycle ? "#f85149" : edge.crossPack ? "#d29922" : "#58a6ff"}
+              stroke-width="1.8"
+              stroke-dasharray={edge.crossPack ? "5 3" : undefined}
+              marker-end={edge.crossPack ? "url(#quest-arrow-ext)" : "url(#quest-arrow)"}
+            />
+          {/each}
+
+          {#each dagLayout.nodes as node (node.id)}
+            {@const isSelected = !node.external && activeQuest?.entryId === node.entryId}
+            <g
+              class="dag-node"
+              class:clickable={!node.external}
+              role="button"
+              tabindex={node.external ? -1 : 0}
+              aria-label={`Select quest ${node.title}`}
+              onclick={() => {
+                if (!node.external) selectedEntryId = node.entryId;
+              }}
+              onkeydown={(e) => {
+                if (!node.external && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  selectedEntryId = node.entryId;
+                }
+              }}
+            >
+              <rect
+                x={node.x}
+                y={node.y}
+                width={node.width}
+                height={node.height}
+                rx="6"
+                fill={node.external ? "#1b1f29" : isSelected ? "#1c2d42" : "#0d1117"}
+                stroke={node.warnings.length > 0
+                  ? "#f85149"
+                  : node.external
+                    ? "#d29922"
+                    : isSelected
+                      ? "#79c0ff"
+                      : "#30363d"}
+                stroke-width={isSelected ? "2" : "1.2"}
+                stroke-dasharray={node.external ? "4 2" : undefined}
+              />
+              <text x={node.x + 8} y={node.y + 18} fill="#e6edf3" font-size="11" font-weight="600">
+                {node.title.length > 20 ? `${node.title.slice(0, 19)}…` : node.title}
+              </text>
+              <text x={node.x + 8} y={node.y + 33} fill="#8b949e" font-size="9.5">
+                {node.external ? `Cross-pack: ${node.npc}` : `${node.npc} · ${node.checkpointCount} steps`}
+              </text>
+              {#if node.choiceGroup}
+                <text x={node.x + 8} y={node.y + 46} fill="#d2a8ff" font-size="9">
+                  choice: {node.choiceGroup}:{node.choicePath}
+                </text>
+              {:else if node.warnings.length > 0}
+                <text x={node.x + 8} y={node.y + 46} fill="#ff7b72" font-size="9">
+                  {node.warnings[0]?.slice(0, 26)}
+                </text>
+              {/if}
+            </g>
+          {/each}
+        </svg>
+      </div>
+    {/if}
+
+    {#if dagLayout.warnings.length > 0}
+      <div class="guardrail-alert">
+        {dagLayout.warnings.slice(0, 3).join(" · ")}
+      </div>
+    {/if}
+
+    {#if checkpointFlow.length > 0}
+      <div class="flow-strip" aria-label="Active quest checkpoint flow">
+        {#each checkpointFlow as step, idx (step.id)}
+          <div class="flow-node" class:invalid={!step.roomValid}>
+            <span class="flow-idx">#{step.index}</span>
+            <strong>{step.title}</strong>
+            <span class="flow-meta">{step.objectiveKind} @ <code>{step.roomEntry || "any"}</code></span>
+          </div>
+          {#if idx < checkpointFlow.length - 1}
+            <span class="flow-arrow">→</span>
           {/if}
-          {#if q.choiceGroup}
-            <span class="choice-tag">choice: {q.choiceGroup}:{q.choicePath}</span>
-          {/if}
-        </div>
-      {/each}
-      {#each dagEdges.filter((e) => e.crossPack) as edge, i (i)}
-        <span class="cross-pack-badge">
-          Cross-pack pin: <code>{edge.from}</code> → <code>{edge.to}</code>
-        </span>
-      {/each}
-    </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if dagEdges.some((e) => e.crossPack)}
+      <div class="dag-nodes">
+        {#each dagEdges.filter((e) => e.crossPack) as edge, i (i)}
+          <span class="cross-pack-badge">
+            Cross-pack pin: <code>{edge.from}</code> → <code>{edge.to}</code>
+          </span>
+        {/each}
+      </div>
+    {/if}
   </div>
 
   <div class="quest-workspace">
@@ -714,27 +835,8 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .dag-pill {
-    background: #0d1117;
-    border: 1px solid #30363d;
-    border-radius: 999px;
-    padding: 2px 8px;
-    font-size: 11px;
-    display: flex;
-    gap: 4px;
-    align-items: center;
-  }
-  .edge-tag,
   .cross-pack-badge {
     color: #58a6ff;
-    font-size: 10px;
-  }
-  .choice-tag {
-    color: #d29922;
-    font-size: 10px;
-  }
-  .open-tag {
-    color: #3fb950;
     font-size: 10px;
   }
   .quest-workspace {
@@ -849,5 +951,64 @@
     background: #238636;
     border-color: #2ea043;
     color: #ffffff;
+  }
+  .dag-canvas-scroll {
+    overflow-x: auto;
+    background: #090d13;
+    border: 1px solid #21262d;
+    border-radius: 5px;
+    padding: 4px;
+  }
+  .dag-svg {
+    display: block;
+  }
+  .dag-node.clickable {
+    cursor: pointer;
+  }
+  .dag-warn-pill {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(248, 81, 73, 0.2);
+    color: #ff7b72;
+  }
+  .dag-ok-pill {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(63, 185, 80, 0.18);
+    color: #56d364;
+  }
+  .flow-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+  }
+  .flow-node {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    font-size: 11px;
+  }
+  .flow-node.invalid {
+    border-color: #f85149;
+  }
+  .flow-idx {
+    color: #79c0ff;
+    font-weight: 700;
+  }
+  .flow-meta {
+    color: #8b949e;
+    font-size: 10px;
+  }
+  .flow-arrow {
+    color: #58a6ff;
+    font-weight: 700;
   }
 </style>
