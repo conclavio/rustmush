@@ -5108,5 +5108,61 @@ describe("interactive cockpit controls", () => {
     expect(gateLive!.disabled).toBe(false);
     expect((screen.getByLabelText("weapons free toggle") as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it("Wave LG: guards per-weapon Arm button, Best highlight, and ready state when reactor is cold or starting", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = app.helm as ReturnType<typeof vi.fn>;
+    const raw = json("cockpit_frame.json") as {
+      weapons: Array<Record<string, unknown>>;
+    };
+    const baseWeapon = raw.weapons[0] ?? {};
+
+    // 1. Cold reactor: unarmed weapon disables Arm button, clears Best pill & data-ready; already-armed weapon keeps Disarm enabled
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      armed: true,
+      weapons_free: true,
+      rules: [{ slot: 2, rule: { action: "fire", weapon: "laser" } }],
+      weapons: [
+        { ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, armed: null },
+        { ...baseWeapon, id: "laser", ready: true, rounds: 0, rounds_max: 0, armed: { slot: 2, when: { odds_gte: 60 } } },
+      ],
+    });
+    await tick();
+
+    const armCannon = screen.getByRole("button", { name: "Arm cannon" }) as HTMLButtonElement;
+    const disarmLaser = screen.getByRole("button", { name: "Disarm laser" }) as HTMLButtonElement;
+    expect(armCannon.disabled).toBe(true);
+    expect(armCannon.title).toContain("Reactor offline");
+    expect(disarmLaser.disabled).toBe(false);
+    expect(screen.queryByLabelText(/^recommended best weapon /)).toBeNull();
+    const wpnBtnsCold = Array.from(document.querySelectorAll(".weapon-btn")) as HTMLButtonElement[];
+    expect(wpnBtnsCold.length).toBe(2);
+    expect(wpnBtnsCold.every((b) => b.getAttribute("data-ready") === "false")).toBe(true);
+    helmMock.mockClear();
+    await fireEvent.click(armCannon);
+    expect(helmMock).not.toHaveBeenCalled();
+
+    // 2. Online reactor restores Arm cannon button & data-ready="true"
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      weapons_free: true,
+      rules: [],
+      weapons: [
+        { ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12, armed: null },
+      ],
+    });
+    await tick();
+
+    const armCannonLive = screen.getByRole("button", { name: "Arm cannon" }) as HTMLButtonElement;
+    expect(armCannonLive.disabled).toBe(false);
+    const wpnBtnLive = document.querySelector(".weapon-btn") as HTMLButtonElement;
+    expect(wpnBtnLive.getAttribute("data-ready")).toBe("true");
+  });
 });
 

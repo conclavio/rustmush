@@ -44041,5 +44041,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLG_ArenaDossierContactsWeaponDeckAndHotbarSlotsGuardUnarmedDryAndColdReactor()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLG_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // 1. Unarmed hull with no ECM: hotbar slot [1] shows Unarmed, [4] shows No ECM, [5] shows Unarmed;
+                //    Target Inspection Card shows UNARMED without HIT ODDS/KILL SHOT and disables FIRE BEST;
+                //    Contact list & BEST button omit stale 84% hit odds.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 312, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": false, ""has_ecm"": false, ""weapons_free"": true,
+                    ""lock_designator"": ""B1"", ""lock_percent"": 84, ""lock_range_m"": 180,
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""weapons"": [],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 180, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                Assert.AreEqual("Unarmed", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
+                Assert.AreEqual("No ECM", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
+                Assert.AreEqual("Unarmed", overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable, "Unarmed hull must disable Target Inspection FIRE BEST");
+                Assert.AreEqual("UNARMED", overlays.TargetFireBestButtonLabelSnapshot);
+                StringAssert.DoesNotContain("HIT ODDS:", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("KILL SHOT", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("84%", overlays.LockBestHostileButtonSnapshot);
+                StringAssert.DoesNotContain("84%", overlays.GetArenaContactRowLabelForTests(0));
+
+                // 2. Cold reactor on armed hull: hotbar slot [5] shows Cold, AUTO-FIRE disables arming,
+                //    weapon slot omits ★ and shows OFF instead of 84%, dossier omits HIT ODDS/KILL SHOT, contacts omit 84%.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 312, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""wreck"": false, ""armed"": true, ""has_ecm"": true, ""ecm"": ""on"", ""weapons_free"": true,
+                    ""lock_designator"": ""B1"", ""lock_percent"": 84, ""lock_range_m"": 180,
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""rules"": [],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""hit_percent"": 84, ""range_m"": 400 }],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 180, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                Assert.AreEqual("Cold", overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
+                Assert.IsFalse(overlays.IsAutoFireRuleInteractable, "Cold reactor must disable arming AUTO-FIRE");
+                StringAssert.Contains("OFF", overlays.GetWeaponSlotLabelForTests(0));
+                StringAssert.DoesNotContain("★", overlays.GetWeaponSlotLabelForTests(0));
+                StringAssert.DoesNotContain("84%", overlays.GetWeaponSlotLabelForTests(0));
+                StringAssert.DoesNotContain("KILL SHOT", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("84%", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("84%", overlays.LockBestHostileButtonSnapshot);
+                StringAssert.DoesNotContain("84%", overlays.GetArenaContactRowLabelForTests(0));
+
+                // 3. Online armed loaded hull restores HIT ODDS / ★ / 84% / AUTO-FIRE cleanly
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 312, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": true, ""has_ecm"": true, ""ecm"": ""on"", ""weapons_free"": true,
+                    ""lock_designator"": ""B1"", ""lock_percent"": 84, ""lock_range_m"": 180,
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""rules"": [],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""hit_percent"": 84, ""range_m"": 400 }],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 180, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                Assert.AreEqual("Free", overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
+                Assert.IsTrue(overlays.IsAutoFireRuleInteractable);
+                StringAssert.Contains("84%", overlays.GetWeaponSlotLabelForTests(0));
+                StringAssert.Contains("★", overlays.GetWeaponSlotLabelForTests(0));
+                StringAssert.Contains("84%", overlays.LockBestHostileButtonSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

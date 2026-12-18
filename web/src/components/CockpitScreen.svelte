@@ -516,6 +516,7 @@
     if (weapon.armed) {
       app.helm(`MIND RULE ${weapon.armed.slot} OFF`);
     } else {
+      if (powerNotOnline) return;
       if (frame?.weapons_free === false) {
         app.helm("FIRE FREE");
       }
@@ -2996,16 +2997,16 @@
             {@const cycleLbl = formatWeaponCycleCountdown(weapon)}
             {@const armedSpec = formatWeaponArmedSpec(weapon.armed)}
             {@const isBestWeapon = Boolean(
-              !frame.wreck && lockedDossier?.bestWeaponId && lockedDossier.bestWeaponId === weapon.id,
+              !frame.wreck && !powerNotOnline && lockedDossier?.bestWeaponId && lockedDossier.bestWeaponId === weapon.id,
             )}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
-                class:ready={!frame.wreck && weapon.ready && !fit.outOfAmmo}
-                class:cycling={!frame.wreck && !weapon.ready && !fit.outOfAmmo}
+                class:ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo}
+                class:cycling={!frame.wreck && !powerNotOnline && !weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
                 disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetNonHostile}
-                data-ready={!frame.wreck && weapon.ready && !fit.outOfAmmo ? "true" : "false"}
+                data-ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
                   ? `--cooldown-pct: ${Math.min(100, Math.max(10, Math.round((weapon.ready_in_ms / 5000) * 100)))}%`
@@ -3066,15 +3067,19 @@
                 class="inline-btn arm-btn"
                 class:active={!frame.wreck && weapon.armed !== null}
                 aria-pressed={!frame.wreck && weapon.armed !== null}
-                disabled={frame.wreck || (!weapon.armed && fit.outOfAmmo)}
+                disabled={frame.wreck || (!weapon.armed && (powerNotOnline || fit.outOfAmmo))}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
                 title={frame.wreck
                   ? "Vehicle destroyed"
                   : weapon.armed
                     ? `MIND RULE ${weapon.armed.slot} OFF`
-                    : fit.outOfAmmo
-                      ? `${weapon.id} out of ammo`
-                      : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : fit.outOfAmmo
+                        ? `${weapon.id} out of ammo`
+                        : `FIRE ${weapon.id} WHEN odds >= ${effectiveFireRuleOdds}`}
                 onclick={() => toggleWeaponArm(weapon)}
                 >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${effectiveFireRuleOdds}%`}</button
               >
