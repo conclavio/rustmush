@@ -50,6 +50,7 @@ namespace TacSim.UI
         public string ConnectSourceRoomId { get; private set; } = string.Empty;
         public StationBlueprint CurrentBlueprint => _blueprint;
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
+        public StudioStationProseLintReport LastProseLintReport { get; private set; }
 
         public TacSimStationLayoutView(
             Transform parent,
@@ -393,9 +394,10 @@ namespace TacSim.UI
 
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             if (_diagText != null)
             {
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)";
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);

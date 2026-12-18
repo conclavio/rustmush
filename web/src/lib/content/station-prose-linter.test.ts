@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import {
+  analyzeRegionBiome,
+  findBannedTermsInText,
+  lintStationProse,
+  patchRegionBackground,
+  patchRegionTheme,
+} from "./station-prose-linter";
+import type { StationBlueprint } from "./station-layout-editor";
+
+describe("station-prose-linter & region-biome-studio", () => {
+  it("flags banned TacSim 2350 terms, second-person phrasing, and empty room descriptions", () => {
+    const bp: StationBlueprint = {
+      packId: "neighborhood.test",
+      name: "Test Freeport",
+      region: "region.test",
+      setting: "station",
+      primaryStructureId: "struct.main",
+      primarySiteId: "site.main",
+      decks: [{ structureId: "struct.main", index: 0, name: "Main", zOffsetM: 0, heightM: 4 }],
+      rooms: [
+        {
+          id: "room.good",
+          name: "Concourse",
+          kind: "indoor",
+          access: "public",
+          shortDesc: "Steel bulkhead corridor.",
+          desc: "Riveted pressure bulkheads flank the gantry passage under amber sodium strips.",
+          floorIndex: 0,
+          structureId: "struct.main",
+          hasRect: true,
+          rect: [0, 0, 20, 15],
+          markers: [],
+          tags: [],
+          details: { signage: "Stenciled yellow berth placards bolt into the frame." },
+          site: "",
+        },
+        {
+          id: "room.bad",
+          name: "Dock",
+          kind: "indoor",
+          access: "public",
+          shortDesc: "Gravity plating hums.",
+          desc: "You see an alien freighter arriving from hyperspace at the dock.",
+          floorIndex: 0,
+          structureId: "struct.main",
+          hasRect: true,
+          rect: [25, 0, 45, 15],
+          markers: [],
+          tags: [],
+          details: { plaque: "Warning: warp coils active." },
+          site: "",
+        },
+      ],
+      exits: [],
+      features: [],
+      items: [],
+      bounds: { minX: 0, minY: 0, maxX: 50, maxY: 20 },
+    };
+
+    const report = lintStationProse(bp);
+    expect(report.roomsChecked).toBe(2);
+    expect(report.detailsChecked).toBe(2);
+    expect(report.proseScore).toBeLessThan(60);
+    const terms = report.findings.map((f) => f.matchedTerm.toLowerCase());
+    expect(terms).toContain("you see");
+    expect(terms).toContain("alien");
+    expect(terms).toContain("hyperspace");
+    expect(terms).toContain("gravity plating");
+    expect(terms).toContain("warp");
+    expect(findBannedTermsInText("The hull frame warped slightly")).toEqual([]);
+  });
+
+  it("parses and patches region biome surface, relief, and theme banned rules", () => {
+    const def: Record<string, unknown> = {
+      name: "Ceres",
+      kind: "surface",
+      body: "ceres",
+      extent: [[0, 0], [400, 400]],
+      datum_m: 0,
+      ground_resolution_cm: 1000,
+      background: { surface: "regolith", relief_cm: 25, relief_period_cm: 1000, seed: 2350 },
+      theme: { name: "TacSim 2350", banned: ["warp", "FTL"], desc_length: "medium", pov_rules: "Present tense" },
+    };
+    const sum = analyzeRegionBiome(def);
+    expect(sum.widthM).toBe(400);
+    expect(sum.surface).toBe("regolith");
+    expect(sum.bannedTerms).toEqual(["warp", "FTL"]);
+
+    const patchedBg = patchRegionBackground(def, { surface: "basalt", relief_cm: 80 });
+    const patchedTheme = patchRegionTheme(patchedBg, { banned: ["warp", "FTL", "teleport"] });
+    const sum2 = analyzeRegionBiome(patchedTheme);
+    expect(sum2.surface).toBe("basalt");
+    expect(sum2.reliefCm).toBe(80);
+    expect(sum2.bannedTerms).toContain("teleport");
+  });
+});
