@@ -44134,5 +44134,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLH_WreckedSpaceAlertsShortCircuitAndUnarmedArenaSuppressesHoldFireAlertAndOpticsVitalTag()
+        {
+            // 1. Space Combat Alerts short-circuit to single HULL WRECKED danger item when hullPct <= 0
+            var mounts = new System.Collections.Generic.List<TacSim.Space.SpaceMountTelemetry>
+            {
+                new TacSim.Space.SpaceMountTelemetry { Id = "l1", Family = "laser", State = "too_hot" },
+                new TacSim.Space.SpaceMountTelemetry { Id = "t1", Family = "tubes", State = "empty", Rounds = 0, RoundsMax = 6 }
+            };
+            var wreckAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                hasHullVitals: true, hullPct: 0, heatPermille: 980, deltaVMps: 0, mounts: mounts);
+            Assert.AreEqual(1, wreckAlerts.Count, "Wrecked hull must emit only HULL WRECKED alert");
+            Assert.AreEqual("HULL WRECKED", wreckAlerts[0].Label);
+            Assert.IsFalse(wreckAlerts[0].OfferCutThrust, "Wrecked alert must not offer Cut Thrust");
+
+            var critAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                hasHullVitals: true, hullPct: 20, heatPermille: 980, deltaVMps: 0, mounts: mounts);
+            Assert.Greater(critAlerts.Count, 1, "Damaged non-wreck hull keeps full combat alerts");
+            Assert.AreEqual("HULL CRITICAL", critAlerts[0].Label);
+
+            // 2. Unarmed Arena hull with standing lock rule suppresses HOLD FIRE alert and Gunner Optics VITAL! tag
+            var rootGo = new UnityEngine.GameObject("WaveLH_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var camGo = new UnityEngine.GameObject("WaveLH_Cam");
+                var cam = camGo.AddComponent<UnityEngine.Camera>();
+                try
+                {
+                    arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                    arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                        ""match"": 315, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                        ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
+                        ""wreck"": false, ""armed"": false, ""weapons_free"": false,
+                        ""lock_designator"": ""B1"", ""lock_percent"": 80, ""lock_range_m"": 160,
+                        ""scan_tables"": [[""hull"", ""turret""]],
+                        ""rules"": [{ ""slot"": 1, ""rule"": { ""action"": ""lock"" } }],
+                        ""weapons"": [],
+                        ""contacts"": [
+                            { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 80 }] }
+                        ]
+                    }"));
+
+                    var alerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                    Assert.IsFalse(alerts.Exists(a => a.Id == "weapons_hold_lock"), "Unarmed hull must not emit HOLD FIRE alert");
+
+                    brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: true);
+                    StringAssert.Contains("UNARMED", brackets.GunnerOpticsRangefinderSnapshot);
+                    StringAssert.DoesNotContain("VITAL!", brackets.GunnerOpticsRangefinderSnapshot, "Unarmed hull must not show VITAL! kill cue");
+                    StringAssert.Contains("CRIT", brackets.GunnerOpticsRangefinderSnapshot, "Unarmed hull still surfaces target CRIT damage band");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

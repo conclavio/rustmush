@@ -113,6 +113,16 @@ export interface SpaceCombatAlertItem {
  * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v).
  */
 export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatAlertItem[] {
+  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+    return [
+      {
+        id: "hull_critical",
+        severity: "danger",
+        label: "Hull Wrecked",
+        detail: "0% integrity — systems offline",
+      },
+    ];
+  }
   const alerts: SpaceCombatAlertItem[] = [];
   if (snap.hullPct !== null && snap.hullPct < 30) {
     alerts.push({

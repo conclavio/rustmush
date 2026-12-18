@@ -729,6 +729,18 @@ namespace TacSim.Space
             var alerts = new List<SpaceCombatAlertItem>(4);
             if (hasHullVitals)
             {
+                if (hullPct <= 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "hull_critical",
+                        IsDanger = true,
+                        Label = "HULL WRECKED",
+                        Detail = "0% — SYSTEMS OFFLINE",
+                        OfferCutThrust = false
+                    });
+                    return alerts;
+                }
                 if (hullPct < 30)
                 {
                     alerts.Add(new SpaceCombatAlertItem

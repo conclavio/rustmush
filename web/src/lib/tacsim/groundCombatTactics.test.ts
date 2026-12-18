@@ -2083,4 +2083,64 @@ describe("groundCombatTactics", () => {
     expect(coldVisor?.rangefinderLabel).toContain("Reactor Cold");
     expect(coldVisor?.rangefinderLabel).not.toContain("Hit 82%");
   });
+
+  it("Wave LH: unarmed & all-dry hulls suppress Hold Fire alert, Vital! visor tag, and show Unarmed Hull / Empty on Gunner Visor", () => {
+    const critHostile: CockpitContact = {
+      ...makeFrame().contacts[0]!,
+      designator: "B1",
+      class: "Line Tank",
+      friendly: false,
+      relation: "hostile",
+      reads_dead: false,
+      range_m: 180,
+      bearing_deg: 0,
+      aspect: "rear",
+      moving: false,
+      age_ms: 500,
+      age_s: 0.5,
+      fatal: ["turret"],
+      condition: { table: 0, bands: "gr", age_ms: 1000 },
+      odds: [{ weapon: "cannon", p_permille: 840, percent: 84 }],
+    };
+
+    // 1. Explicitly unarmed hull with Hold Fire + standing lock rule: no weapons_hold_lock alert, Gunner Visor shows Unarmed Hull & Unarmed without Hit % or Vital!
+    const unarmedFrame = makeFrame({
+      wreck: false,
+      power: "online",
+      armed: false,
+      weapons_free: false,
+      lock_designator: "B1",
+      lock_range_m: 180,
+      rules: [{ slot: 1, action: "lock" }],
+      weapons: [],
+      scan_tables: [["hull", "turret"]],
+      contacts: [critHostile],
+    });
+    expect(evaluateGroundCombatAlerts(unarmedFrame).find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
+    const unarmedVisor = evaluateGroundVisorRangefinder(unarmedFrame);
+    expect(unarmedVisor?.weaponLabel).toBe("Unarmed Hull");
+    expect(unarmedVisor?.tone).toBe("standby");
+    expect(unarmedVisor?.rangefinderLabel).toContain("Unarmed");
+    expect(unarmedVisor?.rangefinderLabel).not.toContain("Hit 84%");
+    expect(unarmedVisor?.rangefinderLabel).not.toContain("Vital!");
+    expect(unarmedVisor?.rangefinderLabel).toContain("Crippled");
+
+    // 2. All-dry armed hull with Hold Fire shows Empty (not Hold Fire) and omits Vital!
+    const dryHoldFrame = makeFrame({
+      wreck: false,
+      power: "online",
+      armed: true,
+      weapons_free: false,
+      lock_designator: "B1",
+      lock_range_m: 180,
+      weapons: [makeWeapon({ id: "cannon", ready: false, rounds: 0, rounds_max: 12, percent: 84 })],
+      scan_tables: [["hull", "turret"]],
+      contacts: [critHostile],
+    });
+    const dryVisor = evaluateGroundVisorRangefinder(dryHoldFrame);
+    expect(dryVisor?.weaponLabel).toContain("Empty · cannon");
+    expect(dryVisor?.tone).toBe("danger");
+    expect(dryVisor?.rangefinderLabel).toContain("No Ammo");
+    expect(dryVisor?.rangefinderLabel).not.toContain("Vital!");
+  });
 });
