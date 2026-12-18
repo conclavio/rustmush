@@ -5938,4 +5938,92 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("Wave MK: Co-op Charter modal projects hold liquidation buyout closure with Plot CTA and lay-adjusted corridor runs remaining", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "coop", {
+      cargoKg: 10_000,
+      cargoMaxKg: 100_000,
+      cargoL: 4_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.hullId = "#990";
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.stowage.cargoLines = [
+      {
+        good: "metals",
+        label: "Metals",
+        qty: 10,
+        unit: "t",
+        massKg: 10_000,
+        avgCostMinor: 20_000,
+        totalCostMinor: 200_000,
+        costSource: "purchased",
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 34,
+      publishedIcSecs: 2_937_600,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "ceres",
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            bestAskMinor: 20_000,
+            bestAskText: "200.00cr",
+            askQty: 20,
+            bestBidMinor: null,
+            bestBidText: null,
+            bidQty: 0,
+            isCurrentPort: true,
+          },
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 30_000,
+            bestBidText: "300.00cr",
+            bidQty: 20,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    app.tacsim.coopStatementLines = [
+      "Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.",
+      "  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.",
+      "  Cash: 18,000.00cr available; the buyout is 20,000.00cr.",
+      "  Charter: in force.",
+    ];
+
+    // 1. Loaded hold closes buyout (+850cr surplus) and exposes 1-click Plot Stickney Yards CTA
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar1 = screen.getByRole("status", { name: "coop charter buyout forecast" });
+    expect(bar1.textContent).toContain("Hold cargo closes buyout!");
+    expect(bar1.textContent).toContain("Stickney Yards (~2850cr net after 15% lay) leaves +850cr surplus");
+    await fireEvent.click(within(bar1).getByRole("button", { name: "Plot Stickney Yards" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/plan stickney");
+    r1.unmount();
+
+    // 2. Empty hold estimates lay-adjusted corridor runs (~2 runs at ~1700cr/run net)
+    app.tacsim.trade.stowage.cargoKg = 0;
+    app.tacsim.trade.stowage.cargoLines = [];
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar2 = screen.getByRole("status", { name: "coop charter buyout forecast" });
+    expect(bar2.textContent).toContain("~2 runs to buyout on Metals (Ceres Freeport → Stickney Yards) (~1700cr/run net after 15% lay)");
+    r2.unmount();
+  });
 });

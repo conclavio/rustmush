@@ -3274,5 +3274,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMK_CoopCharterBuyoutLiquidationAndCorridorRunForecast()
+        {
+            var rootGo = new GameObject("WaveMKCoopForecastTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // Shortfall = 2,000.00cr (Cash 18,000 / Buyout 20,000), Lay = 150‰ (15%)
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
+                trade.IngestServerLine("  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.", 1f, out _);
+                trade.IngestServerLine("  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.", 1f, out _);
+                trade.IngestServerLine("  Cash: 18,000.00cr available; the buyout is 20,000.00cr.", 1f, out _);
+                trade.IngestServerLine("  Charter: in force.", 1f, out _);
+
+                // 1. Hold carries 10t Metals (avg cost 200cr -> Stickney bid 300cr -> gross 3,000cr, margin 1,000cr, 15% lay = 150cr -> net 2,850cr >= 2,000cr shortfall -> +850cr surplus!)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 20, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 20, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#990"", ""hull_name"": ""Salt Moth"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""avg_cost_minor"": 20000, ""cost_source"": ""purchased"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
+                StringAssert.Contains("Hold cargo closes buyout!", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
+                StringAssert.Contains("Stickney Yards (~2850cr net after 15% lay) leaves +850cr surplus", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
+                StringAssert.Contains("BUYOUT FORECAST:", hud.CharacterSheet.ShipOrdersSnapshot);
+
+                // 2. Empty hold: 20t spread * 100cr = 2,000cr gross profit * 85% keeper = 1,700cr/run -> ~2 runs for 2,000cr shortfall
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#990"", ""hull_name"": ""Salt Moth"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("~2 runs to buyout on Metal Concentrate (Ceres Freeport -> Stickney Yards) (~1700cr/run net after 15% lay)", hud.CharacterSheet.CoopBuyoutForecastSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
