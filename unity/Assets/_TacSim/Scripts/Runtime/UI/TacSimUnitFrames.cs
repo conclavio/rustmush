@@ -15,6 +15,8 @@ namespace TacSim.UI
         public bool IsFrameRootVisible => _root != null && _root.activeSelf;
         public string PlayerTitleText => _playerTitle != null ? _playerTitle.text : string.Empty;
         public string PlayerSubtitleText => _playerSubtitle != null ? _playerSubtitle.text : string.Empty;
+        public string PlayerBar1Text => _bar1Text != null ? _bar1Text.text : string.Empty;
+        public string PlayerBar2Text => _bar2Text != null ? _bar2Text.text : string.Empty;
         public string PlayerFooterText => _playerFooter != null ? _playerFooter.text : string.Empty;
         public string TargetCrestText => _targetCrestText != null ? _targetCrestText.text : string.Empty;
         public string TargetTitleText => _targetTitle != null ? _targetTitle.text : string.Empty;

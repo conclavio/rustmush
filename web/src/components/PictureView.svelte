@@ -360,7 +360,7 @@
     return pwr === "off" || pwr === "offline";
   });
   const glassLockState = $derived<"none" | "hostile" | "friendly" | "neutral" | "wreck">(
-    !frame?.lock_designator
+    !frame?.lock_designator || frame.wreck
       ? "none"
       : lockedContactWrecked
         ? "wreck"
@@ -387,12 +387,12 @@
           : "ready",
   );
   const visorArmorQuads = $derived(
-    spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
+    spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections, frame.wreck) : [],
   );
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
-  const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
+  const visorTerrainCover = $derived(spaceMode === null && frame !== null && !frame.wreck ? (terrainCover ?? null) : null);
   const visorTargetTerrainCover = $derived(
-    spaceMode === null && frame !== null && frame.lock_designator && !lockedContactNonFireable
+    spaceMode === null && frame !== null && !frame.wreck && frame.lock_designator && !lockedContactNonFireable
       ? (targetTerrainCover ?? null)
       : null,
   );

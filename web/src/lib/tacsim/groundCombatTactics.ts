@@ -2498,16 +2498,21 @@ export function evaluateGroundVisorRangefinder(
   let tone: GroundVisorRangefinder["tone"] = "standby";
 
   const pwrLow = (frame.power ?? "").trim().toLowerCase();
+  const powerCold = pwrLow === "off" || pwrLow === "offline";
+  const powerStarting = pwrLow === "starting";
   const allWeaponsDry =
     frame.weapons.length > 0 &&
     frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
   if (frame.wreck) {
-    weaponLabel = "Hull Wrecked";
-    tone = "danger";
-  } else if (pwrLow === "off" || pwrLow === "offline") {
+    return {
+      tone: "danger",
+      weaponLabel: "Hull Wrecked",
+      rangefinderLabel: "Hull Wrecked · Optics Offline",
+    };
+  } else if (powerCold) {
     weaponLabel = "Reactor Cold";
     tone = "warn";
-  } else if (pwrLow === "starting") {
+  } else if (powerStarting) {
     weaponLabel = "Reactor Starting";
     tone = "warn";
   } else if (frame.heat?.overheated) {
@@ -2581,7 +2586,11 @@ export function evaluateGroundVisorRangefinder(
       parts.push("Neutral · Tab Next");
       if (tone === "ready") tone = "warn";
     } else {
-      if (allWeaponsDry) {
+      if (powerCold) {
+        parts.push("Reactor Cold");
+      } else if (powerStarting) {
+        parts.push("Reactor Starting");
+      } else if (allWeaponsDry) {
         parts.push("No Ammo");
       } else {
         const dryIds = new Set(
@@ -2793,6 +2802,30 @@ export function evaluateGroundVisorOwnVitals(
   frame: CockpitFrame | null,
 ): GroundVisorOwnVitals | null {
   if (!frame) return null;
+  if (frame.wreck) {
+    const modeLow = (frame.mode ?? "").trim().toLowerCase();
+    const modeLabel =
+      modeLow === "hold"
+        ? typeof frame.hold_score === "number" && frame.hold_score > 0
+          ? `Hold ${Math.round(frame.hold_score)}`
+          : "Hold"
+        : modeLow === "range"
+          ? "Range"
+          : undefined;
+    return {
+      hullPct: frame.sections.length > 0 ? 0 : null,
+      hullTone: "danger",
+      weakFacetLabel: null,
+      heatLabel: null,
+      heatTone: "ok",
+      ewLabel: null,
+      ewTone: "ok",
+      holdFire: false,
+      rulesLabel: null,
+      ...(modeLabel ? { modeLabel } : {}),
+      throttleLabel: "Wrecked",
+    };
+  }
   const hullPct = computeOwnHullIntegrityPct(frame.sections);
   const hullTone: GroundVisorOwnVitals["hullTone"] =
     frame.wreck || (hullPct !== null && hullPct <= 35)
@@ -2951,6 +2984,7 @@ export interface GroundVisorArmorQuad {
  */
 export function evaluateGroundVisorArmorQuads(
   sections: readonly CockpitSection[],
+  wrecked = false,
 ): GroundVisorArmorQuad[] {
   const buckets: Record<"F" | "L" | "R" | "A", { cur: number; max: number }> = {
     F: { cur: 0, max: 0 },
@@ -2959,6 +2993,8 @@ export function evaluateGroundVisorArmorQuads(
     A: { cur: 0, max: 0 },
   };
   for (const sec of sections) {
+    const secDestroyed =
+      wrecked || (sec.condition ?? "").trim().toLowerCase() === "destroyed";
     for (const f of sec.facets) {
       if (f.armor_max <= 0) continue;
       const id = f.id.toLowerCase();
@@ -2968,7 +3004,9 @@ export function evaluateGroundVisorArmorQuads(
       else if (id.includes("right") || id.includes("stbd") || id.includes("starboard")) key = "R";
       else if (id.includes("rear") || id.includes("back") || id.includes("aft")) key = "A";
       if (!key) continue;
-      buckets[key].cur += Math.max(0, f.armor);
+      if (!secDestroyed) {
+        buckets[key].cur += Math.max(0, f.armor);
+      }
       buckets[key].max += f.armor_max;
     }
   }
