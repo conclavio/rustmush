@@ -359,6 +359,7 @@ namespace TacSim.UI
         public int VisibleSiteRowCountForTests { get; private set; }
         public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
         public string BestGroundSiteSummarySnapshot { get; private set; } = string.Empty;
+        public string ClaimsWorkSummarySnapshot { get; private set; } = string.Empty;
         public bool IsBestSitePlanButtonVisible => _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf;
         public bool IsBestSitePlanButtonInteractable => _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf && _bestSitePlanBtn.interactable;
         public string BestSitePlanButtonLabelSnapshot => _bestSitePlanBtnLbl != null ? _bestSitePlanBtnLbl.text : string.Empty;
@@ -1620,6 +1621,7 @@ namespace TacSim.UI
                 ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
                 : new ParsedClaimsPortfolio();
             LatestClaimsPortfolio = portfolio;
+            ClaimsWorkSummarySnapshot = string.Empty;
             _renewClaimCmd = string.Empty;
             ParsedMiningClaim firstRenewable = null;
             if (portfolio.HasData)
@@ -1634,6 +1636,23 @@ namespace TacSim.UI
                     });
                     if (orderedClaims[0].CanRenew)
                         firstRenewable = orderedClaims[0];
+
+                    int renewCount = 0;
+                    int remFloorT = 0;
+                    for (int ci = 0; ci < orderedClaims.Count; ci++)
+                    {
+                        if (orderedClaims[ci].CanRenew) renewCount++;
+                        else if (orderedClaims[ci].FloorT > orderedClaims[ci].WorkedT)
+                            remFloorT += orderedClaims[ci].FloorT - orderedClaims[ci].WorkedT;
+                    }
+                    string floorValBit = string.Empty;
+                    if (remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0)
+                    {
+                        long estFloorCr = (long)Math.Round((remFloorT * (double)clMkt.BestBidMinor) / 100.0);
+                        floorValBit = $" (~{estFloorCr:0}cr)";
+                    }
+                    ClaimsWorkSummarySnapshot =
+                        $"CLAIMS SUMMARY: {orderedClaims.Count} held · {renewCount} renew ready · {remFloorT}t floor left{floorValBit}";
 
                     sb.AppendFormat("<color=#66EECC><b>MY CLAIMS ({0}/{1}):</b></color> ", portfolio.ClaimsCount, portfolio.ClaimsCap);
                     for (int c = 0; c < orderedClaims.Count && c < 2; c++)
@@ -1651,6 +1670,7 @@ namespace TacSim.UI
                             renewTag);
                     }
                     sb.AppendLine();
+                    sb.AppendLine($"<color=#99DDFF>{MushProtocol.EscapeUnityRichText(ClaimsWorkSummarySnapshot)}</color>");
                 }
                 else if (portfolio.NoClaims)
                 {

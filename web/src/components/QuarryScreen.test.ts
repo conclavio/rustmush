@@ -1533,4 +1533,87 @@ describe("QuarryScreen's side pane", () => {
     expect(wreckedBtn.textContent).toContain("Hull Wrecked");
     r2.unmount();
   });
+
+  it("Wave MS: Site Map shows fleet hopper extraction estimator, guards drill on full hopper/low battery, and summarizes claims work floor value", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    rawSite.site.family = "strategic";
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 80, hopper: "2 of 6 t", act: null, leg: null, line: "1  #1  bat 80%  hopper 2 of 6 t", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 18, hopper: "6 of 6 t", act: null, leg: null, line: "2  #2  bat 18%  hopper 6 of 6 t", run: null, queued: null, plan: null },
+    ];
+    rawSite.site.readings = [
+      { target: "A", cell: [3, 3], m: 40, dir: "NE", line: "A  40m NE  strategic_ore fair pocket" },
+    ];
+
+    const makeSiteApp = (selectedSlot: number) => {
+      rawSite.site.addressed = selectedSlot;
+      const quarry = new QuarryStore();
+      quarry.applySite(rawSite, Date.now());
+      const focusComposer = vi.fn();
+      const app = {
+        quarry,
+        focusComposer,
+        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: 100 },
+          ambient: {
+            docked: true,
+            settledPad: true,
+            ownStowage: {
+              cargoKg: 20_000,
+              cargoMaxKg: 100_000,
+              propellantKg: 50_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: 30,
+              cargoLines: [],
+            },
+          },
+          trade: {
+            venueId: "ceres",
+            voyage: null,
+            marketBulletins: {
+              publishedIcDay: 42,
+              publishedIcSecs: 3_628_800,
+              ageIcHours: 1,
+              cadence: "daily",
+              byGood: {
+                strategic_ore: [
+                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                ],
+              },
+            },
+          },
+          miningClaimLines: [
+            "Your claims (2 of 2):",
+            "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
+            "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+          ],
+        },
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. Healthy Rig 1 selected: Fleet Hoppers 8/12t (~6400cr) · ~12 loads to fill 80t hold; Mine & Core/Drill enabled; Claims Summary shows 25t (~20000cr)
+    const healthy = makeSiteApp(1);
+    const r1 = render(QuarryScreen, { props: { app: healthy.app } });
+    const fleetEst = screen.getByRole("status", { name: "fleet extraction estimator" });
+    expect(fleetEst.textContent).toContain("Fleet Hoppers: 8/12t (~6400cr) · ~12 loads to fill 80t hold");
+    const mineBtn1 = screen.getByRole("button", { name: "Mine" }) as HTMLButtonElement;
+    expect(mineBtn1.disabled).toBe(false);
+    const claimsSummary = screen.getByRole("status", { name: "mining claims work summary" });
+    expect(claimsSummary.textContent).toContain("2 claims · 1 renew ready · 25t work floor left (~20000cr)");
+    r1.unmount();
+
+    // 2. Full-hopper / low-battery Rig 2 selected: disables per-reading Mine & Core / Drill action slot
+    const blocked = makeSiteApp(2);
+    const r2 = render(QuarryScreen, { props: { app: blocked.app } });
+    const mineBtn2 = screen.getByRole("button", { name: "Mine" }) as HTMLButtonElement;
+    expect(mineBtn2.disabled).toBe(true);
+    const drillSlotBtn = document.querySelector('button[data-slot="3"]') as HTMLButtonElement;
+    expect(drillSlotBtn.disabled).toBe(true);
+    r2.unmount();
+  });
 });
