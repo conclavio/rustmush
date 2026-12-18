@@ -1004,4 +1004,119 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).not.toHaveBeenCalled();
     rDock.unmount();
   });
+
+  it("Wave LV: multi-port cargo payout selection, rig hopper-full and low-battery alerts, and 1-click drive to nearest rich pocket", async () => {
+    const rawSite = fixture("site_map_other.json");
+    rawSite.site.family = "carbon";
+    rawSite.site.rigs = [
+      {
+        slot: 1,
+        mark: "1",
+        cell: [128, 128],
+        charge_pct: 20,
+        hopper: "6 of 6 t",
+        act: null,
+        leg: null,
+        line: "Rig 1: on ground, charge 20 %, hopper 6 of 6 t.",
+      },
+    ];
+    rawSite.site.readings = [
+      { target: "A", cell: [128, 131], m: 30, dir: "N", line: "A · 30 m N — lean carbon_ore trace" },
+      { target: "C", cell: [134, 134], m: 80, dir: "NE", line: "C · 80 m NE — rich carbon_ore pocket" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(rawSite, Date.now());
+    const focusComposer = vi.fn();
+
+    const makeSiteApp = (hullPct = 100) =>
+      ({
+        quarry,
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          spaceFire: { hullPct },
+          trade: {
+            venueId: "",
+            voyage: null,
+            marketBulletins: {
+              publishedIcDay: 20,
+              publishedIcSecs: 1_728_000,
+              ageIcHours: 1,
+              cadence: "daily",
+              byGood: {
+                carbon_ore: [
+                  { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 5000, bestBidText: "50.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 6000, bestBidText: "60.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                  { venue: "titan", portId: "titan", portName: "Ligeia Terminal", bestBidMinor: 12000, bestBidText: "120.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                ],
+              },
+            },
+            stowage: {
+              cargoKg: 4000,
+              cargoMaxKg: 100_000,
+              cargoL: 4800,
+              cargoMaxL: 120_000,
+              propellantKg: 40_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: 20,
+              provisionsMaxCrewDays: 120,
+              cargoLines: [
+                { good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 4, unit: "t", massKg: 4000 },
+              ],
+            },
+          },
+        },
+        focusComposer,
+        refreshQuarry: vi.fn(),
+      }) as unknown as GameApp;
+
+    const r1 = render(QuarryScreen, { props: { app: makeSiteApp(100) } });
+
+    // 1. Pipeline strip surfaces Hopper Full + Low Battery alerts and ranks Rich Pocket (C) over closer lean (A)
+    const pipe = screen.getByRole("region", { name: "surface prospecting pipeline" });
+    expect(pipe.textContent).toContain("Hopper Full — Unload/Recover");
+    expect(pipe.textContent).toContain("Low Battery (20%) — Return to Pad");
+    const driveNearestBtn = screen.getByRole("button", { name: "drive to nearest ore pocket" });
+    expect(driveNearestBtn.textContent).toContain("Drive Rich Pocket (80m NE)");
+    await fireEvent.click(driveNearestBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive C");
+
+    // 2. Sandbox payout bar shows Titan (Ligeia Terminal, 480cr) and warns to recover rig while hopper has 6t
+    const sandboxBar = screen.getByLabelText("sandbox prospector cargo return");
+    expect(sandboxBar.textContent).toContain("Est. ~480cr at Ligeia Terminal");
+    expect(sandboxBar.textContent).toContain("Rig Hopper: 6t — recover rig before undocking");
+    await fireEvent.click(within(sandboxBar).getByRole("button", { name: "Recover Rig" }));
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    r1.unmount();
+
+    // 3. After recovering rig (hopper empty, charge 100%), Return: Ligeia Terminal prefills +ship/plan titan
+    rawSite.site.rigs = [
+      {
+        slot: 1,
+        mark: "1",
+        cell: [128, 128],
+        charge_pct: 100,
+        hopper: "empty",
+        act: null,
+        leg: null,
+        line: "Rig 1: in the bay, charge 100 %, hopper empty.",
+      },
+    ];
+    quarry.applySite(rawSite, Date.now());
+    focusComposer.mockClear();
+
+    const r2 = render(QuarryScreen, { props: { app: makeSiteApp(100) } });
+    const sandboxReady = screen.getByLabelText("sandbox prospector cargo return");
+    const returnBtn = within(sandboxReady).getByRole("button", { name: "Return: Ligeia Terminal" }) as HTMLButtonElement;
+    expect(returnBtn.disabled).toBe(false);
+    await fireEvent.click(returnBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/plan titan");
+    r2.unmount();
+
+    // 4. Wrecked hull disables sandbox Return button
+    const rWreck = render(QuarryScreen, { props: { app: makeSiteApp(0) } });
+    const sandboxWreck = screen.getByLabelText("sandbox prospector cargo return");
+    const wreckBtn = within(sandboxWreck).getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement;
+    expect(wreckBtn.disabled).toBe(true);
+    rWreck.unmount();
+  });
 });

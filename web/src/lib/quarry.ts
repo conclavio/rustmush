@@ -704,3 +704,70 @@ export function projectSoundingPins(
   }
   return pins;
 }
+
+// ── Wave LV: Nearest Rich/Quest Pocket Auto-Targeting Helper ──────────────────
+
+export interface BestSurfaceReading {
+  reading: SiteReading;
+  grade: SoundingGradeBadge;
+  isQuest: boolean;
+  distanceLabel: string;
+  buttonLabel: string;
+}
+
+function yieldGradeRank(grade: SoundingYieldGrade): number {
+  switch (grade) {
+    case "rich":
+      return 4;
+    case "fair":
+      return 3;
+    case "lean":
+      return 2;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Wave LV: Ranks live surface mineral readings (quest target first, then highest yield grade,
+ * then shortest distance in meters) for the 1-click Drive Nearest Pocket button.
+ */
+export function pickBestSurfaceReading(
+  readings: readonly SiteReading[] | null | undefined,
+  isQuestMatch?: (r: SiteReading) => boolean,
+): BestSurfaceReading | null {
+  if (!readings || readings.length === 0) return null;
+  let best: { r: SiteReading; grade: SoundingGradeBadge; isQuest: boolean; rank: number; distM: number } | null = null;
+  for (const r of readings) {
+    if (!r || !r.target) continue;
+    const grade = classifySoundingYieldGrade(r.line);
+    const isQuest = Boolean(isQuestMatch?.(r));
+    const rank = (isQuest ? 10 : 0) + yieldGradeRank(grade.grade);
+    const distM = Number.isFinite(r.m) && r.m >= 0 ? r.m : Number.MAX_SAFE_INTEGER;
+    if (!best || rank > best.rank || (rank === best.rank && distM < best.distM)) {
+      best = { r, grade, isQuest, rank, distM };
+    }
+  }
+  if (!best) return null;
+  const dirPart = best.r.dir ? ` ${best.r.dir}` : "";
+  const distanceLabel =
+    best.distM <= 0 || !Number.isFinite(best.r.m)
+      ? "here"
+      : `${Math.round(best.distM)}m${dirPart}`;
+  const kindLabel = best.isQuest
+    ? "Quest Pocket"
+    : best.grade.grade === "rich"
+      ? "Rich Pocket"
+      : "Nearest Pocket";
+  const buttonLabel =
+    distanceLabel === "here"
+      ? `At ${kindLabel}`
+      : `Drive ${kindLabel} (${distanceLabel})`;
+  return {
+    reading: best.r,
+    grade: best.grade,
+    isQuest: best.isQuest,
+    distanceLabel,
+    buttonLabel,
+  };
+}

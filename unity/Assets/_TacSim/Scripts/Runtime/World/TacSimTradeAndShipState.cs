@@ -1347,6 +1347,32 @@ namespace TacSim.World
             return true;
         }
 
+        private static readonly string[] MajorPayoutPorts = { "ceres", "stickney", "luna", "deimos", "titan" };
+
+        /// <summary>
+        /// Wave LV: Compares stowed commercial/ore cargo payout across all 5 major corridor ports
+        /// (preferring live Daily Port Bulletin bids) and returns the highest-paying port.
+        /// </summary>
+        public bool TryEstimateBestDestinationCargoPayout(out string bestPortId, out DestinationCargoPayout bestPayout)
+        {
+            bestPortId = string.Empty;
+            bestPayout = default;
+            bool found = false;
+            for (int i = 0; i < MajorPayoutPorts.Length; i++)
+            {
+                string port = MajorPayoutPorts[i];
+                if (!TryEstimateDestinationCargoPayout(port, out var cand))
+                    continue;
+                if (!found || cand.EstimatedGrossMinor > bestPayout.EstimatedGrossMinor)
+                {
+                    bestPortId = port;
+                    bestPayout = cand;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

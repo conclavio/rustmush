@@ -89,6 +89,7 @@
     computeSellableCargoOffers,
     computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
+    estimateBestDestinationCargoPayout,
     estimateDestinationCargoPayout,
     filterTournamentRows,
     formatBulletinAgeSummary,
@@ -503,13 +504,7 @@
     const lowFuel = fuelT <= 0;
     const lowStores = storesD <= 0;
     const settledPad = Boolean(app.tacsim.ambient?.settledPad);
-    const ceresPayout = estimateDestinationCargoPayout("ceres", st);
-    const stickneyPayout = estimateDestinationCargoPayout("stickney", st);
-    const bestPayout = ceresPayout
-      ? { portId: "ceres", payout: ceresPayout }
-      : stickneyPayout
-        ? { portId: "stickney", payout: stickneyPayout }
-        : null;
+    const bestPayout = estimateBestDestinationCargoPayout(st, trade.marketBulletins);
     return {
       fuelT,
       fuelMaxT,

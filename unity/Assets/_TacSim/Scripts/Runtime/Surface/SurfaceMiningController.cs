@@ -234,6 +234,83 @@ namespace TacSim.Surface
         public float RoverSpeedKph => _roverSpeedKph;
         public bool IsDrillingActive => Time.time < _drillActiveUntil;
 
+        /// <summary>
+        /// Wave LV: Ranks scanned/sounded ore beacons (quest targets first, then rich pockets, then nearest)
+        /// and returns distance in meters (10 m/cell) plus 8-point compass bearing from the rig's authoritative cell.
+        /// </summary>
+        public bool TryFindBestOreBeacon(out SurfaceOreBeaconPoint bestBeacon, out int distanceMeters, out string compassDir)
+        {
+            bestBeacon = default;
+            distanceMeters = 0;
+            compassDir = "HERE";
+            if (_oreBeacons.Count == 0) return false;
+
+            bool found = false;
+            int bestRank = -1;
+            float bestDistSq = float.MaxValue;
+            int bestDx = 0;
+            int bestDy = 0;
+
+            for (int i = 0; i < _oreBeacons.Count; i++)
+            {
+                var b = _oreBeacons[i];
+                if (b.SiteCellX < 0 || b.SiteCellY < 0) continue;
+                int rank = b.IsQuestTarget ? 3 : (b.IsRich ? 2 : 1);
+                int dx = b.SiteCellX - AuthoritativeSiteCellX;
+                int dy = b.SiteCellY - AuthoritativeSiteCellY;
+                float distSq = dx * dx + dy * dy;
+                if (!found || rank > bestRank || (rank == bestRank && distSq < bestDistSq))
+                {
+                    found = true;
+                    bestRank = rank;
+                    bestDistSq = distSq;
+                    bestBeacon = b;
+                    bestDx = dx;
+                    bestDy = dy;
+                }
+            }
+            if (!found) return false;
+
+            distanceMeters = Mathf.RoundToInt(Mathf.Sqrt(bestDistSq) * 10f);
+            compassDir = FormatCompassDirection(bestDx, bestDy);
+            return true;
+        }
+
+        private static string FormatCompassDirection(int dx, int dy)
+        {
+            if (dx == 0 && dy == 0) return "HERE";
+            double angle = Math.Atan2(dx, dy) * (180.0 / Math.PI);
+            if (angle < 0.0) angle += 360.0;
+            int sector = (int)Math.Floor((angle + 22.5) / 45.0) % 8;
+            switch (sector)
+            {
+                case 0: return "N";
+                case 1: return "NE";
+                case 2: return "E";
+                case 3: return "SE";
+                case 4: return "S";
+                case 5: return "SW";
+                case 6: return "W";
+                default: return "NW";
+            }
+        }
+
+        /// <summary>
+        /// Wave LV: Issues an authoritative terrain drive order to the highest-priority scanned ore pocket.
+        /// </summary>
+        public bool DriveToBestOreBeacon()
+        {
+            if (!TryFindBestOreBeacon(out var best, out _, out _))
+                return false;
+            if (TerrainGrid != null)
+            {
+                _roverTargetLocalPos = TerrainGrid.SiteCellToLocalPos(best.SiteCellX, best.SiteCellY, 0f);
+                _hasDriveWaypoint = true;
+            }
+            OnTerrainCellDriveClicked?.Invoke(best.SiteCellX, best.SiteCellY);
+            return true;
+        }
+
         public bool TryGetActiveWaypointWorldPos(out Vector3 worldPos, out string label)
         {
             worldPos = Vector3.zero;

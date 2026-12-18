@@ -1993,5 +1993,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLV_GroundMiningMultiPortPayoutAlertsAndNearestPocketDrive()
+        {
+            var rootGo = new GameObject("WaveLVGroundMiningTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var surfaceGo = new GameObject("WaveLVSurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                surface.BuildSurfaceStage(null, "ahuna_flank");
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // 1. Multi-port payout: Daily Port Bulletin has Titan paying 120cr for carbon_ore (beating Ceres 50cr and Stickney 60cr)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": """",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 20,
+                        ""published_ic_secs"": 1728000,
+                        ""age_ic_hours"": 1,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 200, ""is_current_port"": false },
+                                { ""venue"": ""titan"", ""port_id"": ""titan"", ""port_name"": ""Ligeia Terminal"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#205"",
+                        ""hull_name"": ""Dust Runner"",
+                        ""docked"": true,
+                        ""port"": ""ahuna"",
+                        ""stowage"": {
+                            ""cargo_kg"": 4000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 4 }
+                            ]
+                        }
+                    }
+                }"));
+
+                Assert.IsTrue(trade.TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay));
+                Assert.AreEqual("titan", bestPortId);
+                Assert.AreEqual(48000L, bestPay.EstimatedGrossMinor);
+                Assert.AreEqual("Ligeia Terminal", bestPay.DestinationLabel);
+
+                // 2. Activate excursion with site.map containing rig at (128,128), lean pocket at (128,129), and rich pocket at (130,130)
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 16,
+                    ""height"": 16,
+                    ""rows"": [
+                        ""................"",""................"",""................"",""................"",
+                        ""................"",""................"",""................"",""................"",
+                        ""................"",""................"",""................"",""................"",
+                        ""................"",""................"",""................"",""................""
+                    ],
+                    ""site"": {
+                        ""site"": ""Ahuna Flank"",
+                        ""family"": ""carbon"",
+                        ""grid"": { ""x0"": 120, ""y0"": 120, ""span"": 1 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""1"", ""cell"": [128, 128], ""charge_pct"": 20, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1: on ground"" }
+                        ],
+                        ""readings"": [
+                            { ""cell"": [128, 129], ""text"": ""lean carbon_ore trace"" },
+                            { ""cell"": [130, 130], ""text"": ""rich carbon_ore vein"" }
+                        ],
+                        ""hold"": { ""room_t"": 96 }
+                    }
+                }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 6, ""cap_t"": 6, ""charge_pct"": 20 }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                // Hopper Full + Low Battery alerts surface clearly
+                StringAssert.Contains("[HOPPER FULL · LOW BATTERY]", hud.Overlays.SurfaceGaugesTextForTests);
+                StringAssert.Contains("[HOPPER FULL — UNLOAD/RECOVER]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("[LOW BATTERY — RETURN TO PAD]", hud.Overlays.SurfaceReadingsTextForTests);
+
+                // Nearest Rich Pocket ranks rich beacon (130,130) ahead of closer lean beacon (128,129) and dispatches drive
+                Assert.IsTrue(hud.Overlays.IsSurfaceDriveNearestVisible);
+                StringAssert.Contains("DRIVE RICH POCKET (28m NE)", hud.Overlays.SurfaceDriveNearestLabelForTests);
+                int drivenX = -1, drivenY = -1;
+                surface.OnTerrainCellDriveClicked += (x, y) => { drivenX = x; drivenY = y; };
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceDriveNearestForTests());
+                Assert.AreEqual(130, drivenX);
+                Assert.AreEqual(130, drivenY);
+
+                // 3. After recovering rig (hopper=0t, charge=100%) -> Surface HUD recommends highest-paying port (Titan / Ligeia Terminal)
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 6, ""charge_pct"": 100 }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("Est. ~480cr at Ligeia Terminal", hud.Overlays.SurfaceReadingsTextForTests);
+                Assert.IsTrue(hud.Overlays.IsSurfaceReturnPortButtonVisible);
+                string sentCmd = null;
+                hud.Overlays.OnCommandRequested += c => sentCmd = c;
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceReturnPortForTests());
+                Assert.AreEqual("+ship/plan titan", sentCmd);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

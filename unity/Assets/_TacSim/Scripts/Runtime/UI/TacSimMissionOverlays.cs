@@ -40,10 +40,18 @@ namespace TacSim.UI
         private bool _seatedAtHelm;
 
         public bool HasSurfaceQuestChecklist { get; private set; }
+        public string SurfaceGaugesTextForTests => _surfaceGaugesText != null ? _surfaceGaugesText.text : string.Empty;
         public string SurfaceReadingsTextForTests => _surfaceReadingsText != null ? _surfaceReadingsText.text : string.Empty;
         public string HighlightedSurfaceQuestStepForTests { get; private set; } = string.Empty;
         public bool IsSurfaceReturnPortButtonVisible => _surfReturnPortBtn != null && _surfReturnPortBtn.gameObject.activeSelf;
         public string SurfaceReturnPortButtonLabel => _surfReturnPortBtnLbl != null ? _surfReturnPortBtnLbl.text : string.Empty;
+        public bool IsSurfaceDriveNearestVisible => _surfDriveNearestBtn != null && _surfDriveNearestBtn.gameObject.activeSelf;
+        public string SurfaceDriveNearestLabelForTests => _surfDriveNearestBtnLbl != null ? _surfDriveNearestBtnLbl.text : string.Empty;
+        public bool TriggerSurfaceDriveNearestForTests()
+        {
+            if (!IsSurfaceDriveNearestVisible || _surface == null) return false;
+            return _surface.DriveToBestOreBeacon();
+        }
         public bool TriggerSurfaceReturnPortForTests()
         {
             if (!IsSurfaceReturnPortButtonVisible || !_surfReturnPortBtn.interactable || string.IsNullOrEmpty(_surfReturnPortId)) return false;
@@ -1276,7 +1284,10 @@ namespace TacSim.UI
         private Image _surfScanBtnBg;
         private Image _surfSoundBtnBg;
         private Image _surfMineBtnBg;
+        private Image _surfUnloadBtnBg;
         private Image _surfRecoverBtnBg;
+        private Button _surfDriveNearestBtn;
+        private Text _surfDriveNearestBtnLbl;
         private readonly List<Image> _surfPipeBtnImages = new List<Image>(4);
         private readonly List<Text> _surfPipeBtnLabels = new List<Text>(4);
         private Button _surfReturnPortBtn;
@@ -4502,6 +4513,17 @@ namespace TacSim.UI
                 _surfPipeBtnLabels.Add(pLbl);
             }
 
+            // Wave LV: 1-Click Drive to Nearest Rich/Quest Ore Pocket CTA inside QuarryCard
+            _surfDriveNearestBtn = CreateBtn(card.transform, "DRIVE NEAREST POCKET", new Color(0.14f, 0.44f, 0.56f), () =>
+            {
+                _surface?.DriveToBestOreBeacon();
+            });
+            _surfDriveNearestBtn.name = "SurfaceDriveNearestBtn";
+            _surfDriveNearestBtnLbl = _surfDriveNearestBtn.GetComponentInChildren<Text>();
+            if (_surfDriveNearestBtnLbl != null) _surfDriveNearestBtnLbl.fontSize = 11;
+            SetRect(_surfDriveNearestBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -176f), new Vector2(-10f, -152f));
+            _surfDriveNearestBtn.gameObject.SetActive(false);
+
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;
             SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -154f));
@@ -4516,7 +4538,7 @@ namespace TacSim.UI
             _surfSoundBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 2, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
             _surfMineBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine")).GetComponent<Image>();
             RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnCommandRequested?.Invoke("surface:claim_stake"));
-            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload"));
+            _surfUnloadBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload")).GetComponent<Image>();
             _surfRecoverBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 6, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
             _surfReturnPortBtn = CreateBtn(actionBar.transform, "RETURN: CERES", new Color(0.18f, 0.54f, 0.32f), () =>
             {
@@ -4543,8 +4565,39 @@ namespace TacSim.UI
             _surfaceHudRoot.SetActive(show);
             if (!show) return;
 
+            bool isHopperFull = _surface.HopperCapacityTonnes > 0 && _surface.HopperLoadedTonnes >= _surface.HopperCapacityTonnes;
+            bool isLowBattery = _surface.BatteryPct <= 25;
+            string gaugeAlertTag = isLowBattery && isHopperFull
+                ? "   [HOPPER FULL · LOW BATTERY]"
+                : (isHopperFull ? "   [HOPPER FULL]" : (isLowBattery ? "   [LOW BATTERY]" : string.Empty));
             _surfaceHeaderText.text = $"{_surface.ActiveSiteTitle.ToUpperInvariant()} — RIG {_surface.AddressedRigSlot} [{_surface.ActiveOreFamily.ToUpperInvariant()}]";
-            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.BatteryPct}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t";
+            _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.BatteryPct}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t{gaugeAlertTag}";
+            _surfaceGaugesText.color = isLowBattery
+                ? new Color(1.0f, 0.48f, 0.42f)
+                : (isHopperFull ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.55f, 0.95f, 0.78f));
+
+            bool hasBestBeacon = _surface.TryFindBestOreBeacon(out var bestBeacon, out int bestBeaconDistM, out string bestBeaconDir);
+            if (_surfDriveNearestBtn != null)
+            {
+                _surfDriveNearestBtn.gameObject.SetActive(hasBestBeacon);
+                if (hasBestBeacon && _surfDriveNearestBtnLbl != null)
+                {
+                    string tag = bestBeacon.IsQuestTarget ? "QUEST POCKET" : (bestBeacon.IsRich ? "RICH POCKET" : "POCKET");
+                    string distClause = bestBeaconDistM <= 0 ? "HERE" : $"{bestBeaconDistM}m {bestBeaconDir}";
+                    _surfDriveNearestBtnLbl.text = bestBeaconDistM <= 0
+                        ? $"AT {tag} ({distClause})"
+                        : $"DRIVE {tag} ({distClause})";
+                    var dImg = _surfDriveNearestBtn.GetComponent<Image>();
+                    if (dImg != null)
+                        dImg.color = bestBeacon.IsQuestTarget
+                            ? new Color(0.64f, 0.48f, 0.12f)
+                            : (bestBeacon.IsRich ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.14f, 0.44f, 0.56f));
+                }
+            }
+            if (_surfaceReadingsText != null)
+            {
+                SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, hasBestBeacon ? -182f : -154f));
+            }
 
             float hopperFrac = _surface.HopperCapacityTonnes > 0
                 ? Mathf.Clamp01(_surface.HopperLoadedTonnes / (float)_surface.HopperCapacityTonnes)
@@ -4589,8 +4642,13 @@ namespace TacSim.UI
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
             if (_surfMineBtnBg != null) _surfMineBtnBg.color = new Color(0.14f, 0.52f, 0.34f);
-            if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = new Color(0.28f, 0.28f, 0.44f);
+            if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
+            if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
+            if (isHopperFull)
+                sb.AppendLine($"<color=#FFCC55><b>[HOPPER FULL — UNLOAD/RECOVER]</b></color> Hopper at {_surface.HopperLoadedTonnes}/{_surface.HopperCapacityTonnes}t — unload at pad or recover rig.");
+            if (isLowBattery)
+                sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.BatteryPct}% — recover rig to recharge.");
             string recommendedFam = string.Empty;
             QuestSurfaceMiningStatus activeQuestMine = default;
             bool hasIncompleteQuestMine = false;
@@ -4699,11 +4757,8 @@ namespace TacSim.UI
                 string pfTag = pfOk ? "Pad Return Ready" : "Check Return Supplies";
                 sb.AppendLine($"<color={pfCol}><b>[{pfTag}]</b></color> Fuel {tankT}/{tankMaxT}t | Stores {storesD}d | Hold {holdT}/{holdMaxT}t");
 
-                bool hasCeresPay = _tradeState.TryEstimateDestinationCargoPayout("ceres", out var ceresPay);
-                bool hasStickneyPay = _tradeState.TryEstimateDestinationCargoPayout("stickney", out var stickneyPay);
-                bool hasPayout = hasCeresPay || hasStickneyPay;
-                string retPortId = hasCeresPay ? "ceres" : (hasStickneyPay ? "stickney" : "ceres");
-                var bestPay = hasCeresPay ? ceresPay : stickneyPay;
+                bool hasPayout = _tradeState.TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay);
+                string retPortId = hasPayout ? bestPortId : "ceres";
                 string retPortLabel = hasPayout ? bestPay.DestinationLabel : "Ceres Freeport";
                 if (hasPayout)
                 {
