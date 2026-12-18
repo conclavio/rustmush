@@ -357,6 +357,28 @@ namespace TacSim.Space
             return !string.IsNullOrEmpty(contactId);
         }
 
+        public bool IsLockedContactDerelictOrFriendly(out bool isDerelict)
+        {
+            isDerelict = false;
+            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lockId))
+                return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
+                    continue;
+                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
+                {
+                    isDerelict = b.IsDerelict;
+                    return b.IsDerelict || b.IsFriendly;
+                }
+            }
+            return false;
+        }
+
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 

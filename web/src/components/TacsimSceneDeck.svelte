@@ -1504,6 +1504,12 @@
         )
       : null,
   );
+  const lockedOrbitalNonThreat = $derived.by((): boolean => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return false;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    return match ? match.isDerelict === true || match.isFriendly === true : false;
+  });
   const spaceCenterReticle = $derived(
     evaluateSpaceCenterReticle(
       app.tacsim.spaceFire,
@@ -1515,6 +1521,7 @@
       lockedOrbitalBurnBadge,
       orbitalHolotankSummary.pdcRangeKm,
       nearestHostileOrbital,
+      lockedOrbitalNonThreat,
     ),
   );
   const lockedClosureEta = $derived.by(() => {
@@ -2299,8 +2306,9 @@
                 (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
                 nearestDerelictOrbital.id.toLowerCase()}
               {@const derelictTowed =
-                (app.tacsim.spaceTowTarget ?? "").toLowerCase() ===
-                nearestDerelictOrbital.id.toLowerCase()}
+                (app.tacsim.spaceTowTarget ?? "").replace(/^#/, "").toLowerCase() ===
+                nearestDerelictOrbital.id.replace(/^#/, "").toLowerCase() &&
+                Boolean(app.tacsim.spaceTowTarget)}
               <div class="salvage-opportunity-bar" aria-label="salvageable derelict opportunity">
                 <span
                   >Derelict Adrift: {nearestDerelictOrbital.label}{#if nearestDerelictOrbital.rangeKm !== null}
@@ -2640,7 +2648,7 @@
                 >
               {/if}
               {#if app.tacsim.spaceFire.lock}
-                {#if orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
+                {#if !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
                   <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
                 {/if}
                 <div
@@ -3306,7 +3314,7 @@
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
-                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{/if}{#if ct.isDerelict && (app.tacsim.spaceTowTarget ?? "").toLowerCase() === ct.id.toLowerCase()}{" "}[Towed]{/if}</span>
+                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{/if}{#if ct.isDerelict && Boolean(app.tacsim.spaceTowTarget) && (app.tacsim.spaceTowTarget ?? "").replace(/^#/, "").toLowerCase() === ct.id.replace(/^#/, "").toLowerCase()}{" "}[Towed]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
@@ -4593,6 +4601,13 @@
     border-color: rgba(56, 189, 248, 0.55);
     background: rgba(12, 74, 110, 0.3);
     color: #bae6fd;
+  }
+
+  .solution-pill[data-kind="ordnance_dry"],
+  .solution-pill[data-kind="mounts_offline"] {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(127, 29, 29, 0.36);
+    color: #fecaca;
   }
 
   .picket-alert-bar {

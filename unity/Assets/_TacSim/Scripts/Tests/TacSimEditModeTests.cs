@@ -33957,5 +33957,107 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGX_SpaceSolutionDryOfflineDerelictPdcFilterAndActiveTowTargetFrame()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGX_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // 1. EvaluateSpaceEngagementSolution classifies zero-round cycling as ordnance_dry and down as mounts_offline
+                var dryCycleSol = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
+                    new[]
+                    {
+                        new TacSim.Space.SpaceMountTelemetry
+                        {
+                            Id = "tubes_1",
+                            Family = "tubes",
+                            State = "cycling",
+                            ReadyInMs = 3200,
+                            Rounds = 0,
+                            RoundsMax = 4
+                        }
+                    },
+                    hasLock: true,
+                    lockId: "raider_gx");
+                Assert.IsTrue(dryCycleSol.Valid);
+                Assert.AreEqual("ordnance_dry", dryCycleSol.Kind, "Zero-round cycling mount must report ordnance_dry instead of cycling");
+                StringAssert.Contains("ORDNANCE DRY", dryCycleSol.RichBadge);
+
+                var offlineSol = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
+                    new[]
+                    {
+                        new TacSim.Space.SpaceMountTelemetry
+                        {
+                            Id = "laser_1",
+                            Family = "laser",
+                            Mode = "offense",
+                            State = "down",
+                            ReadyInMs = 0,
+                            Rounds = -1
+                        }
+                    },
+                    hasLock: true,
+                    lockId: "raider_gx");
+                Assert.IsTrue(offlineSol.Valid);
+                Assert.AreEqual("mounts_offline", offlineSol.Kind);
+                StringAssert.Contains("MOUNTS OFFLINE", offlineSol.RichBadge);
+
+                // 2. Locked derelict inside PDC range must NOT surface [IN PDC] on Reticle, Radar, Fire Card, or Target UnitFrame,
+                //    and Target UnitFrame must switch TOW -> RELEASE once actively towed
+                var camGo = new UnityEngine.GameObject("WaveGX_Cam");
+                camGo.transform.SetParent(rootGo.transform);
+                var cam = camGo.AddComponent<UnityEngine.Camera>();
+                coord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+
+                var space = coord.SpaceStage;
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""812"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""812"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 92, ""heat_permille"": 150, ""delta_v_mps"": 240,
+                    ""fire"": {
+                        ""lock_id"": ""812"",
+                        ""lock"": { ""id"": ""812"", ""label"": ""Drifter"", ""range_m"": 6000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""down"", ""ready_in_ms"": 0 }
+                        ]
+                    }
+                }"));
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
+
+                Assert.IsFalse(coord.Hud.Overlays.IsSpaceLockInPdcRangeSnapshot, "Locked derelict inside PDC range must not flag IsSpaceLockInPdcRangeSnapshot");
+                StringAssert.DoesNotContain("[IN PDC]", coord.Hud.Minimap.HeaderText, "Locked derelict must not show [IN PDC] in Orbital Radar header");
+                StringAssert.DoesNotContain("[IN PDC]", coord.Hud.TacticalBrackets.SpaceReticleStatusSnapshot, "Locked derelict must not show [IN PDC] on Center Reticle");
+                StringAssert.Contains("WPN DOWN", coord.Hud.TacticalBrackets.SpaceReticleStatusSnapshot, "Offline offensive mount must surface WPN DOWN cue on Center Reticle");
+                StringAssert.DoesNotContain("[IN PDC]", coord.Hud.UnitFrames.TargetSubtitleText, "Locked derelict must not show [IN PDC] on Target UnitFrame");
+                Assert.AreEqual("SALVAGE HULK", coord.Hud.UnitFrames.TargetBarText);
+                Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
+
+                // Engage tow line -> Target UnitFrame transitions from TOW to RELEASE
+                coord.Hud.Overlays.ObserveSpaceSysLine("Tow line locked to disabled derelict #812.");
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("TOWING HULK", coord.Hud.UnitFrames.TargetBarText);
+                Assert.AreEqual("RELEASE", coord.Hud.UnitFrames.TargetAction1Label);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

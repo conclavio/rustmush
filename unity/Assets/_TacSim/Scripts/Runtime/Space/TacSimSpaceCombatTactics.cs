@@ -965,6 +965,8 @@ namespace TacSim.Space
             bool hasPastReach = false;
             bool hasTooHot = false;
             bool hasDefenseLaser = false;
+            bool hasEmpty = false;
+            bool hasDown = false;
             int offensiveCapable = 0;
 
             for (int i = 0; i < mounts.Count; i++)
@@ -976,6 +978,16 @@ namespace TacSim.Space
                 offensiveCapable++;
                 string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
                 string mode = (m.Mode ?? string.Empty).Trim().ToLowerInvariant();
+                if (st == "empty" || m.Rounds == 0)
+                {
+                    hasEmpty = true;
+                    continue;
+                }
+                if (st == "down")
+                {
+                    hasDown = true;
+                    continue;
+                }
                 if (fam == "laser" && (mode == "defense" || mode == "defence") && st == "ready")
                 {
                     hasDefenseLaser = true;
@@ -999,6 +1011,10 @@ namespace TacSim.Space
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
             if (hasPastReach)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
+            if (hasEmpty)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "ordnance_dry", RichBadge = "<color=#FF7766><b>ORDNANCE DRY</b></color>" };
+            if (hasDown)
+                return new SpaceEngagementSolutionResult { Valid = true, Kind = "mounts_offline", RichBadge = "<color=#FF5544><b>MOUNTS OFFLINE</b></color>" };
 
             return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
         }
