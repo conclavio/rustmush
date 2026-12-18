@@ -1,0 +1,327 @@
+// Pure DOM-free Station Walkability, Reachability Heatmap, Shortest-Path Finder,
+// Asymmetric Exit Detector, and Same-Deck Spatial Overlap Analyzer (Content Studio PR 17).
+import type { JsonValue } from "../proto";
+import { addStationExit, type StationBlueprint, type StationRoomNode } from "./station-layout-editor";
+
+export interface AsymmetricExitFinding {
+  exitId: string;
+  fromRoomId: string;
+  toRoomId: string;
+  suggestedReturnName: string;
+}
+
+export interface RoomOverlapPair {
+  roomAId: string;
+  roomBId: string;
+  floorIndex: number;
+  overlapAreaSqM: number;
+}
+
+export interface StationWalkabilityReport {
+  startRoomId: string;
+  totalRooms: number;
+  reachableCount: number;
+  hopDistance: Record<string, number>;
+  unreachableRoomIds: string[];
+  oneWayTrapRoomIds: string[];
+  asymmetricExits: AsymmetricExitFinding[];
+  overlappingPairs: RoomOverlapPair[];
+  walkabilityScore: number;
+}
+
+export interface ShortestPathStep {
+  fromRoomId: string;
+  toRoomId: string;
+  exitId: string;
+  exitName: string;
+  crossDeck: boolean;
+}
+
+export interface ShortestPathResult {
+  found: boolean;
+  fromRoomId: string;
+  toRoomId: string;
+  roomIds: string[];
+  steps: ShortestPathStep[];
+}
+
+function normalizeRoomRef(raw: string, roomSet: Set<string>, packId: string): string | null {
+  if (!raw) return null;
+  if (roomSet.has(raw)) return raw;
+  const prefix = `${packId}.`;
+  if (packId && raw.startsWith(prefix)) {
+    const stripped = raw.slice(prefix.length);
+    if (roomSet.has(stripped)) return stripped;
+  }
+  const idx = raw.lastIndexOf(".room.");
+  if (idx >= 0) {
+    const candidate = raw.slice(idx + 1);
+    if (roomSet.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Pick the natural arrival / berth starting room for reachability analysis. */
+export function resolveDefaultStartRoom(blueprint: StationBlueprint): string {
+  if (blueprint.rooms.length === 0) return "";
+  const dock = blueprint.rooms.find((r) => r.markers.includes("port.dock"));
+  if (dock) return dock.id;
+  const named = blueprint.rooms.find((r) =>
+    /berth|dock|pad|airlock|arrival/i.test(`${r.id} ${r.name}`),
+  );
+  if (named) return named.id;
+  return blueprint.rooms[0]!.id;
+}
+
+function oppositeDirectionName(names: string[]): string {
+  const first = (names[0] ?? "").toLowerCase().trim();
+  const opposites: Record<string, string> = {
+    north: "south",
+    n: "south",
+    south: "north",
+    s: "north",
+    east: "west",
+    e: "west",
+    west: "east",
+    w: "east",
+    up: "down",
+    u: "down",
+    down: "up",
+    d: "up",
+    in: "out",
+    out: "in",
+  };
+  return opposites[first] ?? "back";
+}
+
+/** Compute full walkability, reachability, one-way traps, asymmetric exits, and same-deck overlaps. */
+export function analyzeStationWalkability(
+  blueprint: StationBlueprint,
+  preferredStartRoomId?: string,
+): StationWalkabilityReport {
+  const roomMap = new Map<string, StationRoomNode>();
+  const roomSet = new Set<string>();
+  for (const r of blueprint.rooms) {
+    roomMap.set(r.id, r);
+    roomSet.add(r.id);
+  }
+
+  const startRoomId =
+    preferredStartRoomId && roomSet.has(preferredStartRoomId)
+      ? preferredStartRoomId
+      : resolveDefaultStartRoom(blueprint);
+
+  const forward = new Map<string, Array<{ to: string; exitId: string; names: string[] }>>();
+  const reverse = new Map<string, string[]>();
+  const edgePairs = new Set<string>();
+
+  for (const r of blueprint.rooms) {
+    forward.set(r.id, []);
+    reverse.set(r.id, []);
+  }
+
+  const normalizedExits: Array<{ id: string; from: string; to: string; names: string[] }> = [];
+  for (const ex of blueprint.exits) {
+    const from = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
+    const to = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
+    if (!from || !to || from === to) continue;
+    forward.get(from)!.push({ to, exitId: ex.id, names: ex.names });
+    reverse.get(to)!.push(from);
+    edgePairs.add(`${from}->${to}`);
+    normalizedExits.push({ id: ex.id, from, to, names: ex.names });
+  }
+
+  // Forward BFS from start room
+  const hopDistance: Record<string, number> = {};
+  if (startRoomId) {
+    const queue: string[] = [startRoomId];
+    hopDistance[startRoomId] = 0;
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++]!;
+      const dist = hopDistance[cur]!;
+      for (const edge of forward.get(cur) ?? []) {
+        if (hopDistance[edge.to] === undefined) {
+          hopDistance[edge.to] = dist + 1;
+          queue.push(edge.to);
+        }
+      }
+    }
+  }
+
+  // Reverse BFS: rooms that can reach start room
+  const canReturn = new Set<string>();
+  if (startRoomId) {
+    const rQueue: string[] = [startRoomId];
+    canReturn.add(startRoomId);
+    let head = 0;
+    while (head < rQueue.length) {
+      const cur = rQueue[head++]!;
+      for (const prev of reverse.get(cur) ?? []) {
+        if (!canReturn.has(prev)) {
+          canReturn.add(prev);
+          rQueue.push(prev);
+        }
+      }
+    }
+  }
+
+  const unreachableRoomIds: string[] = [];
+  const oneWayTrapRoomIds: string[] = [];
+  for (const r of blueprint.rooms) {
+    if (hopDistance[r.id] === undefined) {
+      unreachableRoomIds.push(r.id);
+    } else if (!canReturn.has(r.id)) {
+      oneWayTrapRoomIds.push(r.id);
+    }
+  }
+
+  // Asymmetric one-way exits
+  const asymmetricExits: AsymmetricExitFinding[] = [];
+  const seenAsym = new Set<string>();
+  for (const ex of normalizedExits) {
+    const key = `${ex.from}->${ex.to}`;
+    if (!edgePairs.has(`${ex.to}->${ex.from}`) && !seenAsym.has(key)) {
+      seenAsym.add(key);
+      asymmetricExits.push({
+        exitId: ex.id,
+        fromRoomId: ex.from,
+        toRoomId: ex.to,
+        suggestedReturnName: oppositeDirectionName(ex.names),
+      });
+    }
+  }
+
+  // Same-deck 2D bounding-rect overlaps
+  const overlappingPairs: RoomOverlapPair[] = [];
+  const rectRooms = blueprint.rooms.filter((r) => r.hasRect);
+  for (let i = 0; i < rectRooms.length; i++) {
+    const a = rectRooms[i]!;
+    for (let j = i + 1; j < rectRooms.length; j++) {
+      const b = rectRooms[j]!;
+      if (a.floorIndex !== b.floorIndex) continue;
+      const ix = Math.min(a.rect[2], b.rect[2]) - Math.max(a.rect[0], b.rect[0]);
+      const iy = Math.min(a.rect[3], b.rect[3]) - Math.max(a.rect[1], b.rect[1]);
+      if (ix > 0.1 && iy > 0.1) {
+        overlappingPairs.push({
+          roomAId: a.id,
+          roomBId: b.id,
+          floorIndex: a.floorIndex,
+          overlapAreaSqM: Math.round(ix * iy * 10) / 10,
+        });
+      }
+    }
+  }
+
+  const totalRooms = blueprint.rooms.length;
+  const reachableCount = totalRooms - unreachableRoomIds.length;
+  const penalty =
+    unreachableRoomIds.length * 18 +
+    oneWayTrapRoomIds.length * 12 +
+    overlappingPairs.length * 10 +
+    Math.min(20, asymmetricExits.length * 4);
+  const walkabilityScore = totalRooms === 0 ? 100 : Math.max(0, Math.min(100, 100 - penalty));
+
+  return {
+    startRoomId,
+    totalRooms,
+    reachableCount,
+    hopDistance,
+    unreachableRoomIds,
+    oneWayTrapRoomIds,
+    asymmetricExits,
+    overlappingPairs,
+    walkabilityScore,
+  };
+}
+
+/** Compute the shortest walkable path between two rooms (including cross-deck stairs/lifts). */
+export function findShortestRoomPath(
+  blueprint: StationBlueprint,
+  fromRoomId: string,
+  toRoomId: string,
+): ShortestPathResult {
+  const empty: ShortestPathResult = {
+    found: false,
+    fromRoomId,
+    toRoomId,
+    roomIds: [],
+    steps: [],
+  };
+  const roomMap = new Map<string, StationRoomNode>();
+  const roomSet = new Set<string>();
+  for (const r of blueprint.rooms) {
+    roomMap.set(r.id, r);
+    roomSet.add(r.id);
+  }
+  if (!roomSet.has(fromRoomId) || !roomSet.has(toRoomId)) return empty;
+  if (fromRoomId === toRoomId) {
+    return { found: true, fromRoomId, toRoomId, roomIds: [fromRoomId], steps: [] };
+  }
+
+  const adj = new Map<string, Array<{ to: string; exitId: string; exitName: string }>>();
+  for (const r of blueprint.rooms) adj.set(r.id, []);
+  for (const ex of blueprint.exits) {
+    const f = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
+    const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
+    if (!f || !t || f === t) continue;
+    adj.get(f)!.push({ to: t, exitId: ex.id, exitName: ex.names[0] ?? ex.id });
+  }
+
+  const parent = new Map<string, { prev: string; exitId: string; exitName: string }>();
+  const visited = new Set<string>([fromRoomId]);
+  const queue: string[] = [fromRoomId];
+  let head = 0;
+
+  while (head < queue.length) {
+    const cur = queue[head++]!;
+    if (cur === toRoomId) break;
+    for (const edge of adj.get(cur) ?? []) {
+      if (!visited.has(edge.to)) {
+        visited.add(edge.to);
+        parent.set(edge.to, { prev: cur, exitId: edge.exitId, exitName: edge.exitName });
+        queue.push(edge.to);
+      }
+    }
+  }
+
+  if (!visited.has(toRoomId)) return empty;
+
+  const roomIds: string[] = [];
+  const steps: ShortestPathStep[] = [];
+  let cursor = toRoomId;
+  while (cursor !== fromRoomId) {
+    roomIds.push(cursor);
+    const p = parent.get(cursor)!;
+    const rFrom = roomMap.get(p.prev);
+    const rTo = roomMap.get(cursor);
+    steps.push({
+      fromRoomId: p.prev,
+      toRoomId: cursor,
+      exitId: p.exitId,
+      exitName: p.exitName,
+      crossDeck: Boolean(rFrom && rTo && rFrom.floorIndex !== rTo.floorIndex),
+    });
+    cursor = p.prev;
+  }
+  roomIds.push(fromRoomId);
+  roomIds.reverse();
+  steps.reverse();
+
+  return { found: true, fromRoomId, toRoomId, roomIds, steps };
+}
+
+/** One-click repair adding the missing reverse exit from `toRoomId` back to `fromRoomId`. */
+export function repairMissingReturnExit(
+  doc: JsonValue,
+  fromRoomId: string,
+  toRoomId: string,
+  returnName = "back",
+): JsonValue {
+  const res = addStationExit(doc, {
+    from: toRoomId,
+    to: fromRoomId,
+    forwardName: returnName,
+  });
+  return res.doc;
+}

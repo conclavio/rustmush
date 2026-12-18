@@ -30,6 +30,13 @@
     upsertStationStorefrontInLaneDoc,
     validateStationBlueprint,
   } from "$lib/content/station-layout-editor";
+  import {
+    analyzeStationWalkability,
+    findShortestRoomPath,
+    repairMissingReturnExit,
+    type ShortestPathResult,
+    type StationWalkabilityReport,
+  } from "$lib/content/station-walkability";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -96,12 +103,28 @@
   let newVendorStockQty = $state<number>(500);
   let newVendorSignatory = $state<string>("");
 
+  let showWalkabilityOverlay = $state<boolean>(false);
+  let pathFromRoomId = $state<string>("");
+  let pathToRoomId = $state<string>("");
+
   const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
   const issues = $derived<StationValidationIssue[]>(
     blueprint ? validateStationBlueprint(blueprint, overlays) : [],
+  );
+  const walkability = $derived<StationWalkabilityReport | null>(
+    blueprint ? analyzeStationWalkability(blueprint, pathFromRoomId || undefined) : null,
+  );
+  const activePath = $derived<ShortestPathResult | null>(
+    blueprint && pathFromRoomId && pathToRoomId
+      ? findShortestRoomPath(blueprint, pathFromRoomId, pathToRoomId)
+      : null,
+  );
+  const activePathRoomSet = $derived<Set<string>>(new Set(activePath?.roomIds ?? []));
+  const activePathEdgeSet = $derived<Set<string>>(
+    new Set((activePath?.steps ?? []).map((s) => `${s.fromRoomId}->${s.toRoomId}`)),
   );
 
   // Keep activeDeck valid when switching stations
@@ -195,6 +218,12 @@
   });
 
   function roomFillColor(room: StationRoomNode): string {
+    if (showWalkabilityOverlay && walkability) {
+      if (activePathRoomSet.has(room.id)) return "rgba(56, 189, 248, 0.36)";
+      if (walkability.unreachableRoomIds.includes(room.id)) return "rgba(244, 63, 94, 0.32)";
+      if (walkability.oneWayTrapRoomIds.includes(room.id)) return "rgba(245, 158, 11, 0.32)";
+      return "rgba(52, 211, 153, 0.24)";
+    }
     if (room.markers.includes("port.dock")) return "rgba(45, 212, 191, 0.24)";
     if (room.access === "staff" || room.access === "restricted") return "rgba(244, 63, 94, 0.22)";
     const hasVendor = overlays?.vendors.some((v) => v.resolvedRoomId === room.id) ?? false;
@@ -578,6 +607,74 @@
       </div>
     </div>
 
+    {#if walkability}
+      <div class="walkability-bar" aria-label="Station walkability and pathfinder controls">
+        <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
+          Walkability {walkability.walkabilityScore}% ({walkability.reachableCount}/{walkability.totalRooms} reachable)
+        </span>
+        <label class="walk-toggle">
+          <input type="checkbox" bind:checked={showWalkabilityOverlay} />
+          <span>Reachability Overlay</span>
+        </label>
+        <label class="walk-pick">
+          <span>From:</span>
+          <select bind:value={pathFromRoomId}>
+            <option value="">Start ({walkability.startRoomId || "auto"})</option>
+            {#each blueprint.rooms as rm (rm.id)}
+              <option value={rm.id}>{rm.name} (D{rm.floorIndex})</option>
+            {/each}
+          </select>
+        </label>
+        <label class="walk-pick">
+          <span>To:</span>
+          <select bind:value={pathToRoomId}>
+            <option value="">Pick target…</option>
+            {#each blueprint.rooms as rm (rm.id)}
+              <option value={rm.id}>{rm.name} (D{rm.floorIndex})</option>
+            {/each}
+          </select>
+        </label>
+        {#if activePath}
+          <span class="path-readout" class:miss={!activePath.found}>
+            {#if activePath.found}
+              Path ({activePath.steps.length} hop{activePath.steps.length === 1 ? "" : "s"}):
+              {activePath.steps.map((s) => `${s.exitName}${s.crossDeck ? " [deck]" : ""}`).join(" -> ") || "same room"}
+            {:else}
+              Unreachable destination
+            {/if}
+          </span>
+        {/if}
+        {#if walkability.overlappingPairs.length > 0}
+          <span class="walk-alert">
+            {walkability.overlappingPairs.length} room overlap(s)
+          </span>
+        {/if}
+        {#if walkability.asymmetricExits.length > 0 && documentJson}
+          {@const asym = walkability.asymmetricExits[0]!}
+          <button
+            type="button"
+            class="walk-fix-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              onChange(
+                repairMissingReturnExit(
+                  documentJson,
+                  asym.fromRoomId,
+                  asym.toRoomId,
+                  asym.suggestedReturnName,
+                ),
+              );
+              onStatus?.(
+                `Added return exit '${asym.suggestedReturnName}' from ${asym.toRoomId} to ${asym.fromRoomId}.`,
+              );
+            }}
+          >
+            Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
+          </button>
+        {/if}
+      </div>
+    {/if}
+
     {#if issues.length > 0}
       <div class="diag-strip" role="status">
         <strong>Diagnostics ({issues.length}):</strong>
@@ -637,13 +734,22 @@
               {@const fy = toSvgY((rFrom.rect[1] + rFrom.rect[3]) / 2)}
               {@const tx = (rTo.rect[0] + rTo.rect[2]) / 2}
               {@const ty = toSvgY((rTo.rect[1] + rTo.rect[3]) / 2)}
+              {@const onPath =
+                activePathEdgeSet.has(`${ex.from}->${ex.to}`) ||
+                activePathEdgeSet.has(`${ex.to}->${ex.from}`)}
               <line
                 x1={fx}
                 y1={fy}
                 x2={tx}
                 y2={ty}
-                stroke={ex.lock ? "#fb7185" : ex.portalMode === "open" ? "#34d399" : "#94a3b8"}
-                stroke-width="0.9"
+                stroke={onPath
+                  ? "#38bdf8"
+                  : ex.lock
+                    ? "#fb7185"
+                    : ex.portalMode === "open"
+                      ? "#34d399"
+                      : "#94a3b8"}
+                stroke-width={onPath ? "2.1" : "0.9"}
                 stroke-dasharray={ex.portalMode === "open" ? "2 1.2" : undefined}
               />
               <circle cx={(fx + tx) / 2} cy={(fy + ty) / 2} r="1.8" fill="#0f172a" stroke="#cbd5e1" stroke-width="0.5" />
@@ -1428,5 +1534,61 @@
     padding: 16px;
     color: #94a3b8;
     font-size: 13px;
+  }
+  .walkability-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 5px;
+    font-size: 11.5px;
+  }
+  .walk-score {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    font-weight: 600;
+  }
+  .walk-score.warn {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+  }
+  .walk-toggle,
+  .walk-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #cbd5e1;
+  }
+  .walk-pick select {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 11px;
+  }
+  .path-readout {
+    color: #7dd3fc;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+  }
+  .path-readout.miss,
+  .walk-alert {
+    color: #fda4af;
+    font-weight: 600;
+  }
+  .walk-fix-btn {
+    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: #fde68a;
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 11px;
+    cursor: pointer;
   }
 </style>
