@@ -1483,7 +1483,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     const relation = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
     const isHostile = c["hostile"] === true || relation === "hostile";
     const isFriendly = c["friendly"] === true || relation === "friend" || relation === "own";
-    if (isHostile) hostileCount += 1;
+    if (isHostile && !isDerelict) hostileCount += 1;
 
     const label =
       typeof c["name"] === "string" && c["name"].trim().length > 0
@@ -2107,7 +2107,7 @@ export function filterOrbitalContacts(
 ): OrbitalContactDetail[] {
   switch (filter) {
     case "hostile":
-      return contacts.filter((c) => !c.isRock && c.isHostile);
+      return contacts.filter((c) => !c.isRock && !c.isDerelict && c.isHostile);
     case "ships":
       return contacts.filter((c) => !c.isRock);
     case "rocks":
@@ -2130,8 +2130,8 @@ export function sortOrbitalContacts(
   const list = [...contacts];
   if (mode === "threat") {
     list.sort((a, b) => {
-      const ha = !a.isRock && a.isHostile ? 1 : 0;
-      const hb = !b.isRock && b.isHostile ? 1 : 0;
+      const ha = !a.isRock && !a.isDerelict && a.isHostile ? 1 : 0;
+      const hb = !b.isRock && !b.isDerelict && b.isHostile ? 1 : 0;
       if (ha !== hb) return hb - ha;
       const ca = typeof a.closingMps === "number" ? a.closingMps : Number.NEGATIVE_INFINITY;
       const cb = typeof b.closingMps === "number" ? b.closingMps : Number.NEGATIVE_INFINITY;
@@ -2158,7 +2158,7 @@ export function pickNearestHostileOrbitalContact(
 ): OrbitalContactDetail | null {
   let bestHostile: OrbitalContactDetail | null = null;
   for (const c of contacts) {
-    if (c.isRock || !c.isHostile) continue;
+    if (c.isRock || c.isDerelict || !c.isHostile) continue;
     if (
       bestHostile === null ||
       (c.rangeKm ?? Number.POSITIVE_INFINITY) < (bestHostile.rangeKm ?? Number.POSITIVE_INFINITY)

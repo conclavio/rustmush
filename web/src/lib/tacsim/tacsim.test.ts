@@ -11898,4 +11898,104 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HJ: Space Bridge isolates hostile-tagged derelicts, hides strike band on non-threat lock, and guards Guidance at 0 dV", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 786,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "hulk_hj",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hj", label: "Broken Raider", kind: "derelict", relation: "hostile", x_km: 5, y_km: 0, z_km: 0 },
+        { id: "raider_hj", label: "Live Corsair", kind: "ship", relation: "hostile", x_km: 25, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_hj",
+        lock: { id: "hulk_hj", label: "Broken Raider", range_m: 5000, facet: "rear" },
+        mounts: [
+          { id: "laser_hj", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Hostiles (1) excludes hostile-tagged derelict and Lock Hostile targets live combatant
+    const hostilesTab = screen.getByRole("button", { name: "Hostiles" });
+    expect(hostilesTab.textContent).toBe("Hostiles (1)");
+    expect(screen.getByRole("button", { name: "Lock Hostile (Live Corsair)" })).toBeTruthy();
+
+    // 2. Non-threat locked derelict hides offensive 5-band strike diagram
+    expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
+
+    // 3. Guidance buttons (Prograde/Retrograde/Intercept/Match) disable when propellant is exhausted (0 m/s dV)
+    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
+      const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(true);
+      expect(btn.getAttribute("data-dry-dv")).toBe("true");
+    }
+
+    // Restoring dV and locking live hostile re-enables Guidance buttons and shows strike diagram
+    app.picture.observeSpaceHolotank({
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "raider_hj",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hj", label: "Broken Raider", kind: "derelict", relation: "hostile", x_km: 5, y_km: 0, z_km: 0 },
+        { id: "raider_hj", label: "Live Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 25, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_hj",
+        lock: { id: "raider_hj", label: "Live Corsair", range_m: 25000, facet: "rear" },
+        mounts: [
+          { id: "laser_hj", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("five band strike diagram")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(false);
+
+    deck.unmount();
+  });
 });

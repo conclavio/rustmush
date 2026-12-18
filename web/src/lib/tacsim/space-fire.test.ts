@@ -2058,4 +2058,20 @@ describe("space-fire combat tactics", () => {
     );
     expect(friendlyPlot?.leadPip).toBeNull();
   });
+
+  it("Wave HJ: hostile-tagged derelicts excluded from hostileCount, Hostiles filter, threat sort, and nearest hostile lock", () => {
+    const summary = extractOrbitalHolotankSummary({
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hj", label: "Broken Raider", kind: "derelict", relation: "hostile", x_km: 5, y_km: 0, z_km: 0, vx_kms: -0.5, vy_kms: 0, vz_kms: 0 },
+        { id: "raider_hj", label: "Live Corsair", kind: "ship", relation: "hostile", x_km: 25, y_km: 0, z_km: 0, vx_kms: -0.1, vy_kms: 0, vz_kms: 0 },
+      ],
+    });
+    expect(summary.hostileCount).toBe(1);
+    expect(summary.derelictCount).toBe(1);
+    expect(filterOrbitalContacts(summary.contacts, "hostile").map((c) => c.id)).toEqual(["raider_hj"]);
+    expect(sortOrbitalContacts(summary.contacts, "threat").map((c) => c.id)).toEqual(["raider_hj", "hulk_hj"]);
+    expect(pickNearestHostileOrbitalContact(summary.contacts)?.id).toBe("raider_hj");
+  });
 });

@@ -1350,7 +1350,7 @@
       if (c.isRock) rocks += 1;
       else {
         ships += 1;
-        if (c.isHostile) hostile += 1;
+        if (c.isHostile && !c.isDerelict) hostile += 1;
       }
     }
     return { all, hostile, ships, rocks } as const;
@@ -2683,24 +2683,26 @@
                 {#if !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
                   <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
                 {/if}
-                <div
-                  class="band-diagram"
-                  aria-label="five band strike diagram"
-                  title={spaceStrikeBandInfo?.callout}
-                >
-                  {#each spaceStrikeBands as b (b.key)}
-                    <span class="band-chip" class:active={b.active} class:exposed={b.active && b.exposed}
-                      >{b.label}</span
-                    >
-                  {/each}
-                  {#if spaceStrikeBandInfo}
-                    <span
-                      class="band-callout"
-                      class:exposed={spaceStrikeBandInfo.exposed}
-                      aria-label="active strike band advice">{spaceStrikeBandInfo.callout}</span
-                    >
-                  {/if}
-                </div>
+                {#if !lockedOrbitalNonThreat}
+                  <div
+                    class="band-diagram"
+                    aria-label="five band strike diagram"
+                    title={spaceStrikeBandInfo?.callout}
+                  >
+                    {#each spaceStrikeBands as b (b.key)}
+                      <span class="band-chip" class:active={b.active} class:exposed={b.active && b.exposed}
+                        >{b.label}</span
+                      >
+                    {/each}
+                    {#if spaceStrikeBandInfo}
+                      <span
+                        class="band-callout"
+                        class:exposed={spaceStrikeBandInfo.exposed}
+                        aria-label="active strike band advice">{spaceStrikeBandInfo.callout}</span
+                      >
+                    {/if}
+                  </div>
+                {/if}
               {/if}
               <div class="visor-btns">
                 {#each [0, 250, 500, 750, 1000] as tp (tp)}
@@ -2992,10 +2994,13 @@
                     class="qbtn"
                     class:active={app.tacsim.spaceGuidanceMode === gmode}
                     aria-pressed={app.tacsim.spaceGuidanceMode === gmode}
-                    disabled={needsLock}
-                    title={needsLock
-                      ? "Requires an active target lock"
-                      : `+helm/guidance ${gmode}`}
+                    disabled={needsLock || spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : needsLock
+                        ? "Requires an active target lock"
+                        : `+helm/guidance ${gmode}`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
@@ -3336,7 +3341,7 @@
                     class="contact-pill"
                     class:locked={isLocked}
                     aria-pressed={isLocked}
-                    class:hostile={ct.isHostile}
+                    class:hostile={ct.isHostile && !ct.isDerelict}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
                     disabled={ct.isRock && spaceBurnDry}

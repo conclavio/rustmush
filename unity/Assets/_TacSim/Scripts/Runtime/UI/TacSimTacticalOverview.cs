@@ -419,7 +419,7 @@ namespace TacSim.UI
                         if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Primary && b.IsRock) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !b.IsRock) continue;
-                        if (ActiveFilter == TacticalOverviewFilter.Hostiles && (b.IsRock || !b.IsHostile)) continue;
+                        if (ActiveFilter == TacticalOverviewFilter.Hostiles && (b.IsRock || b.IsDerelict || !b.IsHostile)) continue;
 
                         string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0}km" : $"{b.RangeKm * 1000.0:0}m";
                         if (!b.IsRock && b.HasBearingPitch)
@@ -445,7 +445,7 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(altTag))
                                 distStr = $"{distStr} {altTag}";
                         }
-                        if (b.IsLocked && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                        if (b.IsLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                             string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                         {
                             var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -467,7 +467,7 @@ namespace TacSim.UI
                         float sortKey;
                         if (_sortArenaByOdds)
                         {
-                            float tier = b.IsRock ? 200000f : (b.IsHostile ? 0f : 100000f);
+                            float tier = b.IsRock ? 200000f : (b.IsHostile && !b.IsDerelict ? 0f : 100000f);
                             int clampedClosing = b.HasClosingSpeed ? Math.Max(-20000, Math.Min(20000, b.ClosingMps)) : -20000;
                             sortKey = tier + (25000f - clampedClosing) + (float)b.RangeKm * 0.01f;
                         }
@@ -775,7 +775,7 @@ namespace TacSim.UI
                     else
                     {
                         shipCount++;
-                        if (b.IsHostile) hostileCount++;
+                        if (b.IsHostile && !b.IsDerelict) hostileCount++;
                     }
                 }
                 if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalSpace})";
