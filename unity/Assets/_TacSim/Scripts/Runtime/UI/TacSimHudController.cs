@@ -1877,7 +1877,10 @@ namespace TacSim.UI
             if (_helmFlightBar == null || !_helmFlightBar.activeSelf) return;
             SyncHelmBarMode();
 
+            bool spaceWrecked = space != null && space.IsHullWrecked;
             bool hasTorpThreat = space != null && space.IncomingTorpedoCount > 0;
+            bool lockedIsDerelict = false;
+            bool lockedNonThreat = space != null && space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
             string lockThreatLabel = space != null
                 ? (space.ActiveLock != null
                     ? (!string.IsNullOrEmpty(space.ActiveLock.Label) ? space.ActiveLock.Label : space.ActiveLock.ShipId)
@@ -1886,7 +1889,7 @@ namespace TacSim.UI
 
             if (_helmCameraToggleLbl != null)
                 _helmCameraToggleLbl.text = isOrbitalCamera
-                    ? (hasTorpThreat ? "BATTLE STATIONS" : "BRIDGE VIEW")
+                    ? ((hasTorpThreat && !spaceWrecked) ? "BATTLE STATIONS" : "BRIDGE VIEW")
                     : "ORBITAL VIEW";
 
             bool underWay = trade != null && trade.HasActiveVoyage;
@@ -1929,11 +1932,17 @@ namespace TacSim.UI
                     string lagText = TacSimTradeAndShipState.FormatLightLagText(
                         TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(trade.VoyageOrigin, dest, prog01));
                     string lagNote = $"  ·  <color=#C4B5FD>Relay {lagText}</color>";
-                    string combatAlertNote = hasTorpThreat
-                        ? $"  ·  <color=#FF5544><b>INCOMING TORP ({space.IncomingTorpedoCount}){(space.MinTorpedoTtiSeconds >= 0 ? $" T-{space.MinTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
-                        : (!string.IsNullOrEmpty(lockThreatLabel)
-                            ? $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
-                            : string.Empty);
+                    string combatAlertNote = spaceWrecked
+                        ? "  ·  <color=#FF5544><b>HULL WRECKED</b></color>"
+                        : (hasTorpThreat
+                            ? $"  ·  <color=#FF5544><b>INCOMING TORP ({space.IncomingTorpedoCount}){(space.MinTorpedoTtiSeconds >= 0 ? $" T-{space.MinTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
+                            : (!string.IsNullOrEmpty(lockThreatLabel)
+                                ? (lockedIsDerelict
+                                    ? $"  ·  <color=#55EEAA><b>HULK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
+                                    : (lockedNonThreat
+                                        ? $"  ·  <color=#66CCFF><b>ALLY: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
+                                        : $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"))
+                                : string.Empty));
                     string originPrefix = !string.IsNullOrEmpty(trade.VoyageOrigin)
                         ? $"{MushProtocol.EscapeUnityRichText(trade.VoyageOrigin)} "
                         : string.Empty;

@@ -205,6 +205,9 @@
   }
 
   function runDockOrder(cmd: string, repeat = false): void {
+    if (spaceHullWrecked) {
+      return;
+    }
     if (dockingHud?.closureDanger === true && cmd === "+helm/dock DOCK CLOSURE FORWARD") {
       return;
     }
@@ -421,6 +424,12 @@
     spaceMode !== null && app.picture.spaceCockpitData
       ? decodeSpaceFireFeed(app.picture.spaceCockpitData)
       : null,
+  );
+  const spaceHullWrecked = $derived(
+    spaceFireSnap !== null &&
+      spaceFireSnap.hullPct !== null &&
+      Number.isFinite(spaceFireSnap.hullPct) &&
+      spaceFireSnap.hullPct <= 0,
   );
   const lockedSpaceContactIsNonThreat = $derived.by(() => {
     if (spaceMode === null) return false;
@@ -1113,12 +1122,7 @@
           break;
         case "spaceOrder":
           if (!ev.repeat) {
-            if (
-              spaceFireSnap !== null &&
-              spaceFireSnap.hullPct !== null &&
-              Number.isFinite(spaceFireSnap.hullPct) &&
-              spaceFireSnap.hullPct <= 0
-            ) {
+            if (spaceHullWrecked) {
               break;
             }
             const isOffensiveWeapon =
@@ -1622,12 +1626,14 @@
         <span class="dock-target" aria-label="docking target collar">{dockingHud.targetLabel}</span>
         <span
           class="dock-gate-count"
-          class:ready={dockingHud.allGreen}
-          data-capture-ready={dockingHud.allGreen ? "true" : undefined}
-          aria-label={dockingHud.allGreen ? "docking capture ready" : "docking green gates"}
-          >{dockingHud.allGreen
-            ? `${dockingHud.greenCount}/5 Capture Ready`
-            : `${dockingHud.greenCount}/5`}</span
+          class:ready={!spaceHullWrecked && dockingHud.allGreen}
+          data-capture-ready={!spaceHullWrecked && dockingHud.allGreen ? "true" : undefined}
+          aria-label={!spaceHullWrecked && dockingHud.allGreen ? "docking capture ready" : "docking green gates"}
+          >{spaceHullWrecked
+            ? "Thrusters Offline"
+            : dockingHud.allGreen
+              ? `${dockingHud.greenCount}/5 Capture Ready`
+              : `${dockingHud.greenCount}/5`}</span
         >
         <span class="dock-gate-pill" class:ok={dockingHud.lateralOk}>LAT</span>
         <span class="dock-gate-pill" class:ok={dockingHud.attitudeOk}>ATT</span>
@@ -1662,7 +1668,9 @@
           class:danger={dockingHud.closureDanger}
           aria-label="docking alignment guidance">{dockingHud.coachHint}</span
         >
-        {#if dockingHud.closureDanger}
+        {#if spaceHullWrecked}
+          <span class="dock-danger-pill" data-hull-wrecked="true">Hull Wrecked · RCS Offline</span>
+        {:else if dockingHud.closureDanger}
           <span
             class="dock-danger-pill"
             data-scrape-danger={dockingHud.collarScrapeDanger ? "true" : undefined}
@@ -1674,60 +1682,117 @@
       </div>
     {/if}
     <div class="dock-toolbar" role="group" aria-label="6-DOF docking controls">
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK TRANS UP")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK TRANS UP")}
         >Trans Up (W)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK TRANS DOWN")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK TRANS DOWN")}
         >Trans Down (S)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK TRANS LEFT")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK TRANS LEFT")}
         >Trans Left (A)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK TRANS RIGHT")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK TRANS RIGHT")}
         >Trans Right (D)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK PITCH UP")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK PITCH UP")}
         >Pitch Up (↑)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK PITCH DOWN")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK PITCH DOWN")}
         >Pitch Down (↓)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK YAW LEFT")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK YAW LEFT")}
         >Yaw Left (←)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK YAW RIGHT")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK YAW RIGHT")}
         >Yaw Right (→)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK ROLL CCW")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK ROLL CCW")}
         >Roll CCW (Q)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK ROLL CW")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
+        onclick={() => runDockOrder("+helm/dock DOCK ROLL CW")}
         >Roll CW (E)</button
       >
       <button
         type="button"
         class="toggle zoom-btn"
-        disabled={dockingHud?.closureDanger === true}
-        title={dockingHud?.closureDanger === true
-          ? "Over-speed: brake with Closure − (F)"
-          : "Increase forward closure"}
+        disabled={spaceHullWrecked || dockingHud?.closureDanger === true}
+        title={spaceHullWrecked
+          ? "Hull wrecked — RCS offline"
+          : dockingHud?.closureDanger === true
+            ? "Over-speed: brake with Closure − (F)"
+            : "Increase forward closure"}
         onclick={() => runDockOrder("+helm/dock DOCK CLOSURE FORWARD")}>Closure + (R)</button
       >
       <button
         type="button"
         class="toggle zoom-btn"
-        class:danger={dockingHud?.closureDanger === true}
+        class:danger={!spaceHullWrecked && dockingHud?.closureDanger === true}
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked ? "Hull wrecked — RCS offline" : undefined}
         onclick={() => runDockOrder("+helm/dock DOCK CLOSURE REVERSE")}
         >Closure − (F)</button
       >
       <button
         type="button"
         class="toggle zoom-btn"
-        class:active={dockingHud?.dampenersOn === true}
-        aria-pressed={dockingHud?.dampenersOn === true}
-        title={dockingHud?.dampenersOn === false
-          ? "Dampeners free — click to couple RCS (X)"
-          : "Dampeners coupled — click to release RCS (X)"}
+        class:active={!spaceHullWrecked && dockingHud?.dampenersOn === true}
+        aria-pressed={!spaceHullWrecked && dockingHud?.dampenersOn === true}
+        disabled={spaceHullWrecked}
+        title={spaceHullWrecked
+          ? "Hull wrecked — RCS offline"
+          : dockingHud?.dampenersOn === false
+            ? "Dampeners free — click to couple RCS (X)"
+            : "Dampeners coupled — click to release RCS (X)"}
         onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
         >Dampeners (X)</button
       >
