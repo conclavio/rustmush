@@ -429,6 +429,39 @@ namespace TacSim.UI
             ApplyWizardResult(TacSimContentWizardModel.BuildNewComponentDraft(slug, label, archetype));
         }
 
+        public void CreateStorefrontBundleFromWizard(
+            string stationSlug = "ceres_freeport",
+            string portId = "ceres_port",
+            string roomId = "room.c10_slack_line",
+            string vendorSlug = "belt_alloys_factor",
+            string orgName = "Belt Alloys Factor",
+            string clerkName = "Tamsin Sato",
+            int capitalMajor = 60000,
+            string goodId = "structural_alloys",
+            int askPriceMajor = 720,
+            int stockQty = 240)
+        {
+            var goods = new List<StorefrontGoodSpec>
+            {
+                new StorefrontGoodSpec
+                {
+                    Good = goodId,
+                    AskPriceMajor = askPriceMajor,
+                    StockQty = stockQty,
+                }
+            };
+            ApplyWizardResult(TacSimStorefrontBundleModel.BuildBundle(
+                stationSlug,
+                portId,
+                roomId,
+                vendorSlug,
+                orgName,
+                clerkName,
+                capitalMajor,
+                "company",
+                goods));
+        }
+
         private void TriggerQuickWizardForActiveTab()
         {
             int n = Workspace.Count + 1;

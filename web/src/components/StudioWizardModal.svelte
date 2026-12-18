@@ -10,6 +10,10 @@
     type UnitArchetype,
     type WizardResult,
   } from "$lib/content/studio-wizards";
+  import {
+    buildStorefrontBundleDraft,
+    validateStorefrontBundle,
+  } from "$lib/content/storefront-bundle";
 
   let {
     onGenerate,
@@ -19,7 +23,7 @@
     onClose: () => void;
   } = $props();
 
-  let domain = $state<"station" | "unit" | "component">("station");
+  let domain = $state<"station" | "unit" | "component" | "storefront">("station");
   let slug = $state<string>("vesta_outpost");
   let title = $state<string>("Vesta Outpost");
   let stationArchetype = $state<StationArchetype>("orbital_hub");
@@ -28,7 +32,41 @@
   let unitArchetype = $state<UnitArchetype>("corvette");
   let componentArchetype = $state<ComponentArchetype>("weapon");
 
-  function switchDomain(next: "station" | "unit" | "component"): void {
+  // Storefront 3-file bundle fields
+  let sfStationSlug = $state<string>("ceres_freeport");
+  let sfPortId = $state<string>("ceres_port");
+  let sfRoomId = $state<string>("room.c10_slack_line");
+  let sfClerkName = $state<string>("Tamsin Sato");
+  let sfCapitalMajor = $state<number>(60000);
+  let sfGoodId = $state<string>("structural_alloys");
+  let sfAskPrice = $state<number>(720);
+  let sfStockQty = $state<number>(240);
+  let sfBidPrice = $state<number>(0);
+
+  const storefrontValidation = $derived(
+    domain === "storefront"
+      ? validateStorefrontBundle({
+          stationSlug: sfStationSlug,
+          portId: sfPortId,
+          roomId: sfRoomId,
+          vendorSlug: slug,
+          orgName: title,
+          clerkName: sfClerkName,
+          capitalMajor: sfCapitalMajor,
+          faction: "company",
+          goods: [
+            {
+              good: sfGoodId,
+              askPriceMajor: sfAskPrice,
+              stockQty: sfStockQty,
+              bidPriceMajor: sfBidPrice > 0 ? sfBidPrice : undefined,
+            },
+          ],
+        })
+      : null,
+  );
+
+  function switchDomain(next: "station" | "unit" | "component" | "storefront"): void {
     domain = next;
     if (next === "station") {
       slug = "vesta_outpost";
@@ -36,6 +74,9 @@
     } else if (next === "unit") {
       slug = "clipper_mk1";
       title = "Clipper Fast Hauler";
+    } else if (next === "storefront") {
+      slug = "belt_alloys_factor";
+      title = "Belt Alloys Factor";
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -59,6 +100,28 @@
           slug,
           label: title,
           archetype: unitArchetype,
+        }),
+      );
+    } else if (domain === "storefront") {
+      if (storefrontValidation && !storefrontValidation.ok) return;
+      onGenerate(
+        buildStorefrontBundleDraft({
+          stationSlug: sfStationSlug,
+          portId: sfPortId,
+          roomId: sfRoomId,
+          vendorSlug: slug,
+          orgName: title,
+          clerkName: sfClerkName,
+          capitalMajor: sfCapitalMajor,
+          faction: "company",
+          goods: [
+            {
+              good: sfGoodId,
+              askPriceMajor: sfAskPrice,
+              stockQty: sfStockQty,
+              bidPriceMajor: sfBidPrice > 0 ? sfBidPrice : undefined,
+            },
+          ],
         }),
       );
     } else {
@@ -104,6 +167,14 @@
     >
       New Component / Recipe
     </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "storefront"}
+      onclick={() => switchDomain("storefront")}
+    >
+      Storefront Bundle (3 Files)
+    </button>
   </div>
 
   <div class="wiz-grid">
@@ -146,6 +217,53 @@
           <option value="drone">Automated Drone</option>
         </select>
       </label>
+    {:else if domain === "storefront"}
+      <label class="field-label">
+        <span>Station Slug</span>
+        <input type="text" bind:value={sfStationSlug} />
+      </label>
+      <label class="field-label">
+        <span>Port Entry ID</span>
+        <input type="text" bind:value={sfPortId} />
+      </label>
+      <label class="field-label">
+        <span>Room Entry ID</span>
+        <input type="text" bind:value={sfRoomId} />
+      </label>
+      <label class="field-label">
+        <span>Signatory Clerk Name</span>
+        <input type="text" bind:value={sfClerkName} />
+      </label>
+      <label class="field-label">
+        <span>Starting Capital (cr)</span>
+        <input type="number" min="1000" step="1000" bind:value={sfCapitalMajor} />
+      </label>
+      <label class="field-label">
+        <span>Primary Commodity ID</span>
+        <input type="text" bind:value={sfGoodId} />
+      </label>
+      <label class="field-label">
+        <span>Ask Price (cr)</span>
+        <input type="number" min="1" bind:value={sfAskPrice} />
+      </label>
+      <label class="field-label">
+        <span>Initial Stock Qty</span>
+        <input type="number" min="1" bind:value={sfStockQty} />
+      </label>
+      <label class="field-label">
+        <span>Optional Bid Price (0 = ask only)</span>
+        <input type="number" min="0" bind:value={sfBidPrice} />
+      </label>
+      {#if storefrontValidation}
+        <div class="bundle-preview">
+          <span>
+            Links: <code>{storefrontValidation.storefrontItemRef}</code> + <code>{storefrontValidation.signatoryNpcRef}</code>
+          </span>
+          {#if !storefrontValidation.ok}
+            <strong class="bundle-err">{storefrontValidation.errors[0]}</strong>
+          {/if}
+        </div>
+      {/if}
     {:else}
       <label class="field-label">
         <span>Component Kind</span>
@@ -242,5 +360,20 @@
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
+  }
+  .bundle-preview {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+    color: #79c0ff;
+    background: rgba(88, 166, 255, 0.08);
+    border: 1px solid rgba(88, 166, 255, 0.3);
+    border-radius: 4px;
+    padding: 5px 7px;
+  }
+  .bundle-err {
+    color: #ff7b72;
   }
 </style>
