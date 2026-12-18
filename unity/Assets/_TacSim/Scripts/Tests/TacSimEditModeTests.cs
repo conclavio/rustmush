@@ -40149,5 +40149,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJR_SpaceFireControlVitalsAttitudeCollarAndLogWreckAndDockingGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJR_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var sent = new System.Collections.Generic.List<string>();
+                overlays.OnCommandRequested += sent.Add;
+                overlays.SetHelmSeatedVisible(true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jr"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jr"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""torp_jr"", ""kind"": ""torpedo"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 12 }
+                    ]
+                }"));
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "beam",
+                    Summary = "Laser hit raider_jr2",
+                    TargetId = "raider_jr2",
+                });
+
+                // 1. Wrecked ship hull (hull_pct: 0) disables vitals EMCON/PDC toggles, attitude/roll, decouple, doctrine,
+                //    torpedo PDC AUTO, combat log LOCK, picket stop/run on live picket event, and matched mining collar
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 500,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jr"",
+                        ""lock"": { ""id"": ""raider_jr"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_jr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    Summary = "Customs picket orders heave to",
+                    PicketActive = true,
+                });
+                overlays.UpdateOrbitalTargetReadout("R1", null, "R1", string.Empty, null, 400.0, 0.2);
+                overlays.RefreshSpaceFireCard();
+
+                Assert.IsFalse(overlays.IsSpaceEmconToggleInteractable, "Wrecked hull must disable vitals EMCON toggle");
+                Assert.IsFalse(overlays.IsSpacePdcToggleInteractable, "Wrecked hull must disable vitals PDC toggle");
+                Assert.IsFalse(overlays.IsSpaceAttitudeControlsInteractable, "Wrecked hull must disable Roll/Yaw/Pitch controls");
+                Assert.AreEqual(string.Empty, overlays.ActiveSpaceRollPresetSnapshot, "Wrecked hull must clear active roll preset highlight");
+                Assert.IsFalse(overlays.IsSpaceDecoupleInteractable, "Wrecked hull must disable DECOUPLE");
+                Assert.IsFalse(overlays.IsSpaceDoctrineBattleInteractable, "Wrecked hull must disable BATTLE doctrine");
+                Assert.IsFalse(overlays.IsSpaceDoctrineSilentInteractable, "Wrecked hull must disable SILENT doctrine");
+                Assert.IsFalse(overlays.IsSpaceTorpAutoInteractable, "Wrecked hull must disable Torpedo PDC AUTO");
+                Assert.IsFalse(overlays.IsSpaceLogLockInteractable, "Wrecked hull must disable Combat Log LOCK button");
+                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Wrecked hull must disable Picket 0% STOP");
+                Assert.IsFalse(overlays.IsSpacePicketRunInteractable, "Wrecked hull must disable Picket RUN");
+                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Wrecked hull must disable matched Mining Collar EXTRACT ORE");
+                Assert.AreEqual("HULL WRECKED", overlays.OrbitalCollarPrimaryLabel);
+                sent.Clear();
+                Assert.IsFalse(overlays.TriggerOrbitalCollarPrimaryAction(), "TriggerOrbitalCollarPrimaryAction must fail when wrecked");
+                Assert.AreEqual(0, sent.Count);
+
+                // 2. Restored hull with active 6-DOF docking disables Roll/Yaw/Pitch & Combat Log LOCK while re-enabling matched Mining Collar
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""roll_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 500,
+                    ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jr"",
+                        ""lock"": { ""id"": ""raider_jr"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_jr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceEmconToggleInteractable);
+                Assert.IsTrue(overlays.IsSpacePdcToggleInteractable);
+                Assert.IsTrue(overlays.IsSpaceAttitudeControlsInteractable);
+                Assert.IsTrue(overlays.IsSpaceLogLockInteractable);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jr.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceAttitudeControlsInteractable, "Active docking must disable Roll/Yaw/Pitch controls");
+                Assert.AreEqual(string.Empty, overlays.ActiveSpaceRollPresetSnapshot, "Active docking must clear active roll preset");
+                Assert.IsFalse(overlays.IsSpaceLogLockInteractable, "Active docking must disable Combat Log LOCK button");
+                space.StopDockingSession();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
