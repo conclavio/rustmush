@@ -2734,6 +2734,7 @@ export interface GroundVisorOwnVitals {
   motorTone?: "ok" | "danger";
   postureLabel?: string;
   modeLabel?: string;
+  powerLabel?: string;
   throttleLabel: string;
 }
 
@@ -2837,6 +2838,14 @@ export function evaluateGroundVisorOwnVitals(
       : modeLow === "range"
         ? "Range"
         : undefined;
+  const pwrLow = ((frame.power as string | undefined) ?? "").trim().toLowerCase();
+  const powerLabel = !frame.wreck
+    ? pwrLow === "off" || pwrLow === "offline"
+      ? "Reactor Cold [z]"
+      : pwrLow === "starting"
+        ? "Reactor Starting"
+        : undefined
+    : undefined;
   return {
     hullPct,
     hullTone,
@@ -2847,6 +2856,7 @@ export function evaluateGroundVisorOwnVitals(
     ewTone,
     holdFire,
     rulesLabel,
+    ...(powerLabel ? { powerLabel } : {}),
     ...(immobile ? { immobile: true } : {}),
     ...(blocked ? { blocked: true } : {}),
     ...(unidLabel ? { unidLabel } : {}),
