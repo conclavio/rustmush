@@ -38626,5 +38626,90 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIZ_UnityBracketsNeutralIffColdArmorHeaderDockReticleTriggersAndEmconNonThreatLock()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIZBracketsAndEmconTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                // 1. 6-DOF Docking Reticle Dampeners & Assist quick buttons work even when KeyboardSuspended is true
+                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.iz.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 500 }
+                }"));
+                coord.SpaceStage.KeyboardSuspended = true;
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(coord.Hud.TacticalBrackets.IsDockingReticleVisible);
+                Assert.IsTrue(coord.Hud.TacticalBrackets.ClickDockAssistForTests());
+                Assert.IsTrue(coord.SpaceStage.GuidanceAssistEnabled, "Docking reticle ASSIST must toggle even when KeyboardSuspended");
+                Assert.IsTrue(coord.Hud.TacticalBrackets.ClickDockDampenersForTests());
+                Assert.IsTrue(coord.SpaceStage.HasPendingDampenerToggle, "Docking reticle DAMP must toggle even when KeyboardSuspended");
+
+                // 2. Space EMCON advisory helper ignores non-threat derelict locks in clear combat EMCON
+                coord.SpaceStage.StopDockingSession();
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_iz"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_iz"", ""label"": ""Drift Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300, ""emcon"": ""combat"",
+                    ""fire"": { ""lock_id"": ""hulk_iz"", ""lock"": { ""id"": ""hulk_iz"", ""label"": ""Drift Hulk"", ""range_m"": 14000, ""facet"": ""front"" } }
+                }"));
+                sent.Clear();
+                Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEmconAdvisoryForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/emcon standard" }, sent);
+
+                // 3. Ground Arena Armor Schematic surfaces REACTOR COLD / STARTING, and neutral contacts stay non-hostile across brackets, compass, and optics
+                var arena = coord.ArenaStage;
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 310, ""unit_type"": ""tacsim.unit.line_tank"", ""callsign"": ""R1"", ""seated"": true, ""wreck"": false,
+                    ""power"": ""off"", ""cell"": [10, 10], ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60,
+                    ""armor"": { ""front"": 100, ""left"": 100, ""right"": 100, ""rear"": 100, ""internals"": 100 },
+                    ""heat"": { ""heat"": 0, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""N1"", ""lock_range_m"": 80, ""lock_percent"": 95,
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [16, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 80, ""bearing_deg"": 90, ""aspect"": ""rear"", ""odds"": 95 },
+                        { ""designator"": ""N2"", ""cell"": [2, 10], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 90, ""bearing_deg"": 270, ""aspect"": ""front"", ""odds"": 80 }
+                    ]
+                }"));
+                coord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = (wp) =>
+                    wp.x >= 100f ? new UnityEngine.Vector3(960f, 540f, 30f) : new UnityEngine.Vector3(960f, 540f, -15f);
+                coord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: true);
+                StringAssert.Contains("REACTOR COLD", coord.Hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+                StringAssert.Contains("[NEUT]", coord.Hud.TacticalBrackets.ArenaArmorSummarySnapshot);
+                Assert.IsFalse(coord.Hud.TacticalBrackets.ArenaCompassLockPipVisible, "Neutral lock must hide crimson hostile compass pip");
+                Assert.AreEqual(0, coord.Hud.TacticalBrackets.OffscreenThreatBracketCount, "Offscreen neutral contact must not spawn THREAT chevron");
+                StringAssert.Contains("[NEUTRAL]", coord.Hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+                Assert.GreaterOrEqual(coord.Hud.TacticalBrackets.ActiveBracketCount, 1);
+                int n1BracketIdx = -1;
+                for (int bi = 0; bi < coord.Hud.TacticalBrackets.ActiveBracketCount; bi++)
+                {
+                    if (coord.Hud.TacticalBrackets.GetActiveBracketTagSnapshot(bi).Contains("[N1]"))
+                    {
+                        n1BracketIdx = bi;
+                        break;
+                    }
+                }
+                Assert.GreaterOrEqual(n1BracketIdx, 0, "Expected active bracket for locked neutral contact N1");
+                StringAssert.Contains("NEUT", coord.Hud.TacticalBrackets.GetActiveBracketTagSnapshot(n1BracketIdx));
+                Assert.IsFalse(coord.Hud.TacticalBrackets.IsActiveBracketInteractableForTests(n1BracketIdx), "Neutral arena bracket must not be clickable to lock");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

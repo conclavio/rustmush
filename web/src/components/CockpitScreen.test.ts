@@ -4173,5 +4173,63 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(onBtn);
     expect(app.focusComposer).toHaveBeenCalledWith("emcon off");
   });
+
+  it("Wave IZ: CockpitScreen blocks offensive fire/maneuvers/lock-buttons on neutral contacts and badges Neutral dossier/action bar", async () => {
+    const { cockpit } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      lock_designator: "N1",
+      lock_range_m: 120,
+      lock_percent: 92,
+      weapons: [
+        { id: "cannon", ready: true, ready_in_ms: 0, rounds: 6, rounds_max: 12, heat: 12, range_m: 400, armed: null },
+      ],
+      contacts: [
+        {
+          designator: "N1",
+          party: "N",
+          class: "truck",
+          friendly: false,
+          relation: "neutral",
+          reads_dead: false,
+          range_m: 120,
+          band: "close",
+          bearing_deg: 90,
+          relative_deg: 0,
+          aspect: "rear",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 92, p_permille: 920 }],
+          cell: [12, 10],
+        },
+      ],
+    });
+    await tick();
+
+    const dossier = screen.getByLabelText("locked target dossier");
+    expect(dossier.getAttribute("data-relation")).toBe("neutral");
+    expect(dossier.textContent).toContain("Neutral");
+
+    // Neutral contact lock button, Fire Locked, Volley, Flank L, and Squad Engage must all be disabled
+    expect((screen.getByRole("button", { name: "N1" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Squad Engage" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Ground combat action bar Fire Main / Fire All must disable with "Neutral" badge
+    const bar = screen.getByLabelText("ground combat action bar");
+    const fireMainBtn = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Fire Main"),
+    ) as HTMLButtonElement;
+    expect(fireMainBtn.disabled).toBe(true);
+    expect(fireMainBtn.textContent).toContain("Neutral");
+  });
 });
 

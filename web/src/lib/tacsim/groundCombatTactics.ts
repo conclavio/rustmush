@@ -756,7 +756,8 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
 
   const isWreck = contact.reads_dead === true;
   const isFriendly = isFriendlyGroundContact(contact);
-  const suppressOffensive = isWreck || isFriendly;
+  const isNeutral = !isFriendly && isNeutralGroundContact(contact);
+  const suppressOffensive = isWreck || isFriendly || isNeutral;
   let bestWeaponId: string | null = null;
   let bestWeaponPercent: number | null = null;
   let bestWeaponRangeLabel: string | null = null;
@@ -1077,6 +1078,7 @@ export function evaluateGroundCombatAlerts(
     : null;
   const lockedIsWreck = lockedContact?.reads_dead === true;
   const lockedIsFriendly = isFriendlyGroundContact(lockedContact);
+  const lockedIsNeutral = !lockedIsFriendly && isNeutralGroundContact(lockedContact);
   const allWeaponsDry =
     frame.weapons.length > 0 &&
     frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
@@ -1087,6 +1089,7 @@ export function evaluateGroundCombatAlerts(
     frame.lock_designator &&
     !lockedIsWreck &&
     !lockedIsFriendly &&
+    !lockedIsNeutral &&
     !allWeaponsDry &&
     !frame.heat?.overheated &&
     (frame.weapons.length > 0 || frame.rules.length > 0)
@@ -1129,7 +1132,21 @@ export function evaluateGroundCombatAlerts(
           }
         : {}),
     });
-  } else if (lockedContact && !lockedIsFriendly) {
+  } else if (lockedIsNeutral && lockedContact) {
+    const nextLive = pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1);
+    alerts.push({
+      id: "locked_neutral",
+      severity: "warn",
+      label: "Neutral Locked",
+      detail: `${lockedContact.designator} is neutral`,
+      ...(nextLive && nextLive.designator.toLowerCase() !== lockedContact.designator.toLowerCase()
+        ? {
+            actionLabel: `Next Hostile (${nextLive.designator})`,
+            actionCommands: [`LOCK ${nextLive.designator}`],
+          }
+        : {}),
+    });
+  } else if (lockedContact && !lockedIsFriendly && !lockedIsNeutral) {
     const ageS = Math.max(lockedContact.age_s, Math.floor(lockedContact.age_ms / 1000));
     if (ageS >= 10) {
       alerts.push({
@@ -1392,7 +1409,12 @@ export function evaluateGroundVolleyPlan(
     return null;
   }
   const contact = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
-  if (contact && (contact.reads_dead === true || isFriendlyGroundContact(contact))) {
+  if (
+    contact &&
+    (contact.reads_dead === true ||
+      isFriendlyGroundContact(contact) ||
+      isNeutralGroundContact(contact))
+  ) {
     return null;
   }
   const rangeM = frame.lock_range_m ?? contact?.range_m ?? null;
@@ -1768,7 +1790,7 @@ export function evaluateUnscannedContactAdvisory(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (isFriendlyGroundContact(c)) continue;
+    if (isFriendlyGroundContact(c) || isNeutralGroundContact(c)) continue;
     const cls = (c.class || "").trim().toLowerCase();
     const isUnid =
       c.relation === "unknown" || cls === "" || cls === "unknown" || cls === "unidentified";
@@ -2548,6 +2570,9 @@ export function evaluateGroundVisorRangefinder(
     } else if (isFriendlyGroundContact(locked)) {
       parts.push("Friendly · Tab Next");
       if (tone === "ready") tone = "warn";
+    } else if (isNeutralGroundContact(locked)) {
+      parts.push("Neutral · Tab Next");
+      if (tone === "ready") tone = "warn";
     } else {
       if (allWeaponsDry) {
         parts.push("No Ammo");
@@ -2681,7 +2706,14 @@ export function summarizeLockedWeaponOdds(
 ): LockedWeaponOddsItem[] {
   if (!frame || !frame.lock_designator || frame.weapons.length === 0) return [];
   const locked = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
-  if (locked && (locked.reads_dead === true || isFriendlyGroundContact(locked))) return [];
+  if (
+    locked &&
+    (locked.reads_dead === true ||
+      isFriendlyGroundContact(locked) ||
+      isNeutralGroundContact(locked))
+  ) {
+    return [];
+  }
   const oddsByWpn = new Map<string, number>();
   if (locked?.odds) {
     for (const o of locked.odds) {
