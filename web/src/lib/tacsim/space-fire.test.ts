@@ -2305,4 +2305,40 @@ describe("space-fire combat tactics", () => {
       isTactical: true,
     });
   });
+
+  it("Wave IF: resolveSpaceBridgeHotkey supports F1/F2/F3 weapon keys with non-threat and blocked guards", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      delta_v_mps: 300,
+      fire: {
+        lock_id: "raider_if",
+        lock: { id: "raider_if", label: "Corsair", range_m: 14_000, facet: "front" },
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
+          { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 10 },
+        ],
+      },
+    });
+
+    expect(resolveSpaceBridgeHotkey("F1", snap, 2, null, false)).toEqual({
+      commands: ["+tac/beam raider_if"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("F2", snap, 2, null, false)).toEqual({
+      commands: ["+tac/torp raider_if=2"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("F3", snap, 2, null, false)).toEqual({
+      commands: ["+tac/railgun raider_if"],
+      isTactical: true,
+    });
+
+    // Blocked on non-threat lock
+    expect(resolveSpaceBridgeHotkey("F1", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("F2", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("F3", snap, 2, null, true)).toBeNull();
+  });
 });
