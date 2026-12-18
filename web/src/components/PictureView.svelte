@@ -116,6 +116,7 @@
     formatClockPosition,
     isFriendlyGroundContact,
     isGroundPowerNotOnline,
+    isNeutralGroundContact,
   } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
@@ -335,7 +336,22 @@
         ),
     ),
   );
-  const lockedContactNonFireable = $derived(lockedContactWrecked || lockedContactFriendly);
+  const lockedContactNeutral = $derived(
+    Boolean(
+      frame &&
+        frame.lock_designator &&
+        !lockedContactFriendly &&
+        frame.contacts.some(
+          (c) =>
+            c.designator.toLowerCase() === frame.lock_designator!.toLowerCase() &&
+            !c.reads_dead &&
+            isNeutralGroundContact(c),
+        ),
+    ),
+  );
+  const lockedContactNonFireable = $derived(
+    lockedContactWrecked || lockedContactFriendly || lockedContactNeutral,
+  );
   const compactOddsFloorPct = $derived(computeCompactOddsFloorPct(frame?.odds_floor_permille));
   const powerNotOnline = $derived(isGroundPowerNotOnline(frame?.power));
   const powerStarting = $derived((frame?.power ?? "").trim().toLowerCase() === "starting");
@@ -343,14 +359,16 @@
     const pwr = ((frame?.power as string | undefined) ?? "").trim().toLowerCase();
     return pwr === "off" || pwr === "offline";
   });
-  const glassLockState = $derived<"none" | "hostile" | "friendly" | "wreck">(
+  const glassLockState = $derived<"none" | "hostile" | "friendly" | "neutral" | "wreck">(
     !frame?.lock_designator
       ? "none"
       : lockedContactWrecked
         ? "wreck"
         : lockedContactFriendly
           ? "friendly"
-          : "hostile",
+          : lockedContactNeutral
+            ? "neutral"
+            : "hostile",
   );
   const allWeaponsDry = $derived(
     Boolean(
@@ -1292,7 +1310,9 @@
     );
     if (desig !== null) {
       const clicked = frame.contacts.find((c) => c.designator === desig);
-      if (clicked?.reads_dead || isFriendlyGroundContact(clicked)) return;
+      if (clicked?.reads_dead || isFriendlyGroundContact(clicked) || isNeutralGroundContact(clicked)) {
+        return;
+      }
       app.picture.lockAsked = { designator: desig, at: Date.now() };
       app.helm(`LOCK ${desig}`);
     }
@@ -1424,7 +1444,9 @@
                       ? "Locked target is wrecked"
                       : lockedContactFriendly
                         ? "Friendly target locked — fire blocked"
-                        : isCycling
+                        : lockedContactNeutral
+                          ? "Neutral target locked — fire blocked"
+                          : isCycling
                           ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
                           : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
@@ -1967,9 +1989,11 @@
                     ? "#f05252"
                     : glassLockState === "friendly"
                       ? "#49b6ff"
-                      : glassLockState === "wreck"
-                        ? "#7f8a99"
-                        : "#2b3544"}
+                      : glassLockState === "neutral"
+                        ? "#94b8d0"
+                        : glassLockState === "wreck"
+                          ? "#7f8a99"
+                          : "#2b3544"}
                 />
                 <text
                   x="599"
@@ -1979,9 +2003,11 @@
                     ? "#ffb4b4"
                     : glassLockState === "friendly"
                       ? "#93d5ff"
-                      : glassLockState === "wreck"
-                        ? "#9aa6b5"
-                        : "#68778c"}
+                      : glassLockState === "neutral"
+                        ? "#cbd5e1"
+                        : glassLockState === "wreck"
+                          ? "#9aa6b5"
+                          : "#68778c"}
                 >{frame?.lock_designator ? `LCK:${frame.lock_designator}` : "NO LCK"}</text>
               </g>
 
