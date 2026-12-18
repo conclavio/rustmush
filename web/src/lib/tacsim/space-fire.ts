@@ -2820,6 +2820,7 @@ export function evaluateSpaceEmconAdvisory(
   snap: SpaceFireSnapshot,
   hostileCount: number,
   incomingTorpedoCount: number,
+  lockedIsNonThreat = false,
 ): SpaceEmconAdvisory | null {
   const mode = (snap.emcon || "standard").trim().toLowerCase();
   const inCombat = hostileCount > 0 || incomingTorpedoCount > 0;
@@ -2831,7 +2832,8 @@ export function evaluateSpaceEmconAdvisory(
       actionCommand: "+helm/emcon combat",
     };
   }
-  if (mode === "combat" && !inCombat && !snap.lock && !snap.lockId) {
+  const hasThreatLock = Boolean(snap.lock || snap.lockId) && !lockedIsNonThreat;
+  if (mode === "combat" && !inCombat && !hasThreatLock) {
     return {
       kind: "hot_signature",
       label: "High Radar Signature",

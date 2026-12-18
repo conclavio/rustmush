@@ -1482,6 +1482,7 @@
       app.tacsim.spaceFire,
       orbitalHolotankSummary.hostileCount,
       combinedTorpedoThreat.count,
+      lockedOrbitalNonThreat,
     ),
   );
   const lockedOrbitalClosingMps = $derived.by((): number | null => {

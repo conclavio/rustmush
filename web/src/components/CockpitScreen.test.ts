@@ -3558,5 +3558,53 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("post-combat wreck debrief")).toBeTruthy();
   });
+
+  it("Wave HU: disables Fire Main, Fire All, Volley, Fire Locked, Squad Engage, and weapon buttons when locked onto a friendly contact", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      weapons_free: true,
+      lock_designator: "R2",
+      lock_percent: 82,
+      weapons: weapons.map((w) => ({ ...w, ready: true, rounds: 10, rounds_max: 20, percent: 82 })),
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "R2",
+          friendly: false,
+          relation: "own",
+          party: "R",
+          reads_dead: false,
+        },
+        {
+          ...contacts[0]!,
+          designator: "B1",
+          friendly: false,
+          relation: "hostile",
+          party: "B",
+          reads_dead: false,
+        },
+      ],
+    });
+    await tick();
+
+    expect((screen.getByRole("button", { name: /Fire Main/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Fire All/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Squad Engage" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
+    const wpnBtns = [...document.querySelectorAll("button.weapon-btn")] as HTMLButtonElement[];
+    expect(wpnBtns.length).toBeGreaterThan(0);
+    for (const btn of wpnBtns) {
+      expect(btn.disabled).toBe(true);
+    }
+    expect(screen.queryByLabelText("locked target weapon odds")).toBeNull();
+    expect(screen.getByRole("button", { name: /Cycle Lock/i }).textContent).toContain("Next B1");
+  });
 });
 

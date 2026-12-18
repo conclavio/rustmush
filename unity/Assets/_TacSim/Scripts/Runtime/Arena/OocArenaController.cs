@@ -1019,10 +1019,11 @@ namespace TacSim.Arena
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;
             bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
+            bool lockedTargetFriendly = lockedCt != null && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || lockedTargetWrecked || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1056,7 +1057,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || lockedTargetWrecked || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || lockedTargetWrecked || lockedTargetFriendly || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:

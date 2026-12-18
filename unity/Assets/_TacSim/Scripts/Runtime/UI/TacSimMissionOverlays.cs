@@ -582,6 +582,7 @@ namespace TacSim.UI
         public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
         public string TargetFireBestButtonLabelSnapshot => _targetFireBestLabel != null ? _targetFireBestLabel.text : string.Empty;
         public bool IsTargetFireBestInteractable => _targetFireBestBtn != null && _targetFireBestBtn.interactable;
+        public bool IsTargetVolleyInteractable => _targetVolleyBtn != null && _targetVolleyBtn.interactable;
         public string BoundTargetBestWeaponIdSnapshot => _boundTargetBestWeaponId;
         public bool IsArenaFireMainInteractable => _fireMainBtn != null && _fireMainBtn.interactable;
         public bool IsArenaVolleyInteractable => _hullVolleyBtn != null && _hullVolleyBtn.interactable;
@@ -3214,8 +3215,9 @@ namespace TacSim.UI
             var mounts = _space.FireMounts;
             var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
             bool hasLockForEmcon = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+            bool hasThreatLockForEmcon = hasLockForEmcon && !_space.IsLockedContactDerelictOrFriendly(out _);
             var activeEmconAdv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
-                _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasLockForEmcon);
+                _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasThreatLockForEmcon);
             bool hasBurnDv = !_space.HasDeltaV || _space.DeltaVMps > 0;
             if (_spaceAdvisoryBtn != null)
             {
@@ -6378,11 +6380,13 @@ namespace TacSim.UI
             }
 
             var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
-            bool lockedTargetWrecked = !string.IsNullOrEmpty(s.LockedDesignator) &&
+            ArenaContactState lockedFireCt = null;
+            bool hasLockedFireCt = !string.IsNullOrEmpty(s.LockedDesignator) &&
                 _arena != null &&
-                _arena.TryGetLockedContact(out var lockedFireCt) &&
-                lockedFireCt != null &&
-                lockedFireCt.IsWreck;
+                _arena.TryGetLockedContact(out lockedFireCt) &&
+                lockedFireCt != null;
+            bool lockedTargetWrecked = hasLockedFireCt && lockedFireCt.IsWreck;
+            bool lockedTargetFriendly = hasLockedFireCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedFireCt);
 
             if (_fireBtnLabel != null)
             {
@@ -6390,6 +6394,10 @@ namespace TacSim.UI
                 if (lockedTargetWrecked)
                 {
                     lockTxt = "TARGET WRECKED [TAB]";
+                }
+                else if (lockedTargetFriendly)
+                {
+                    lockTxt = "FRIENDLY LOCKED [TAB]";
                 }
                 else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
                 {
@@ -6543,6 +6551,11 @@ namespace TacSim.UI
             {
                 slot1Badge = "Wreck";
                 slot1Color = new Color(0.86f, 0.42f, 0.36f, 0.92f);
+            }
+            else if (lockedTargetFriendly)
+            {
+                slot1Badge = "Ally";
+                slot1Color = new Color(0.42f, 0.78f, 1f, 0.96f);
             }
             else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
             {
@@ -7171,6 +7184,7 @@ namespace TacSim.UI
         private void HandleVolleyLockedTargetClick()
         {
             if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
+            if (_targetVolleyBtn != null && !_targetVolleyBtn.interactable) return;
             if (_boundTargetVolleyCommands != null && _boundTargetVolleyCommands.Length > 0)
             {
                 for (int i = 0; i < _boundTargetVolleyCommands.Length; i++)
@@ -7318,14 +7332,16 @@ namespace TacSim.UI
             }
 
             float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
-            var bestMatch = ct.IsWreck
+            bool targetIsFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
+            bool suppressOffensive = ct.IsWreck || targetIsFriendly;
+            var bestMatch = suppressOffensive
                 ? default
                 : TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
-            _boundTargetBestWeaponId = !ct.IsWreck && bestMatch.Found ? bestMatch.WeaponId : string.Empty;
-            string rangeAdviceRich = ct.IsWreck
+            _boundTargetBestWeaponId = !suppressOffensive && bestMatch.Found ? bestMatch.WeaponId : string.Empty;
+            string rangeAdviceRich = suppressOffensive
                 ? string.Empty
                 : TacSimGroundCombatTactics.FormatRangeAdviceRich(s.Weapons, targetRange);
-            if (!ct.IsWreck && bestMatch.Found)
+            if (!suppressOffensive && bestMatch.Found)
             {
                 string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
                 string cycleTag = !bestMatch.Ready && bestMatch.ReadyInMs > 0
@@ -7335,7 +7351,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(rangeAdviceRich))
                     sb.Append($" {rangeAdviceRich}");
             }
-            else if (!ct.IsWreck && !string.IsNullOrEmpty(rangeAdviceRich))
+            else if (!suppressOffensive && !string.IsNullOrEmpty(rangeAdviceRich))
             {
                 sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
             }
@@ -7344,7 +7360,7 @@ namespace TacSim.UI
             {
                 sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
             }
-            string wpnOddsLine = ct.IsWreck
+            string wpnOddsLine = suppressOffensive
                 ? string.Empty
                 : TacSimGroundCombatTactics.FormatLockedWeaponOddsRich(s.Weapons);
             if (!string.IsNullOrEmpty(wpnOddsLine))
@@ -7366,7 +7382,7 @@ namespace TacSim.UI
                         tgtWpnNonDry++;
                 }
             }
-            bool canFireBest = !s.IsWreck && !ct.IsWreck &&
+            bool canFireBest = !s.IsWreck && !suppressOffensive &&
                 (tgtWpnTotal == 0 || (bestMatch.Found && bestMatch.Ready));
             if (_targetFireBestBtn != null)
                 _targetFireBestBtn.interactable = canFireBest;
@@ -7374,6 +7390,8 @@ namespace TacSim.UI
             {
                 if (ct.IsWreck)
                     _targetFireBestLabel.text = "WRECK";
+                else if (targetIsFriendly)
+                    _targetFireBestLabel.text = "ALLY";
                 else if (tgtWpnTotal > 0 && tgtWpnNonDry == 0)
                     _targetFireBestLabel.text = "DRY";
                 else if (bestMatch.Found && !bestMatch.Ready)
@@ -7387,12 +7405,14 @@ namespace TacSim.UI
                 else
                     _targetFireBestLabel.text = "FIRE";
             }
-            var volleyPlan = TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(s, targetRange);
+            var volleyPlan = suppressOffensive
+                ? default
+                : TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(s, targetRange);
             _boundTargetVolleyCommands = volleyPlan.SafeCommands ?? Array.Empty<string>();
             if (_targetVolleyBtn != null)
-                _targetVolleyBtn.interactable = !s.IsWreck && !ct.IsWreck && volleyPlan.SafeCount > 0;
+                _targetVolleyBtn.interactable = !s.IsWreck && !suppressOffensive && volleyPlan.SafeCount > 0;
             if (_targetVolleyLabel != null)
-                _targetVolleyLabel.text = volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
+                _targetVolleyLabel.text = !suppressOffensive && volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !s.IsWreck && !ct.IsWreck;
             if (_targetFaceBtn != null)
@@ -7429,7 +7449,7 @@ namespace TacSim.UI
             if (_targetInterceptLabel != null)
                 _targetInterceptLabel.text = interceptingTarget ? "INTERCEPTING" : "DRIVE";
             if (_targetEngageBtn != null)
-                _targetEngageBtn.interactable = !s.IsWreck && !ct.IsWreck;
+                _targetEngageBtn.interactable = !s.IsWreck && !suppressOffensive;
             if (_targetNextHostileBtn != null)
             {
                 bool hasNext = _arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int totalHostiles) &&
@@ -7491,6 +7511,7 @@ namespace TacSim.UI
         private void FireWeaponSlotAt(int index)
         {
             if (index < 0 || index >= _weaponSlotPool.Count) return;
+            if (_weaponSlotPool[index].Button != null && !_weaponSlotPool[index].Button.interactable) return;
             string wpnId = _weaponSlotPool[index].BoundWeaponId;
             if (!MushProtocol.TryValidateSafeCommandToken(wpnId, out string safeWpn, maxLen: 32))
                 return;
@@ -7599,15 +7620,18 @@ namespace TacSim.UI
 
             bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
-            bool lockedTargetIsWreck = !string.IsNullOrEmpty(s.LockedDesignator) &&
+            ArenaContactState lockedWreckCt = null;
+            bool hasLockedDeckCt = !string.IsNullOrEmpty(s.LockedDesignator) &&
                 _arena != null &&
-                _arena.TryGetLockedContact(out var lockedWreckCt) &&
-                lockedWreckCt != null &&
-                lockedWreckCt.IsWreck;
+                _arena.TryGetLockedContact(out lockedWreckCt) &&
+                lockedWreckCt != null;
+            bool lockedTargetIsWreck = hasLockedDeckCt && lockedWreckCt.IsWreck;
+            bool lockedTargetIsFriendly = hasLockedDeckCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedWreckCt);
+            bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly;
             if (_fireMainBtn != null)
-                _fireMainBtn.interactable = !s.IsWreck && !lockedTargetIsWreck && (wpnTotal == 0 || wpnReady > 0);
+                _fireMainBtn.interactable = !s.IsWreck && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
-                _hullVolleyBtn.interactable = !s.IsWreck && !lockedTargetIsWreck && (wpnTotal == 0 || wpnReady > 0);
+                _hullVolleyBtn.interactable = !s.IsWreck && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)
             {
                 _hullVolleyLabel.text = wpnTotal > 0
@@ -7622,7 +7646,7 @@ namespace TacSim.UI
             }
 
             bool hasLock = !string.IsNullOrEmpty(s.LockedDesignator);
-            bool hasLiveLock = hasLock && !lockedTargetIsWreck;
+            bool hasLiveLock = hasLock && !lockedTargetNonFireable;
             float? lockRangeForSlot = null;
             if (hasLiveLock)
             {
@@ -7685,7 +7709,7 @@ namespace TacSim.UI
                 if (slot.Label != null)
                     slot.Label.text = isBestSlot ? $"[{i + 1}] {shortName} {statusTxt} ★" : $"[{i + 1}] {shortName} {statusTxt}";
                 if (slot.Button != null)
-                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !lockedTargetIsWreck;
+                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !lockedTargetNonFireable;
                 if (slot.Background != null)
                 {
                     slot.Background.color = outOfAmmo

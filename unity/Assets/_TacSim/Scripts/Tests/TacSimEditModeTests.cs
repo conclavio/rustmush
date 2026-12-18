@@ -35859,5 +35859,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHU_GroundFriendlyLockSafetyRelationAndSpaceEmconNonThreatParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHUTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var space = coord.SpaceStage;
+                arena.KeyboardSuspended = false;
+
+                var arenaVerbs = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += v => arenaVerbs.Add(v);
+                var spaceCmds = new System.Collections.Generic.List<string>();
+                overlays.OnCommandRequested += c => spaceCmds.Add(c);
+
+                // 1. Ground Combat: locked friendly contact (relation:"own" even with friendly:false) disables
+                //    fire/volley/squad-engage/weapon-slots/Space/G hotkeys, suppresses Hold-Fire & Stale-Lock alerts,
+                //    and skips relation:"own" when picking NextTargetDesignator from a wrecked lock.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 126, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": false,
+                    ""lock_designator"": ""R2"", ""lock_range_m"": 180, ""lock_percent"": 76,
+                    ""heat"": { ""heat"": 10, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 12, ""rounds_max"": 20, ""percent"": 76, ""heat_per_shot"": 15, ""bands_cm"": [15000, 35000, 60000] },
+                        { ""id"": ""coax"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 400, ""rounds_max"": 500, ""percent"": 54, ""heat_per_shot"": 0, ""bands_cm"": [15000, 35000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 180, ""bearing_deg"": 45, ""age_ms"": 15000, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [28, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""bearing_deg"": 90, ""reads_dead"": false }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                var allyAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsFalse(allyAlerts.Exists(a => a.Id == "weapons_hold_lock"),
+                    "Hold Fire alert must not urge Weapons Free while locked onto a friendly contact");
+                Assert.IsFalse(allyAlerts.Exists(a => a.Id == "stale_lock"),
+                    "Stale lock alert must not fire on an own/friendly contact");
+                var allyVolley = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(arena.State, 180f);
+                Assert.AreEqual(0, allyVolley.SafeCount, "Volley plan must return empty when locked onto a friendly contact");
+
+                Assert.IsFalse(overlays.IsArenaFireMainInteractable, "Fire Main must disable on locked friendly");
+                Assert.IsFalse(overlays.IsArenaVolleyInteractable, "Hull Volley must disable on locked friendly");
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable, "Target Inspect Fire Best must disable on locked friendly");
+                Assert.AreEqual("ALLY", overlays.TargetFireBestButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsTargetVolleyInteractable, "Target Inspect Volley must disable on locked friendly");
+                Assert.IsFalse(overlays.IsArenaTargetSquadEngageInteractable, "Target Inspect Squad Engage must disable on locked friendly");
+                Assert.IsFalse(overlays.IsWeaponSlotInteractableForTests(0), "Weapon deck slot 0 must disable on locked friendly");
+                Assert.AreEqual("Ally", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
+
+                arenaVerbs.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space fire hotkey must block on locked friendly");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G volley hotkey must block on locked friendly");
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N), "N scan hotkey must stay usable on locked friendly");
+                CollectionAssert.AreEqual(new[] { "scan" }, arenaVerbs);
+
+                // Offline power emits power_off alert and locked wreck skips relation:"own" when picking NextTargetDesignator
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 126, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""offline"", ""wreck"": false, ""weapons_free"": false, ""lock_designator"": ""B0"",
+                    ""contacts"": [
+                        { ""designator"": ""B0"", ""cell"": [21, 21], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 100, ""reads_dead"": true },
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [28, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""reads_dead"": false }
+                    ]
+                }"));
+                var offlineWreckAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsTrue(offlineWreckAlerts.Exists(a => a.Id == "power_off"), "power:'offline' must raise power_off alert");
+                var wreckAlert = offlineWreckAlerts.Find(a => a.Id == "locked_wreck");
+                Assert.AreEqual("B1", wreckAlert.NextTargetDesignator, "locked_wreck must skip relation:'own' allies and select next hostile");
+
+                // 2. Space Combat: EMCON COMBAT with zero hostiles and only a salvage derelict locked must still surface EMCON STD advisory
+                arena.ResetSessionState();
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_hu"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hu"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hu"",
+                        ""lock"": { ""id"": ""hulk_hu"", ""label"": ""Drifter"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hu"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("EMCON STD", overlays.SpaceAdvisoryButtonLabelSnapshot,
+                    "EMCON COMBAT with zero hostiles and only a derelict locked must surface EMCON STD advisory");
+                Assert.IsTrue(overlays.IsSpaceAdvisoryInteractable);
+                spaceCmds.Clear();
+                Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/emcon standard" }, spaceCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

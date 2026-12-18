@@ -270,6 +270,14 @@ function peakContactOdds(contact: CockpitContact): number {
   return best;
 }
 
+export function isFriendlyGroundContact(
+  contact: Pick<CockpitContact, "friendly" | "relation"> | null | undefined,
+): boolean {
+  if (!contact) return false;
+  const rel = (contact.relation ?? "").trim().toLowerCase();
+  return contact.friendly === true || rel === "friend" || rel === "friendly" || rel === "own";
+}
+
 /**
  * Selects the highest-priority live hostile contact (highest peak weapon hit odds,
  * tie-breaking on closest range), mirroring Unity's `LockBestArenaTarget`.
@@ -280,7 +288,7 @@ export function pickBestHostileContact(
   let best: BestHostileTarget | null = null;
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend") continue;
+    if (isFriendlyGroundContact(c)) continue;
     const odds = peakContactOdds(c);
     if (
       best === null ||
@@ -317,7 +325,7 @@ export function filterAndSortContactRows<T extends { designator: string }>(
   const filtered = rows.filter((r) => {
     const c = byDesig.get(r.designator);
     if (!c) return filter === "all";
-    const isAlly = c.friendly || c.relation === "friend";
+    const isAlly = isFriendlyGroundContact(c);
     if (filter === "hostile") return !isAlly;
     if (filter === "friendly") return isAlly;
     return true;
@@ -638,6 +646,8 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   const rangeM = frame.lock_range_m ?? contact.range_m;
 
   const isWreck = contact.reads_dead === true;
+  const isFriendly = isFriendlyGroundContact(contact);
+  const suppressOffensive = isWreck || isFriendly;
   let bestWeaponId: string | null = null;
   let bestWeaponPercent: number | null = null;
   let bestWeaponRangeLabel: string | null = null;
@@ -646,7 +656,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   let bestWeaponWouldOverheat = false;
   const knownWeaponIds = new Set<string>();
 
-  if (!isWreck) {
+  if (!suppressOffensive) {
     for (const w of frame.weapons) {
       knownWeaponIds.add(w.id);
       const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
@@ -689,9 +699,9 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   }
 
   const chips = scanChips(contact, frame.scan_tables);
-  const advice = isWreck ? null : evaluateRangeAdvice(frame.weapons, rangeM);
+  const advice = suppressOffensive ? null : evaluateRangeAdvice(frame.weapons, rangeM);
   const fatalSet = new Set((contact.fatal ?? []).map((f) => f.trim().toLowerCase()));
-  const criticalVitals = isWreck
+  const criticalVitals = suppressOffensive
     ? []
     : chips
         .filter(
@@ -717,7 +727,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     readsDead: isWreck,
     ageS: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)),
     stalePlot: !isWreck && Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
-    hitPercent: isWreck ? null : (frame.lock_percent ?? bestWeaponPercent),
+    hitPercent: suppressOffensive ? null : (frame.lock_percent ?? bestWeaponPercent),
     bestWeaponId,
     bestWeaponPercent,
     bestWeaponRangeLabel,
@@ -877,7 +887,9 @@ export function evaluateGroundCombatAlerts(
   if (!frame || frame.wreck) return [];
   const alerts: GroundCombatAlert[] = [];
 
-  if (frame.power === "off") {
+  const pwrLow = (frame.power ?? "").trim().toLowerCase();
+  const powerCold = pwrLow === "off" || pwrLow === "offline";
+  if (powerCold) {
     alerts.push({
       id: "power_off",
       severity: "warn",
@@ -944,15 +956,17 @@ export function evaluateGroundCombatAlerts(
       ) ?? null
     : null;
   const lockedIsWreck = lockedContact?.reads_dead === true;
+  const lockedIsFriendly = isFriendlyGroundContact(lockedContact);
   const allWeaponsDry =
     frame.weapons.length > 0 &&
     frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
 
   if (
-    frame.power !== "off" &&
+    !powerCold &&
     frame.weapons_free === false &&
     frame.lock_designator &&
     !lockedIsWreck &&
+    !lockedIsFriendly &&
     !allWeaponsDry &&
     !frame.heat?.overheated &&
     (frame.weapons.length > 0 || frame.rules.length > 0)
@@ -981,7 +995,7 @@ export function evaluateGroundCombatAlerts(
           }
         : {}),
     });
-  } else if (lockedContact && !lockedContact.friendly) {
+  } else if (lockedContact && !lockedIsFriendly) {
     const ageS = Math.max(lockedContact.age_s, Math.floor(lockedContact.age_ms / 1000));
     if (ageS >= 10) {
       alerts.push({
@@ -1175,7 +1189,7 @@ export function summarizeSensorForces(
   let unknown = 0;
   for (const c of contacts) {
     if (c.reads_dead === true) continue;
-    if (c.friendly || c.relation === "friend") {
+    if (isFriendlyGroundContact(c)) {
       allies += 1;
     } else if (c.relation === "hostile") {
       hostiles += 1;
@@ -1232,7 +1246,7 @@ export function evaluateGroundVolleyPlan(
     return null;
   }
   const contact = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
-  if (contact && contact.reads_dead === true) {
+  if (contact && (contact.reads_dead === true || isFriendlyGroundContact(contact))) {
     return null;
   }
   const rangeM = frame.lock_range_m ?? contact?.range_m ?? null;
@@ -2385,6 +2399,9 @@ export function evaluateGroundVisorRangefinder(
     if (locked?.reads_dead === true) {
       parts.push("Wreck · Tab Next");
       if (tone === "ready") tone = "warn";
+    } else if (isFriendlyGroundContact(locked)) {
+      parts.push("Friendly · Tab Next");
+      if (tone === "ready") tone = "warn";
     } else {
       if (allWeaponsDry) {
         parts.push("No Ammo");
@@ -2518,6 +2535,7 @@ export function summarizeLockedWeaponOdds(
 ): LockedWeaponOddsItem[] {
   if (!frame || !frame.lock_designator || frame.weapons.length === 0) return [];
   const locked = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
+  if (locked && (locked.reads_dead === true || isFriendlyGroundContact(locked))) return [];
   const oddsByWpn = new Map<string, number>();
   if (locked?.odds) {
     for (const o of locked.odds) {

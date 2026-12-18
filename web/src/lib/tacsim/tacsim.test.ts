@@ -12330,4 +12330,62 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HU: Space Bridge surfaces High Radar Signature (Standard Emcon) advisory when EMCON is combat with zero hostiles and only a derelict or friendly locked", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 792,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "hulk_hu",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hu", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 14, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_hu",
+        lock: { id: "hulk_hu", label: "Drifter", range_m: 14_000, facet: "front" },
+        mounts: [
+          { id: "laser_hu", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const stdEmconBtn = screen.getByRole("button", { name: "Standard Emcon" }) as HTMLButtonElement;
+    expect(stdEmconBtn.disabled).toBe(false);
+    await fireEvent.click(stdEmconBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/emcon standard");
+
+    deck.unmount();
+  });
 });

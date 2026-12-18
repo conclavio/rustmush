@@ -1605,4 +1605,85 @@ describe("groundCombatTactics", () => {
     expect(wreckDossier?.bestWeaponPercent).toBeNull();
     expect(wreckDossier?.rangeAdvice).toBeNull();
   });
+
+  it("Wave HU: relation:'own' allies are classified as friendly across targeting, filtering, force tally, alerts, volley, visor, and locked odds", () => {
+    const baseContact = makeFrame().contacts[0]!;
+    const ownContact = {
+      ...baseContact,
+      designator: "R2",
+      friendly: false,
+      relation: "own" as const,
+      range_m: 120,
+      age_s: 15,
+      age_ms: 15_000,
+      odds: [{ weapon: "cannon", percent: 91, p_permille: 910 }],
+    };
+    const foeContact = {
+      ...baseContact,
+      designator: "B2",
+      friendly: false,
+      relation: "hostile" as const,
+      range_m: 300,
+      odds: [{ weapon: "cannon", percent: 55, p_permille: 550 }],
+    };
+    const cannon = makeWeapon({
+      id: "cannon",
+      ready: true,
+      percent: 82,
+      rounds: 12,
+      rounds_max: 20,
+      bands_cm: [15_000, 35_000, 60_000],
+    });
+    const coax = makeWeapon({
+      id: "coax",
+      ready: true,
+      percent: 60,
+      rounds: 200,
+      rounds_max: 500,
+      bands_cm: [15_000, 35_000],
+    });
+
+    // 1. pickBestHostileContact, filterAndSortContactRows, and summarizeSensorForces all treat relation:"own" as ally
+    expect(pickBestHostileContact([ownContact, foeContact])?.designator).toBe("B2");
+    const rows = [{ designator: "R2" }, { designator: "B2" }];
+    expect(filterAndSortContactRows(rows, [ownContact, foeContact], "friendly", "default").map((r) => r.designator)).toEqual(["R2"]);
+    expect(filterAndSortContactRows(rows, [ownContact, foeContact], "hostile", "default").map((r) => r.designator)).toEqual(["B2"]);
+    const tally = summarizeSensorForces([ownContact, foeContact]);
+    expect(tally?.allies).toBe(1);
+    expect(tally?.hostiles).toBe(1);
+    expect(tally?.unknown).toBe(0);
+
+    // 2. Locked own/friendly contact suppresses Hold Fire, Stale Lock, Volley plan, Weapon Odds, offensive dossier fields, and visor Hit%
+    const lockedOwnFrame = makeFrame({
+      power: "online",
+      weapons_free: false,
+      lock_designator: "R2",
+      lock_range_m: 120,
+      lock_percent: 82,
+      weapons: [cannon, coax],
+      contacts: [ownContact, foeContact],
+    });
+    const alerts = evaluateGroundCombatAlerts(lockedOwnFrame);
+    expect(alerts.find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
+    expect(alerts.find((a) => a.id === "stale_lock")).toBeUndefined();
+    expect(evaluateGroundVolleyPlan(lockedOwnFrame)).toBeNull();
+    expect(summarizeLockedWeaponOdds(lockedOwnFrame)).toEqual([]);
+    const dossier = evaluateLockedTargetDossier(lockedOwnFrame);
+    expect(dossier?.hitPercent).toBeNull();
+    expect(dossier?.bestWeaponId).toBeNull();
+    expect(dossier?.rangeAdvice).toBeNull();
+    const visor = evaluateGroundVisorRangefinder(lockedOwnFrame);
+    expect(visor?.rangefinderLabel).toContain("Friendly · Tab Next");
+    expect(visor?.rangefinderLabel).not.toContain("Hit ");
+
+    // 3. Locked wreck also suppresses summarizeLockedWeaponOdds, and power:"offline" emits power_off alert
+    const wreckFrame = makeFrame({
+      power: "offline" as unknown as CockpitFrame["power"],
+      lock_designator: "B2",
+      weapons: [cannon],
+      contacts: [{ ...foeContact, reads_dead: true }],
+    });
+    expect(summarizeLockedWeaponOdds(wreckFrame)).toEqual([]);
+    expect(evaluateGroundCombatAlerts(wreckFrame).find((a) => a.id === "power_off")).toBeDefined();
+  });
 });
