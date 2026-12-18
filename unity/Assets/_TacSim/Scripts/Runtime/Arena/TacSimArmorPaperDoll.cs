@@ -93,25 +93,33 @@ namespace TacSim.Arena
             max = 0;
             if (part == null) return false;
 
+            if (fallbackState != null && fallbackState.IsWreck)
+            {
+                left = 0;
+                max = 100;
+                return true;
+            }
+
             if (sections != null && sections.Count > 0)
             {
                 for (int i = 0; i < sections.Count; i++)
                 {
                     var sec = sections[i];
                     if (!string.Equals(sec.Id, part.Section, StringComparison.OrdinalIgnoreCase)) continue;
+                    bool destroyed = string.Equals(sec.Condition, "destroyed", StringComparison.OrdinalIgnoreCase);
                     if (!string.IsNullOrEmpty(part.Facet))
                     {
                         for (int f = 0; f < sec.Facets.Count; f++)
                         {
                             if (string.Equals(sec.Facets[f].Id, part.Facet, StringComparison.OrdinalIgnoreCase))
                             {
-                                left = sec.Facets[f].Armor;
+                                left = destroyed ? 0 : sec.Facets[f].Armor;
                                 max = sec.Facets[f].ArmorMax;
                                 return true;
                             }
                         }
                     }
-                    left = string.Equals(sec.Condition, "destroyed", StringComparison.OrdinalIgnoreCase) ? 0 : sec.Internals;
+                    left = destroyed ? 0 : sec.Internals;
                     max = sec.InternalsMax;
                     return true;
                 }
@@ -119,12 +127,6 @@ namespace TacSim.Arena
             }
 
             if (fallbackState == null) return false;
-            if (fallbackState.IsWreck)
-            {
-                left = 0;
-                max = 100;
-                return true;
-            }
             if (!string.IsNullOrEmpty(part.Facet))
             {
                 max = 100;

@@ -1596,8 +1596,13 @@
     }
     return null;
   });
+  const spaceHullWrecked = $derived(
+    app.tacsim.spaceFire.hullPct !== null &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
   const lockedSpinalAlignment = $derived(
-    lockedOrbitalAim && !lockedOrbitalNonThreat
+    !spaceHullWrecked && lockedOrbitalAim && !lockedOrbitalNonThreat
       ? classifySpinalAlignment(
           app.tacsim.spaceFire,
           lockedOrbitalAim.bearingDeg,
@@ -2736,13 +2741,15 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={(solNeedsDv && spaceBurnDry) || solCutIdle}
+                    disabled={spaceHullWrecked || (solNeedsDv && spaceBurnDry) || solCutIdle}
                     data-dry-dv={solNeedsDv && spaceBurnDry ? "true" : undefined}
-                    title={solNeedsDv && spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : solCutIdle
-                        ? "Throttle already at 0%"
-                        : spaceFireSolution.actionCommand}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — systems offline"
+                      : solNeedsDv && spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : solCutIdle
+                          ? "Throttle already at 0%"
+                          : spaceFireSolution.actionCommand}
                     onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
                     >{spaceFireSolution.actionLabel}</button
                   >
@@ -2813,16 +2820,26 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={activeSpaceThrustPreset === tp}
-                    aria-pressed={activeSpaceThrustPreset === tp}
-                    disabled={thrustDry}
+                    class:active={!spaceHullWrecked && activeSpaceThrustPreset === tp}
+                    aria-pressed={!spaceHullWrecked && activeSpaceThrustPreset === tp}
+                    disabled={spaceHullWrecked || thrustDry}
                     data-dry-dv={thrustDry ? "true" : undefined}
-                    title={thrustDry ? "Out of propellant (0 m/s dV)" : `+helm/thrust ${tp}`}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : thrustDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/thrust ${tp}`}
                     onclick={() => onCmd(`+helm/thrust ${tp}`)}>{tp / 10}%</button
                   >
                 {/each}
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
-                {#if !lockedOrbitalNonThreat && (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceHullWrecked}
+                  title={spaceHullWrecked ? "Hull wrecked — sensors offline" : "+tac/scan"}
+                  onclick={() => sendTacCmd("+tac/scan")}>Scan</button
+                >
+                {#if !spaceHullWrecked && !lockedOrbitalNonThreat && (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
                   <button
                     type="button"
                     class="qbtn danger"
@@ -2838,21 +2855,23 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat}
-                  data-blocked={spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
-                  title={lockedOrbitalNonThreat
-                    ? lockedOrbitalRole === "friendly"
-                      ? "Friendly target locked — beam fire blocked"
-                      : "Salvage derelict locked — beam fire blocked"
-                    : spaceBeamReadiness.isBlocked
-                      ? spaceBeamReadiness.offenseLasers === 0
-                        ? "All lasers on Defense mode (+tac/pdc offense)"
-                        : spaceBeamReadiness.badgeLabel === "Far"
-                          ? "Target past beam reach"
-                          : spaceBeamReadiness.badgeLabel === "Hot"
-                            ? "Offensive beam lasers too hot"
-                            : "Offensive beam lasers offline"
-                      : "Fire beam laser"}
+                  disabled={spaceHullWrecked || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat}
+                  data-blocked={spaceHullWrecked || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — weapons offline"
+                    : lockedOrbitalNonThreat
+                      ? lockedOrbitalRole === "friendly"
+                        ? "Friendly target locked — beam fire blocked"
+                        : "Salvage derelict locked — beam fire blocked"
+                      : spaceBeamReadiness.isBlocked
+                        ? spaceBeamReadiness.offenseLasers === 0
+                          ? "All lasers on Defense mode (+tac/pdc offense)"
+                          : spaceBeamReadiness.badgeLabel === "Far"
+                            ? "Target past beam reach"
+                            : spaceBeamReadiness.badgeLabel === "Hot"
+                              ? "Offensive beam lasers too hot"
+                              : "Offensive beam lasers offline"
+                        : "Fire beam laser"}
                   onclick={() => {
                     const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
                     sendTacCmd(lockId ? `+tac/beam ${lockId}` : "+tac/beam");
@@ -2868,22 +2887,24 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat}
+                  disabled={spaceHullWrecked || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat}
                   data-dry={spaceSpinalInventory.isDry ? "true" : "false"}
-                  data-blocked={spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
-                  title={lockedOrbitalNonThreat
-                    ? lockedOrbitalRole === "friendly"
-                      ? "Friendly target locked — railgun fire blocked"
-                      : "Salvage derelict locked — railgun fire blocked"
-                    : spaceSpinalInventory.isDry
-                      ? "Spinal railgun magazine is dry"
-                      : spaceSpinalInventory.isBlocked
-                        ? spaceSpinalInventory.statusSuffix === "Hot"
-                          ? "Spinal railgun too hot"
-                          : spaceSpinalInventory.statusSuffix === "Far"
-                            ? "Target past railgun reach"
-                            : "Spinal railgun offline"
-                        : "Fire spinal railgun"}
+                  data-blocked={spaceHullWrecked || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — weapons offline"
+                    : lockedOrbitalNonThreat
+                      ? lockedOrbitalRole === "friendly"
+                        ? "Friendly target locked — railgun fire blocked"
+                        : "Salvage derelict locked — railgun fire blocked"
+                      : spaceSpinalInventory.isDry
+                        ? "Spinal railgun magazine is dry"
+                        : spaceSpinalInventory.isBlocked
+                          ? spaceSpinalInventory.statusSuffix === "Hot"
+                            ? "Spinal railgun too hot"
+                            : spaceSpinalInventory.statusSuffix === "Far"
+                              ? "Target past railgun reach"
+                              : "Spinal railgun offline"
+                          : "Fire spinal railgun"}
                   onclick={() => {
                     const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
                     sendTacCmd(lockId ? `+tac/railgun ${lockId}` : "+tac/railgun");
@@ -2900,42 +2921,47 @@
                 <div class="salvo-group" role="group" aria-label="torpedo salvo size">
                   {#each [1, 2, 4] as cnt (cnt)}
                     {@const salvoUnavailable =
+                      spaceHullWrecked ||
                       spaceTorpedoInventory.isDry ||
                       (spaceTorpedoInventory.totalRounds !== null &&
                         cnt > spaceTorpedoInventory.totalRounds)}
                     <button
                       type="button"
                       class="qbtn salvo-btn"
-                      class:active={torpedoSalvoCount === cnt}
-                      aria-pressed={torpedoSalvoCount === cnt}
+                      class:active={!spaceHullWrecked && torpedoSalvoCount === cnt}
+                      aria-pressed={!spaceHullWrecked && torpedoSalvoCount === cnt}
                       disabled={salvoUnavailable}
-                      title={spaceTorpedoInventory.isDry
-                        ? "Torpedo magazines are dry"
-                        : salvoUnavailable
-                          ? `Only ${spaceTorpedoInventory.totalRounds} torpedoes remaining`
-                          : `Set torpedo salvo size to x${cnt}`}
+                      title={spaceHullWrecked
+                        ? "Hull wrecked — weapons offline"
+                        : spaceTorpedoInventory.isDry
+                          ? "Torpedo magazines are dry"
+                          : salvoUnavailable
+                            ? `Only ${spaceTorpedoInventory.totalRounds} torpedoes remaining`
+                            : `Set torpedo salvo size to x${cnt}`}
                       onclick={() => (torpedoSalvoCount = cnt as 1 | 2 | 4)}>x{cnt}</button
                     >
                   {/each}
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat}
+                    disabled={spaceHullWrecked || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat}
                     data-dry={spaceTorpedoInventory.isDry ? "true" : "false"}
-                    data-blocked={spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
-                    title={lockedOrbitalNonThreat
-                      ? lockedOrbitalRole === "friendly"
-                        ? "Friendly target locked — torpedo launch blocked"
-                        : "Salvage derelict locked — torpedo launch blocked"
-                      : spaceTorpedoInventory.isDry
-                        ? "Torpedo magazines are dry"
-                        : spaceTorpedoInventory.isBlocked
-                          ? spaceTorpedoInventory.statusSuffix === "Hot"
-                            ? "Torpedo tubes too hot"
-                            : spaceTorpedoInventory.statusSuffix === "Far"
-                              ? "Target past torpedo reach"
-                              : "Torpedo tubes offline"
-                          : `Launch x${torpedoSalvoCount} torpedo salvo`}
+                    data-blocked={spaceHullWrecked || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — weapons offline"
+                      : lockedOrbitalNonThreat
+                        ? lockedOrbitalRole === "friendly"
+                          ? "Friendly target locked — torpedo launch blocked"
+                          : "Salvage derelict locked — torpedo launch blocked"
+                        : spaceTorpedoInventory.isDry
+                          ? "Torpedo magazines are dry"
+                          : spaceTorpedoInventory.isBlocked
+                            ? spaceTorpedoInventory.statusSuffix === "Hot"
+                              ? "Torpedo tubes too hot"
+                              : spaceTorpedoInventory.statusSuffix === "Far"
+                                ? "Target past torpedo reach"
+                                : "Torpedo tubes offline"
+                            : `Launch x${torpedoSalvoCount} torpedo salvo`}
                     onclick={() =>
                       sendTacCmd(
                         buildTorpedoSalvoCommand(

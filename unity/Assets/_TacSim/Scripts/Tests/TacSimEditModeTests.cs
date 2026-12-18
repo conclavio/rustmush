@@ -39817,5 +39817,91 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJN_SpaceBracketsLiveLockWreckedReticleAndGroundWreckedArmorDoll()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJN_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 100f);
+
+                // 1. Live cockpit lock on hulk_jn overrides stale holotank locked:true on raider_jn in 3D Space Brackets
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jn"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jn"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_jn"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -12, ""y_km"": 8, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_jn"",
+                        ""lock"": { ""id"": ""hulk_jn"", ""label"": ""Drifter"", ""range_m"": 14400, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                string allTags = string.Empty;
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                    allTags += brackets.GetActiveBracketTagSnapshot(i) + "|";
+                StringAssert.Contains("[LOCK HULK] Drifter", allTags, "3D space bracket must mark live hulk_jn lock");
+                StringAssert.DoesNotContain("[LOCK] Corsair", allTags, "Stale raider_jn locked:true must not remain [LOCK] on 3D bracket");
+
+                // 2. Wrecked space ship (hull_pct: 0) overrides Center Reticle to HULL WRECKED · SYSTEMS OFFLINE
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_jn"",
+                        ""lock"": { ""id"": ""raider_jn"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.AreEqual("HULL WRECKED · SYSTEMS OFFLINE", brackets.SpaceReticleStatusSnapshot);
+
+                // 3. Ground Arena: wrecked hull zeroes directional armor plates, hides TAB: LOCK / WEAK, shows WEAPONS OFFLINE
+                var arena = coord.ArenaStage;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 211, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""immobile"": true, ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 45,
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""destroyed"", ""internals"": 50, ""internals_max"": 100, ""facets"": [
+                            { ""id"": ""front"", ""armor"": 20, ""armor_max"": 100 },
+                            { ""id"": ""left"", ""armor"": 80, ""armor_max"": 100 },
+                            { ""id"": ""right"", ""armor"": 80, ""armor_max"": 100 },
+                            { ""id"": ""rear"", ""armor"": 80, ""armor_max"": 100 }
+                        ]}
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.AreEqual("F 0%|L 0%|R 0%|B 0%|INT 0%", brackets.ArenaArmorPlatesSnapshot);
+                StringAssert.Contains("[WRECK]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("TAB: LOCK", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("WEAK ", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.Contains("WEAPONS OFFLINE", brackets.ArenaGunnerySnapshot);
+
+                // 4. TacSimArmorPaperDoll zeroes facets when hull is wrecked OR section is destroyed
+                var frontPart = new TacSim.Arena.ArenaDollPartSpec { Section = "hull", Facet = "front" };
+                Assert.IsTrue(TacSim.Arena.TacSimArmorPaperDoll.TryResolvePartCondition(frontPart, arena.State.Sections, arena.State, out int wreckLeft, out _));
+                Assert.AreEqual(0, wreckLeft, "Wrecked chassis must zero armor doll facets");
+
+                var nonWreckState = new TacSim.Arena.ArenaCockpitState { IsWreck = false };
+                Assert.IsTrue(TacSim.Arena.TacSimArmorPaperDoll.TryResolvePartCondition(frontPart, arena.State.Sections, nonWreckState, out int destroyedSecLeft, out int destroyedSecMax));
+                Assert.AreEqual(0, destroyedSecLeft, "Destroyed section must zero its armor facets on paper doll");
+                Assert.AreEqual(100, destroyedSecMax);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

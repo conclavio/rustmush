@@ -181,7 +181,7 @@
   });
   const lockedTargetNonHostile = $derived(lockedTargetFriendly || lockedTargetNeutral);
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
-  const ownArmorAdvisory = $derived(evaluateOwnArmorAdvisory(frame?.sections));
+  const ownArmorAdvisory = $derived(frame?.wreck ? null : evaluateOwnArmorAdvisory(frame?.sections));
   const closestThreat = $derived(
     frame === null ? null : evaluateClosestThreatAdvisory(frame.contacts),
   );
@@ -414,7 +414,9 @@
   });
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
-  const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
+  const ownHullIntegrityPct = $derived(
+    frame?.wreck ? 0 : computeOwnHullIntegrityPct(frame?.sections),
+  );
   const incomingHullImpact = $derived(extractIncomingHullImpact(frame?.notices));
   let dismissedDebriefMatch = $state<number | null>(null);
   let dismissedDebriefFallback = $state(false);
@@ -2640,7 +2642,7 @@
           >
         {/if}
         {#if look?.doll && frame}
-          <DollView doll={look.doll} sections={frame.sections} label={look.label} />
+          <DollView doll={look.doll} sections={frame.sections} label={look.label} wreck={frame.wreck} />
         {/if}
         <div class="damage-grid">
           {#each view.damage as row, i (i)}

@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
@@ -13395,5 +13395,80 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } finally {
       stage.dispose();
     }
+  });
+
+  it("Wave JN: Space Bridge Visor disables fire, torpedo salvo, scan, and thrust controls and hides alpha strike/spinal alignment when hull is wrecked", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 799,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "raider_jn",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jn", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0, bearing_deg: 0, pitch_deg: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      thrust_permille: 500,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_jn",
+        lock: { id: "raider_jn", label: "Corsair", range_m: 10000, facet: "rear" },
+        mounts: [
+          { id: "laser_jn", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
+          { id: "rail_jn", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 120 },
+          { id: "torp_jn", family: "torpedo", state: "ready", rounds: 4, rounds_max: 6, damage: 200 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    expect(screen.queryByLabelText("spinal target alignment")).toBeNull();
+    expect(screen.queryByRole("button", { name: "fire alpha strike volley" })).toBeNull();
+    const tacStrip = screen.getByLabelText("space fire control and mounts");
+    for (const label of ["Fire Beam", "Fire Railgun", "Launch Torpedo", "Scan", "0%", "50%", "100%"]) {
+      const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable when ship hull is wrecked`).toBe(true);
+    }
+    const thrust50 = within(tacStrip).getByRole("button", { name: "50%" }) as HTMLButtonElement;
+    expect(thrust50.getAttribute("aria-pressed")).toBe("false");
+    const salvoGroup = within(tacStrip).getByRole("group", { name: "torpedo salvo size" });
+    for (const cnt of ["x1", "x2", "x4"]) {
+      const btn = within(salvoGroup).getByRole("button", { name: cnt }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(true);
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+    }
+
+    deck.unmount();
   });
 });
