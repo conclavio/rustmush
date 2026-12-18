@@ -484,6 +484,9 @@ namespace TacSim.Space
         public int DockingCorridorRailCount => _dockingCorridorRails.Count;
         public bool HasDockingGhostSight => _dockingGhostSight != null;
         public int LastDockingGreenGateCount { get; private set; }
+        public bool LastDockingCorridorDangerAlert { get; private set; }
+        public bool IsDockingClosureDanger =>
+            ActiveDockingSession != null && ActiveDockingSession.VzMmps > DockingClientSession.GateClosureMaxMmps;
         private readonly Dictionary<string, Transform> _namedOrbitalTargets = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TextMeshPro> _targetLabelTexts = new Dictionary<string, TextMeshPro>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, LineRenderer> _contactVelocityLines = new Dictionary<string, LineRenderer>(StringComparer.OrdinalIgnoreCase);
@@ -704,6 +707,7 @@ namespace TacSim.Space
             _dockingGhostSight = null;
             _dockingGhostRenderer = null;
             LastDockingGreenGateCount = 0;
+            LastDockingCorridorDangerAlert = false;
             _namedOrbitalTargets.Clear();
             _targetLabelTexts.Clear();
             _contactVelocityLines.Clear();
@@ -3468,6 +3472,7 @@ namespace TacSim.Space
         {
             ActiveDockingSession = null;
             _tapeSubmittedAwaitingServer = false;
+            LastDockingCorridorDangerAlert = false;
             if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
         }
 
@@ -3694,7 +3699,10 @@ namespace TacSim.Space
             if (ActiveDockingSession == null) return false;
             _pendingBrakePulseFrames = 12;
             if (!Application.isPlaying)
+            {
                 ActiveDockingSession.Step60Fps(new DockingControlInput { ClosurePulse = -1 });
+                SyncBowDockingCameraPose();
+            }
             return true;
         }
 
@@ -3776,16 +3784,21 @@ namespace TacSim.Space
             BowDockingCameraAnchor.localRotation = Quaternion.Euler(-pitchDeg, yawDeg, -rollDeg);
 
             var gates = ActiveDockingSession.EvaluateGates();
+            bool closureDanger = ActiveDockingSession.VzMmps > DockingClientSession.GateClosureMaxMmps;
             LastDockingGreenGateCount = gates.GreenCount;
+            LastDockingCorridorDangerAlert = closureDanger;
 
             Material greenMat = UrpMaterialFactory.GetHologramUnlit("DockGate_Green", new Color(0.20f, 1.0f, 0.55f, 0.52f));
             Material cyanMat = UrpMaterialFactory.GetHologramUnlit("DockGate_Cyan", new Color(0.35f, 0.88f, 1.0f, 0.36f));
             Material amberMat = UrpMaterialFactory.GetHologramUnlit("DockGate_Amber", new Color(1.0f, 0.58f, 0.16f, 0.28f));
+            Material dangerMat = UrpMaterialFactory.GetHologramUnlit("DockGate_Danger", new Color(1.0f, 0.24f, 0.20f, 0.58f));
             Material passedMat = UrpMaterialFactory.GetHologramUnlit("DockGate_Passed", new Color(0.22f, 0.65f, 0.52f, 0.10f));
 
-            Material activeGateMat = gates.AllGreen
-                ? greenMat
-                : (gates.LateralOk && gates.AttitudeOk && gates.RollOk ? cyanMat : amberMat);
+            Material activeGateMat = closureDanger
+                ? dangerMat
+                : (gates.AllGreen
+                    ? greenMat
+                    : (gates.LateralOk && gates.AttitudeOk && gates.RollOk ? cyanMat : amberMat));
 
             for (int g = 0; g < _dockingGateFrames.Count; g++)
             {
@@ -3801,7 +3814,7 @@ namespace TacSim.Space
                 }
             }
 
-            Material railMat = gates.AllGreen ? greenMat : cyanMat;
+            Material railMat = closureDanger ? dangerMat : (gates.AllGreen ? greenMat : cyanMat);
             for (int i = 0; i < _dockingCorridorRails.Count; i++)
             {
                 if (_dockingCorridorRails[i] != null && _dockingCorridorRails[i].sharedMaterial != railMat)
@@ -3814,9 +3827,9 @@ namespace TacSim.Space
                 _dockingGhostSight.localRotation = Quaternion.Euler(0f, 0f, -rollDeg);
                 if (_dockingGhostRenderer != null)
                 {
-                    _dockingGhostRenderer.sharedMaterial = gates.LateralOk && gates.RollOk
-                        ? greenMat
-                        : amberMat;
+                    _dockingGhostRenderer.sharedMaterial = closureDanger
+                        ? dangerMat
+                        : (gates.LateralOk && gates.RollOk ? greenMat : amberMat);
                 }
             }
         }

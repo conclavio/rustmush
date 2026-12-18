@@ -1736,12 +1736,13 @@ namespace TacSim.UI
                     gates.ClosureOk,
                     gates.AllGreen,
                     session.VzMmps,
-                    session.DzMm);
+                    session.DzMm,
+                    includeEtaPrefix: false);
                 if (closureDanger)
                     guidance = collarScrapeDanger
                         ? $"OVER-SPEED! COLLAR SCRAPE RISK — {guidance}"
                         : $"OVER-SPEED! {guidance}";
-                string etaPart = (session.DzMm > 0 && session.VzMmps > 10)
+                string etaPart = (session.DzMm > 0 && session.VzMmps > 20)
                     ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
                     : string.Empty;
                 string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";

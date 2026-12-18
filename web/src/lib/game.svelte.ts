@@ -70,6 +70,7 @@ import {
 import {
   buildProgradeSlewCommand,
   buildSalvageTowCommand,
+  evaluateDockingTelemetry,
   extractOrbitalHolotankSummary,
   nextSpaceEmconPosture,
   summarizeBeamReadiness,
@@ -3043,26 +3044,39 @@ export class GameApp {
         keywords: "arena leave exit pod",
       });
     } else if (this.picture.spaceMode === "docking") {
-      combatItems.push(
-        {
-          command: "+helm/dock DOCK DAMPENERS TOGGLE",
-          label: "Toggle Docking Dampeners (X)",
-          detail: "+helm/dock DOCK DAMPENERS TOGGLE",
-          keywords: "dock docking dampeners rcs stabilize",
-        },
-        {
+      const dockHud = evaluateDockingTelemetry(this.picture.spaceDockingData);
+      if (dockHud?.closureDanger) {
+        combatItems.push({
+          command: "+helm/dock DOCK CLOSURE REVERSE",
+          label: "Emergency Closure Brake (F)",
+          detail: `Over-speed (${dockHud.vzMmps} mm/s) — +helm/dock DOCK CLOSURE REVERSE`,
+          keywords: "dock docking brake emergency overspeed closure reverse slow",
+        });
+      }
+      combatItems.push({
+        command: "+helm/dock DOCK DAMPENERS TOGGLE",
+        label: "Toggle Docking Dampeners (X)",
+        detail: dockHud
+          ? dockHud.dampenersOn
+            ? "Currently Coupled · +helm/dock DOCK DAMPENERS TOGGLE"
+            : "Currently Free · +helm/dock DOCK DAMPENERS TOGGLE"
+          : "+helm/dock DOCK DAMPENERS TOGGLE",
+        keywords: "dock docking dampeners rcs stabilize",
+      });
+      if (!dockHud?.closureDanger) {
+        combatItems.push({
           command: "+helm/dock DOCK CLOSURE REVERSE",
           label: "Docking Closure Brake (F)",
           detail: "+helm/dock DOCK CLOSURE REVERSE",
           keywords: "dock docking brake closure reverse slow",
-        },
-        {
-          command: "+helm/dock abort",
-          label: "Abort 6-DOF Docking",
-          detail: "+helm/dock abort",
-          keywords: "dock docking abort cancel exit",
-        },
-      );
+        });
+      }
+      combatItems.push({
+        command: "+helm/dock abort",
+        label: "Abort 6-DOF Docking",
+        detail: "+helm/dock abort",
+        keywords: "dock docking abort cancel exit",
+      });
     } else if (
       this.tacsim.seatedAtBridgeHelm &&
       !this.tacsim.ambient.docked &&

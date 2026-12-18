@@ -162,8 +162,11 @@
   let liveDockingFeed = $state<Record<string, unknown> | null>(null);
 
   $effect(() => {
-    void app.picture.spaceDockingData;
+    const dockData = app.picture.spaceDockingData;
     liveDockingFeed = null;
+    if (dockData === null) {
+      submittedDockingSessionId = null;
+    }
   });
 
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
@@ -1504,6 +1507,7 @@
   {#if wanted && spaceMode === "docking"}
     {#if dockingHud}
       <div class="dock-hud-bar" role="status" aria-label="6-DOF docking alignment telemetry">
+        <span class="dock-target" aria-label="docking target collar">{dockingHud.targetLabel}</span>
         <span
           class="dock-gate-count"
           class:ready={dockingHud.allGreen}
@@ -1532,6 +1536,13 @@
         {#if dockingHud.touchdownEtaS !== null}
           <span class="dock-metric" aria-label="docking contact eta"
             >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span
+          >
+        {/if}
+        {#if dockingHud.remainingSec !== null}
+          <span
+            class="dock-metric"
+            class:danger={dockingHud.remainingSec <= 10}
+            aria-label="docking tape remaining">{dockingHud.remainingSec.toFixed(1)}s left</span
           >
         {/if}
         <span
@@ -1602,6 +1613,9 @@
         class="toggle zoom-btn"
         class:active={dockingHud?.dampenersOn === true}
         aria-pressed={dockingHud?.dampenersOn === true}
+        title={dockingHud?.dampenersOn === false
+          ? "Dampeners free — click to couple RCS (X)"
+          : "Dampeners coupled — click to release RCS (X)"}
         onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
         >Dampeners (X)</button
       >
@@ -2279,6 +2293,11 @@
     font-weight: 700;
     padding: 0.05rem 0.35rem;
     border-radius: 3px;
+  }
+
+  .dock-target {
+    color: #7dd3fc;
+    font-weight: 700;
   }
 
   .dock-metric {
