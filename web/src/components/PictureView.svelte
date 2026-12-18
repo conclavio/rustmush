@@ -331,6 +331,19 @@
     ),
   );
   const lockedContactNonFireable = $derived(lockedContactWrecked || lockedContactFriendly);
+  const powerCold = $derived.by(() => {
+    const pwr = ((frame?.power as string | undefined) ?? "").trim().toLowerCase();
+    return pwr === "off" || pwr === "offline";
+  });
+  const glassLockState = $derived<"none" | "hostile" | "friendly" | "wreck">(
+    !frame?.lock_designator
+      ? "none"
+      : lockedContactWrecked
+        ? "wreck"
+        : lockedContactFriendly
+          ? "friendly"
+          : "hostile",
+  );
   const allWeaponsDry = $derived(
     Boolean(
       frame &&
@@ -1637,7 +1650,7 @@
       {#if viewKind === "cockpit" && glassOn}
         <div
           class="cockpit-glass-overlay"
-          class:power-off={frame?.power === "off" || (frame?.power as string | undefined)?.toLowerCase() === "offline"}
+          class:power-off={powerCold}
           data-damage={glassDamageLevel}
           aria-label="cockpit glass overlay"
           style="--look-shift: {glassLookShift}px"
@@ -1701,8 +1714,8 @@
             <!-- Etched HUD collimator glass brackets & horizon ticks -->
             <g
               class="glass-collimator"
-              stroke={frame?.power === "off" ? "#d0843c" : "#6ee7ff"}
-              stroke-opacity={frame?.power === "off" ? "0.14" : "0.22"}
+              stroke={powerCold ? "#d0843c" : "#6ee7ff"}
+              stroke-opacity={powerCold ? "0.14" : "0.22"}
               stroke-width="1"
               fill="none"
             >
@@ -1848,7 +1861,8 @@
                   cx="572"
                   cy="16"
                   r="2.8"
-                  fill={frame?.power === "off" ? "#d97724" : "#38d976"}
+                  data-power-cold={powerCold ? "true" : "false"}
+                  fill={powerCold ? "#d97724" : "#38d976"}
                 />
                 <text x="579" y="19" fill="#9fb0c6">PWR</text>
 
@@ -1864,12 +1878,26 @@
                   cx="592"
                   cy="32"
                   r="2.8"
-                  fill={frame?.lock_designator ? "#f05252" : "#2b3544"}
+                  data-lock-state={glassLockState}
+                  fill={glassLockState === "hostile"
+                    ? "#f05252"
+                    : glassLockState === "friendly"
+                      ? "#49b6ff"
+                      : glassLockState === "wreck"
+                        ? "#7f8a99"
+                        : "#2b3544"}
                 />
                 <text
                   x="599"
                   y="35"
-                  fill={frame?.lock_designator ? "#ffb4b4" : "#68778c"}
+                  data-lock-state={glassLockState}
+                  fill={glassLockState === "hostile"
+                    ? "#ffb4b4"
+                    : glassLockState === "friendly"
+                      ? "#93d5ff"
+                      : glassLockState === "wreck"
+                        ? "#9aa6b5"
+                        : "#68778c"}
                 >{frame?.lock_designator ? `LCK:${frame.lock_designator}` : "NO LCK"}</text>
               </g>
 

@@ -3636,5 +3636,58 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(document.querySelector(".compass-pip.locked")).not.toBeNull();
   });
+
+  it("Wave HX: disables relation:'own' contact row lock, tags friendly target dossier, shows Startup on power:'offline', and skips friendly combat event lock pills", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "offline",
+      lock_designator: "R2",
+      contacts: [
+        {
+          ...contacts[0]!,
+          designator: "R2",
+          friendly: false,
+          relation: "own",
+          party: "R",
+          reads_dead: false,
+        },
+        {
+          ...contacts[0]!,
+          designator: "B1",
+          friendly: false,
+          relation: "hostile",
+          party: "B",
+          reads_dead: false,
+        },
+      ],
+      notices: [
+        { kind: "hit", designator: "R2", weapon: "cannon", section: "hull" },
+        { kind: "hit", designator: "B1", weapon: "cannon", section: "hull" },
+      ],
+    });
+    await tick();
+
+    // relation:"own" contact row lock button is disabled as friendly
+    const r2LockBtn = screen.getByRole("button", { name: "R2" }) as HTMLButtonElement;
+    expect(r2LockBtn.disabled).toBe(true);
+    expect(r2LockBtn.title).toBe("Friendly unit");
+
+    // Target dossier tags locked friendly relation & Friendly badge
+    const dossier = screen.getByLabelText("locked target dossier");
+    expect(dossier.getAttribute("data-relation")).toBe("friendly");
+    expect(dossier.textContent).toContain("Friendly");
+
+    // Status pane shows Startup button when power is "offline"
+    expect(screen.getByRole("button", { name: "Startup" })).toBeTruthy();
+
+    // Combat event pills skip friendly R2 from clickable LOCK pills while keeping hostile B1 clickable
+    expect(screen.queryByRole("button", { name: /Lock R2 from/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Lock B1 from/i })).toBeTruthy();
+  });
 });
 

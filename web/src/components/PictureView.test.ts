@@ -1472,4 +1472,58 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(mounted.helm).toHaveBeenCalledWith("SCAN R2");
     mounted.unmount();
   });
+
+  it("Wave HX: canopy glass LEDs tint LCK cyan on friendly and slate on wreck, and treat power:'offline' as cold", async () => {
+    const raw = fixtureFrame();
+    raw.power = "offline" as unknown as typeof raw.power;
+    raw.lock_designator = "R2";
+    raw.contacts = [
+      {
+        ...raw.contacts[0]!,
+        designator: "R2",
+        friendly: false,
+        relation: "own",
+        party: "R",
+        reads_dead: false,
+      },
+      {
+        ...raw.contacts[0]!,
+        designator: "W9",
+        friendly: false,
+        relation: "hostile",
+        party: "B",
+        reads_dead: true,
+      },
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    const pwrLed = document.querySelector("circle[data-power-cold]");
+    expect(pwrLed?.getAttribute("data-power-cold")).toBe("true");
+    expect(pwrLed?.getAttribute("fill")).toBe("#d97724");
+
+    const lckLedFriendly = document.querySelector("circle[data-lock-state]");
+    expect(lckLedFriendly?.getAttribute("data-lock-state")).toBe("friendly");
+    expect(lckLedFriendly?.getAttribute("fill")).toBe("#49b6ff");
+    mounted.unmount();
+
+    const wreckRaw = fixtureFrame();
+    wreckRaw.lock_designator = "W9";
+    wreckRaw.contacts = [
+      {
+        ...wreckRaw.contacts[0]!,
+        designator: "W9",
+        friendly: false,
+        relation: "hostile",
+        party: "B",
+        reads_dead: true,
+      },
+    ];
+    const mountedWreck = mount(wreckRaw);
+    await tick();
+    const lckLedWreck = document.querySelector("circle[data-lock-state]");
+    expect(lckLedWreck?.getAttribute("data-lock-state")).toBe("wreck");
+    expect(lckLedWreck?.getAttribute("fill")).toBe("#7f8a99");
+    mountedWreck.unmount();
+  });
 });

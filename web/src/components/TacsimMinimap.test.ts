@@ -409,4 +409,54 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
     expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Escort [Ally]");
   });
+
+  it("Wave HX: Orbital Radar tags lock line, lock ring, and header with derelict/friendly data-kind for non-threat styling", async () => {
+    const view = render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalLockId: "hulk_hx",
+        orbitalHolotank: {
+          range_km: 100,
+          lock: "hulk_hx",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "hulk_hx", label: "Drifter", kind: "derelict", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelector(".mm-lock-line")?.getAttribute("data-kind")).toBe("derelict");
+    expect(document.querySelector(".mm-blip-lock")?.getAttribute("data-kind")).toBe("derelict");
+    expect(screen.getByLabelText("orbital radar locked target").getAttribute("data-lock-kind")).toBe("derelict");
+
+    await view.rerender({
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "ally_hx",
+      orbitalHolotank: {
+        range_km: 100,
+        lock: "ally_hx",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "ally_hx", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        ],
+      },
+      onCmd: vi.fn(),
+    });
+    await tick();
+    expect(document.querySelector(".mm-lock-line")?.getAttribute("data-kind")).toBe("friendly");
+    expect(document.querySelector(".mm-blip-lock")?.getAttribute("data-kind")).toBe("friendly");
+    expect(screen.getByLabelText("orbital radar locked target").getAttribute("data-lock-kind")).toBe("friendly");
+  });
 });
