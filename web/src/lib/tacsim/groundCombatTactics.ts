@@ -2247,7 +2247,7 @@ export function evaluateGroundForceBalance(
     const rel = (c.relation ?? "").toLowerCase();
     if (isFriendlyGroundContact(c)) {
       allies += 1;
-    } else if (rel === "hostile" || (!c.friendly && rel !== "neutral" && rel !== "unknown")) {
+    } else if (rel === "hostile" || (!c.friendly && !isNeutralGroundContact(c) && rel !== "unknown")) {
       hostiles += 1;
     }
   }

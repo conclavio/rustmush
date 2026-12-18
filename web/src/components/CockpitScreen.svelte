@@ -1842,8 +1842,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={isFacingLockedTarget}
-                aria-pressed={isFacingLockedTarget}
+                class:active={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
+                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
                 title={`HEADING ${lockedDossier.bearingDeg} QUIET`}
                 disabled={steeringBlocked || lockedDossier.readsDead}
                 onclick={faceLockedTarget}>Face Target</button
@@ -1851,8 +1851,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={activeTargetManeuverAspect === "flank_l"}
-                aria-pressed={activeTargetManeuverAspect === "flank_l"}
+                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
+                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
                 title={lockedTargetFriendly
                   ? "Friendly target locked — maneuver blocked"
                   : lockedTargetNeutral
@@ -1865,8 +1865,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={activeTargetManeuverAspect === "flank_r"}
-                aria-pressed={activeTargetManeuverAspect === "flank_r"}
+                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
+                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
                 title={lockedTargetFriendly
                   ? "Friendly target locked — maneuver blocked"
                   : lockedTargetNeutral
@@ -1879,8 +1879,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={activeTargetManeuverAspect === "break"}
-                aria-pressed={activeTargetManeuverAspect === "break"}
+                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
+                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
                 title={lockedTargetFriendly
                   ? "Friendly target locked — maneuver blocked"
                   : lockedTargetNeutral
@@ -1912,8 +1912,8 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:active={isArmorAngledToTarget}
-                  aria-pressed={isArmorAngledToTarget}
+                  class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
+                  aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
                   title={lockedTargetFriendly
                     ? "Friendly target locked — maneuver blocked"
                     : lockedTargetNeutral
@@ -1930,9 +1930,17 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:active={isInterceptingLockedTarget}
-                  aria-pressed={isInterceptingLockedTarget}
-                  title={`DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
+                  class:active={!motionBlocked && !lockedDossier.readsDead && isInterceptingLockedTarget}
+                  aria-pressed={!motionBlocked && !lockedDossier.readsDead && isInterceptingLockedTarget}
+                  title={powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : frame.immobile
+                      ? "Drivetrain disabled"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
                   disabled={motionBlocked || lockedDossier.readsDead}
                   onclick={() => app.helm(`DRIVE ${lockedDossier.cell![0]},${lockedDossier.cell![1]}`)}
                   >Intercept</button
@@ -2161,9 +2169,15 @@
           <button
             type="button"
             class="inline-btn"
-            class:active={isDrivingToObjective}
-            aria-pressed={isDrivingToObjective}
-            title={objectiveTelemetry.driveCommand}
+            class:active={!motionBlocked && isDrivingToObjective}
+            aria-pressed={!motionBlocked && isDrivingToObjective}
+            title={powerNotOnline
+              ? powerStarting
+                ? "Reactor starting"
+                : "Reactor offline — click Startup"
+              : frame.immobile
+                ? "Drivetrain disabled"
+                : objectiveTelemetry.driveCommand}
             disabled={motionBlocked}
             onclick={() => app.helm(objectiveTelemetry.driveCommand)}>Drive Obj</button
           >
@@ -2514,8 +2528,8 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={isDriveHoldLive}
-                aria-pressed={isDriveHoldLive}
+                class:active={!motionBlocked && isDriveHoldLive}
+                aria-pressed={!motionBlocked && isDriveHoldLive}
                 title="DRIVE HOLD"
                 disabled={motionBlocked}
                 onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
@@ -2738,7 +2752,7 @@
             <button
               type="button"
               class="inline-btn volley-btn"
-              class:ready-volley={!frame.wreck && !powerNotOnline && (weaponsReadiness?.ready ?? 0) > 0}
+              class:ready-volley={!frame.wreck && !powerNotOnline && lockedDossier?.readsDead !== true && !lockedTargetNonHostile && (weaponsReadiness?.ready ?? 0) > 0}
               class:overheat-risk={thermalTelemetry?.volleyWouldOverheat}
               data-ready-count={weaponsReadiness?.ready ?? 0}
               data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
