@@ -1023,8 +1023,10 @@ namespace TacSim.UI
             LastShipMinimapHatchCount = 0;
             LastShipMinimapHasSimBeacon = false;
 
+            bool deckWrecked = _space != null && _space.IsHullWrecked;
+            bool deckDocking = _space != null && _space.IsDockingActive;
             string activeId = _ship != null ? _ship.ActiveCompartmentId : "bridge";
-            string effectiveTarget = QuestShipCompartment ?? string.Empty;
+            string effectiveTarget = deckDocking ? string.Empty : (QuestShipCompartment ?? string.Empty);
             if (!string.IsNullOrEmpty(effectiveTarget) &&
                 string.Equals(effectiveTarget, "bay", StringComparison.OrdinalIgnoreCase) &&
                 _ship?.Template != null &&
@@ -1036,14 +1038,12 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
-                bool deckWrecked = _space != null && _space.IsHullWrecked;
-                bool deckDocking = _space != null && _space.IsDockingActive;
                 _headerText.color = (deckWrecked || _questRecoverRigFirst)
                     ? RecoverHeaderColor
                     : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
                 string questTag = string.Empty;
-                if (!string.IsNullOrEmpty(effectiveTarget) &&
+                if (!deckDocking && !string.IsNullOrEmpty(effectiveTarget) &&
                     !string.Equals(effectiveTarget, activeId, StringComparison.OrdinalIgnoreCase))
                 {
                     if (_questRecoverRigFirst &&
@@ -1052,7 +1052,7 @@ namespace TacSim.UI
                     else
                         questTag = $" [→ {effectiveTarget.ToUpperInvariant()}!{stepPart}]";
                 }
-                else if (_questRecoverRigFirst)
+                else if (!deckDocking && _questRecoverRigFirst)
                 {
                     questTag = $" [RECOVER RIG!{stepPart}]";
                 }
@@ -1261,7 +1261,7 @@ namespace TacSim.UI
             bool lockedIsDerelict = false;
             bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
             bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
-            bool lockedInPdc = !spaceWrecked && !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
+            bool lockedInPdc = !spaceWrecked && !spaceDocking && !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
@@ -1286,7 +1286,7 @@ namespace TacSim.UI
                             lockedIsDerelict = false;
                             lockedInPdc = false;
                         }
-                        else if (!spaceWrecked && !lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
+                        else if (!spaceWrecked && !spaceDocking && !lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
                         {
                             double distKm = Math.Sqrt(hb.OffsetXKm * hb.OffsetXKm + hb.OffsetYKm * hb.OffsetYKm + hb.OffsetZKm * hb.OffsetZKm);
                             if (distKm > 0.001 && distKm <= _space.PdcRangeKm)
@@ -1321,7 +1321,7 @@ namespace TacSim.UI
                 string inTorpPart = _space != null && _space.IncomingTorpedoCount > 0
                     ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
-                string burnPart = _space != null && _space.OwnBurnGLoad >= 0.05f
+                string burnPart = !spaceWrecked && _space != null && _space.OwnBurnGLoad >= 0.05f
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 string wreckPart = spaceWrecked ? " [WRECK]" : string.Empty;
@@ -1371,24 +1371,27 @@ namespace TacSim.UI
                     LastSpaceMinimapHasOwnVelocityVector = true;
                 }
 
-                // Own-ship live thrust/burn vector (amber-orange) when accelerating
-                float axRight = _space.OwnAccelUnityMps2.x;
-                float ayUp = _space.OwnAccelUnityMps2.z;
-                float accPlanar = Mathf.Sqrt(axRight * axRight + ayUp * ayUp);
-                if (accPlanar >= 0.5f)
+                // Own-ship live thrust/burn vector (amber-orange) when accelerating (suppressed on wrecked hull)
+                if (!spaceWrecked)
                 {
-                    float aLenPx = Mathf.Clamp((float)(Math.Log10(1.0 + accPlanar) * 16.0), 12f, 28f);
-                    Vector2 aTip = center + new Vector2((axRight / accPlanar) * aLenPx, (ayUp / accPlanar) * aLenPx);
-                    DrawLine(center, aTip, new Color32(251, 146, 60, 255));
-                    DrawFilledCircle(aTip, 2.2f, new Color32(253, 186, 116, 255));
-                    LastSpaceMinimapHasOwnBurnVector = true;
+                    float axRight = _space.OwnAccelUnityMps2.x;
+                    float ayUp = _space.OwnAccelUnityMps2.z;
+                    float accPlanar = Mathf.Sqrt(axRight * axRight + ayUp * ayUp);
+                    if (accPlanar >= 0.5f)
+                    {
+                        float aLenPx = Mathf.Clamp((float)(Math.Log10(1.0 + accPlanar) * 16.0), 12f, 28f);
+                        Vector2 aTip = center + new Vector2((axRight / accPlanar) * aLenPx, (ayUp / accPlanar) * aLenPx);
+                        DrawLine(center, aTip, new Color32(251, 146, 60, 255));
+                        DrawFilledCircle(aTip, 2.2f, new Color32(253, 186, 116, 255));
+                        LastSpaceMinimapHasOwnBurnVector = true;
+                    }
                 }
             }
 
-            // Spinal boresight ±6° nose aim cone (turns emerald when locked target sits on bore)
+            // Spinal boresight ±6° nose aim cone (turns emerald when locked target sits on bore; suppressed when wrecked or docking)
             var blips = _space?.RadarBlips;
             bool spinalOnBore = false;
-            if (!spaceWrecked && blips != null)
+            if (!spaceWrecked && !spaceDocking && blips != null)
             {
                 for (int i = 0; i < blips.Count; i++)
                 {
@@ -1455,7 +1458,7 @@ namespace TacSim.UI
                     LastSpaceMinimapHasLockLine = true;
                     LastSpaceMinimapLockLineColor = lockAccentCol;
                     int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
-                    if (!spaceWrecked && !b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
+                    if (!spaceWrecked && !spaceDocking && !b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
                         TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                             b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
                             b.RelVelXKmS, b.RelVelYKmS, 0.0,
@@ -1626,6 +1629,21 @@ namespace TacSim.UI
 
             bool isSpectator = _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             var st = _arena?.State;
+            bool arenaPowerNotOnline = _arena != null && _arena.IsPowerNotOnline;
+            bool arenaAllWeaponsDry = false;
+            if (st?.Weapons != null && st.Weapons.Count > 0)
+            {
+                arenaAllWeaponsDry = true;
+                for (int wi = 0; wi < st.Weapons.Count; wi++)
+                {
+                    var wm = st.Weapons[wi];
+                    if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
+                    {
+                        arenaAllWeaponsDry = false;
+                        break;
+                    }
+                }
+            }
             string holdOwner = _arena?.ActiveHoldZoneVisualOwner ?? "NEUTRAL";
             Color32 holdRingCol = holdOwner == "RED"
                 ? new Color32(248, 74, 66, 255)
@@ -1684,8 +1702,8 @@ namespace TacSim.UI
                         : (pwrLow == "starting" ? " [BOOT]" : string.Empty);
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
-                        : $"{pwrTag}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
-                    if (st.IsWreck || st.Overheated || st.Immobile || !string.IsNullOrEmpty(pwrTag))
+                        : $"{pwrTag}{(arenaAllWeaponsDry ? " [DRY]" : string.Empty)}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
+                    if (st.IsWreck || st.Overheated || st.Immobile || arenaAllWeaponsDry || !string.IsNullOrEmpty(pwrTag))
                         _headerText.color = RecoverHeaderColor;
                     _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
                 }
@@ -1887,8 +1905,8 @@ namespace TacSim.UI
                     LastArenaMinimapHasSensorRing = true;
                 }
 
-                // Primary Weapon Max-Range Envelope Ring (subtle emerald-gold outline)
-                if (!st.IsWreck && siteCellM > 0.01f && _arena.TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
+                // Primary Weapon Max-Range Envelope Ring (subtle emerald-gold outline; suppressed when wrecked, reactor offline, or all weapons dry)
+                if (!st.IsWreck && !arenaPowerNotOnline && !arenaAllWeaponsDry && siteCellM > 0.01f && _arena.TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
                 {
                     float wpnCells = primaryWpn.MaxRangeM / siteCellM;
                     float wpnPx = Mathf.Clamp((wpnCells / _arenaSpanCellsX) * MapTexSize, 10f, MapTexSize * 0.49f);
@@ -1897,7 +1915,7 @@ namespace TacSim.UI
                 }
 
                 // Active ECM Jammer Bubble Ring (violet-magenta outline; suppressed when wrecked or reactor offline)
-                if (!st.IsWreck && !(_arena != null && _arena.IsPowerNotOnline) && st.IsEcmJammingActive && siteCellM > 0.01f)
+                if (!st.IsWreck && !arenaPowerNotOnline && st.IsEcmJammingActive && siteCellM > 0.01f)
                 {
                     float ecmCells = Mathf.Max(20f, st.EcmRadiusMeters) / siteCellM;
                     float ecmPx = Mathf.Clamp((ecmCells / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.46f);
@@ -1936,7 +1954,7 @@ namespace TacSim.UI
                                 ? new Color32(168, 206, 228, 255)
                                 : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255))));
                     Vector2 p = UvToPx(uv);
-                    if (!st.IsWreck && !ct.IsWreck && !isNonHostile &&
+                    if (!st.IsWreck && !arenaPowerNotOnline && !arenaAllWeaponsDry && !ct.IsWreck && !isNonHostile &&
                         !string.IsNullOrEmpty(st.LockedDesignator) &&
                         string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
