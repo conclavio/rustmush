@@ -182,6 +182,11 @@ namespace TacSim.UI
         private Image _spaceTowBg;
         private Text _spaceTowLabel;
         private Image _spaceRelTowBg;
+        private Button _spaceSeatCycleBtn;
+        private Image _spaceSeatCycleBg;
+        private Text _spaceSeatCycleLabel;
+        private Button _spaceSeatVacateBtn;
+        private Button _spaceRowTacRunPicketBtn;
         private string _spaceGuidanceMode = string.Empty;
         private string _spaceTowTarget = string.Empty;
         private string _spaceAutopilotDest = string.Empty;
@@ -497,6 +502,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(_spaceBridgeSeat))
                 {
                     _spaceBridgeSeat = string.Empty;
+                    if (_space != null) _space.ActiveBridgeSeat = string.Empty;
                     changed = true;
                 }
             }
@@ -511,6 +517,7 @@ namespace TacSim.UI
                         seat == "ew" || seat == "engineering" || seat == "flight_ops")
                     {
                         _spaceBridgeSeat = seat.ToUpperInvariant();
+                        if (_space != null) _space.ActiveBridgeSeat = seat;
                         changed = true;
                     }
                 }
@@ -540,8 +547,36 @@ namespace TacSim.UI
                     _spaceRelTowBg.color = hasTow ? new Color(0.66f, 0.28f, 0.16f) : new Color(0.32f, 0.22f, 0.22f);
                 if (_spaceRelTowBtn != null)
                     _spaceRelTowBtn.interactable = hasTow;
+                RefreshSpaceBridgeSeatButtons();
                 RefreshSpaceFireCard();
             }
+        }
+        public string SpaceBridgeSeatButtonLabelSnapshot => _spaceSeatCycleLabel != null ? _spaceSeatCycleLabel.text : string.Empty;
+        public bool IsSpaceVacateSeatInteractable => _spaceSeatVacateBtn != null && _spaceSeatVacateBtn.interactable;
+        public bool IsSpaceRowTacRunPicketInteractable => _spaceRowTacRunPicketBtn != null && _spaceRowTacRunPicketBtn.interactable;
+
+        public void ClickCycleBridgeSeatForTests()
+        {
+            string nextSeat = TacSimSpaceCombatTactics.NextSpaceBridgeSeat(_spaceBridgeSeat);
+            OnCommandRequested?.Invoke($"+helm/station {nextSeat}");
+        }
+
+        public void ClickVacateBridgeSeatForTests()
+        {
+            if (string.IsNullOrEmpty(_spaceBridgeSeat)) return;
+            OnCommandRequested?.Invoke("+helm/station off");
+        }
+
+        private void RefreshSpaceBridgeSeatButtons()
+        {
+            bool hasSeat = !string.IsNullOrEmpty(_spaceBridgeSeat);
+            string shortSeat = TacSimSpaceCombatTactics.FormatBridgeSeatShortLabel(_spaceBridgeSeat);
+            if (_spaceSeatCycleLabel != null)
+                _spaceSeatCycleLabel.text = hasSeat && !string.IsNullOrEmpty(shortSeat) ? $"SEAT:{shortSeat}" : "SEAT";
+            if (_spaceSeatCycleBg != null)
+                _spaceSeatCycleBg.color = hasSeat ? new Color(0.14f, 0.44f, 0.54f) : new Color(0.18f, 0.28f, 0.40f);
+            if (_spaceSeatVacateBtn != null)
+                _spaceSeatVacateBtn.interactable = hasSeat;
         }
         public bool IsSpaceLockInPdcRangeSnapshot { get; private set; }
         public bool IsSpaceNextHostileInteractable => _spaceNextHostileBtn != null && _spaceNextHostileBtn.interactable;
@@ -1913,6 +1948,8 @@ namespace TacSim.UI
             if (_space != null) _space.ActiveTowTargetId = string.Empty;
             _spaceAutopilotDest = string.Empty;
             _spaceBridgeSeat = string.Empty;
+            if (_space != null) _space.ActiveBridgeSeat = string.Empty;
+            RefreshSpaceBridgeSeatButtons();
             _spaceDecoupled = false;
             if (_spaceDecoupleBg != null) _spaceDecoupleBg.color = new Color(0.20f, 0.30f, 0.44f);
             if (_spaceDecoupleLabel != null) _spaceDecoupleLabel.text = "DECOUPLE";
@@ -2377,7 +2414,7 @@ namespace TacSim.UI
             _spacePdcAutoSlotBg = _spacePdcAutoSlotBtn.GetComponent<Image>();
             _spacePdcAutoSlotLabel = _spacePdcAutoSlotBtn.GetComponentInChildren<Text>();
             CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
-            CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () => OnCommandRequested?.Invoke("+helm/run"));
+            _spaceRowTacRunPicketBtn = CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () => OnCommandRequested?.Invoke("+helm/run"));
 
             // Compact quest navigation & Step 6 surface-mining strip docked right above Orbital Ops Bar
             _orbitalQuestStrip = CreatePanel(
@@ -2965,6 +3002,11 @@ namespace TacSim.UI
             _spaceRelTowBtn = AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true)));
             _spaceRelTowBg = _spaceRelTowBtn.GetComponent<Image>();
             _spaceRelTowBtn.interactable = false;
+            _spaceSeatCycleBtn = AddSpaceManeuverBtn("SEAT", new Color(0.18f, 0.28f, 0.40f), () => ClickCycleBridgeSeatForTests());
+            _spaceSeatCycleBg = _spaceSeatCycleBtn.GetComponent<Image>();
+            _spaceSeatCycleLabel = _spaceSeatCycleBtn.GetComponentInChildren<Text>();
+            _spaceSeatVacateBtn = AddSpaceManeuverBtn("VACATE", new Color(0.30f, 0.22f, 0.24f), () => ClickVacateBridgeSeatForTests());
+            _spaceSeatVacateBtn.interactable = false;
 
             // Wave AM: Live Naval Ship Vitals Bar (Hull %, Radiator Heat %, Remaining Delta-V, PDC Mode)
             _spaceVitalsBar = CreatePanel(_spaceFireCard.transform, "SpaceVitalsBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -158f), new Vector2(-8f, -138f), new Color(0.04f, 0.09f, 0.16f, 0.94f));
@@ -3594,6 +3636,9 @@ namespace TacSim.UI
             }
             if (_spacePicketRunBtn != null)
                 _spacePicketRunBtn.interactable = hasBurnDv;
+            if (_spaceRowTacRunPicketBtn != null)
+                _spaceRowTacRunPicketBtn.interactable = hasBurnDv;
+            RefreshSpaceBridgeSeatButtons();
             if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf &&
                 string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal))
             {

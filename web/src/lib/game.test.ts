@@ -4363,4 +4363,63 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const dampCoupled = app.paletteEntries.find((e) => e.label === "Toggle Docking Dampeners (X)");
     expect(dampCoupled?.detail).toContain("Currently Coupled");
   });
+
+  it("Wave IN: Space command palette guards Salvage Tow on live ships, exposes Laser Offense Mode, and wires Bridge Station claim/vacate", () => {
+    const { app } = boot();
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      scope: "ship",
+      compartment: "bridge",
+      docked: false,
+      settledPad: false,
+      port: "",
+      ownStowage: null,
+      stowage: null,
+    } as unknown as typeof app.tacsim.ambient;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_in",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_in", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "hulk_in", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -18, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 240,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_in",
+        lock: { id: "raider_in", label: "Corsair", range_m: 12_000, facet: "front" },
+        mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
+      },
+    });
+    app.paletteQuery("/");
+    const hostileCmds = app.paletteEntries.map((e) => e.insert);
+    expect(hostileCmds).not.toContain("+helm/tow raider_in");
+    expect(hostileCmds).toContain("+tac/pdc offense");
+    expect(hostileCmds).toContain("+helm/station tactical");
+    expect(hostileCmds).not.toContain("+helm/station off");
+
+    // Switching lock to known derelict restores Attach Salvage Tow, and holding a bridge station exposes Vacate while omitting self-claim
+    app.tacsim.spaceBridgeSeat = "tactical";
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 240,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_in",
+        lock: { id: "hulk_in", label: "Drifter", range_m: 18_000, facet: "front" },
+        mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
+      },
+    });
+    app.paletteQuery("/");
+    const hulkCmds = app.paletteEntries.map((e) => e.insert);
+    expect(hulkCmds).toContain("+helm/tow hulk_in");
+    expect(hulkCmds).not.toContain("+helm/station tactical");
+    expect(hulkCmds).toContain("+helm/station ew");
+    expect(hulkCmds).toContain("+helm/station off");
+  });
 });

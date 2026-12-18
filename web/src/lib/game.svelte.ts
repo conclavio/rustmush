@@ -3173,7 +3173,8 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        if (!this.tacsim.spaceTowTarget) {
+        const lockedKnownNotDerelict = lockedContact !== null && !lockIsDerelict;
+        if (!lockedKnownNotDerelict && !this.tacsim.spaceTowTarget) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
             command: towCmd,
@@ -3222,6 +3223,16 @@ export class GameApp {
         detail: "+tac/scan",
         keywords: "space scan radar contacts",
       });
+      const hasLaserMount =
+        sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser");
+      if (hasLaserMount) {
+        combatItems.push({
+          command: "+tac/pdc offense",
+          label: "Laser Offense Mode",
+          detail: "+tac/pdc offense",
+          keywords: "space pdc laser offense attack fire mode",
+        });
+      }
       combatItems.push({
         command: "+tac/pdc auto",
         label: "Point Defense Auto",
@@ -3247,6 +3258,32 @@ export class GameApp {
           label: "Cut Torch Thrust (0%)",
           detail: "+helm/thrust 0",
           keywords: "space helm cut thrust stop brake",
+        });
+      }
+      const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
+      const seatChoices: ReadonlyArray<{ token: string; title: string }> = [
+        { token: "command", title: "Command" },
+        { token: "helm", title: "Helm" },
+        { token: "tactical", title: "Tactical" },
+        { token: "ew", title: "EW / Sensors" },
+        { token: "engineering", title: "Engineering" },
+        { token: "flight_ops", title: "Flight Ops" },
+      ];
+      for (const seat of seatChoices) {
+        if (seat.token === curBridgeSeat) continue;
+        combatItems.push({
+          command: `+helm/station ${seat.token}`,
+          label: `Claim Bridge Station (${seat.title})`,
+          detail: `+helm/station ${seat.token}`,
+          keywords: `space bridge station seat claim ${seat.token} ${seat.title.toLowerCase()}`,
+        });
+      }
+      if (curBridgeSeat.length > 0) {
+        combatItems.push({
+          command: "+helm/station off",
+          label: "Vacate Bridge Station",
+          detail: "+helm/station off",
+          keywords: `space bridge station seat vacate leave off ${curBridgeSeat}`,
         });
       }
     }

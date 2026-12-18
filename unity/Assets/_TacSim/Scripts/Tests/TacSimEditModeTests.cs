@@ -37565,5 +37565,112 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIN_SpacePaletteSalvageGuardBridgeStationsAndPicketDvParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveINTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var pal = coord.Hud.CommandPalette;
+
+                var cmds = new List<string>();
+                coord.OnCommandDispatched += cmds.Add;
+
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                overlays.SetHelmSeatedVisible(true);
+
+                // 1. Live hostile lock in Holotank omits Attach Salvage Tow, exposes Laser Offense + Prograde/Retrograde/Decouple + Bridge Stations
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_in"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_in"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_in"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -18, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 0,
+                    ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_in"",
+                        ""lock"": { ""id"": ""raider_in"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable, "rowTac RUN PICKET must disable at 0 m/s dV");
+
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var hostileTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(hostileTitles.Exists(t => t.StartsWith("Attach Salvage Tow:", System.StringComparison.Ordinal)),
+                    "Known live hostile must not offer Attach Salvage Tow in Space Command Palette");
+                Assert.IsTrue(hostileTitles.Contains("Laser Offense Mode"), "Laser Offense Mode must appear when laser mounts exist");
+                Assert.IsTrue(hostileTitles.Contains("Align Prograde [O]"));
+                Assert.IsTrue(hostileTitles.Contains("Flip Retrograde [B]"));
+                Assert.IsTrue(hostileTitles.Contains("Decouple Inertial Flight [U]"));
+                Assert.IsTrue(hostileTitles.Contains("Claim Bridge Station: Tactical"));
+                Assert.IsFalse(hostileTitles.Contains("Vacate Bridge Station"));
+
+                // 2. Switching lock to known derelict restores Attach Salvage Tow, and positive dV re-enables rowTac RUN PICKET
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 240,
+                    ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_in"",
+                        ""lock"": { ""id"": ""hulk_in"", ""label"": ""Drifter"", ""range_m"": 18000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable, "rowTac RUN PICKET must re-enable with positive dV");
+
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var hulkTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(hulkTitles.Contains("Attach Salvage Tow: Drifter"),
+                    "Locked derelict must offer Attach Salvage Tow in Space Command Palette");
+
+                // 3. Bridge Station live Sys tracking + cycle/vacate buttons + palette parity
+                Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
+                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                Assert.AreEqual("tactical", space.ActiveBridgeSeat);
+                Assert.AreEqual("SEAT:TAC", overlays.SpaceBridgeSeatButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsSpaceVacateSeatInteractable);
+
+                cmds.Clear();
+                overlays.ClickCycleBridgeSeatForTests();
+                overlays.ClickVacateBridgeSeatForTests();
+                CollectionAssert.AreEqual(new[] { "+helm/station ew", "+helm/station off" }, cmds);
+
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var seatedTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(seatedTitles.Contains("Claim Bridge Station: Tactical"),
+                    "Currently held bridge station must be omitted from Claim Bridge Station entries");
+                Assert.IsTrue(seatedTitles.Contains("Vacate Bridge Station"),
+                    "Active bridge station must expose Vacate Bridge Station in Command Palette");
+
+                overlays.ObserveSpaceSysLine("You vacate your bridge station aboard Drift Kestrel.");
+                Assert.AreEqual(string.Empty, space.ActiveBridgeSeat);
+                Assert.AreEqual("SEAT", overlays.SpaceBridgeSeatButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

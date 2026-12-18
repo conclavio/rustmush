@@ -1454,6 +1454,36 @@ namespace TacSim.Space
             return "combat";
         }
 
+        public static readonly string[] BridgeSeatTokens =
+        {
+            "command", "helm", "tactical", "ew", "engineering", "flight_ops"
+        };
+
+        public static string NextSpaceBridgeSeat(string currentSeat)
+        {
+            string norm = (currentSeat ?? string.Empty).Trim().ToLowerInvariant();
+            for (int i = 0; i < BridgeSeatTokens.Length; i++)
+            {
+                if (BridgeSeatTokens[i] == norm)
+                    return BridgeSeatTokens[(i + 1) % BridgeSeatTokens.Length];
+            }
+            return BridgeSeatTokens[0];
+        }
+
+        public static string FormatBridgeSeatShortLabel(string seat)
+        {
+            switch ((seat ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "command": return "CMD";
+                case "helm": return "HELM";
+                case "tactical": return "TAC";
+                case "ew": return "EW";
+                case "engineering": return "ENG";
+                case "flight_ops": return "FLT";
+                default: return string.Empty;
+            }
+        }
+
         public struct SpaceTorpedoInventorySummary
         {
             public bool HasTubes;
