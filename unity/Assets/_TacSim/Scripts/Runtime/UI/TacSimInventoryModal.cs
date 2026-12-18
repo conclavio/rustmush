@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using TacSim.Net;
+using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -110,7 +111,23 @@ namespace TacSim.UI
         private bool _lockerViewOpen;
 
         private TacSimTradeAndShipState _trade;
+        private SpaceFlightController _space;
         private string _selectedGoodId = string.Empty;
+
+        public void BindSpaceStage(SpaceFlightController space)
+        {
+            _space = space;
+            if (_modalRoot != null && _trade != null)
+            {
+                RefreshTurnaroundBar();
+                if (_lockerViewOpen) RefreshLockerTransferView();
+            }
+        }
+
+        private bool IsHullWrecked => _space != null && _space.IsHullWrecked;
+        private bool IsDockingActive => _space != null && _space.IsDockingActive;
+        private bool IsUnderWay => _trade != null && _trade.HasActiveVoyage;
+        private bool IsTurnaroundBlocked => IsHullWrecked || IsDockingActive || IsUnderWay;
 
         private sealed class PooledInventoryCard
         {
@@ -146,6 +163,9 @@ namespace TacSim.UI
         public int HoldCrateSegmentCount { get; private set; }
         public string HoldCrateBarSnapshot => _crateBarSummaryText != null ? _crateBarSummaryText.text : string.Empty;
         public string TurnaroundStatusSnapshot => _turnaroundStatusText != null ? _turnaroundStatusText.text : string.Empty;
+        public bool IsTurnaroundFuelButtonVisible => _turnaroundFuelBtn != null && _turnaroundFuelBtn.gameObject.activeSelf;
+        public bool IsTurnaroundStoresButtonVisible => _turnaroundStoresBtn != null && _turnaroundStoresBtn.gameObject.activeSelf;
+        public bool IsTurnaroundAllButtonVisible => _turnaroundAllBtn != null && _turnaroundAllBtn.gameObject.activeSelf;
         public string InspectorSummarySnapshot =>
             $"{(_inspectorTitleText != null ? _inspectorTitleText.text : string.Empty)}\n" +
             $"{(_inspectorWeightSpaceText != null ? _inspectorWeightSpaceText.text : string.Empty)}\n" +
@@ -167,7 +187,7 @@ namespace TacSim.UI
 
         public bool TriggerTransferToLockerForTests(string goodId, int qty)
         {
-            if (_trade == null || !_trade.PortLockerOpen || _trade.ShipHoldCharterLocked) return false;
+            if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen || _trade.ShipHoldCharterLocked) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, goodId, qty);
             if (string.IsNullOrEmpty(cmd)) return false;
             OnTransferCommandRequested?.Invoke(cmd);
@@ -176,7 +196,7 @@ namespace TacSim.UI
 
         public bool TriggerTransferToHoldForTests(string goodId, int qty)
         {
-            if (_trade == null || !_trade.PortLockerOpen) return false;
+            if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, goodId, qty);
             if (string.IsNullOrEmpty(cmd)) return false;
             OnTransferCommandRequested?.Invoke(cmd);
@@ -725,7 +745,7 @@ namespace TacSim.UI
                     var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
                     string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
+                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
                     var btn = CreateButton(row.transform, "STASH ->", canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
                         if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
@@ -747,7 +767,7 @@ namespace TacSim.UI
                     var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
                     string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
+                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
                     var btn = CreateButton(row.transform, "<- LOAD", canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
                         if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
@@ -778,7 +798,7 @@ namespace TacSim.UI
 
         public bool TriggerTurnaroundFuel()
         {
-            if (!_hasTurnaroundPlan) return false;
+            if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
             {
                 OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.FuelBuyCommand });
@@ -795,7 +815,7 @@ namespace TacSim.UI
 
         public bool TriggerTurnaroundStores()
         {
-            if (!_hasTurnaroundPlan) return false;
+            if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
             {
                 OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.StoresBuyCommand });
@@ -812,7 +832,7 @@ namespace TacSim.UI
 
         public bool TriggerTurnaroundAll()
         {
-            if (!_hasTurnaroundPlan) return false;
+            if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             var cmds = new List<string>(2);
             if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
                 cmds.Add(_lastTurnaroundPlan.FuelBuyCommand);
@@ -935,6 +955,22 @@ namespace TacSim.UI
             if (_trade == null)
             {
                 _hasTurnaroundPlan = false;
+                return;
+            }
+            if (IsTurnaroundBlocked)
+            {
+                _hasTurnaroundPlan = false;
+                if (_turnaroundStatusText != null)
+                {
+                    _turnaroundStatusText.text = IsHullWrecked
+                        ? "<color=#FF6655><b>[HULL WRECKED]</b></color> Turnaround offline"
+                        : (IsDockingActive
+                            ? "<color=#66DDFF><b>[DOCKING]</b></color> Turnaround unavailable"
+                            : "<color=#FFCC66><b>[UNDER WAY]</b></color> Turnaround unavailable");
+                }
+                if (_turnaroundFuelBtn != null) _turnaroundFuelBtn.gameObject.SetActive(false);
+                if (_turnaroundStoresBtn != null) _turnaroundStoresBtn.gameObject.SetActive(false);
+                if (_turnaroundAllBtn != null) _turnaroundAllBtn.gameObject.SetActive(false);
                 return;
             }
             _lastTurnaroundPlan = _trade.ComputeDockedTurnaroundPlan();

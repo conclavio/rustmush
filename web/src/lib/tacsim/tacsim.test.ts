@@ -14545,4 +14545,118 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KS: Bridge Helm & Ship Deck action bar guards Step Ashore, Plan, Orbital View, 0 dV Dock, and closed docking state", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 810,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#81",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        port: "ceres",
+        docked: true,
+      },
+    } as unknown as RoomView);
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+      stickneyRoute.loaded.total_s = 356_451;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      balance_minor: 500_000,
+      listings: [],
+      ship: {
+        hull_id: "#81",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 1,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 0,
+      fire: { mounts: [] },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const bar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    // 1. Docked with 0 m/s dV & low supplies -> 60 Hz Dock disabled on dry dV, Step Ashore & Plan enabled
+    const dryDockBtn = within(bar).getByRole("button", { name: /60 Hz Dock/i }) as HTMLButtonElement;
+    expect(dryDockBtn.disabled).toBe(true);
+    expect(dryDockBtn.title).toContain("0 m/s delta-V");
+    expect(within(bar).getByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeTruthy();
+    expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Active docking via spaceMode="docking" hides Step Ashore (Refuel), disables Plan, shows Abort 60 Hz Dock, and updates Ship Deck focus
+    app.picture.spaceMode = "docking";
+    app.picture.spaceDockingData = null;
+    await tick();
+    expect(within(bar).queryByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeNull();
+    expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar).getByRole("button", { name: /Abort 60 Hz Dock/i })).toBeTruthy();
+
+    app.tacsim.standFromBridgeHelm();
+    await tick();
+    expect(bar.textContent).toContain("Drift Kestrel · 6-DOF Docking Active");
+
+    // 3. Closed docking object does NOT falsely trigger docking -> Plan re-enables
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.spaceMode = "space_cockpit";
+    app.picture.spaceDockingData = { active: false, closed: true };
+    await tick();
+    expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 4. Wrecked hull hides Step Ashore (Refuel), disables Plan, and badges Ship Deck Hull Wrecked
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 200,
+      fire: { mounts: [] },
+    });
+    await tick();
+    expect(within(bar).queryByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeNull();
+    expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.standFromBridgeHelm();
+    await tick();
+    expect(bar.textContent).toContain("Drift Kestrel · Hull Wrecked");
+
+    deck.unmount();
+  });
 });
