@@ -40,6 +40,11 @@
     updateStationRoom,
     upsertRoomDetail,
   } from "$lib/content/corridor-editor";
+  import {
+    buildCorridorMapLayout,
+    computeClaimBlockHeat,
+    computeCorridorArbitrage,
+  } from "$lib/content/corridor-arbitrage";
 
   let {
     documentJson,
@@ -53,9 +58,21 @@
 
   let filter = $state<CorridorFilter>("all");
   let selectedId = $state<string | null>(null);
+  let visualTab = $state<"map" | "arbitrage" | "hidden">("map");
 
   const entries = $derived<CorridorEntrySummary[]>(
     extractCorridorEntries(documentJson),
+  );
+  const hasCorridorNetwork = $derived(
+    entries.some((e) => e.kind === "port" || e.kind === "route"),
+  );
+  const corridorMap = $derived(
+    hasCorridorNetwork ? buildCorridorMapLayout(documentJson, 620, 260) : null,
+  );
+  const arbitrageRows = $derived(
+    hasCorridorNetwork
+      ? computeCorridorArbitrage(documentJson, catalog?.goods ?? [])
+      : [],
   );
 
   const filteredEntries = $derived<CorridorEntrySummary[]>(
@@ -195,7 +212,226 @@
         {label}
       </button>
     {/each}
+    {#if hasCorridorNetwork}
+      <span class="vis-divider"></span>
+      <button
+        type="button"
+        class="filter-pill"
+        class:active={visualTab === "map"}
+        onclick={() => (visualTab = "map")}
+      >
+        Orbital Map
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        class:active={visualTab === "arbitrage"}
+        onclick={() => (visualTab = "arbitrage")}
+      >
+        Trade Arbitrage ({arbitrageRows.length})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        class:active={visualTab === "hidden"}
+        onclick={() => (visualTab = "hidden")}
+      >
+        Hide Visuals
+      </button>
+    {/if}
   </div>
+
+  {#if hasCorridorNetwork && visualTab === "map" && corridorMap}
+    <div class="visual-deck">
+      <div class="section-head">
+        <strong>
+          Solar Corridor Orbital Map ({corridorMap.nodes.length} stations &amp; sites · {corridorMap.edges.length} routes)
+        </strong>
+        <span class="vis-hint">Click any port node or route arc to inspect and edit</span>
+      </div>
+      <div class="map-scroll">
+        <svg
+          class="corridor-map-svg"
+          viewBox={`0 0 ${corridorMap.width} ${corridorMap.height}`}
+          role="img"
+          aria-label="Solar corridor orbital port and route map"
+        >
+          <circle cx={corridorMap.centerX} cy={corridorMap.centerY} r="7" fill="#f0c674" />
+          <text
+            x={corridorMap.centerX + 10}
+            y={corridorMap.centerY + 3}
+            fill="#f0c674"
+            font-size="9"
+          >
+            Sol
+          </text>
+          {#each corridorMap.rings as ring (ring.label)}
+            <ellipse
+              cx={corridorMap.centerX}
+              cy={corridorMap.centerY}
+              rx={Math.round(ring.radiusPx * 1.48)}
+              ry={Math.round(ring.radiusPx * 0.88)}
+              fill="none"
+              stroke="#21262d"
+              stroke-dasharray="3 4"
+            />
+          {/each}
+
+          {#each corridorMap.edges as edge (edge.id)}
+            {@const activeRoute = selectedId === edge.routeId}
+            <g
+              class="map-clickable"
+              role="button"
+              tabindex="0"
+              aria-label={`Select route ${edge.routeId}`}
+              onclick={() => {
+                filter = "all";
+                selectedId = edge.routeId;
+              }}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  filter = "all";
+                  selectedId = edge.routeId;
+                }
+              }}
+            >
+              <path
+                d={edge.path}
+                fill="none"
+                stroke={activeRoute
+                  ? "#79c0ff"
+                  : edge.maxHazard >= 4
+                    ? "#d29922"
+                    : "#388bfd"}
+                stroke-opacity={activeRoute ? "0.95" : "0.48"}
+                stroke-width={activeRoute ? "2.4" : "1.3"}
+              />
+              {#if activeRoute}
+                <text x={edge.midX} y={edge.midY - 4} fill="#e6edf3" font-size="9" text-anchor="middle">
+                  {edge.durationDays}d
+                </text>
+              {/if}
+            </g>
+          {/each}
+
+          {#each corridorMap.nodes as node (node.id)}
+            {@const targetId = node.portId ?? node.id}
+            {@const isSel = selectedId === targetId}
+            <g
+              class="map-clickable"
+              role="button"
+              tabindex="0"
+              aria-label={`Select corridor node ${node.label}`}
+              onclick={() => {
+                filter = "all";
+                selectedId = targetId;
+              }}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  filter = "all";
+                  selectedId = targetId;
+                }
+              }}
+            >
+              <circle
+                cx={node.x}
+                cy={node.y}
+                r={isSel ? 7 : node.isHub ? 5.5 : 4.5}
+                fill={node.isMiningSite ? "#3fb950" : node.isHub ? "#58a6ff" : "#8b949e"}
+                stroke={isSel ? "#ffffff" : "#0d1117"}
+                stroke-width={isSel ? "2" : "1"}
+              />
+              <text
+                x={node.x + 8}
+                y={node.y + 3}
+                fill={isSel ? "#ffffff" : "#c9d1d9"}
+                font-size="9.5"
+                font-weight={node.isHub ? "600" : "400"}
+              >
+                {node.label}
+              </text>
+            </g>
+          {/each}
+        </svg>
+      </div>
+    </div>
+  {:else if hasCorridorNetwork && visualTab === "arbitrage"}
+    <div class="visual-deck">
+      <div class="section-head">
+        <strong>Cross-Port Trade Arbitrage Spread Matrix ({arbitrageRows.length} priced commodities)</strong>
+        <span class="vis-hint">Live spreads across port vendor asks &amp; bids (Dray / Dray-P full hold)</span>
+      </div>
+      {#if arbitrageRows.length === 0}
+        <div class="vis-hint">No overlapping vendor asks and bids found in this pack.</div>
+      {:else}
+        <div class="arb-table-wrap">
+          <table class="arb-table" aria-label="Cross-port trade arbitrage matrix">
+            <thead>
+              <tr>
+                <th>Commodity</th>
+                <th>Best Buy (Ask)</th>
+                <th>Best Sell (Bid)</th>
+                <th>Spread / Unit</th>
+                <th>Full Hold Profit</th>
+                <th>Profit / Day</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each arbitrageRows as row (row.goodId)}
+                <tr class:loop-warn={row.isSamePortLoop}>
+                  <td>
+                    <strong>{row.goodLabel}</strong>
+                    {#if row.isSamePortLoop}
+                      <span class="loop-pill">Same-Port Loop</span>
+                    {/if}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="link-btn"
+                      onclick={() => {
+                        filter = "port";
+                        selectedId = row.buyPortId;
+                      }}
+                    >
+                      {row.buyVenue} ({row.askPriceCr} cr)
+                    </button>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="link-btn"
+                      onclick={() => {
+                        filter = "port";
+                        selectedId = row.sellPortId;
+                      }}
+                    >
+                      {row.sellVenue} ({row.bidPriceCr} cr)
+                    </button>
+                  </td>
+                  <td class:pos={row.unitMarginCr > 0} class:neg={row.unitMarginCr <= 0}>
+                    {row.unitMarginCr >= 0 ? "+" : ""}{row.unitMarginCr} cr ({row.marginPct}%)
+                  </td>
+                  <td class:pos={row.fullHoldProfitCr > 0} class:neg={row.fullHoldProfitCr <= 0}>
+                    {row.fullHoldProfitCr >= 0 ? "+" : ""}{row.fullHoldProfitCr.toLocaleString()} cr ({row.holdCapacityUnits} {row.holdShipLabel})
+                  </td>
+                  <td>
+                    {#if row.profitPerDayCr !== null && row.routeDays !== null}
+                      {row.profitPerDayCr.toLocaleString()} cr/d ({row.routeDays}d)
+                    {:else}
+                      —
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <div class="corridor-columns">
     <div class="entry-list">
@@ -744,9 +980,13 @@
                 </label>
               </div>
 
-              <div class="block-grid">
+              <div class="block-grid" aria-label="Mining site claim blocks heatmap">
                 {#each portSite.blocks as blk (blk.id)}
-                  <div class="block-cell">
+                  {@const heat = computeClaimBlockHeat(blk)}
+                  <div
+                    class="block-cell"
+                    style={`background: ${heat.fillColor}; border-color: ${heat.borderColor};`}
+                  >
                     <div class="row-top">
                       <strong>Block {blk.id}</strong>
                       <select
@@ -774,6 +1014,12 @@
                           }),
                         )}
                     />
+                    <div class="worked-bar-row">
+                      <div class="worked-track">
+                        <div class="worked-fill" style={`width: ${heat.workedPct}%`}></div>
+                      </div>
+                      <span class="worked-lbl">{heat.workedPct}% worked</span>
+                    </div>
                   </div>
                 {/each}
               </div>
@@ -1501,5 +1747,124 @@
   .raw-drawer {
     font-size: 11px;
     color: var(--muted, #8892b0);
+  }
+
+  .vis-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border, #2a2f3a);
+    margin: 0 2px;
+  }
+
+  .visual-deck {
+    background: #11161f;
+    border: 1px solid var(--border, #2a2f3a);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .vis-hint {
+    font-size: 10px;
+    color: #8b949e;
+  }
+
+  .map-scroll {
+    overflow: auto;
+    background: #080c12;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+  }
+
+  .corridor-map-svg {
+    width: 100%;
+    max-height: 260px;
+    display: block;
+  }
+
+  .map-clickable {
+    cursor: pointer;
+  }
+
+  .arb-table-wrap {
+    max-height: 220px;
+    overflow: auto;
+  }
+
+  .arb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+
+  .arb-table th,
+  .arb-table td {
+    text-align: left;
+    padding: 4px 6px;
+    border-bottom: 1px solid #21262d;
+  }
+
+  .arb-table th {
+    color: #8b949e;
+    font-weight: 600;
+  }
+
+  .arb-table tr.loop-warn {
+    background: rgba(248, 81, 73, 0.14);
+  }
+
+  .loop-pill {
+    margin-left: 6px;
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #6e2b2b;
+    color: #ff7b72;
+  }
+
+  .link-btn {
+    background: transparent;
+    border: none;
+    color: #79c0ff;
+    padding: 0;
+    font-size: 11px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .pos {
+    color: #56d364;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .neg {
+    color: #ff7b72;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .worked-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .worked-track {
+    flex: 1;
+    height: 5px;
+    background: rgba(0, 0, 0, 0.45);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .worked-fill {
+    height: 100%;
+    background: #d29922;
+  }
+
+  .worked-lbl {
+    font-size: 9.5px;
+    color: #c9d1d9;
   }
 </style>
