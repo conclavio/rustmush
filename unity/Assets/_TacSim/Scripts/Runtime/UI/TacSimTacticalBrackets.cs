@@ -2661,6 +2661,24 @@ namespace TacSim.UI
                     }
                     else
                     {
+                    bool allWeaponsDry = false;
+                    int bestLoadedHitPct = -1;
+                    if (st.Weapons != null && st.Weapons.Count > 0)
+                    {
+                        allWeaponsDry = true;
+                        for (int wi = 0; wi < st.Weapons.Count; wi++)
+                        {
+                            var wm = st.Weapons[wi];
+                            if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
+                            {
+                                allWeaponsDry = false;
+                                if (wm.HitPercent > bestLoadedHitPct)
+                                    bestLoadedHitPct = wm.HitPercent;
+                            }
+                        }
+                    }
+                    bool unarmedHull = _arena != null && _arena.IsUnarmedHull;
+                    bool weaponsUnavailable = powerCold || powerStarting || unarmedHull || allWeaponsDry;
                     string aspectTag = locked != null && !string.IsNullOrEmpty(locked.Aspect)
                         ? $" · {locked.Aspect.ToUpperInvariant()}"
                         : string.Empty;
@@ -2670,7 +2688,7 @@ namespace TacSim.UI
                         IReadOnlyList<string> lockedScanTable = locked.ConditionTable >= 0 && locked.ConditionTable < st.ScanTables.Count
                             ? st.ScanTables[locked.ConditionTable]
                             : null;
-                        if (!string.IsNullOrEmpty(TacSim.Arena.TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(locked, lockedScanTable)))
+                        if (!weaponsUnavailable && !string.IsNullOrEmpty(TacSim.Arena.TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(locked, lockedScanTable)))
                             dmgTag = " · VITAL!";
                         else if (string.Equals(locked.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase))
                             dmgTag = " · CRIT";
@@ -2700,23 +2718,6 @@ namespace TacSim.UI
                     bool staleScan = locked != null && !string.IsNullOrEmpty(locked.ConditionBands) && locked.ConditionAgeMs >= 15000;
                     string staleScanTag = staleScan ? $" · SCAN {locked.ConditionAgeMs / 1000}s!" : string.Empty;
 
-                    bool allWeaponsDry = false;
-                    int bestLoadedHitPct = -1;
-                    if (st.Weapons != null && st.Weapons.Count > 0)
-                    {
-                        allWeaponsDry = true;
-                        for (int wi = 0; wi < st.Weapons.Count; wi++)
-                        {
-                            var wm = st.Weapons[wi];
-                            if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
-                            {
-                                allWeaponsDry = false;
-                                if (wm.HitPercent > bestLoadedHitPct)
-                                    bestLoadedHitPct = wm.HitPercent;
-                            }
-                        }
-                    }
-                    bool unarmedHull = _arena != null && _arena.IsUnarmedHull;
                     int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
                     string hitOrAmmoTag = powerCold
                         ? "REACTOR COLD"

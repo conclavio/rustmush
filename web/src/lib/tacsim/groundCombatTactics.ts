@@ -1092,6 +1092,7 @@ export function evaluateGroundCombatAlerts(
 
   if (
     !powerNotOnline &&
+    frame.armed !== false &&
     frame.weapons_free === false &&
     frame.lock_designator &&
     !lockedIsWreck &&
@@ -2500,9 +2501,11 @@ export function evaluateGroundVisorRangefinder(
   const pwrLow = (frame.power ?? "").trim().toLowerCase();
   const powerCold = pwrLow === "off" || pwrLow === "offline";
   const powerStarting = pwrLow === "starting";
+  const unarmedHull = frame.armed === false;
   const allWeaponsDry =
     frame.weapons.length > 0 &&
     frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
+  const weaponsUnavailable = powerCold || powerStarting || unarmedHull || allWeaponsDry;
   if (frame.wreck) {
     return {
       tone: "danger",
@@ -2515,8 +2518,17 @@ export function evaluateGroundVisorRangefinder(
   } else if (powerStarting) {
     weaponLabel = "Reactor Starting";
     tone = "warn";
+  } else if (unarmedHull) {
+    weaponLabel = "Unarmed Hull";
+    tone = "standby";
   } else if (frame.heat?.overheated) {
     weaponLabel = `Overheat ${frame.heat.heat}/${frame.heat.max}`;
+    tone = "danger";
+  } else if (allWeaponsDry) {
+    const fallback = frame.weapons[0]!;
+    const batteryPart = frame.weapons.length > 1 ? ` [0/${frame.weapons.length}]` : "";
+    const ammoPart = fallback.rounds_max > 0 ? ` (${fallback.rounds}/${fallback.rounds_max})` : "";
+    weaponLabel = `Empty · ${fallback.id}${ammoPart}${batteryPart}`;
     tone = "danger";
   } else if (frame.weapons_free === false) {
     weaponLabel = "Hold Fire";
@@ -2590,6 +2602,8 @@ export function evaluateGroundVisorRangefinder(
         parts.push("Reactor Cold");
       } else if (powerStarting) {
         parts.push("Reactor Starting");
+      } else if (unarmedHull) {
+        parts.push("Unarmed");
       } else if (allWeaponsDry) {
         parts.push("No Ammo");
       } else {
@@ -2621,7 +2635,7 @@ export function evaluateGroundVisorRangefinder(
           (c) => (c.band === "red" || c.band === "destroyed") && fatalSet.has((c.word ?? "").trim().toLowerCase()),
         );
         const bands = (locked.condition.bands ?? "").toLowerCase();
-        if (hasCriticalVital) {
+        if (!weaponsUnavailable && hasCriticalVital) {
           parts.push("Vital!");
         } else if (bands.includes("r") || bands.includes("d")) {
           parts.push("Crippled");

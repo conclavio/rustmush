@@ -504,6 +504,7 @@ namespace TacSim.Arena
             }
 
             if (!powerNotOnline &&
+                s.Armed &&
                 !s.WeaponsFree &&
                 !string.IsNullOrEmpty(s.LockedDesignator) &&
                 !lockedIsWreck &&

@@ -2559,4 +2559,27 @@ describe("space-fire combat tactics", () => {
       ).toBeNull();
     }
   });
+
+  it("Wave LH: wrecked hull (0%) short-circuits space combat alerts to a single Hull Wrecked banner", () => {
+    const wreckedSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      hull_pct: 0,
+      heat_permille: 980,
+      delta_v_mps: 0,
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "too_hot", ready_in_ms: 0 },
+          { id: "torp_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 6 },
+        ],
+      },
+    });
+    expect(evaluateSpaceCombatAlerts(wreckedSnap)).toEqual([
+      {
+        id: "hull_critical",
+        severity: "danger",
+        label: "Hull Wrecked",
+        detail: "0% integrity — systems offline",
+      },
+    ]);
+  });
 });
