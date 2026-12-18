@@ -808,6 +808,33 @@ namespace TacSim.UI
             _autoLockRuleBtn != null && _autoLockRuleBtn.interactable &&
             _autoFireRuleBtn != null && _autoFireRuleBtn.interactable &&
             _autoFireOddsBtn != null && _autoFireOddsBtn.interactable;
+        public bool IsArenaHeadingNorthInteractableForTests => _mobHdgNBtn != null && _mobHdgNBtn.interactable;
+        public bool IsArenaFlankLeftInteractableForTests => _mobFlkLBtn != null && _mobFlkLBtn.interactable;
+        public bool IsArenaEvadeBreakInteractableForTests => _mobEvadeBtn != null && _mobEvadeBtn.interactable;
+        public bool IsArenaAngleArmorInteractableForTests => _mobAngleBtn != null && _mobAngleBtn.interactable;
+        public bool IsArenaFireMainInteractableForTests => _fireMainBtn != null && _fireMainBtn.interactable;
+        public bool IsArenaTargetFaceInteractableForTests => _targetFaceBtn != null && _targetFaceBtn.interactable;
+        public bool IsArenaTargetInterceptInteractableForTests => _targetInterceptBtn != null && _targetInterceptBtn.interactable;
+        public bool IsArenaKeySpotInteractableForTests(int index) =>
+            index >= 0 && index < _keySpotDriveButtons.Count &&
+            _keySpotDriveButtons[index].Btn != null && _keySpotDriveButtons[index].Btn.interactable;
+
+        private static bool IsArenaPowerOff(ArenaCockpitState s)
+        {
+            if (s == null || string.IsNullOrWhiteSpace(s.Power)) return false;
+            return string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsArenaPowerStarting(ArenaCockpitState s)
+        {
+            return s != null && string.Equals(s.Power, "starting", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsArenaPowerNotOnline(ArenaCockpitState s)
+        {
+            return IsArenaPowerOff(s) || IsArenaPowerStarting(s);
+        }
         public void SetSpaceCombatLogFilter(string filter)
         {
             string norm = (filter ?? "all").Trim().ToLowerInvariant();
@@ -6438,10 +6465,22 @@ namespace TacSim.UI
             bool lockedTargetWrecked = hasLockedFireCt && lockedFireCt.IsWreck;
             bool lockedTargetFriendly = hasLockedFireCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedFireCt);
 
+            bool powerOff = IsArenaPowerOff(s);
+            bool powerStarting = IsArenaPowerStarting(s);
+            bool powerNotOnline = powerOff || powerStarting;
+
             if (_fireBtnLabel != null)
             {
                 string lockTxt;
-                if (lockedTargetWrecked)
+                if (powerOff)
+                {
+                    lockTxt = "REACTOR COLD [Z]";
+                }
+                else if (powerStarting)
+                {
+                    lockTxt = "REACTOR STARTING...";
+                }
+                else if (lockedTargetWrecked)
                 {
                     lockTxt = "TARGET WRECKED [TAB]";
                 }
@@ -6466,9 +6505,6 @@ namespace TacSim.UI
                 _fireBtnLabel.text = lockTxt;
             }
 
-            bool powerOff = string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase);
-            bool powerStarting = string.Equals(s.Power, "starting", StringComparison.OrdinalIgnoreCase);
             if (_arenaStartupBtn != null)
                 _arenaStartupBtn.interactable = !s.IsWreck && powerOff;
             if (_arenaStartupBg != null)
@@ -6501,23 +6537,24 @@ namespace TacSim.UI
             if (_arenaWeaponsFreeBg != null)
                 _arenaWeaponsFreeBg.color = s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f);
 
-            bool canMoveChassis = !s.IsWreck && !s.Immobile;
-            bool canSteerChassis = !s.IsWreck;
+            bool canMoveChassis = !s.IsWreck && !s.Immobile && !powerNotOnline;
+            bool canSteerChassis = !s.IsWreck && !powerNotOnline;
             bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator) && !lockedTargetWrecked;
+            bool hasHostileLock = hasTacticalLock && !lockedTargetFriendly;
             if (_mobRevBtn != null) _mobRevBtn.interactable = canMoveChassis;
             if (_mobHalfBtn != null) _mobHalfBtn.interactable = canMoveChassis;
             if (_mobMaxBtn != null) _mobMaxBtn.interactable = canMoveChassis;
-            if (_mobEvadeBtn != null) _mobEvadeBtn.interactable = canMoveChassis && hasTacticalLock;
+            if (_mobEvadeBtn != null) _mobEvadeBtn.interactable = canMoveChassis && hasHostileLock;
             if (_mobHdgNBtn != null) _mobHdgNBtn.interactable = canSteerChassis;
             if (_mobHdgEBtn != null) _mobHdgEBtn.interactable = canSteerChassis;
             if (_mobHdgSBtn != null) _mobHdgSBtn.interactable = canSteerChassis;
             if (_mobHdgWBtn != null) _mobHdgWBtn.interactable = canSteerChassis;
-            if (_mobFlkLBtn != null) _mobFlkLBtn.interactable = canSteerChassis && hasTacticalLock;
-            if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canSteerChassis && hasTacticalLock;
-            if (_mobBreakBtn != null) _mobBreakBtn.interactable = canSteerChassis && hasTacticalLock;
-            if (_mobAngleBtn != null) _mobAngleBtn.interactable = canSteerChassis && hasTacticalLock;
+            if (_mobFlkLBtn != null) _mobFlkLBtn.interactable = canSteerChassis && hasHostileLock;
+            if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canSteerChassis && hasHostileLock;
+            if (_mobBreakBtn != null) _mobBreakBtn.interactable = canSteerChassis && hasHostileLock;
+            if (_mobAngleBtn != null) _mobAngleBtn.interactable = canSteerChassis && hasHostileLock;
             if (_mobDriveHoldBtn != null) _mobDriveHoldBtn.interactable = canMoveChassis;
-            if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = canSteerChassis;
+            if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = !s.IsWreck;
 
             TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
             bool revActive = !s.Immobile && !s.IsWreck && Mathf.Abs(s.SpeedKph - revP) <= 2f;
@@ -6597,7 +6634,17 @@ namespace TacSim.UI
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
             string slot1Badge;
             Color slot1Color;
-            if (lockedTargetWrecked)
+            if (powerOff)
+            {
+                slot1Badge = "Cold";
+                slot1Color = new Color(0.96f, 0.72f, 0.30f, 0.96f);
+            }
+            else if (powerStarting)
+            {
+                slot1Badge = "Boot";
+                slot1Color = new Color(0.96f, 0.78f, 0.34f, 0.96f);
+            }
+            else if (lockedTargetWrecked)
             {
                 slot1Badge = "Wreck";
                 slot1Color = new Color(0.86f, 0.42f, 0.36f, 0.92f);
@@ -7069,6 +7116,7 @@ namespace TacSim.UI
             if (!_mindStrip.activeSelf) _mindStrip.SetActive(true);
 
             bool switchCooling = mind != null && mind.NextSwitchMs.HasValue && mind.NextSwitchMs.Value > 0L;
+            bool mindOnRom = mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
 
             if (_mindHeaderText != null)
             {
@@ -7080,7 +7128,7 @@ namespace TacSim.UI
                     string classBadge = !string.IsNullOrEmpty(mind.ClassWord)
                         ? $" [{MushProtocol.EscapeUnityRichText(mind.ClassWord)}/{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(mind.CoreWord) ? "-" : mind.CoreWord)}]"
                         : string.Empty;
-                    string stateTag = mind.IsOff ? " <color=#FF9966>[ROM]</color>" : string.Empty;
+                    string stateTag = mindOnRom ? " <color=#FF9966>[ROM]</color>" : string.Empty;
                     string cdTag = switchCooling ? $" <color=#FFCC55>CD {mind.NextSwitchMs.Value / 1000f:0.0}s</color>" : string.Empty;
                     _mindHeaderText.text = $"MIND: <b>{safeName}</b>{classBadge}{stateTag}{cdTag}";
                 }
@@ -7100,9 +7148,9 @@ namespace TacSim.UI
                 if (slot.Label != null)
                     slot.Label.text = isActive ? $"● {pName.ToUpperInvariant()}" : pName.ToUpperInvariant();
                 if (slot.Background != null)
-                    slot.Background.color = isActive ? new Color(0.14f, 0.52f, 0.34f) : (switchCooling ? new Color(0.16f, 0.20f, 0.28f) : new Color(0.14f, 0.28f, 0.42f));
+                    slot.Background.color = isActive ? new Color(0.14f, 0.52f, 0.34f) : ((switchCooling || mindOnRom) ? new Color(0.16f, 0.20f, 0.28f) : new Color(0.14f, 0.28f, 0.42f));
                 if (slot.Button != null)
-                    slot.Button.interactable = !s.IsWreck && !isActive && !switchCooling;
+                    slot.Button.interactable = !s.IsWreck && !mindOnRom && !isActive && !switchCooling;
                 if (slot.Root != null && !slot.Root.activeSelf)
                     slot.Root.SetActive(true);
             }
@@ -7439,7 +7487,10 @@ namespace TacSim.UI
                         tgtWpnNonDry++;
                 }
             }
-            bool canFireBest = !s.IsWreck && !suppressOffensive &&
+            bool powerOff = IsArenaPowerOff(s);
+            bool powerStarting = IsArenaPowerStarting(s);
+            bool powerNotOnline = powerOff || powerStarting;
+            bool canFireBest = !s.IsWreck && !powerNotOnline && !suppressOffensive &&
                 (tgtWpnTotal == 0 || (bestMatch.Found && bestMatch.Ready));
             if (_targetFireBestBtn != null)
                 _targetFireBestBtn.interactable = canFireBest;
@@ -7449,6 +7500,10 @@ namespace TacSim.UI
                     _targetFireBestLabel.text = "WRECK";
                 else if (targetIsFriendly)
                     _targetFireBestLabel.text = "ALLY";
+                else if (powerOff)
+                    _targetFireBestLabel.text = "COLD";
+                else if (powerStarting)
+                    _targetFireBestLabel.text = "BOOT";
                 else if (tgtWpnTotal > 0 && tgtWpnNonDry == 0)
                     _targetFireBestLabel.text = "DRY";
                 else if (bestMatch.Found && !bestMatch.Ready)
@@ -7467,17 +7522,20 @@ namespace TacSim.UI
                 : TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(s, targetRange);
             _boundTargetVolleyCommands = volleyPlan.SafeCommands ?? Array.Empty<string>();
             if (_targetVolleyBtn != null)
-                _targetVolleyBtn.interactable = !s.IsWreck && !suppressOffensive && volleyPlan.SafeCount > 0;
+                _targetVolleyBtn.interactable = !s.IsWreck && !powerNotOnline && !suppressOffensive && volleyPlan.SafeCount > 0;
             if (_targetVolleyLabel != null)
                 _targetVolleyLabel.text = !suppressOffensive && volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !s.IsWreck && !ct.IsWreck;
+            bool canSteerTarget = !s.IsWreck && !powerNotOnline && !ct.IsWreck;
+            bool canMoveToTarget = canSteerTarget && !s.Immobile;
+            bool canOffensiveManeuver = canSteerTarget && !suppressOffensive;
             if (_targetFaceBtn != null)
-                _targetFaceBtn.interactable = !s.IsWreck && !ct.IsWreck;
-            bool facingLocked = !s.IsWreck && !ct.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
-            bool flankLeft = !s.IsWreck && !ct.IsWreck && !facingLocked && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg - 45f)) <= 15f;
-            bool flankRight = !s.IsWreck && !ct.IsWreck && !facingLocked && !flankLeft && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 45f)) <= 15f;
-            bool breaking = !s.IsWreck && !ct.IsWreck && !facingLocked && !flankLeft && !flankRight && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 180f)) <= 15f;
+                _targetFaceBtn.interactable = canSteerTarget;
+            bool facingLocked = canSteerTarget && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
+            bool flankLeft = canOffensiveManeuver && !facingLocked && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg - 45f)) <= 15f;
+            bool flankRight = canOffensiveManeuver && !facingLocked && !flankLeft && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 45f)) <= 15f;
+            bool breaking = canOffensiveManeuver && !facingLocked && !flankLeft && !flankRight && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + 180f)) <= 15f;
             IsArenaFacingLockedTarget = facingLocked;
             ActiveArenaManeuverAspectSnapshot = facingLocked ? "FACE" : (flankLeft ? "FLK_L" : (flankRight ? "FLK_R" : (breaking ? "BREAK" : string.Empty)));
             if (_targetFaceBg != null)
@@ -7490,7 +7548,7 @@ namespace TacSim.UI
                 _mobBreakBg.color = breaking ? new Color(0.72f, 0.30f, 0.16f) : new Color(0.42f, 0.24f, 0.24f);
             var angleAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             int angleOffset = angleAdv.AngleOffsetDeg != 0 ? angleAdv.AngleOffsetDeg : 60;
-            bool armorAngled = !s.IsWreck && !ct.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + angleOffset)) <= 12f;
+            bool armorAngled = canOffensiveManeuver && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg + angleOffset)) <= 12f;
             IsArenaArmorAngledSnapshot = armorAngled;
             if (_mobAngleBg != null)
                 _mobAngleBg.color = armorAngled ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.28f, 0.34f, 0.44f);
@@ -7500,7 +7558,7 @@ namespace TacSim.UI
                     || string.Equals(s.MotorGoal.Trim(), $"{ct.CellX},{ct.CellY}", StringComparison.Ordinal));
             IsArenaInterceptingLockedTarget = interceptingTarget;
             if (_targetInterceptBtn != null)
-                _targetInterceptBtn.interactable = !s.IsWreck && !s.Immobile && !ct.IsWreck;
+                _targetInterceptBtn.interactable = canMoveToTarget;
             if (_targetInterceptBg != null)
                 _targetInterceptBg.color = interceptingTarget ? new Color(0.14f, 0.58f, 0.42f) : new Color(0.16f, 0.44f, 0.36f);
             if (_targetInterceptLabel != null)
@@ -7557,8 +7615,30 @@ namespace TacSim.UI
         private void CycleAutoFireOddsPreset()
         {
             if (_arena?.State?.IsWreck == true) return;
-            int idx = Array.IndexOf(AutoFireOddsPresets, _autoFireOddsPct);
-            _autoFireOddsPct = AutoFireOddsPresets[(idx + 1) % AutoFireOddsPresets.Length];
+            int floorPct = _arena?.State != null ? Mathf.Clamp(_arena.State.OddsFloorPercent, 0, 100) : 0;
+            var lawful = new List<int>(AutoFireOddsPresets.Length + 1);
+            if (floorPct > 0)
+                lawful.Add(Mathf.Clamp(floorPct, 10, 100));
+            for (int i = 0; i < AutoFireOddsPresets.Length; i++)
+            {
+                int p = AutoFireOddsPresets[i];
+                if (p >= floorPct && !lawful.Contains(p))
+                    lawful.Add(p);
+            }
+            if (lawful.Count == 0)
+                lawful.Add(Mathf.Clamp(floorPct > 0 ? floorPct : 60, 10, 100));
+            lawful.Sort();
+
+            int nextPct = lawful[0];
+            for (int i = 0; i < lawful.Count; i++)
+            {
+                if (lawful[i] > _autoFireOddsPct)
+                {
+                    nextPct = lawful[i];
+                    break;
+                }
+            }
+            _autoFireOddsPct = nextPct;
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
             if (_arena != null && _arena.HasAutoFireRule)
@@ -7667,6 +7747,8 @@ namespace TacSim.UI
                     }
                 }
             }
+            if (s.OddsFloorPercent > 0 && _autoFireOddsPct < s.OddsFloorPercent)
+                _autoFireOddsPct = Mathf.Clamp(s.OddsFloorPercent, 10, 100);
             IsAutoFireOddsArmedHighlight = autoFireOn;
             if (_autoFireOddsBtn != null)
                 _autoFireOddsBtn.interactable = !s.IsWreck;
@@ -7675,6 +7757,7 @@ namespace TacSim.UI
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
 
+            bool powerNotOnline = IsArenaPowerNotOnline(s);
             bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
             ArenaContactState lockedWreckCt = null;
@@ -7686,9 +7769,9 @@ namespace TacSim.UI
             bool lockedTargetIsFriendly = hasLockedDeckCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedWreckCt);
             bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly;
             if (_fireMainBtn != null)
-                _fireMainBtn.interactable = !s.IsWreck && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _fireMainBtn.interactable = !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
-                _hullVolleyBtn.interactable = !s.IsWreck && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
+                _hullVolleyBtn.interactable = !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)
             {
                 _hullVolleyLabel.text = wpnTotal > 0
@@ -7766,7 +7849,7 @@ namespace TacSim.UI
                 if (slot.Label != null)
                     slot.Label.text = isBestSlot ? $"[{i + 1}] {shortName} {statusTxt} ★" : $"[{i + 1}] {shortName} {statusTxt}";
                 if (slot.Button != null)
-                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !lockedTargetNonFireable;
+                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable;
                 if (slot.Background != null)
                 {
                     slot.Background.color = outOfAmmo
@@ -7986,7 +8069,7 @@ namespace TacSim.UI
                     continue;
                 var btn = CreateBtn(_arenaKeySpotsRowRoot, $"DRIVE [{safeLetter}]", new Color(0.14f, 0.34f, 0.44f), () =>
                 {
-                    if (_arena?.State == null || _arena.State.IsWreck || _arena.State.Immobile) return;
+                    if (_arena?.State == null || _arena.State.IsWreck || _arena.State.Immobile || IsArenaPowerNotOnline(_arena.State)) return;
                     SelectAdvanceSpot(safeLetter);
                     OnArenaCockpitVerbRequested?.Invoke($"drive {safeLetter}");
                 });
@@ -7998,7 +8081,7 @@ namespace TacSim.UI
         private void SyncKeySpotButtonsState(ArenaCockpitState s)
         {
             if (s == null || _keySpotDriveButtons.Count == 0) return;
-            bool canDrive = !s.IsWreck && !s.Immobile;
+            bool canDrive = !s.IsWreck && !s.Immobile && !IsArenaPowerNotOnline(s);
             bool motorLive = canDrive && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
             string activeGoal = motorLive ? s.MotorGoal.Trim() : string.Empty;
             for (int i = 0; i < _keySpotDriveButtons.Count; i++)

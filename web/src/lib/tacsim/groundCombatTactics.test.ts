@@ -6,6 +6,7 @@ import {
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
   classifyContactRowMeta,
+  computeCompactOddsFloorPct,
   computeGroundCompassTape,
   computeOwnHullIntegrityPct,
   computeSimAiFillOptions,
@@ -44,6 +45,7 @@ import {
   formatSquadOrderCommand,
   formatWeaponArmedSpec,
   formatWeaponCycleCountdown,
+  isGroundPowerNotOnline,
   mergeSimHistoryReplays,
   parseSimHistoryMatchLines,
   pickBestHostileContact,
@@ -1768,5 +1770,20 @@ describe("groundCombatTactics", () => {
     expect(evaluateExposedRearOpportunity(contacts)).toBeNull();
     expect(evaluateUnscannedContactAdvisory(contacts)?.designator).toBe("B3");
     expect(evaluateCrippledFinishOpportunity(contacts)?.designator).toBe("B2");
+  });
+
+  it("Wave IB: computeCompactOddsFloorPct rounds permille up and isGroundPowerNotOnline detects off/offline/starting only", () => {
+    expect(computeCompactOddsFloorPct(null)).toBe(0);
+    expect(computeCompactOddsFloorPct(0)).toBe(0);
+    expect(computeCompactOddsFloorPct(350)).toBe(35);
+    expect(computeCompactOddsFloorPct(555)).toBe(56);
+    expect(computeCompactOddsFloorPct(1200)).toBe(100);
+
+    expect(isGroundPowerNotOnline("off")).toBe(true);
+    expect(isGroundPowerNotOnline("offline")).toBe(true);
+    expect(isGroundPowerNotOnline("starting")).toBe(true);
+    expect(isGroundPowerNotOnline("online")).toBe(false);
+    expect(isGroundPowerNotOnline("?")).toBe(false);
+    expect(isGroundPowerNotOnline(null)).toBe(false);
   });
 });

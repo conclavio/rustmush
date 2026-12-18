@@ -2855,3 +2855,27 @@ export function evaluateGroundVisorArmorQuads(
   }
   return out;
 }
+
+/**
+ * Computes the lawful minimum standing auto-fire odds percentage enforced by a match's Compact
+ * floor (`odds_floor_permille`, rounded up to the next integer percent). Returns `0` when no
+ * floor is active.
+ */
+export function computeCompactOddsFloorPct(
+  oddsFloorPermille: number | null | undefined,
+): number {
+  if (oddsFloorPermille == null || !Number.isFinite(oddsFloorPermille) || oddsFloorPermille <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.ceil(oddsFloorPermille / 10)));
+}
+
+/**
+ * Returns true when a ground hull's reactor power is explicitly offline or still starting up
+ * (`"off"`, `"offline"`, or `"starting"`). Omitted/unknown power strings (`"?"`, `""`) return
+ * false so minimal fixtures without power telemetry remain functional.
+ */
+export function isGroundPowerNotOnline(power: string | null | undefined): boolean {
+  const norm = (power ?? "").trim().toLowerCase();
+  return norm === "off" || norm === "offline" || norm === "starting";
+}
