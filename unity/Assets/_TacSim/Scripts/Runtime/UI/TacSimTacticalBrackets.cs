@@ -200,15 +200,17 @@ namespace TacSim.UI
         }
         public bool ClickDockDampenersForTests()
         {
-            if (!IsDockingReticleVisible) return false;
-            _space?.TriggerDockingDampenerToggle();
+            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (_dockDampBtn != null && !_dockDampBtn.interactable) return false;
+            if (!_space.TriggerDockingDampenerToggle()) return false;
             OnDockDampenersToggleClicked?.Invoke();
             return true;
         }
         public bool ClickDockAssistForTests()
         {
-            if (!IsDockingReticleVisible) return false;
-            _space?.TriggerDockingAssistToggle();
+            if (!IsDockingReticleVisible || _space == null || _space.IsHullWrecked) return false;
+            if (_dockAssistBtn != null && !_dockAssistBtn.interactable) return false;
+            if (!_space.TriggerDockingAssistToggle()) return false;
             OnDockAssistToggleClicked?.Invoke();
             return true;
         }
@@ -243,7 +245,7 @@ namespace TacSim.UI
         public string DockingStatusTextSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool ClickDockingBrakeForTests()
         {
-            if (_space == null || _space.ActiveDockingSession == null) return false;
+            if (!IsDockingBrakeButtonVisible || _space == null || _space.IsHullWrecked || _space.ActiveDockingSession == null) return false;
             if (!_space.TriggerDockingBrakePulse()) return false;
             OnDockBrakeClicked?.Invoke();
             return true;
@@ -620,7 +622,7 @@ namespace TacSim.UI
             if (_spaceReticleWidget != null)
                 _spaceReticleWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive);
             if (_spaceQuestBannerWidget != null)
-                _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !string.IsNullOrEmpty(_spaceQuestPortId));
+                _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive && !string.IsNullOrEmpty(_spaceQuestPortId));
             if (_dockingReticleWidget != null)
                 _dockingReticleWidget.SetActive(dockingActive);
             if (_surfaceCompassWidget != null)
@@ -1834,19 +1836,20 @@ namespace TacSim.UI
             Color amber = new Color(1.0f, 0.62f, 0.18f, 0.96f);
             Color cyan = new Color(0.38f, 0.90f, 1.0f, 0.95f);
 
+            Color deadCol = new Color(0.56f, 0.24f, 0.24f, 0.78f);
             if (_dockLateralPip != null) _dockLateralPip.anchoredPosition = latPx;
-            if (_dockLateralPipImg != null) _dockLateralPipImg.color = gates.LateralOk ? green : amber;
+            if (_dockLateralPipImg != null) _dockLateralPipImg.color = spaceWrecked ? deadCol : (gates.LateralOk ? green : amber);
 
             if (_dockAttitudePip != null) _dockAttitudePip.anchoredPosition = attPx;
-            if (_dockAttitudePipImg != null) _dockAttitudePipImg.color = gates.AttitudeOk ? green : cyan;
+            if (_dockAttitudePipImg != null) _dockAttitudePipImg.color = spaceWrecked ? deadCol : (gates.AttitudeOk ? green : cyan);
 
             if (_dockRollBar != null) _dockRollBar.localRotation = Quaternion.Euler(0f, 0f, rollDeg);
-            if (_dockRollBarImg != null) _dockRollBarImg.color = gates.RollOk ? green : amber;
+            if (_dockRollBarImg != null) _dockRollBarImg.color = spaceWrecked ? deadCol : (gates.RollOk ? green : amber);
 
             bool closureDanger = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
             bool collarScrapeDanger = closureDanger && session.DzMm <= 1200;
-            DockingClosureDanger = closureDanger;
-            DockingCollarScrapeDanger = collarScrapeDanger;
+            DockingClosureDanger = !spaceWrecked && closureDanger;
+            DockingCollarScrapeDanger = !spaceWrecked && collarScrapeDanger;
             bool showBrake = closureDanger && !spaceWrecked;
             if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != showBrake)
                 _dockBrakeGo.SetActive(showBrake);
