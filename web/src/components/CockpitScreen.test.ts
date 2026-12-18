@@ -4705,5 +4705,117 @@ describe("interactive cockpit controls", () => {
     expect(threatBtn.classList.contains("danger")).toBe(false);
     expect(threatBtn.title).toBe("Vehicle destroyed");
   });
+
+  it("Wave KB: wrecked ground cockpit surfaces Vehicle destroyed tooltips, clears pressed/overheat states, and blocks speed slider/preset motion", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    cockpit.applyFrame({
+      ...raw,
+      wreck: true,
+      power: "on",
+      heat: { heat: 90, max: 100, overheated: false },
+      lock_designator: "B1",
+      detachment: {
+        id: "7",
+        revision: "1",
+        term: "2",
+        leader_slot: 1,
+        slots: [
+          {
+            slot: 1,
+            callsign: "R1",
+            pilot: "Lead",
+            controller: "player",
+            order_prefill: "ORDER DT:7:1:2 1 ",
+          },
+        ],
+        all_order_prefill: "ORDER DT:7:1:2 ALL ",
+        my_order: {
+          sequence: "4",
+          from: "R1",
+          objective: "HOLD RIDGE B",
+          response: "wilco",
+        },
+        wilco_command: "WILCO DT:7:1 4",
+        negative_command: "NEGATIVE DT:7:1 4",
+      },
+      weapons: [
+        {
+          id: "cannon",
+          ready: true,
+          ready_in_ms: 0,
+          rounds: 12,
+          rounds_max: 24,
+          heat: 25,
+          armed: null,
+        },
+      ],
+      notices: [{ kind: "hit", designator: "B1", section: "hull", spent: false }],
+      contacts: [
+        {
+          designator: "B1",
+          party: "B",
+          class: "line_tank",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 160,
+          band: "close",
+          bearing_deg: 180,
+          relative_deg: 180,
+          aspect: "rear",
+          moving: false,
+          age_s: 2,
+          age_ms: 2000,
+          odds: [{ weapon: "cannon", percent: 82, p_permille: 820 }],
+          cell: [18, 10],
+        },
+      ],
+    });
+    await tick();
+
+    const wilcoBtn = screen.getByRole("button", { name: "WILCO" }) as HTMLButtonElement;
+    expect(wilcoBtn.disabled).toBe(true);
+    expect(wilcoBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(wilcoBtn.title).toBe("Vehicle destroyed");
+
+    const volleyBtn = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyBtn.disabled).toBe(true);
+    expect(volleyBtn.classList.contains("overheat-risk")).toBe(false);
+    expect(volleyBtn.getAttribute("data-overheat-risk")).toBeNull();
+    expect(volleyBtn.title).toBe("Vehicle destroyed");
+
+    const wfToggle = screen.getByLabelText("weapons free toggle") as HTMLButtonElement;
+    expect(wfToggle.disabled).toBe(true);
+    expect(wfToggle.title).toBe("Vehicle destroyed");
+
+    const armBtn = screen.getByLabelText("Arm cannon") as HTMLButtonElement;
+    expect(armBtn.disabled).toBe(true);
+    expect(armBtn.title).toBe("Vehicle destroyed");
+
+    const fireBtn = document.querySelector(".weapon-btn") as HTMLButtonElement;
+    expect(fireBtn.disabled).toBe(true);
+    expect(fireBtn.title).toBe("Vehicle destroyed");
+
+    const eventBtn = document.querySelector(".event-pill.clickable") as HTMLButtonElement | null;
+    expect(eventBtn).not.toBeNull();
+    expect(eventBtn?.disabled).toBe(true);
+    expect(eventBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(eventBtn?.title).toBe("Vehicle destroyed");
+
+    const actionBar = screen.getByRole("toolbar", { name: "ground combat action bar" });
+    const stopSlot = Array.from(actionBar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("All Stop"),
+    ) as HTMLButtonElement;
+    expect(stopSlot.disabled).toBe(true);
+    expect(stopSlot.title).toContain("Vehicle destroyed");
+
+    // Firing input event directly on disabled speed slider must not emit SPEED command
+    const helmSpy = app.helm as unknown as ReturnType<typeof vi.fn>;
+    helmSpy.mockClear();
+    const slider = screen.getByLabelText("speed slider") as HTMLInputElement;
+    await fireEvent.input(slider, { target: { value: "20" } });
+    expect(helmSpy).not.toHaveBeenCalled();
+  });
 });
 

@@ -41030,5 +41030,95 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKB_OpsDirectoryGuardsSpaceContactsOpsActionsAndIntelOnWreckAndDocking()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKB_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var ops = coord.Hud.OpsDirectory;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                var cmds = new List<string>();
+                ops.OnCommandRequested += cmds.Add;
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_kb"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kb"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [ { ""id"": ""R7"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+
+                // 1. Wrecked ship hull disables directory contact rows, suppresses [IN PDC], disables scan/PDC/cut-thrust ops, keeps HELM STATUS enabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 120, ""thrust_permille"": 500, ""emcon"": ""combat"",
+                    ""fire"": { ""lock_id"": ""raider_kb"", ""lock"": { ""id"": ""raider_kb"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""bow"" } }
+                }"));
+                ops.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                ops.SetOpen(true);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
+                StringAssert.Contains("[HULL WRECKED]", ops.ModalMetaSnapshot);
+                StringAssert.DoesNotContain("[IN PDC]", ops.GetDirectoryRowLabel(1));
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(0, secondary: false));
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(0, secondary: true));
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: false));
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: true));
+                Assert.IsFalse(ops.TriggerDirectoryRowAction(1, secondary: false));
+
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[HULL WRECKED]", ops.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("[IN PDC]", ops.OpsSummarySnapshot);
+                Assert.IsFalse(ops.IsSpaceOpsActionInteractableForTests(0));
+                Assert.IsFalse(ops.IsSpaceOpsActionInteractableForTests(1));
+                Assert.IsFalse(ops.IsSpaceOpsActionInteractableForTests(2));
+                Assert.IsFalse(ops.IsSpaceOpsActionInteractableForTests(3));
+                Assert.IsTrue(ops.IsSpaceOpsActionInteractableForTests(4), "Read-only HELM STATUS must stay enabled on wreck");
+                cmds.Clear();
+                Assert.IsFalse(ops.ClickSpaceOpsActionForTests(0));
+                Assert.IsFalse(ops.ClickSpaceOpsActionForTests(3));
+                Assert.IsTrue(ops.ClickSpaceOpsActionForTests(4));
+                CollectionAssert.AreEqual(new[] { "+helm/status" }, cmds);
+
+                // 2. Intact hull during active 6-DOF docking badges [DOCKING] and disables contact rows + CUT THRUST
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 120, ""thrust_permille"": 500, ""emcon"": ""standard""
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kb.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
+                StringAssert.Contains("[DOCKING]", ops.ModalMetaSnapshot);
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: false));
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(1, secondary: true));
+
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[DOCKING]", ops.OpsSummarySnapshot);
+                Assert.IsFalse(ops.IsSpaceCutThrustOpsInteractable);
+                Assert.IsTrue(ops.IsSpaceOpsActionInteractableForTests(0));
+                space.StopDockingSession();
+
+                // 3. Wrecked arena rig badges [WRECKED] in Active Arena Battlefield Intel
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 162, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": true
+                }"));
+                ops.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                ops.SetOpen(true);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[WRECKED]", ops.OpsSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
