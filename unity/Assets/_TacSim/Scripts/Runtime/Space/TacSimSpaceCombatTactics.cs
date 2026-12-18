@@ -571,7 +571,11 @@ namespace TacSim.Space
             string pdcUp = (pdcMode ?? string.Empty).Trim().ToUpperInvariant();
             string rangePart = nearestKm >= 0.0 ? $" · {nearestKm:0.0} km" : string.Empty;
             string pdcInPart = inPdcRangeCount > 0 ? $" · IN PDC ({inPdcRangeCount})" : string.Empty;
-            string pdcWarn = (pdcUp == "MAN" || pdcUp == "MANUAL") ? " · PDC MANUAL!" : string.Empty;
+            string pdcWarn = (pdcUp == "MAN" || pdcUp == "MANUAL")
+                ? " · PDC MANUAL!"
+                : (pdcUp == "OFF"
+                    ? " · PDC OFF!"
+                    : ((pdcUp == "OFFENSE" || pdcUp == "OFFENCE") ? " · PDC OFFENSE!" : string.Empty));
             string laserWarn = offenseLasersIdleCount > 0 ? $" · 0 DEF LASERS ({offenseLasersIdleCount} OFF)" : string.Empty;
             if (minTtiSeconds >= 0)
                 return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s{rangePart}{pdcInPart}{pdcWarn}{laserWarn}";

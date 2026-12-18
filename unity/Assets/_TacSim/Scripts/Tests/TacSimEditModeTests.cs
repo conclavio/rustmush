@@ -44760,5 +44760,84 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLN_SpaceTorpedoAlertPdcOffOffenseWreckAndPicketSubmitGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLN_TestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                overlays.BindControllers(null, coord.ArenaStage, space);
+                overlays.SetHelmSeatedVisible(true);
+
+                // 1. FormatTorpedoAlertHeadline surfaces PDC OFF! and PDC OFFENSE!
+                StringAssert.Contains("PDC OFF!", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 5, "OFF", 1, 4.0, 0));
+                StringAssert.Contains("PDC OFFENSE!", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 5, "OFFENSE", 1, 4.0, 1));
+
+                // 2. Healthy ship with PDC OFF & incoming torpedo in PDC range + Customs Picket hail
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
+                    ""torpedoes"": [{ ""id"": ""t_ln"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""OFF"",
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    Summary = "Customs cutter hails for inspection.",
+                    PicketActive = true,
+                });
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("PDC OFF", overlays.SpacePdcToggleLabelSnapshot);
+                StringAssert.Contains("IN PDC (1)", overlays.SpaceTorpedoAlertSnapshot);
+                StringAssert.Contains("PDC OFF!", overlays.SpaceTorpedoAlertSnapshot);
+                StringAssert.Contains("0 DEF LASERS (1 OFF)", overlays.SpaceTorpedoAlertSnapshot);
+                Assert.IsTrue(overlays.IsSpacePicketSubmitInteractable);
+                Assert.IsTrue(overlays.IsSpaceRowTacSubmitPicketInteractable);
+
+                // 3. PDC OFFENSE updates toggle label & torpedo alert warning
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""OFFENSE"",
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("PDC OFFENSE", overlays.SpacePdcToggleLabelSnapshot);
+                StringAssert.Contains("PDC OFFENSE!", overlays.SpaceTorpedoAlertSnapshot);
+
+                // 4. Active 6-DOF docking disables Customs Submit buttons (both Picket bar and RowTac)
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ln.1"", ""target_label"": ""Ceres Bay 6"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 100 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpacePicketSubmitInteractable, "Active docking must disable Picket bar SUBMIT");
+                Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable, "Active docking must disable RowTac CUSTOMS SUBMIT");
+                space.StopDockingSession();
+
+                // 5. Wrecked hull disables Customs Submit buttons and strips PDC/laser warnings from torpedo alert bar
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""pdc_mode"": ""OFF"",
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpacePicketSubmitInteractable, "Wrecked hull must disable Picket bar SUBMIT");
+                Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable, "Wrecked hull must disable RowTac CUSTOMS SUBMIT");
+                StringAssert.DoesNotContain("IN PDC", overlays.SpaceTorpedoAlertSnapshot);
+                StringAssert.DoesNotContain("PDC OFF!", overlays.SpaceTorpedoAlertSnapshot);
+                StringAssert.DoesNotContain("0 DEF LASERS", overlays.SpaceTorpedoAlertSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -191,7 +191,9 @@ namespace TacSim.UI
         private Image _spaceSeatCycleBg;
         private Text _spaceSeatCycleLabel;
         private Button _spaceSeatVacateBtn;
+        private Button _spaceRowTacSubmitPicketBtn;
         private Button _spaceRowTacRunPicketBtn;
+        private Button _spacePicketSubmitBtn;
         private string _spaceGuidanceMode = string.Empty;
         private string _spaceTowTarget = string.Empty;
         private string _spaceAutopilotDest = string.Empty;
@@ -348,6 +350,7 @@ namespace TacSim.UI
         public bool IsSpaceNearestFoeLockedSnapshot { get; private set; }
         public bool IsSpaceNearestHulkLockedSnapshot { get; private set; }
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
+        public string SpaceTorpedoAlertSnapshot => _spaceTorpedoAlertText != null ? _spaceTorpedoAlertText.text : string.Empty;
         public bool IsSpaceTorpDefInteractable => _spaceTorpDefBtn != null && _spaceTorpDefBtn.interactable;
         public bool IsSpaceTorpAutoInteractable => _spaceTorpAutoBtn != null && _spaceTorpAutoBtn.interactable;
         public bool IsSpaceTorpEvadeInteractable => _spaceTorpEvadeBtn != null && _spaceTorpEvadeBtn.interactable;
@@ -593,7 +596,9 @@ namespace TacSim.UI
         }
         public string SpaceBridgeSeatButtonLabelSnapshot => _spaceSeatCycleLabel != null ? _spaceSeatCycleLabel.text : string.Empty;
         public bool IsSpaceVacateSeatInteractable => _spaceSeatVacateBtn != null && _spaceSeatVacateBtn.interactable;
+        public bool IsSpaceRowTacSubmitPicketInteractable => _spaceRowTacSubmitPicketBtn != null && _spaceRowTacSubmitPicketBtn.interactable;
         public bool IsSpaceRowTacRunPicketInteractable => _spaceRowTacRunPicketBtn != null && _spaceRowTacRunPicketBtn.interactable;
+        public bool IsSpacePicketSubmitInteractable => _spacePicketSubmitBtn != null && _spacePicketSubmitBtn.interactable;
 
         public void ClickCycleBridgeSeatForTests()
         {
@@ -1044,6 +1049,8 @@ namespace TacSim.UI
                     bool picketHullWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
                     if (_spacePicketStopBtn != null)
                         _spacePicketStopBtn.interactable = !picketHullWrecked && _space.ThrottlePermille > 0;
+                    if (_spacePicketSubmitBtn != null)
+                        _spacePicketSubmitBtn.interactable = !picketHullWrecked && !_space.IsDockingActive;
                     if (_spacePicketRunBtn != null)
                         _spacePicketRunBtn.interactable = !picketHullWrecked && !_space.IsDockingActive && (!_space.HasDeltaV || _space.DeltaVMps > 0);
                 }
@@ -2331,6 +2338,7 @@ namespace TacSim.UI
             if (_spaceContestClaimBtn != null) _spaceContestClaimBtn.interactable = canMine;
             if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked;
             if (_spacePdcAutoSlotBtn != null) _spacePdcAutoSlotBtn.interactable = !hullWrecked;
+            if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActive;
             if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = !hullWrecked && hasBurnDv && !dockingActive;
         }
 
@@ -2575,7 +2583,7 @@ namespace TacSim.UI
             _spacePdcAutoSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
             _spacePdcAutoSlotBg = _spacePdcAutoSlotBtn.GetComponent<Image>();
             _spacePdcAutoSlotLabel = _spacePdcAutoSlotBtn.GetComponentInChildren<Text>();
-            CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
+            _spaceRowTacSubmitPicketBtn = CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
             _spaceRowTacRunPicketBtn = CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () => OnCommandRequested?.Invoke("+helm/run"));
 
             // Compact quest navigation & Step 6 surface-mining strip docked right above Orbital Ops Bar
@@ -3339,6 +3347,7 @@ namespace TacSim.UI
                 _spacePicketAlertBar.SetActive(false);
                 OnCommandRequested?.Invoke("+helm/submit");
             });
+            _spacePicketSubmitBtn = pktSubBtn;
             SetRect(pktSubBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0f), new Vector2(0.83f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             if (pktSubBtn.GetComponentInChildren<Text>() != null) pktSubBtn.GetComponentInChildren<Text>().fontSize = 8;
             var pktRunBtn = CreateBtn(_spacePicketAlertBar.transform, "RUN", new Color(0.58f, 0.20f, 0.16f), () =>
@@ -3449,6 +3458,8 @@ namespace TacSim.UI
                     if (_spaceTorpDefBtn != null) _spaceTorpDefBtn.interactable = !hiddenHullWrecked;
                     if (_spaceTorpAutoBtn != null) _spaceTorpAutoBtn.interactable = !hiddenHullWrecked;
                     if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
+                    if (_spacePicketSubmitBtn != null) _spacePicketSubmitBtn.interactable = !hiddenHullWrecked;
+                    if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hiddenHullWrecked;
                     if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
                     if (_spacePicketStopBtn != null) _spacePicketStopBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
                     if (_spaceManeuverCutThrustBtn != null) _spaceManeuverCutThrustBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
@@ -3496,6 +3507,8 @@ namespace TacSim.UI
                         if (_spaceCombatBurnBtns[bi] != null) _spaceCombatBurnBtns[bi].interactable = false;
                     }
                     if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = false;
+                    if (_spacePicketSubmitBtn != null) _spacePicketSubmitBtn.interactable = false;
+                    if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = false;
                     if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = false;
                     if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = false;
                     if (_spaceBeamSlotBtn != null) _spaceBeamSlotBtn.interactable = false;
@@ -3794,9 +3807,14 @@ namespace TacSim.UI
                         _spacePdcToggleBtn.interactable = !hullWrecked && hasPdc;
                         if (hasPdc)
                         {
-                            bool isAuto = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+                            string pdcModeUp = _space.PdcModeLabel.Trim().ToUpperInvariant();
+                            bool isAuto = pdcModeUp == "AUTO";
                             if (_spacePdcToggleLabel != null)
-                                _spacePdcToggleLabel.text = isAuto ? "PDC AUTO" : "PDC MAN";
+                                _spacePdcToggleLabel.text = isAuto
+                                    ? "PDC AUTO"
+                                    : (pdcModeUp == "OFF"
+                                        ? "PDC OFF"
+                                        : ((pdcModeUp == "OFFENSE" || pdcModeUp == "OFFENCE") ? "PDC OFFENSE" : "PDC MAN"));
                             if (_spacePdcToggleBg != null)
                                 _spacePdcToggleBg.color = isAuto
                                     ? new Color(0.14f, 0.42f, 0.56f, 0.96f)
@@ -3843,10 +3861,10 @@ namespace TacSim.UI
                     _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(
                         threat.LiveTorpedoCount,
                         _space.MinTorpedoTtiSeconds,
-                        _space.PdcModeLabel,
-                        _space.IncomingTorpedoesInPdcRange,
+                        hullWrecked ? null : _space.PdcModeLabel,
+                        (hullWrecked || dockingActiveEarly) ? 0 : _space.IncomingTorpedoesInPdcRange,
                         _space.NearestIncomingTorpedoKm,
-                        offLasersIdle);
+                        hullWrecked ? 0 : offLasersIdle);
                 }
             }
             if (_spaceCriticalAlertBar != null)
@@ -3972,6 +3990,10 @@ namespace TacSim.UI
                 if (_spaceCombatBurnBtns[bi] != null)
                     _spaceCombatBurnBtns[bi].interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly;
             }
+            if (_spacePicketSubmitBtn != null)
+                _spacePicketSubmitBtn.interactable = !hullWrecked && !dockingActiveEarly;
+            if (_spaceRowTacSubmitPicketBtn != null)
+                _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActiveEarly;
             if (_spacePicketRunBtn != null)
                 _spacePicketRunBtn.interactable = !hullWrecked && hasBurnDv && !dockingActiveEarly;
             if (_spaceRowTacRunPicketBtn != null)
