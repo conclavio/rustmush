@@ -381,6 +381,7 @@ namespace TacSim.UI
         public bool TriggerSpaceAlphaStrike()
         {
             if (_spaceAlphaStrikeBtn == null || !_spaceAlphaStrikeBtn.interactable || _space == null) return false;
+            if (_space.IsLockedContactDerelictOrFriendly(out _)) return false;
             string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;
             var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, lockId, _spaceTorpedoSalvoCount);
             if (alpha.Commands == null || alpha.Commands.Length == 0) return false;
@@ -3602,8 +3603,9 @@ namespace TacSim.UI
                     ? $"LEAD {leadBrg:000}° {(leadPit >= 0 ? "+" : "")}{leadPit}° ({leadFlightSec:0.0}s)"
                     : "LEAD NOSE";
             var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
+            bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out _);
             if (_spaceAlphaStrikeBtn != null)
-                _spaceAlphaStrikeBtn.interactable = hasLock && alphaSummary.ReadyOffensiveCount > 0;
+                _spaceAlphaStrikeBtn.interactable = hasLock && !lockIsNonThreatForAlpha && alphaSummary.ReadyOffensiveCount > 0;
             if (_spaceAlphaStrikeLabel != null)
                 _spaceAlphaStrikeLabel.text = alphaSummary.ButtonLabel;
             if (_spaceHailLockBtn != null)
@@ -3737,12 +3739,33 @@ namespace TacSim.UI
         private void ApplySpaceMountToActionSlot(IReadOnlyList<SpaceMountTelemetry> mounts, string family, int slotIndex)
         {
             SpaceMountTelemetry match = null;
+            int bestRank = -1;
+            int bestReadyMs = int.MaxValue;
+            bool isLaserFamily = string.Equals(family, "laser", StringComparison.OrdinalIgnoreCase);
+
             for (int i = 0; i < mounts.Count; i++)
             {
-                if (string.Equals(mounts[i].Family, family, StringComparison.OrdinalIgnoreCase))
+                var cand = mounts[i];
+                if (cand == null || !string.Equals(cand.Family, family, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string cst = (cand.State ?? string.Empty).Trim().ToLowerInvariant();
+                bool cDef = isLaserFamily && string.Equals(cand.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                bool cDry = cst == "empty" || cand.Rounds == 0;
+                int rank;
+                if (cst == "down") rank = 0;
+                else if (cDry) rank = 1;
+                else if (cDef) rank = 2;
+                else if (cst == "past_reach") rank = 3;
+                else if (cst == "too_hot") rank = 4;
+                else if (cst == "cycling") rank = 5;
+                else if (cst == "ready") rank = 6;
+                else rank = 3;
+
+                if (match == null || rank > bestRank || (rank == 5 && bestRank == 5 && cand.ReadyInMs < bestReadyMs))
                 {
-                    match = mounts[i];
-                    break;
+                    match = cand;
+                    bestRank = rank;
+                    bestReadyMs = cand.ReadyInMs;
                 }
             }
             if (match == null)
@@ -3751,9 +3774,22 @@ namespace TacSim.UI
                 return;
             }
             string st = (match.State ?? string.Empty).Trim().ToLowerInvariant();
-            if (st == "ready")
+            bool isDefenseLaser = isLaserFamily && string.Equals(match.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+            if (st == "down")
             {
-                string badge = match.Rounds >= 0 ? $"{match.Rounds} rds" : "Ready";
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Down", 1f, new Color(0.95f, 0.32f, 0.32f, 0.96f));
+            }
+            else if (st == "empty" || match.Rounds == 0)
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Empty", 1f, new Color(1f, 0.42f, 0.34f, 0.96f));
+            }
+            else if (isDefenseLaser)
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "PDC", 0f, new Color(0.45f, 0.88f, 1f, 0.96f));
+            }
+            else if (st == "ready")
+            {
+                string badge = match.Rounds > 0 ? $"{match.Rounds} rds" : "Ready";
                 SetOverlaySlotStatus("Space Helm", slotIndex, badge, 0f, new Color(0.45f, 1f, 0.72f, 0.96f));
             }
             else if (st == "cycling")
@@ -3765,14 +3801,6 @@ namespace TacSim.UI
             else if (st == "too_hot")
             {
                 SetOverlaySlotStatus("Space Helm", slotIndex, "Hot", 1f, new Color(1f, 0.42f, 0.34f, 0.96f));
-            }
-            else if (st == "empty")
-            {
-                SetOverlaySlotStatus("Space Helm", slotIndex, "Empty", 1f, new Color(1f, 0.42f, 0.34f, 0.96f));
-            }
-            else if (st == "down")
-            {
-                SetOverlaySlotStatus("Space Helm", slotIndex, "Down", 1f, new Color(0.95f, 0.32f, 0.32f, 0.96f));
             }
             else if (st == "past_reach")
             {

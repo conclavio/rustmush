@@ -1958,6 +1958,7 @@ export interface DockingHudTelemetry {
   closureOk: boolean;
   rangeOk: boolean;
   closureDanger: boolean;
+  collarScrapeDanger: boolean;
   greenCount: number;
   allGreen: boolean;
   touchdownEtaS: number | null;
@@ -2019,6 +2020,7 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
   const closureOk = vzMmps >= 100 && vzMmps <= 800;
   const rangeOk = dzMm <= 500;
   const closureDanger = vzMmps > 800;
+  const collarScrapeDanger = closureDanger && dzMm <= 1200;
   const greenCount =
     (lateralOk ? 1 : 0) +
     (attitudeOk ? 1 : 0) +
@@ -2075,6 +2077,7 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     closureOk,
     rangeOk,
     closureDanger,
+    collarScrapeDanger,
     greenCount,
     allGreen,
     touchdownEtaS,
@@ -2434,6 +2437,7 @@ export function resolveSpaceBridgeHotkey(
   snap: SpaceFireSnapshot,
   salvoCount = 1,
   aimOrLeadCmd?: string | null,
+  lockedIsNonThreat = false,
 ): SpaceBridgeHotkeyAction | null {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
@@ -2446,11 +2450,11 @@ export function resolveSpaceBridgeHotkey(
     return { commands: ["+tac/scan"], isTactical: true };
   }
   if (low === "t") {
-    if (summarizeTorpedoInventory(snap.mounts).isDry) return null;
+    if (summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
     return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
   }
   if (low === "f") {
-    if (summarizeSpinalInventory(snap.mounts).isDry) return null;
+    if (summarizeSpinalInventory(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }
   if (low === "p") {
@@ -2494,7 +2498,7 @@ export function resolveSpaceBridgeHotkey(
     return { commands: [aimOrLeadCmd], isTactical: false };
   }
   if (low === "g") {
-    if (!lockId) return null;
+    if (!lockId || lockedIsNonThreat) return null;
     const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount);
     if (alpha.commands.length === 0) return null;
     return { commands: alpha.commands, isTactical: true };

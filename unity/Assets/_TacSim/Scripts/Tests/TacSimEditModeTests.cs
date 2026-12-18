@@ -34606,5 +34606,99 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHF_SpaceSlotPriorityAlphaStrikeNonThreatGuardAndDockingCollarScrape()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHF_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var brackets = coord.Hud.TacticalBrackets;
+                var cmds = new List<string>();
+                overlays.OnCommandRequested += c => cmds.Add(c);
+
+                // 1. Multi-mount Space Helm action bar slot priority & zero-round Empty / laser PDC-defense badges
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""hulk_hf"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hf"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 150, ""delta_v_mps"": 300, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hf"",
+                        ""lock"": { ""id"": ""hulk_hf"", ""label"": ""Drifter"", ""range_m"": 8000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""down"" },
+                            { ""id"": ""laser_2"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_dry"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 6 },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 4 },
+                            { ""id"": ""tube_2"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 3, ""rounds_max"": 4 }
+                        ]
+                    }
+                }"));
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                overlays.RefreshSpaceFireCard();
+
+                Assert.AreEqual("Ready", overlays.GetOverlaySlotStatusBadge("Space Helm", 2),
+                    "Slot [3] must select ready laser_2 over down laser_1");
+                Assert.AreEqual("Empty", overlays.GetOverlaySlotStatusBadge("Space Helm", 3),
+                    "Zero-round spinal reporting state=ready must badge Empty, not 0 rds");
+                Assert.AreEqual("3 rds", overlays.GetOverlaySlotStatusBadge("Space Helm", 4),
+                    "Slot [5] must select loaded ready tube_2 over empty tube_1");
+
+                // 2. Alpha Strike refuses execution when locked onto a derelict non-threat
+                cmds.Clear();
+                Assert.IsFalse(overlays.TriggerSpaceAlphaStrike(),
+                    "Alpha Strike must block against a locked derelict hulk");
+                Assert.AreEqual(0, cmds.Count);
+
+                // All lasers tasked to PDC defense badge "PDC" on slot [3]
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 150, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("PDC", overlays.GetOverlaySlotStatusBadge("Space Helm", 2),
+                    "Lasers all in defense mode must badge PDC on Space Helm slot [3]");
+
+                // 3. 6-DOF Bow Docking escalates COLLAR SCRAPE RISK within 1200 mm while preserving OVER-SPEED!
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.hf.far"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 950 }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(brackets.DockingClosureDanger);
+                Assert.IsFalse(brackets.DockingCollarScrapeDanger, "2400 mm must not flag immediate collar scrape");
+                StringAssert.Contains("OVER-SPEED!", brackets.DockingReticleStatusSnapshot);
+                StringAssert.DoesNotContain("COLLAR SCRAPE RISK", brackets.DockingReticleStatusSnapshot);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.hf.near"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 950 }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(brackets.DockingCollarScrapeDanger, "<= 1200 mm over-speed must flag DockingCollarScrapeDanger");
+                StringAssert.Contains("OVER-SPEED! COLLAR SCRAPE RISK", brackets.DockingReticleStatusSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

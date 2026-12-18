@@ -1466,7 +1466,13 @@
           aria-label="docking alignment guidance">{dockingHud.coachHint}</span
         >
         {#if dockingHud.closureDanger}
-          <span class="dock-danger-pill">Over-speed! Brake (F)</span>
+          <span
+            class="dock-danger-pill"
+            data-scrape-danger={dockingHud.collarScrapeDanger ? "true" : undefined}
+            >{dockingHud.collarScrapeDanger
+              ? "Over-speed! Brake (F) · Collar Scrape"
+              : "Over-speed! Brake (F)"}</span
+          >
         {/if}
       </div>
     {/if}
