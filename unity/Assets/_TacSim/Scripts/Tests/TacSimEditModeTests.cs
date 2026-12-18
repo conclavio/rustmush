@@ -43431,5 +43431,102 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLA_QuestJournalGuardsSuggestedPrefillNpcSailPlanAndAboardDockedRoutesDuringWreckDockingAndVoyage()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLA_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var journal = coord.Hud.QuestJournal;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+
+                var prefilled = new System.Collections.Generic.List<string>();
+                journal.OnPrefillCommandRequested += prefilled.Add;
+
+                // Aboard docked ship at Ceres (both venue and aboard_docked_port set!) with cargo loaded for Stickney
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
+                }"));
+                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_first_cargo_run"",
+                        ""title"": ""First Cargo Run"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_ice"", ""title"": ""Deliver Water Ice to Stickney Yards"",
+                            ""instructions"": ""Sail to Stickney (+ship/plan stickney)."", ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var activeQuest = journal.GetTrackedActiveQuest();
+                Assert.IsNotNull(activeQuest);
+
+                // 1. Healthy docked baseline: suggests +ship/plan stickney and NPC quick action returns SailPlan
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                journal.BindSpaceStage(space);
+                Assert.IsTrue(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out string okCmd));
+                Assert.AreEqual("+ship/plan stickney", okCmd);
+                Assert.IsTrue(journal.TryGetNpcQuestQuickAction(activeQuest, out var okKind, out _, out _));
+                Assert.AreEqual(TacSim.UI.TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan, okKind);
+
+                // 2. Wrecked hull: suppresses +ship/plan suggested command, blocks TriggerJournalSuggestedPrefill, blocks SailPlan quick action, and suppresses aboard docked ship route
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                journal.SetTrackerRouteBreadcrumb("Airlock", "aft", 1);
+                journal.BindSpaceStage(space);
+                Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out _), "Wrecked hull must suppress +ship/plan suggestion");
+                prefilled.Clear();
+                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "TriggerJournalSuggestedPrefill must refuse blocked +ship/plan when wrecked");
+                Assert.AreEqual(0, prefilled.Count);
+                Assert.IsFalse(journal.TryGetNpcQuestQuickAction(activeQuest, out _, out _, out _), "Wrecked hull must suppress NPC SailPlan quick action");
+                StringAssert.DoesNotContain("Route:", journal.TrackerDetailSnapshot, "Wrecked hull must suppress aboard ship route even when venue is set");
+
+                // 3. Active 6-DOF docking also suppresses +ship/plan suggestion & aboard docked ship route
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.la.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                journal.BindSpaceStage(space);
+                Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out _), "Active docking must suppress +ship/plan suggestion");
+                Assert.IsFalse(journal.TryGetNpcQuestQuickAction(activeQuest, out _, out _, out _), "Active docking must suppress NPC SailPlan quick action");
+                StringAssert.DoesNotContain("Route:", journal.TrackerDetailSnapshot, "Active docking must suppress aboard ship route even when venue is set");
+
+                // 4. Departing voyage while aboard suppresses +market/list suggested command
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_stock_ship"",
+                        ""title"": ""Stock the Locker and Tanks"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""buy_fuel"", ""title"": ""Buy propellant"",
+                            ""instructions"": ""Run +market/list at Exchange."", ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var stockQuest = journal.GetTrackedActiveQuest();
+                Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(stockQuest, out _, out _), "Active voyage aboard ship must suppress +market/list suggestion");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

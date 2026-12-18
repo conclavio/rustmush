@@ -1615,4 +1615,109 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       r.unmount();
     }
   });
+
+  it("Wave LA: hides ship Walk breadcrumbs, blocked suggested commands, and Next Guided Sail button when aboard hull is wrecked, docking, or under way", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#71",
+      room_name: "Drift Kestrel — Bridge",
+      room_markers: [],
+      available: [],
+      completed: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          next_step: "Sail to Stickney (+ship/plan stickney).",
+          checkpoints: [
+            {
+              id: "sail_stickney",
+              title: "Sail to Stickney Yards",
+              instructions: "Run +ship/plan stickney to plot your passage.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    const makeApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean; nextGuidedOnly?: boolean }) => {
+      const qStore = opts.nextGuidedOnly ? new QuestsStore() : quests;
+      if (opts.nextGuidedOnly) {
+        qStore.applyFrame({
+          schema: 1,
+          room_id: "#71",
+          room_name: "Drift Kestrel — Bridge",
+          room_markers: [],
+          active: [],
+          available: [],
+          completed: [
+            { key: GUIDED_TOUR_KEYS[0]!, title: "Step 1" },
+            { key: GUIDED_TOUR_KEYS[1]!, title: "Step 2" },
+            { key: GUIDED_TOUR_KEYS[2]!, title: "Step 3" },
+          ],
+        });
+      }
+      return {
+        quests: qStore,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          seatedAtBridgeHelm: true,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverShipCompartment: "bridge",
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          trade: {
+            hullId: "#99",
+            hullPort: "ceres",
+            voyage: opts.underway ? { status: "departing", destination: "Stickney Yards" } : null,
+            stowage: {
+              cargoKg: 5000,
+              propellantKg: 20_000,
+              provisionsCrewDays: 10,
+              cargoLines: [{ good: "metals", label: "Metals", qty: 5 }],
+            },
+          },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false },
+          shipTemplate: {
+            compartments: new Map([
+              ["bridge", { id: "bridge", name: "Bridge" }],
+              ["airlock", { id: "airlock", name: "Airlock" }],
+            ]),
+            exits: [{ from: "bridge", to: "airlock", command: "aft" }],
+          },
+        },
+        focusComposer: vi.fn(),
+      } as unknown as GameApp;
+    };
+
+    // 1. Healthy seated shows suggested +ship/plan button; wrecked & docking hide it
+    const rOk = render(QuestTrackerPanel, { props: { app: makeApp({ hullPct: 90 }), onCmd: vi.fn() } });
+    expect(screen.queryByRole("button", { name: /Plan|Stickney/i })).not.toBeNull();
+    rOk.unmount();
+
+    for (const opts of [{ hullPct: 0 }, { docking: true }]) {
+      const r = render(QuestTrackerPanel, { props: { app: makeApp(opts), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: /Plan|Stickney/i })).toBeNull();
+      r.unmount();
+    }
+
+    // 2. Next Guided Sail → Stickney Yards button: healthy shows it, wrecked & docking hide it
+    const rNextOk = render(QuestTrackerPanel, { props: { app: makeApp({ hullPct: 90, nextGuidedOnly: true }), onCmd: vi.fn() } });
+    expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/i })).not.toBeNull();
+    rNextOk.unmount();
+
+    for (const opts of [{ hullPct: 0, nextGuidedOnly: true }, { docking: true, nextGuidedOnly: true }]) {
+      const r = render(QuestTrackerPanel, { props: { app: makeApp(opts), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/i })).toBeNull();
+      r.unmount();
+    }
+  });
 });

@@ -84,6 +84,28 @@
   );
   const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
+  function isBlockedDialogCmd(rawCmd: string | null | undefined): boolean {
+    if (!rawCmd) return false;
+    const c = rawCmd.trim().toLowerCase();
+    if (
+      aboardSailBlocked &&
+      (c.startsWith("+ship/plan") ||
+        c.startsWith("+ship/undock") ||
+        c.startsWith("+ship/order depart"))
+    ) {
+      return true;
+    }
+    if (
+      aboardAshoreBlocked &&
+      (c === "+ship/leave" || c.startsWith("+ship/leave ") || c.startsWith("+market/"))
+    ) {
+      return true;
+    }
+    if (aboardSailBlocked && (c.startsWith("+tv/bay") || c === "sim" || c.startsWith("sim "))) {
+      return true;
+    }
+    return false;
+  }
   const nextOfferRestockNeed = $derived(
     nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
@@ -590,7 +612,7 @@
             </button>
           {:else}
             {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
-            {#if suggested && !(aboardSailBlocked && suggested.command.startsWith("+ship/plan "))}
+            {#if suggested && !isBlockedDialogCmd(suggested.command)}
               <button
                 type="button"
                 class="btn primary"
@@ -1026,7 +1048,7 @@
                     <button type="button" class="btn sm complete" onclick={() => runAndReset(item.finishCmd, false)}>Complete</button>
                   {:else if item.canCheckNow && !itemRecoverRig}
                     <button type="button" class="btn sm primary" onclick={() => runAndReset(item.checkCmd, false)}>Verify Step</button>
-                  {:else if itemSuggested && !(aboardSailBlocked && itemSuggested.command.startsWith("+ship/plan "))}
+                  {:else if itemSuggested && !isBlockedDialogCmd(itemSuggested.command)}
                     <button
                       type="button"
                       class="btn sm primary"
