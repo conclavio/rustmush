@@ -11258,4 +11258,67 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave GM: Bridge 3D Holo-Tank animates beam/PDC/impact pulses without altering holotankContactsGroup cardinality", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          lock: "raider_gm",
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            { id: "raider_gm", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 4, z_km: 0 },
+          ],
+        },
+      });
+      const beforeState = stage.getHolotankCombatVfxStateForTest();
+      const contactsBefore = beforeState.contactsChildCount;
+      expect(contactsBefore).toBeGreaterThan(0);
+      expect(beforeState.lockedPosTracked).toBe(true);
+      expect(beforeState.beamVisible).toBe(false);
+
+      stage.triggerOrbitalWeaponPulse("railgun");
+      stage.triggerOrbitalWeaponPulse("pdc");
+      stage.triggerOrbitalWeaponPulse("impact", true);
+      const active = stage.getHolotankCombatVfxStateForTest();
+      expect(active.beamVisible).toBe(true);
+      expect(active.pdcVisible).toBe(true);
+      expect(active.impactVisible).toBe(true);
+      expect(active.impactIsKill).toBe(true);
+      expect(active.contactsChildCount).toBe(contactsBefore);
+
+      stage.stepHolotankCombatVfxForTest(2.0);
+      const after = stage.getHolotankCombatVfxStateForTest();
+      expect(after.beamVisible).toBe(false);
+      expect(after.pdcVisible).toBe(false);
+      expect(after.impactVisible).toBe(false);
+    } finally {
+      stage.dispose();
+    }
+  });
 });

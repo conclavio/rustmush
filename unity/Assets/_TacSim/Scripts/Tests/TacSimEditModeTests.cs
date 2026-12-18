@@ -33139,5 +33139,63 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGM_BridgeHoloTankCombatPulseVfxAndContactsInvariant()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGMTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.ShipInterior.BuildInterior(null, "dray_p");
+                var holoJson = JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""raider_gm"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gm"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 4, ""z_km"": 0 }
+                    ]
+                }");
+                coord.SpaceStage.ApplyHolotankFeed(holoJson);
+                coord.ShipInterior.PopulateHoloBlips(holoJson);
+
+                var contactsTf = coord.ShipInterior.transform.Find("HoloTankPedestal")?.Find("HoloTankContacts");
+                Assert.IsNotNull(contactsTf);
+                int beforeCount = contactsTf.childCount;
+                Assert.AreEqual(2, beforeCount, "Ownship + 1 contact inside HoloTankContacts");
+
+                // Dispatch beam, PDC, direct impact, and kill via coordinator feedback -> triggers Bridge Holo-Tank VFX
+                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", TargetId = "raider_gm" });
+                Assert.IsTrue(coord.ShipInterior.IsHoloCombatBeamActive, "Beam event must activate Bridge Holo-Tank tracer");
+                Assert.AreEqual("beam", coord.ShipInterior.LastHoloCombatPulseKind);
+
+                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem { Kind = "pdc" });
+                Assert.IsTrue(coord.ShipInterior.IsHoloPdcPulseActive, "PDC event must activate Bridge Holo-Tank PDC pulse ring");
+
+                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "impact",
+                    TargetId = "raider_gm",
+                    Summary = "Corsair drive disabled — derelict hulk",
+                });
+                Assert.IsTrue(coord.ShipInterior.IsHoloImpactBurstActive, "Impact event must activate Bridge Holo-Tank explosion burst");
+                Assert.IsTrue(coord.ShipInterior.LastHoloImpactWasKill);
+
+                // HoloTankContacts child count MUST remain strictly unchanged
+                Assert.AreEqual(beforeCount, contactsTf.childCount, "Combat VFX must live in sibling HoloTankCombatVfx, never HoloTankContacts");
+
+                // Stepping past duration auto-hides VFX cleanly
+                coord.ShipInterior.StepHoloCombatVfx(2.0f);
+                Assert.IsFalse(coord.ShipInterior.IsHoloCombatBeamActive);
+                Assert.IsFalse(coord.ShipInterior.IsHoloPdcPulseActive);
+                Assert.IsFalse(coord.ShipInterior.IsHoloImpactBurstActive);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

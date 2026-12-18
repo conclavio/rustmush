@@ -1233,6 +1233,16 @@ export class TacsimStage3D {
 
   private holotankContactsGroup: THREE.Group | null = null;
   private holotankRangeRingsGroup: THREE.Group | null = null;
+  private holotankCombatVfxGroup: THREE.Group | null = null;
+  private holotankBeamMesh: THREE.Mesh | null = null;
+  private holotankPdcRingMesh: THREE.Mesh | null = null;
+  private holotankImpactBurstMesh: THREE.Mesh | null = null;
+  private holotankWeaponPulseRemainingSec = 0;
+  private holotankWeaponPulseDurationSec = 1.0;
+  private holotankPdcPulseRemainingSec = 0;
+  private holotankImpactPulseRemainingSec = 0;
+  private holotankImpactPulseIsKill = false;
+  private holotankLockedPos: THREE.Vector3 | null = null;
   private bridgeHoloZoomLevel: 0 | 1 | 2 = 0;
   private holotankStatusBanner: {
     sprite: THREE.Sprite;
@@ -3100,6 +3110,15 @@ export class TacsimStage3D {
     }
     this.holotankContactsGroup = null;
     this.holotankRangeRingsGroup = null;
+    this.holotankCombatVfxGroup = null;
+    this.holotankBeamMesh = null;
+    this.holotankPdcRingMesh = null;
+    this.holotankImpactBurstMesh = null;
+    this.holotankWeaponPulseRemainingSec = 0;
+    this.holotankPdcPulseRemainingSec = 0;
+    this.holotankImpactPulseRemainingSec = 0;
+    this.holotankImpactPulseIsKill = false;
+    this.holotankLockedPos = null;
     this.holotankStatusBanner = null;
     this.cargoPalletsGroup = null;
     this.lastCargoStacks = -1;
@@ -3282,6 +3301,42 @@ export class TacsimStage3D {
       this.holotankContactsGroup = new THREE.Group();
       this.holotankContactsGroup.position.set(0, fy + 1.45, bridge.localCenter.z + 0.4);
       this.shipRoot.add(this.holotankContactsGroup);
+
+      // Wave GM: Sibling Bridge Holo-Tank combat VFX group (never alters holotankContactsGroup children)
+      this.holotankCombatVfxGroup = new THREE.Group();
+      this.holotankCombatVfxGroup.position.set(0, fy + 1.45, bridge.localCenter.z + 0.4);
+      const holoBeamMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b52,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const holoBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 8), holoBeamMat);
+      holoBeam.visible = false;
+      this.holotankCombatVfxGroup.add(holoBeam);
+      this.holotankBeamMesh = holoBeam;
+
+      const holoPdcMat = new THREE.MeshBasicMaterial({
+        color: 0x45f0dc,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+      });
+      const holoPdc = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.145, 32), holoPdcMat);
+      holoPdc.rotation.x = -Math.PI * 0.5;
+      holoPdc.visible = false;
+      this.holotankCombatVfxGroup.add(holoPdc);
+      this.holotankPdcRingMesh = holoPdc;
+
+      const holoImpactMat = new THREE.MeshBasicMaterial({
+        color: 0xff7a22,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const holoImpact = new THREE.Mesh(new THREE.SphereGeometry(0.065, 14, 10), holoImpactMat);
+      holoImpact.visible = false;
+      this.holotankCombatVfxGroup.add(holoImpact);
+      this.holotankImpactBurstMesh = holoImpact;
+      this.shipRoot.add(this.holotankCombatVfxGroup);
       const statusBanner = this.createFloatingBannerSprite("HOLOTANK STANDBY — NO TELEMETRY");
       statusBanner.sprite.position.set(0, fy + 2.02, bridge.localCenter.z + 0.4);
       statusBanner.sprite.scale.set(2.2, 0.42, 1);
@@ -3534,6 +3589,7 @@ export class TacsimStage3D {
     this.lastHolotankFeed = holoFeed;
     this.lastHolotankTransitKey = transitKey;
     this.holoTransitShipMesh = null;
+    this.holotankLockedPos = null;
     while (this.holotankContactsGroup.children.length > 0) {
       this.holotankContactsGroup.remove(this.holotankContactsGroup.children[0]!);
     }
@@ -3735,6 +3791,9 @@ export class TacsimStage3D {
             ? rec["designator"].trim().toLowerCase()
             : "";
       const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
+      if (isLocked && !(rec["torpedo"] === true || kind === "torpedo" || kind === "missile")) {
+        this.holotankLockedPos = new THREE.Vector3(x, y, z);
+      }
       if (isLocked && !lockedContactLabel) {
         const rawLbl =
           typeof rec["label"] === "string" && rec["label"].trim().length > 0
@@ -4633,7 +4692,11 @@ export class TacsimStage3D {
       this.stepActors(dt);
       if (this.holotankContactsGroup) {
         this.holotankContactsGroup.rotation.y += dt * 0.28;
+        if (this.holotankCombatVfxGroup) {
+          this.holotankCombatVfxGroup.rotation.y = this.holotankContactsGroup.rotation.y;
+        }
       }
+      this.stepHolotankCombatVfx(dt);
       if (this.holoTransitShipMesh) {
         this.holoTransitShipMesh.scale.setScalar(0.068 * (1 + 0.18 * Math.sin(nowMs * 0.005)));
       }
@@ -5120,6 +5183,77 @@ export class TacsimStage3D {
     ).length;
   }
 
+  public getHolotankCombatVfxStateForTest(): {
+    beamVisible: boolean;
+    pdcVisible: boolean;
+    impactVisible: boolean;
+    impactIsKill: boolean;
+    lockedPosTracked: boolean;
+    contactsChildCount: number;
+  } {
+    return {
+      beamVisible: this.holotankBeamMesh?.visible === true && this.holotankWeaponPulseRemainingSec > 0,
+      pdcVisible: this.holotankPdcRingMesh?.visible === true && this.holotankPdcPulseRemainingSec > 0,
+      impactVisible:
+        this.holotankImpactBurstMesh?.visible === true && this.holotankImpactPulseRemainingSec > 0,
+      impactIsKill: this.holotankImpactPulseIsKill,
+      lockedPosTracked: this.holotankLockedPos !== null,
+      contactsChildCount: this.holotankContactsGroup?.children.length ?? 0,
+    };
+  }
+
+  public stepHolotankCombatVfxForTest(dt: number): void {
+    this.stepHolotankCombatVfx(dt);
+  }
+
+  private stepHolotankCombatVfx(dt: number): void {
+    if (dt <= 0) return;
+    if (this.holotankWeaponPulseRemainingSec > 0) {
+      this.holotankWeaponPulseRemainingSec = Math.max(0, this.holotankWeaponPulseRemainingSec - dt);
+      if (this.holotankBeamMesh) {
+        const alive = this.holotankWeaponPulseRemainingSec > 0;
+        this.holotankBeamMesh.visible = alive;
+        if (alive) {
+          const remain = Math.max(
+            0,
+            Math.min(1, this.holotankWeaponPulseRemainingSec / Math.max(0.1, this.holotankWeaponPulseDurationSec)),
+          );
+          const mat = this.holotankBeamMesh.material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.min(0.95, remain * 1.15);
+        }
+      }
+    }
+    if (this.holotankPdcPulseRemainingSec > 0) {
+      this.holotankPdcPulseRemainingSec = Math.max(0, this.holotankPdcPulseRemainingSec - dt);
+      if (this.holotankPdcRingMesh) {
+        const alive = this.holotankPdcPulseRemainingSec > 0;
+        this.holotankPdcRingMesh.visible = alive;
+        if (alive) {
+          const remain = Math.max(0, Math.min(1, this.holotankPdcPulseRemainingSec / 1.2));
+          const progress = 1 - remain;
+          this.holotankPdcRingMesh.scale.setScalar(1 + progress * 2.2);
+          const mat = this.holotankPdcRingMesh.material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.min(0.9, remain * 1.1);
+        }
+      }
+    }
+    if (this.holotankImpactPulseRemainingSec > 0) {
+      this.holotankImpactPulseRemainingSec = Math.max(0, this.holotankImpactPulseRemainingSec - dt);
+      if (this.holotankImpactBurstMesh) {
+        const alive = this.holotankImpactPulseRemainingSec > 0;
+        this.holotankImpactBurstMesh.visible = alive;
+        if (alive) {
+          const dur = this.holotankImpactPulseIsKill ? 1.35 : 0.85;
+          const remain = Math.max(0, Math.min(1, this.holotankImpactPulseRemainingSec / dur));
+          const baseScale = this.holotankImpactPulseIsKill ? 1.55 : 1.0;
+          this.holotankImpactBurstMesh.scale.setScalar(baseScale * (1 + (1 - remain) * 1.7));
+          const mat = this.holotankImpactBurstMesh.material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.min(0.96, remain * 1.2);
+        }
+      }
+    }
+  }
+
   public getHolotankVelocityVectorCountForTest(): number {
     if (!this.holotankContactsGroup) return 0;
     return this.holotankContactsGroup.children.filter(
@@ -5420,12 +5554,24 @@ export class TacsimStage3D {
     }
   };
 
-  /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, PDC shield ring, or impact plasma burst on the orbital stage. */
+  /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, PDC shield ring, or impact plasma burst on the orbital stage and Bridge 3D Holo-Tank. */
   triggerOrbitalWeaponPulse(kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact", isKill = false): void {
+    const holoTarget =
+      this.holotankLockedPos && this.holotankLockedPos.length() > 0.015
+        ? this.holotankLockedPos
+        : new THREE.Vector3(0, 0.04, 0.56);
+
     if (kind === "pdc") {
       this.orbitalPdcPulseRemainingSec = 1.4;
       if (this.orbitalPdcRingMesh) {
         this.orbitalPdcRingMesh.visible = true;
+      }
+      this.holotankPdcPulseRemainingSec = 1.2;
+      if (this.holotankPdcRingMesh) {
+        this.holotankPdcRingMesh.scale.setScalar(1.0);
+        const hMat = this.holotankPdcRingMesh.material as THREE.MeshBasicMaterial;
+        hMat.opacity = 0.88;
+        this.holotankPdcRingMesh.visible = true;
       }
       return;
     }
@@ -5439,9 +5585,20 @@ export class TacsimStage3D {
         this.orbitalImpactBurstMesh.scale.setScalar(isKill ? 1.45 : 1.0);
         this.orbitalImpactBurstMesh.visible = true;
       }
+      this.holotankImpactPulseIsKill = isKill;
+      this.holotankImpactPulseRemainingSec = isKill ? 1.35 : 0.85;
+      if (this.holotankImpactBurstMesh) {
+        const hMat = this.holotankImpactBurstMesh.material as THREE.MeshBasicMaterial;
+        hMat.color.setHex(isKill ? 0xffdf5a : 0xff7a22);
+        hMat.opacity = 0.96;
+        this.holotankImpactBurstMesh.position.copy(holoTarget);
+        this.holotankImpactBurstMesh.scale.setScalar(isKill ? 1.55 : 1.0);
+        this.holotankImpactBurstMesh.visible = true;
+      }
       return;
     }
-    this.orbitalWeaponPulseRemainingSec = kind === "railgun" ? 0.55 : 1.1;
+    const dur = kind === "railgun" ? 0.55 : 1.1;
+    this.orbitalWeaponPulseRemainingSec = dur;
     if (this.orbitalWeaponBeamMesh) {
       const mat = this.orbitalWeaponBeamMesh.material as THREE.MeshBasicMaterial;
       if (kind === "railgun") {
@@ -5455,6 +5612,20 @@ export class TacsimStage3D {
         this.orbitalWeaponBeamMesh.scale.set(1.0, 1.0, 1.0);
       }
       this.orbitalWeaponBeamMesh.visible = true;
+    }
+    this.holotankWeaponPulseDurationSec = dur;
+    this.holotankWeaponPulseRemainingSec = dur;
+    if (this.holotankBeamMesh) {
+      const hMat = this.holotankBeamMesh.material as THREE.MeshBasicMaterial;
+      hMat.color.setHex(kind === "railgun" ? 0x66ddff : kind === "torpedo" ? 0xff8833 : 0xff3b52);
+      hMat.opacity = 0.95;
+      const len = Math.max(0.05, holoTarget.length());
+      const dir = holoTarget.clone().normalize();
+      this.holotankBeamMesh.position.copy(holoTarget).multiplyScalar(0.5);
+      this.holotankBeamMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      const radiusScale = kind === "torpedo" ? 1.25 : kind === "railgun" ? 0.8 : 1.0;
+      this.holotankBeamMesh.scale.set(radiusScale, len, radiusScale);
+      this.holotankBeamMesh.visible = true;
     }
   }
 
