@@ -32,6 +32,8 @@ export interface PaletteQuestAction {
 /** One live Space or Ground combat shortcut in the command palette. */
 export interface PaletteCombatAction {
   command: string;
+  /** Optional coordinated multi-command volley (e.g., Space Alpha Strike) fired on run. */
+  commands?: readonly string[];
   label: string;
   detail: string;
   keywords?: string;
@@ -86,6 +88,8 @@ export interface PaletteEntry {
     kind: PaletteReplayAction["kind"];
     rosterIndex?: number;
   };
+  /** Optional coordinated multi-command combat sequence fired when executed (`run = true`). */
+  combatCommands?: readonly string[];
 }
 
 /** The client's own commands; they keep their slash when picked. */
@@ -193,6 +197,7 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
           label: ca.label,
           detail: ca.detail,
           local: false,
+          ...(ca.commands && ca.commands.length > 0 ? { combatCommands: ca.commands } : {}),
         },
         searchKey,
       );

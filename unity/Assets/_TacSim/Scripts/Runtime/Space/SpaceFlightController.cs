@@ -156,6 +156,7 @@ namespace TacSim.Space
         public float ShipYawDeg { get; private set; }
         public float ShipPitchDeg { get; private set; }
         public float ShipRollDeg { get; private set; }
+        public bool HasShipSpeed { get; private set; }
         public float ShipSpeedMps { get; private set; }
         public bool HasProgradeVector { get; private set; }
         public float ProgradeBearingDeg { get; private set; }
@@ -1902,6 +1903,7 @@ namespace TacSim.Space
             ShipYawDeg = 0f;
             ShipPitchDeg = 0f;
             ShipRollDeg = 0f;
+            HasShipSpeed = false;
             ShipSpeedMps = 0f;
             HasProgradeVector = false;
             ProgradeBearingDeg = 0f;
@@ -3163,7 +3165,10 @@ namespace TacSim.Space
             ShipPitchDeg = cockpit.Float("pitch_deg", ShipPitchDeg);
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);
             if (cockpit.ContainsKey("speed_mps"))
+            {
+                HasShipSpeed = true;
                 ShipSpeedMps = Math.Max(0f, cockpit.Float("speed_mps", ShipSpeedMps));
+            }
             if (cockpit.ContainsKey("prograde_bearing_deg") && cockpit.ContainsKey("prograde_pitch_deg"))
             {
                 HasProgradeVector = true;

@@ -4708,4 +4708,105 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(seatCmds).not.toContain("+tac/scan");
     expect(seatCmds).toContain("+helm/station off");
   });
+
+  it("Wave KK: Command Palette keeps 6-DOF docking guards while peeking at Space Canopy, wires Space Alpha Strike & Clear Target Lock, and hides weapons on unarmed ground hulls", () => {
+    const { app, ws } = boot();
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_kk",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_kk", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "hulk_kk", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -14, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_kk",
+        lock: { id: "raider_kk", label: "Corsair", range_m: 12_000, facet: "front" },
+        mounts: [
+          { id: "laser_kk", family: "laser", mode: "offense", state: "ready", damage: 30 },
+          { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
+        ],
+      },
+    });
+
+    // 1. Active 6-DOF docking stays in docking palette even when player peeks at space_cockpit view
+    app.picture.observeSpaceDocking({ active: true, dz_mm: 900, vz_mmps: 450, dampeners_on: true });
+    app.picture.spaceMode = "space_cockpit";
+    app.paletteQuery("/");
+    const peekDockCmds = app.paletteEntries.map((e) => e.insert);
+    expect(peekDockCmds).toContain("+helm/dock abort");
+    expect(peekDockCmds).toContain("+helm/dock DOCK DAMPENERS TOGGLE");
+    expect(peekDockCmds).not.toContain("+tac/beam raider_kk");
+    expect(peekDockCmds).not.toContain("+tac/railgun raider_kk");
+    expect(peekDockCmds).not.toContain("+helm/decouple");
+    expect(peekDockCmds).not.toContain("+helm/match raider_kk");
+
+    // 2. Non-docking Space Helm exposes Clear Target Lock and multi-command Alpha Strike (run executes both mounts)
+    app.picture.observeSpaceDocking(null);
+    app.paletteQuery("/");
+    const spaceCmds = app.paletteEntries.map((e) => e.insert);
+    expect(spaceCmds).toContain("+tac/lock off");
+    const alphaIdx = app.paletteEntries.findIndex((e) => e.label.startsWith("Alpha Strike (Corsair"));
+    expect(alphaIdx).toBeGreaterThanOrEqual(0);
+    expect(app.paletteEntries[alphaIdx]?.combatCommands).toEqual([
+      "+tac/beam raider_kk",
+      "+tac/railgun raider_kk",
+    ]);
+
+    const sentBefore = ws.sentJson().length;
+    app.paletteSelected = alphaIdx;
+    app.palettePick(true);
+    expect(ws.sentJson().slice(sentBefore)).toEqual([
+      { t: "line", d: "+tac/beam raider_kk" },
+      { t: "line", d: "+tac/railgun raider_kk" },
+    ]);
+
+    // Switching lock to derelict omits Alpha Strike while preserving Clear Target Lock
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_kk",
+        lock: { id: "hulk_kk", label: "Drifter", range_m: 14_000, facet: "front" },
+        mounts: [
+          { id: "laser_kk", family: "laser", mode: "offense", state: "ready", damage: 30 },
+          { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    expect(app.paletteEntries.some((e) => e.label.startsWith("Alpha Strike"))).toBe(false);
+    expect(app.paletteEntries.map((e) => e.insert)).toContain("+tac/lock off");
+
+    // 3. Unarmed Ground Arena hull (armed: false) hides fire, fire all, and weapons-free toggle
+    app.cockpit.frame = {
+      callsign: "R3",
+      wreck: false,
+      immobile: false,
+      power: "online",
+      armed: false,
+      weapons_free: true,
+      weapons: [],
+      contacts: [{ designator: "B1", class: "line_tank", friendly: false, relation: "hostile", reads_dead: false, range_m: 200 }],
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const unarmedCmds = app.paletteEntries.map((e) => e.insert);
+    expect(unarmedCmds).not.toContain("fire");
+    expect(unarmedCmds).not.toContain("fire all");
+    expect(unarmedCmds).not.toContain("fire hold");
+    expect(unarmedCmds).not.toContain("fire free");
+    expect(unarmedCmds).toContain("lock B1");
+    expect(unarmedCmds).toContain("scan");
+    expect(unarmedCmds).toContain("exit");
+  });
 });

@@ -786,6 +786,8 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+helm/dock abort");
                 return true;
             }
+            if (_space.IsHullWrecked || (_space.HasDeltaV && _space.DeltaVMps <= 0))
+                return false;
             string dockId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
             if (string.IsNullOrEmpty(dockId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
                 dockId = dId;

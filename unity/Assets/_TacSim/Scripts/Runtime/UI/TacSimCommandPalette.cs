@@ -515,9 +515,12 @@ namespace TacSim.UI
                             if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)) continue;
                             if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
                             string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
+                            string lockLabel = powerNotOnline
+                                ? $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m]"
+                                : $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]";
                             _allEntries.Add(new PaletteEntry(
                                 "ARENA LOCK",
-                                $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]",
+                                lockLabel,
                                 $"lock {safeDesig}",
                                 () => OnArenaActionRequested?.Invoke($"lock {safeDesig}"),
                                 $"contact target enemy {safeDesig} {cls}"));
@@ -801,6 +804,33 @@ namespace TacSim.UI
                     string lockLabel = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Label)
                         ? _space.ActiveLock.Label
                         : safeLockId;
+                    _allEntries.Add(new PaletteEntry(
+                        "SPACE LOCK",
+                        $"Clear Target Lock ({lockLabel})",
+                        "+tac/lock off",
+                        () => OnCommandRequested?.Invoke("+tac/lock off"),
+                        $"clear unlock drop target lock off {lockLabel} {safeLockId}"));
+                    if (!lockNonThreat)
+                    {
+                        var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, safeLockId, salvoCount: 1);
+                        if (alpha.Commands != null && alpha.Commands.Length >= 2)
+                        {
+                            string[] alphaCmds = alpha.Commands;
+                            string alphaTitle = alpha.TotalDamage > 0
+                                ? $"Alpha Strike {lockLabel} [{alpha.ReadyOffensiveCount} wpn · {alpha.TotalDamage} dmg]"
+                                : $"Alpha Strike {lockLabel} [{alpha.ReadyOffensiveCount} wpn]";
+                            _allEntries.Add(new PaletteEntry(
+                                "SPACE WEAPONS",
+                                alphaTitle,
+                                string.Join(" + ", alphaCmds),
+                                () =>
+                                {
+                                    for (int ai = 0; ai < alphaCmds.Length; ai++)
+                                        OnCommandRequested?.Invoke(alphaCmds[ai]);
+                                },
+                                $"alpha strike volley salvo all weapons fire {lockLabel}"));
+                        }
+                    }
                     if (!lockNonThreat && !beamsBlocked)
                     {
                         string beamCmd = $"+tac/beam {safeLockId}";
@@ -887,7 +917,7 @@ namespace TacSim.UI
                         $"tow salvage release drop {_space.ActiveTowTargetId}"));
                 }
 
-                if (_space.HasProgradeVector)
+                if (_space.HasProgradeVector && (!_space.HasShipSpeed || _space.ShipSpeedMps >= 5f))
                 {
                     string proCmd = TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false);
                     string retroCmd = TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true);
