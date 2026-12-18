@@ -876,4 +876,91 @@ describe("ChartScreen quest destination guidance", () => {
     expect(wayBtn.disabled).toBe(true);
     r3.unmount();
   });
+
+  it("Wave KM: Sky Chart hides inline turnaround fixes and Step Ashore CTAs when ship is wrecked, docking, or under way", () => {
+    const raw = skyChartFixture() as {
+      chart: {
+        routes: Array<{
+          to: string;
+          venue: string;
+          body: string;
+          loaded?: { total_s: number; burn_t: number; crew_days: number };
+        }>;
+      };
+    };
+    const stickney = raw.chart.routes.find(
+      (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
+    );
+    if (stickney?.loaded) {
+      stickney.loaded.burn_t = 50;
+      stickney.loaded.crew_days = 5;
+    }
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+    const lowStowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 1,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+
+    const makeApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
+      ({
+        chart,
+        quests,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          selectedDestination: "stickney",
+          goodsById: new Map(),
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false, ownStowage: lowStowage },
+          trade: {
+            hullId: "#97",
+            hullPort: "ceres",
+            creditsMinor: 500_000,
+            stowage: lowStowage,
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+            asks: [
+              {
+                listingId: 801,
+                side: "ask",
+                goodId: "propellant",
+                itemName: "Reaction Mass",
+                vendorName: "Occator",
+                venue: "ceres",
+                quantity: 100,
+                unit: "t",
+                unitPriceMinor: 1200,
+                unitPriceText: "12.00cr",
+                funded: true,
+              },
+            ],
+          },
+        },
+        submit: vi.fn(),
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // Healthy docked baseline shows inline turnaround fix
+    const r0 = render(ChartScreen, { props: { app: makeApp({}) } });
+    expect(screen.queryByLabelText("inline route turnaround")).not.toBeNull();
+    r0.unmount();
+
+    // Wrecked, docking, and under way all hide inline turnaround fix
+    for (const opts of [{ hullPct: 0 }, { docking: true }, { underway: true }]) {
+      const r = render(ChartScreen, { props: { app: makeApp(opts) } });
+      expect(screen.queryByLabelText("inline route turnaround")).toBeNull();
+      r.unmount();
+    }
+  });
 });

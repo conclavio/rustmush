@@ -1085,6 +1085,11 @@ namespace TacSim.UI
 
         public bool TriggerInlineTurnaroundFix()
         {
+            if ((_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
+                (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay))
+            {
+                return false;
+            }
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
@@ -1176,7 +1181,9 @@ namespace TacSim.UI
             bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
                 TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState.ActiveVenue);
 
-            if (!needsFix || isSurfacePad || _boundTradeState.IsVoyageUnderWay)
+            bool spaceTurnaroundBlocked = _boundSpaceStage != null &&
+                (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive);
+            if (!needsFix || isSurfacePad || _boundTradeState.IsVoyageUnderWay || spaceTurnaroundBlocked)
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(false);
                 return;
