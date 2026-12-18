@@ -2915,7 +2915,9 @@ export class GameApp {
           : null;
         const lockedGroundNonFireable =
           lockedGroundContact !== null &&
-          (lockedGroundContact.reads_dead === true || isFriendlyGroundContact(lockedGroundContact));
+          (lockedGroundContact.reads_dead === true ||
+            isFriendlyGroundContact(lockedGroundContact) ||
+            isNeutralGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
           if (isFriendlyGroundContact(ct) || isNeutralGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
@@ -3116,32 +3118,38 @@ export class GameApp {
         keywords: "arena leave exit pod",
       });
     } else if (this.picture.spaceMode === "docking") {
+      const spaceHullWrecked =
+        this.tacsim.spaceFire.hullPct !== null &&
+        Number.isFinite(this.tacsim.spaceFire.hullPct) &&
+        this.tacsim.spaceFire.hullPct <= 0;
       const dockHud = evaluateDockingTelemetry(this.picture.spaceDockingData);
-      if (dockHud?.closureDanger) {
+      if (!spaceHullWrecked) {
+        if (dockHud?.closureDanger) {
+          combatItems.push({
+            command: "+helm/dock DOCK CLOSURE REVERSE",
+            label: "Emergency Closure Brake (F)",
+            detail: `Over-speed (${dockHud.vzMmps} mm/s) — +helm/dock DOCK CLOSURE REVERSE`,
+            keywords: "dock docking brake emergency overspeed closure reverse slow",
+          });
+        }
         combatItems.push({
-          command: "+helm/dock DOCK CLOSURE REVERSE",
-          label: "Emergency Closure Brake (F)",
-          detail: `Over-speed (${dockHud.vzMmps} mm/s) — +helm/dock DOCK CLOSURE REVERSE`,
-          keywords: "dock docking brake emergency overspeed closure reverse slow",
+          command: "+helm/dock DOCK DAMPENERS TOGGLE",
+          label: "Toggle Docking Dampeners (X)",
+          detail: dockHud
+            ? dockHud.dampenersOn
+              ? "Currently Coupled · +helm/dock DOCK DAMPENERS TOGGLE"
+              : "Currently Free · +helm/dock DOCK DAMPENERS TOGGLE"
+            : "+helm/dock DOCK DAMPENERS TOGGLE",
+          keywords: "dock docking dampeners rcs stabilize",
         });
-      }
-      combatItems.push({
-        command: "+helm/dock DOCK DAMPENERS TOGGLE",
-        label: "Toggle Docking Dampeners (X)",
-        detail: dockHud
-          ? dockHud.dampenersOn
-            ? "Currently Coupled · +helm/dock DOCK DAMPENERS TOGGLE"
-            : "Currently Free · +helm/dock DOCK DAMPENERS TOGGLE"
-          : "+helm/dock DOCK DAMPENERS TOGGLE",
-        keywords: "dock docking dampeners rcs stabilize",
-      });
-      if (!dockHud?.closureDanger) {
-        combatItems.push({
-          command: "+helm/dock DOCK CLOSURE REVERSE",
-          label: "Docking Closure Brake (F)",
-          detail: "+helm/dock DOCK CLOSURE REVERSE",
-          keywords: "dock docking brake closure reverse slow",
-        });
+        if (!dockHud?.closureDanger) {
+          combatItems.push({
+            command: "+helm/dock DOCK CLOSURE REVERSE",
+            label: "Docking Closure Brake (F)",
+            detail: "+helm/dock DOCK CLOSURE REVERSE",
+            keywords: "dock docking brake closure reverse slow",
+          });
+        }
       }
       combatItems.push({
         command: "+helm/dock abort",
@@ -3152,14 +3160,13 @@ export class GameApp {
     } else if (
       this.tacsim.seatedAtBridgeHelm &&
       !this.tacsim.ambient.docked &&
-      !this.tacsim.ambient.settledPad &&
-      !(
-        this.tacsim.spaceFire.hullPct !== null &&
-        Number.isFinite(this.tacsim.spaceFire.hullPct) &&
-        this.tacsim.spaceFire.hullPct <= 0
-      )
+      !this.tacsim.ambient.settledPad
     ) {
       const sf = this.tacsim.spaceFire;
+      const spaceHullWrecked =
+        sf.hullPct !== null && Number.isFinite(sf.hullPct) && sf.hullPct <= 0;
+      const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
+      if (!spaceHullWrecked) {
       const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;
       const beamsBlocked = summarizeBeamReadiness(sf.mounts).isBlocked;
       const torpsBlocked = summarizeTorpedoInventory(sf.mounts).isBlocked;
@@ -3356,7 +3363,6 @@ export class GameApp {
           keywords: "space helm cut thrust stop brake",
         });
       }
-      const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
       const seatChoices: ReadonlyArray<{ token: string; title: string }> = [
         { token: "command", title: "Command" },
         { token: "helm", title: "Helm" },
@@ -3373,6 +3379,7 @@ export class GameApp {
           detail: `+helm/station ${seat.token}`,
           keywords: `space bridge station seat claim ${seat.token} ${seat.title.toLowerCase()}`,
         });
+      }
       }
       if (curBridgeSeat.length > 0) {
         combatItems.push({
