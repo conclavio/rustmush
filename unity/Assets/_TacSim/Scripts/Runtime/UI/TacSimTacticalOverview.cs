@@ -330,6 +330,8 @@ namespace TacSim.UI
             if (!shouldShow)
             {
                 VisibleRowCount = 0;
+                if (_lockBestBtn != null)
+                    _lockBestBtn.interactable = false;
                 return;
             }
 
@@ -373,6 +375,8 @@ namespace TacSim.UI
         public string HeaderTextSnapshot => _headerText != null ? (_headerText.text ?? string.Empty) : string.Empty;
         public string GetRowLabelSnapshotForTests(int index) =>
             index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].Label != null ? (_rowPool[index].Label.text ?? string.Empty) : string.Empty;
+        public string GetRowBadgeSnapshotForTests(int index) =>
+            index >= 0 && index < _entries.Count ? (_entries[index].Badge ?? string.Empty) : string.Empty;
         public string GetRowSecondaryLabelSnapshotForTests(int index) =>
             index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActLabel != null ? (_rowPool[index].ActLabel.text ?? string.Empty) : string.Empty;
         public Color GetRowBgColorForTests(int index) =>
@@ -387,7 +391,7 @@ namespace TacSim.UI
 
         public bool LockBestSpaceTarget()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsDockingActive) return false;
             string bestId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
             if (string.IsNullOrEmpty(bestId)) return false;
             OnSpaceRowClicked?.Invoke(bestId, false);
@@ -431,6 +435,8 @@ namespace TacSim.UI
                 case TacSimActiveStage.ShipHelmSeated:
                 {
                     if (_space == null) break;
+                    string liveSpaceLockId = ResolveEffectiveSpaceLockId(_space);
+                    bool hasLiveSpaceLockId = !string.IsNullOrEmpty(liveSpaceLockId);
                     var blips = _space.RadarBlips;
                     for (int i = 0; i < blips.Count; i++)
                     {
@@ -440,6 +446,9 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !b.IsRock) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Hostiles && (b.IsRock || b.IsDerelict || !b.IsHostile)) continue;
 
+                        bool blipLocked = hasLiveSpaceLockId
+                            ? string.Equals(b.Id, liveSpaceLockId, StringComparison.OrdinalIgnoreCase)
+                            : b.IsLocked;
                         string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0}km" : $"{b.RangeKm * 1000.0:0}m";
                         if (!b.IsRock && b.HasBearingPitch)
                         {
@@ -464,7 +473,7 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(altTag))
                                 distStr = $"{distStr} {altTag}";
                         }
-                        if (b.IsLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                        if (blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                             string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                         {
                             var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -479,10 +488,10 @@ namespace TacSim.UI
                                 ? new Color(0.28f, 0.96f, 0.74f)
                                 : (b.IsFriendly
                                     ? new Color(0.36f, 0.90f, 1.0f)
-                                    : (b.IsLocked
+                                    : (blipLocked
                                         ? new Color(1.0f, 0.34f, 0.24f)
                                         : (b.IsHostile ? new Color(1.0f, 0.44f, 0.36f) : new Color(0.36f, 0.90f, 1.0f)))));
-                        string badge = b.IsLocked
+                        string badge = blipLocked
                             ? (b.IsDerelict ? "LOCK HULK" : (b.IsFriendly ? "LOCK ALLY" : "LOCK"))
                             : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : (b.IsFriendly ? "ALLY" : "SHIP"))));
                         string rawDisp = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
@@ -507,7 +516,7 @@ namespace TacSim.UI
                             sortKey,
                             badge,
                             col,
-                            b.IsLocked,
+                            blipLocked,
                             b.IsRock,
                             isDerelict: b.IsDerelict,
                             isFriendly: b.IsFriendly));
@@ -721,10 +730,11 @@ namespace TacSim.UI
             if (isSpace && _space != null)
             {
                 string bestSpaceId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
-                bestAvailable = !string.IsNullOrEmpty(bestSpaceId);
-                bestAlreadyLocked = bestAvailable &&
-                    !string.IsNullOrEmpty(_space.LockedContactId) &&
-                    string.Equals(bestSpaceId, _space.LockedContactId, StringComparison.OrdinalIgnoreCase);
+                bestAvailable = !string.IsNullOrEmpty(bestSpaceId) && !_space.IsDockingActive;
+                string liveSpaceLockId = ResolveEffectiveSpaceLockId(_space);
+                bestAlreadyLocked = !string.IsNullOrEmpty(bestSpaceId) &&
+                    !string.IsNullOrEmpty(liveSpaceLockId) &&
+                    string.Equals(bestSpaceId, liveSpaceLockId, StringComparison.OrdinalIgnoreCase);
             }
             else if (isArena && !isSpectator && _arena?.State != null)
             {
@@ -992,6 +1002,34 @@ namespace TacSim.UI
                     OnSpaceRowSecondaryAct?.Invoke(e.Id, e.IsRock);
                 }
             }
+        }
+
+        private static string ResolveEffectiveSpaceLockId(SpaceFlightController space)
+        {
+            if (space == null) return string.Empty;
+            string contactId = space.LockedContactId ?? string.Empty;
+            string activeId = space.ActiveLock?.ShipId ?? string.Empty;
+            var blips = space.RadarBlips;
+            if (blips != null && blips.Count > 0)
+            {
+                bool contactInBlips = false;
+                bool activeInBlips = false;
+                for (int i = 0; i < blips.Count; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                    if (!contactInBlips && !string.IsNullOrEmpty(contactId) &&
+                        string.Equals(b.Id, contactId, StringComparison.OrdinalIgnoreCase))
+                        contactInBlips = true;
+                    if (!activeInBlips && !string.IsNullOrEmpty(activeId) &&
+                        string.Equals(b.Id, activeId, StringComparison.OrdinalIgnoreCase))
+                        activeInBlips = true;
+                }
+                if (contactInBlips) return contactId;
+                if (activeInBlips) return activeId;
+                return string.Empty;
+            }
+            return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
         }
 
         private static bool IsIdMatchingTowTarget(string contactId, string activeTowId)

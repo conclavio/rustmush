@@ -471,8 +471,10 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && _arena?.TerrainGrid != null)
             {
-                if (_arena.IsSpectatorTheaterActive && _replayUnitHits.Count > 0)
+                if (_arena.IsSpectatorTheaterActive)
                 {
+                    if (_replayUnitHits.Count == 0)
+                        return false;
                     int bestIdx = -1;
                     float bestReplaySq = 0.085f * 0.085f;
                     for (int i = 0; i < _replayUnitHits.Count; i++)
@@ -499,12 +501,18 @@ namespace TacSim.UI
 
                 string bestDesig = null;
                 float bestSq = 0.075f * 0.075f;
+                bool hitNonLockableContact = false;
                 for (int i = 0; i < _arenaContactHits.Count; i++)
                 {
-                    if (!_arenaContactHits[i].canLock) continue;
                     float dx = _arenaContactHits[i].uv.x - uv.x;
                     float dy = _arenaContactHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;
+                    if (sq >= 0.075f * 0.075f) continue;
+                    if (!_arenaContactHits[i].canLock)
+                    {
+                        hitNonLockableContact = true;
+                        continue;
+                    }
                     if (sq < bestSq)
                     {
                         bestSq = sq;
@@ -516,6 +524,8 @@ namespace TacSim.UI
                     OnArenaMinimapContactClicked?.Invoke(bestDesig);
                     return true;
                 }
+                if (hitNonLockableContact)
+                    return false;
 
                 if (_arena?.State?.Immobile == true || _arena?.IsPowerNotOnline == true)
                     return false;
@@ -1166,6 +1176,34 @@ namespace TacSim.UI
             DrawHeadingArrowUv(activeCenter, playerYawDeg, new Color32(110, 255, 180, 255));
         }
 
+        private static string ResolveEffectiveSpaceLockId(SpaceFlightController space)
+        {
+            if (space == null) return string.Empty;
+            string contactId = space.LockedContactId ?? string.Empty;
+            string activeId = space.ActiveLock?.ShipId ?? string.Empty;
+            var blips = space.RadarBlips;
+            if (blips != null && blips.Count > 0)
+            {
+                bool contactInBlips = false;
+                bool activeInBlips = false;
+                for (int i = 0; i < blips.Count; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                    if (!contactInBlips && !string.IsNullOrEmpty(contactId) &&
+                        string.Equals(b.Id, contactId, StringComparison.OrdinalIgnoreCase))
+                        contactInBlips = true;
+                    if (!activeInBlips && !string.IsNullOrEmpty(activeId) &&
+                        string.Equals(b.Id, activeId, StringComparison.OrdinalIgnoreCase))
+                        activeInBlips = true;
+                }
+                if (contactInBlips) return contactId;
+                if (activeInBlips) return activeId;
+                return string.Empty;
+            }
+            return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
+        }
+
         private void DrawOrbitalRadar(float shipYawDeg)
         {
             ClearPixels(new Color32(6, 11, 19, 255));
@@ -1200,13 +1238,22 @@ namespace TacSim.UI
             bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
-            string lockedHeaderLabel = _space != null && _space.ActiveLock != null
+            string liveLockId = ResolveEffectiveSpaceLockId(_space);
+            bool hasLiveLockId = !string.IsNullOrEmpty(liveLockId);
+            bool IsBlipLocked(TacSim.Space.OrbitalRadarBlip blip) =>
+                !blip.IsTorpedo &&
+                (hasLiveLockId
+                    ? string.Equals(blip.Id, liveLockId, StringComparison.OrdinalIgnoreCase)
+                    : blip.IsLocked);
+            bool useActiveLock = _space != null && _space.ActiveLock != null &&
+                (!hasLiveLockId || string.Equals(_space.ActiveLock.ShipId, liveLockId, StringComparison.OrdinalIgnoreCase));
+            string lockedHeaderLabel = useActiveLock
                 ? (!string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.Label : _space.ActiveLock.ShipId)
                 : string.Empty;
             bool lockedIsDerelict = false;
             bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
             bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
-            bool lockedInPdc = !lockedNonThreat && _space != null && _space.ActiveLock != null && _space.PdcRangeKm > 0.05 &&
+            bool lockedInPdc = !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
@@ -1215,7 +1262,7 @@ namespace TacSim.UI
                 {
                     var hb = headerBlips[hi];
                     if (hb.IsTorpedo || hb.IsRock) continue;
-                    if (hb.IsLocked)
+                    if (IsBlipLocked(hb))
                     {
                         if (string.IsNullOrEmpty(lockedHeaderLabel))
                             lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
@@ -1337,7 +1384,7 @@ namespace TacSim.UI
                 for (int i = 0; i < blips.Count; i++)
                 {
                     var lb = blips[i];
-                    if (!lb.IsLocked || lb.IsTorpedo || lb.IsRock || lb.IsDerelict || lb.IsFriendly) continue;
+                    if (!IsBlipLocked(lb) || lb.IsTorpedo || lb.IsRock || lb.IsDerelict || lb.IsFriendly) continue;
                     if (Math.Abs(lb.OffsetXKm) > 1e-4 || Math.Abs(lb.OffsetYKm) > 1e-4)
                     {
                         float brg = (float)((Math.Atan2(lb.OffsetYKm, lb.OffsetXKm) * (180.0 / Math.PI) + 360.0) % 360.0);
@@ -1389,10 +1436,11 @@ namespace TacSim.UI
                                 ? new Color32(255, 82, 76, 255)
                                 : (b.IsFriendly ? new Color32(86, 232, 148, 255) : new Color32(102, 198, 248, 255)))));
 
+                bool blipLocked = IsBlipLocked(b);
                 Color32 lockAccentCol = b.IsDerelict
                     ? new Color32(52, 211, 153, 255)
                     : (b.IsFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
-                if (b.IsLocked)
+                if (blipLocked)
                 {
                     DrawLine(center, px, lockAccentCol);
                     LastSpaceMinimapHasLockLine = true;
@@ -1437,7 +1485,7 @@ namespace TacSim.UI
                     LastSpaceMinimapTorpedoTrajectoryCount++;
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
-                if (b.IsLocked)
+                if (blipLocked)
                     DrawCircleOutline(px, 6.5f, lockAccentCol);
 
                 if (!b.IsTorpedo && !string.IsNullOrEmpty(b.Id))

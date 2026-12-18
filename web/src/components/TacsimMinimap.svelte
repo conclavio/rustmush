@@ -292,11 +292,13 @@
         </button>
       {/if}
       {#if !isAboardShip && !collapsed && stationLayout.floors.length > 1}
+        {@const floorIdx = stationLayout.floors.indexOf(stationLayout.floorIndex)}
         <button
           type="button"
           class="mm-btn"
           title="Deck up"
           aria-label="Deck up"
+          disabled={floorIdx >= stationLayout.floors.length - 1}
           onclick={() => stepFloor(+1)}
         >
           ▲
@@ -306,6 +308,7 @@
           class="mm-btn"
           title="Deck down"
           aria-label="Deck down"
+          disabled={floorIdx <= 0}
           onclick={() => stepFloor(-1)}
         >
           ▼
