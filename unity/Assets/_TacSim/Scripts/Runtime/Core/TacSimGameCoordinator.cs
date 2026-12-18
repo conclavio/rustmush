@@ -236,6 +236,7 @@ namespace TacSim.Core
                 Hud.BuildHud();
 
             Hud.BindTradeState(TradeState);
+            Hud.BindSpaceStage(SpaceStage);
             if (Hud.Overlays != null)
                 Hud.Overlays.BindControllers(SurfaceStage, ArenaStage, SpaceStage);
             if (Hud.ReplayHud != null)

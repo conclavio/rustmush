@@ -4715,4 +4715,47 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(mindRow).getByRole("button", { name: "Hunter" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(mindRow).getByRole("button", { name: "Sniper" }).getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave JW: Sailing Plan disables Clear & Undock when ship hull is wrecked, docking, or under way", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+
+    const appWreck = makeApp(quests, "sailing");
+    (appWreck.tacsim as unknown as { spaceFire: { hullPct: number | null } }).spaceFire = { hullPct: 0 };
+    const r1 = render(TacsimPortModals, { props: { app: appWreck, onCmd } });
+    const wreckBtn = screen.getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement;
+    expect(wreckBtn.disabled).toBe(true);
+    r1.unmount();
+
+    const appDock = makeApp(quests, "sailing");
+    (appDock as unknown as { picture: { spaceDockingData: unknown } }).picture = {
+      spaceDockingData: { active: true },
+    };
+    const r2 = render(TacsimPortModals, { props: { app: appDock, onCmd } });
+    const dockBtn = screen.getByRole("button", { name: "Docking Active" }) as HTMLButtonElement;
+    expect(dockBtn.disabled).toBe(true);
+    r2.unmount();
+
+    const appWay = makeApp(quests, "sailing");
+    appWay.tacsim.trade = {
+      ...appWay.tacsim.trade,
+      voyage: {
+        status: "under_way",
+        origin: "Ceres Freeport",
+        destination: "Stickney Yards",
+        leg: 1,
+        legs: 2,
+        etaIcDays: "11.4",
+        etaUtc: "19:20 UTC",
+        etaRealSeconds: 600,
+        progressPermille: 400,
+        capturedAtMs: Date.now(),
+        summary: "Under way for Stickney Yards",
+      },
+    };
+    const r3 = render(TacsimPortModals, { props: { app: appWay, onCmd } });
+    const wayBtn = screen.getByRole("button", { name: "Under Way" }) as HTMLButtonElement;
+    expect(wayBtn.disabled).toBe(true);
+    r3.unmount();
+  });
 });

@@ -13885,4 +13885,61 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JW: Bridge Visor Action Bar disables helm.depart when ship hull is wrecked or 6-DOF docking is active", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 801,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: true,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      fire: { mounts: [] },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const actionBar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    const wreckDepart = within(actionBar).getByRole("button", { name: /Hull Wrecked/i }) as HTMLButtonElement;
+    expect(wreckDepart.disabled).toBe(true);
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 300,
+      fire: { mounts: [] },
+    });
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.jw.web",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+    const dockDepart = within(actionBar).getByRole("button", { name: /Docking Active/i }) as HTMLButtonElement;
+    expect(dockDepart.disabled).toBe(true);
+
+    deck.unmount();
+  });
 });

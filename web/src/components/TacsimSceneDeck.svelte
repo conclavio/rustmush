@@ -927,15 +927,33 @@
             onCmd(`+ship/plan ${primaryDestPort}`);
           },
         });
+        const departBlocked = spaceHullWrecked || dockingActive || questRecoverRigFirst;
         slots.push({
           id: "helm.depart",
-          label:
-            liveRoutePreflight && !liveRoutePreflight.ready
-              ? `${liveRoutePreflight.lowFuel ? "Low Fuel" : "Low Stores"} → ${primaryDestLabel}`
-              : `Depart → ${primaryDestLabel}`,
-          title: `+ship/undock ${primaryDestPort}`,
-          tone: liveRoutePreflight && !liveRoutePreflight.ready ? "warn" : "ready",
+          label: spaceHullWrecked
+            ? "Hull Wrecked"
+            : dockingActive
+              ? "Docking Active"
+              : questRecoverRigFirst
+                ? "Recover Rig First"
+                : liveRoutePreflight && !liveRoutePreflight.ready
+                  ? `${liveRoutePreflight.lowFuel ? "Low Fuel" : "Low Stores"} → ${primaryDestLabel}`
+                  : `Depart → ${primaryDestLabel}`,
+          title: spaceHullWrecked
+            ? "Hull wrecked — drive offline"
+            : dockingActive
+              ? "Complete or abort 6-DOF docking first"
+              : questRecoverRigFirst
+                ? "Recover surface rig (+tv/1 recover go) before undocking"
+                : `+ship/undock ${primaryDestPort}`,
+          tone: spaceHullWrecked
+            ? "danger"
+            : dockingActive || questRecoverRigFirst || (liveRoutePreflight && !liveRoutePreflight.ready)
+              ? "warn"
+              : "ready",
+          disabled: departBlocked,
           onTrigger: () => {
+            if (departBlocked) return;
             app.tacsim.selectedDestination = primaryDestPort;
             onCmd(`+ship/undock ${primaryDestPort}`);
           },
