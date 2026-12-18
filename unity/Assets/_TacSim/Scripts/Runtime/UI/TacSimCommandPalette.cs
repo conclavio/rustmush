@@ -489,10 +489,26 @@ namespace TacSim.UI
 
                     if (!arenaWrecked)
                     {
+                        bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
+                        bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedArenaCt) &&
+                            lockedArenaCt != null &&
+                            (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt));
+
+                        if (powerCold)
+                        {
+                            _allEntries.Add(new PaletteEntry(
+                                "ARENA POWER",
+                                "Power Up Reactor [Z]",
+                                "startup",
+                                () => OnArenaActionRequested?.Invoke("startup"),
+                                "reactor cold startup power online"));
+                        }
+
                         for (int i = 0; i < st.Contacts.Count; i++)
                         {
                             var ct = st.Contacts[i];
-                            if (ct.IsWreck || ct.Friendly) continue;
+                            if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)) continue;
                             if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
                             string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
                             _allEntries.Add(new PaletteEntry(
@@ -572,15 +588,19 @@ namespace TacSim.UI
 
                     if (!arenaWrecked)
                     {
+                        bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedCmdCt) &&
+                            lockedCmdCt != null &&
+                            (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                        if (!allWeaponsDry)
+                        if (!allWeaponsDry && !lockedNonFireable)
                         {
                             _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
                             _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
                         }
                         string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
                         _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
-                        _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", "emcon", () => OnArenaActionRequested?.Invoke("emcon"), "ecm radar silent"));
+                        if (st.HasEcm)
+                            _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", "emcon", () => OnArenaActionRequested?.Invoke("emcon"), "ecm radar silent"));
                         _allEntries.Add(new PaletteEntry("ARENA", "Active Sensor Sweep [N]", "scan", () => OnArenaActionRequested?.Invoke("scan"), "radar ping scan"));
                         if (!arenaImmobile)
                             _allEntries.Add(new PaletteEntry("ARENA", "All Stop [X / 0]", "speed 0", () => OnArenaActionRequested?.Invoke("speed 0"), "halt brake stop"));
@@ -604,10 +624,17 @@ namespace TacSim.UI
                     }
                     if (_arena.IsReplayModeActive)
                     {
-                        _allEntries.Add(new PaletteEntry("REPLAY", "Restart Replay from 0:00 [R]", "Rewind tape to start and play", () => _arena.RestartReplayFromStart(), "restart rewind beginning 0:00"));
-                        _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Next Combat Highlight []]", "Next hit or wreck timestamp", () => _arena.StepReplayToEvent(+1), "event kill shot next"));
-                        _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Previous Combat Highlight [[]", "Previous hit or wreck timestamp", () => _arena.StepReplayToEvent(-1), "event kill shot previous back"));
-                        _allEntries.Add(new PaletteEntry("REPLAY", "Toggle Replay Play / Pause [Space]", "Pause or resume match tape", () => _arena.ToggleReplayPlaying(), "play pause"));
+                        bool hasDuration = doc.EndMs > 0;
+                        bool hasHighlights = (doc.Shots != null && doc.Shots.Count > 0) || (doc.Destroyed != null && doc.Destroyed.Count > 0);
+                        if (hasDuration)
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Restart Replay from 0:00 [R]", "Rewind tape to start and play", () => _arena.RestartReplayFromStart(), "restart rewind beginning 0:00"));
+                        if (hasHighlights)
+                        {
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Next Combat Highlight []]", "Next hit or wreck timestamp", () => _arena.StepReplayToEvent(+1), "event kill shot next"));
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Previous Combat Highlight [[]", "Previous hit or wreck timestamp", () => _arena.StepReplayToEvent(-1), "event kill shot previous back"));
+                        }
+                        if (hasDuration)
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Toggle Replay Play / Pause [Space]", "Pause or resume match tape", () => _arena.ToggleReplayPlaying(), "play pause"));
                     }
                     if (_arena.IsLiveObserverActive)
                     {
@@ -627,8 +654,9 @@ namespace TacSim.UI
             {
                 bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
                 bool beamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
-                bool torpsDry = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts).IsDry;
-                bool spinalDry = TacSimSpaceCombatTactics.SummarizeSpinalInventory(_space.FireMounts).IsDry;
+                bool torpsBlocked = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts).IsBlocked;
+                bool spinalBlocked = TacSimSpaceCombatTactics.SummarizeSpinalInventory(_space.FireMounts).IsBlocked;
+                bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
 
                 var blips = _space.RadarBlips;
                 int addedContacts = 0;
@@ -675,7 +703,7 @@ namespace TacSim.UI
                     string lockLabel = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Label)
                         ? _space.ActiveLock.Label
                         : safeLockId;
-                    if (!beamsBlocked)
+                    if (!lockNonThreat && !beamsBlocked)
                     {
                         _allEntries.Add(new PaletteEntry(
                             "SPACE WEAPONS",
@@ -684,7 +712,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke("+tac/beam"),
                             $"beam laser fire shoot {lockLabel}"));
                     }
-                    if (!spinalDry)
+                    if (!lockNonThreat && !spinalBlocked)
                     {
                         _allEntries.Add(new PaletteEntry(
                             "SPACE WEAPONS",
@@ -693,7 +721,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke("+tac/railgun"),
                             $"railgun spinal slug fire {lockLabel}"));
                     }
-                    if (!torpsDry)
+                    if (!lockNonThreat && !torpsBlocked)
                     {
                         string torpCmd = $"+tac/torp {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
@@ -702,6 +730,16 @@ namespace TacSim.UI
                             torpCmd,
                             () => OnCommandRequested?.Invoke(torpCmd),
                             $"torpedo missile salvo launch {lockLabel}"));
+                    }
+                    if (lockNonThreat && !lockIsDerelict)
+                    {
+                        string hailCmd = $"+tac/hail {safeLockId}";
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE COMMS",
+                            $"Hail {lockLabel}",
+                            hailCmd,
+                            () => OnCommandRequested?.Invoke(hailCmd),
+                            $"hail comms friendly ally radio {lockLabel}"));
                     }
                     if (!dryDv)
                     {

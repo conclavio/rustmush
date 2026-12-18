@@ -4191,4 +4191,135 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/stop live");
     expect(app.paletteEntries.some((e) => e.insert === "@arena/watch off")).toBe(true);
   });
+
+  it("Wave HV: command palette guards Space non-threat/past_reach weapons, Ground friendly-lock/own-relation/cold-reactor, and zero-duration Replay", () => {
+    const { app } = boot();
+
+    // 1. Space Bridge: friendly lock omits offensive fire and surfaces Hail; past_reach spinal/tubes omitted on hostile
+    app.tacsim.ambient = {
+      docked: false,
+      settledPad: false,
+      port: "",
+      ownStowage: null,
+      stowage: null,
+    } as unknown as typeof app.tacsim.ambient;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "ally_hv",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ally_hv", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", x_km: 60, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "ally_hv",
+        lock: { id: "ally_hv", label: "Escort", range_m: 12_000, facet: "front" },
+        mounts: [
+          { id: "laser_hv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "rail_hv", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "tube_hv", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    const allySpaceCmds = app.paletteEntries.map((e) => e.insert);
+    expect(allySpaceCmds).not.toContain("+tac/beam ally_hv");
+    expect(allySpaceCmds).not.toContain("+tac/railgun ally_hv");
+    expect(allySpaceCmds).not.toContain("+tac/torp ally_hv");
+    expect(allySpaceCmds).toContain("+tac/hail ally_hv");
+
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_hv",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 60, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_hv",
+        lock: { id: "raider_hv", label: "Corsair", range_m: 60_000, facet: "front" },
+        mounts: [
+          { id: "laser_hv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "rail_hv", family: "spinal", state: "past_reach", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "tube_hv", family: "tubes", state: "past_reach", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    const farSpaceCmds = app.paletteEntries.map((e) => e.insert);
+    expect(farSpaceCmds).toContain("+tac/beam raider_hv");
+    expect(farSpaceCmds).not.toContain("+tac/railgun raider_hv");
+    expect(farSpaceCmds).not.toContain("+tac/torp raider_hv");
+
+    // 2. Ground Combat: skips relation:"own" in lock list, omits fire all on locked friendly, surfaces startup when cold
+    app.tacsim.seatedAtBridgeHelm = false;
+    app.cockpit.frame = {
+      match: 127,
+      seated: true,
+      power: "off",
+      wreck: false,
+      immobile: false,
+      weapons_free: true,
+      ecm: null,
+      posture: "return",
+      lock_designator: "R2",
+      rules: [],
+      weapons: [{ id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20 }],
+      contacts: [
+        { designator: "R2", class: "line_tank", friendly: false, relation: "own", range_m: 140, reads_dead: false },
+        { designator: "B1", class: "line_tank", friendly: false, relation: "hostile", range_m: 280, reads_dead: false },
+      ],
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const arenaCmds = app.paletteEntries.map((e) => e.insert);
+    expect(arenaCmds).not.toContain("lock R2");
+    expect(arenaCmds).toContain("lock B1");
+    expect(arenaCmds).not.toContain("fire all");
+    expect(arenaCmds).toContain("startup");
+
+    // 3. Replay Theater: zero-duration replay omits Play/Pause, Restart, and empty Highlights/Wrecks
+    app.cockpit.frame = null;
+    app.replay.open = true;
+    app.replay.match = 128;
+    app.replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      record: "tacsim.replay",
+      record_version: 1,
+      match: 128,
+      arena: "proving_ground",
+      arena_digest: "0000",
+      cell_cm: 1000,
+      width: 32,
+      height: 32,
+      end_ms: 0,
+      summary_ms: 0,
+      truncated: false,
+      cut: [],
+      outcome: "red",
+      reason: "time",
+      mode: "skirmish",
+      roster: [{ callsign: "R1", team: "red" }],
+      keyframes: [[0, [[10, 10, 90]]]],
+      shots: [],
+      destroyed: [],
+    });
+    app.paletteQuery("/");
+    const replayKinds = app.paletteEntries.map((e) => e.replayAction?.kind).filter(Boolean);
+    expect(replayKinds).toContain("follow");
+    expect(replayKinds).not.toContain("togglePlay");
+    expect(replayKinds).not.toContain("restart");
+    expect(replayKinds).not.toContain("nextHit");
+    expect(replayKinds).not.toContain("nextWreck");
+  });
 });
