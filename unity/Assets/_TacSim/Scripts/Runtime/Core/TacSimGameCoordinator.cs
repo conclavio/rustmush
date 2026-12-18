@@ -2371,6 +2371,7 @@ namespace TacSim.Core
                     {
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
+                        bool spaceWrecked = SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0;
                         bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
                         bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
                         bool inPdc = !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
@@ -2409,9 +2410,9 @@ namespace TacSim.Core
                             : (lockedIsFriendly
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
-                        bool spaceAct1Ok = lockedIsDerelict
+                        bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
                             ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
-                            : (lockedIsFriendly || !spaceBeamsBlocked);
+                            : (lockedIsFriendly || !spaceBeamsBlocked));
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
                             tgtCrestCol,
@@ -2427,12 +2428,13 @@ namespace TacSim.Core
                             "MATCH",
                             () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
                             action1Interactable: spaceAct1Ok,
-                            action2Interactable: true,
-                            action3Interactable: !spaceDryDv);
+                            action2Interactable: !spaceWrecked,
+                            action3Interactable: !spaceWrecked && !spaceDryDv);
                     }
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {
                         string rk = SpaceStage.SelectedRockId;
+                        bool spaceWrecked = SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         Hud.UnitFrames.SetTarget(
                             "ROCK",
@@ -2446,8 +2448,8 @@ namespace TacSim.Core
                             () => ExecutePlayerCommand($"+helm/match {rk}"),
                             "LASER",
                             () => ExecutePlayerCommand("space:mine_laser"),
-                            action1Interactable: !spaceDryDv,
-                            action2Interactable: true);
+                            action1Interactable: !spaceWrecked && !spaceDryDv,
+                            action2Interactable: !spaceWrecked);
                     }
                     else
                     {

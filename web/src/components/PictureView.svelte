@@ -1113,6 +1113,14 @@
           break;
         case "spaceOrder":
           if (!ev.repeat) {
+            if (
+              spaceFireSnap !== null &&
+              spaceFireSnap.hullPct !== null &&
+              Number.isFinite(spaceFireSnap.hullPct) &&
+              spaceFireSnap.hullPct <= 0
+            ) {
+              break;
+            }
             const isOffensiveWeapon =
               skey.cmd === "+tac/beam" || skey.cmd === "+tac/railgun" || skey.cmd === "+tac/torp";
             if (isOffensiveWeapon && lockedSpaceContactIsNonThreat) {
