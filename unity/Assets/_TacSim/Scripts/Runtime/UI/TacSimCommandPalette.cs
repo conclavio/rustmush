@@ -492,6 +492,8 @@ namespace TacSim.UI
                         bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                         bool powerNotOnline = _arena.IsPowerNotOnline;
+                        bool arenaUnarmed = _arena.IsUnarmedHull;
+                        bool arenaWeaponsUnavailable = powerNotOnline || allWeaponsDry || arenaUnarmed;
                         bool hasLockedArenaCt = _arena.TryGetLockedContact(out var lockedArenaCt) && lockedArenaCt != null;
                         bool lockedNonFireable = hasLockedArenaCt &&
                             (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedArenaCt));
@@ -515,7 +517,7 @@ namespace TacSim.UI
                             if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)) continue;
                             if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
                             string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
-                            string lockLabel = powerNotOnline
+                            string lockLabel = arenaWeaponsUnavailable
                                 ? $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m]"
                                 : $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]";
                             _allEntries.Add(new PaletteEntry(
@@ -646,17 +648,21 @@ namespace TacSim.UI
                     if (!arenaWrecked)
                     {
                         bool powerNotOnline = _arena.IsPowerNotOnline;
+                        bool arenaUnarmed = _arena.IsUnarmedHull;
                         bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedCmdCt) &&
                             lockedCmdCt != null &&
                             (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                        if (!allWeaponsDry && !lockedNonFireable && !powerNotOnline)
+                        if (!arenaUnarmed && !allWeaponsDry && !lockedNonFireable && !powerNotOnline)
                         {
                             _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
                             _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
                         }
-                        string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
-                        _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
+                        if (!arenaUnarmed && !allWeaponsDry && !powerNotOnline)
+                        {
+                            string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
+                            _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
+                        }
                         if (st.HasEcm)
                         {
                             string emconCmd = st.EmconSilent ? "emcon on" : "emcon off";
@@ -983,6 +989,33 @@ namespace TacSim.UI
             }
 
             // 0b. Live Active & Available Quest Quick Actions
+            bool aboardShipStage = _activeStage == TacSimActiveStage.ShipInteriorWalk || _activeStage == TacSimActiveStage.ShipHelmSeated;
+            bool spaceHullWreckedGlobal = _space != null && _space.IsHullWrecked;
+            bool spaceDockingActiveGlobal = _space != null && _space.IsDockingActive;
+            bool palettePlanBlocked = spaceHullWreckedGlobal || spaceDockingActiveGlobal;
+            bool paletteAshoreBlocked = aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal || (_trade != null && _trade.HasActiveVoyage));
+            bool IsBlockedShipCommand(string rawCmd)
+            {
+                if (string.IsNullOrWhiteSpace(rawCmd)) return false;
+                string c = rawCmd.Trim().ToLowerInvariant();
+                if (palettePlanBlocked &&
+                    (c.StartsWith("+ship/plan", StringComparison.Ordinal) ||
+                     c.StartsWith("+ship/undock", StringComparison.Ordinal) ||
+                     c.StartsWith("+ship/order depart", StringComparison.Ordinal)))
+                    return true;
+                if (paletteAshoreBlocked &&
+                    (c == "+ship/leave" ||
+                     c.StartsWith("+ship/leave ", StringComparison.Ordinal) ||
+                     c.StartsWith("+market/", StringComparison.Ordinal)))
+                    return true;
+                if (aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal) &&
+                    (c.StartsWith("+tv/bay", StringComparison.Ordinal) ||
+                     c == "sim" ||
+                     c.StartsWith("sim ", StringComparison.Ordinal)))
+                    return true;
+                return false;
+            }
+
             if (_quests != null && _quests.LatestPanel != null)
             {
                 var qp = _quests.LatestPanel;
@@ -1149,17 +1182,20 @@ namespace TacSim.UI
                     if (_quests.TrackerRouteHops > 0 && !string.IsNullOrEmpty(_quests.TrackerRouteCommand))
                     {
                         string rCmd = _quests.TrackerRouteCommand;
-                        routeCmdTrimmed = rCmd.Trim();
-                        string rRoom = _quests.TrackerRouteRoomName;
-                        int rHops = _quests.TrackerRouteHops;
-                        string rTitle = FormatQuestRouteTitle(rCmd, rRoom, rHops);
-                        string hopWord = rHops == 1 ? "hop" : "hops";
-                        _allEntries.Add(new PaletteEntry(
-                            "QUEST ROUTE",
-                            $"{rTitle}{trackedStepSfx}",
-                            $"{tagPfx}{rHops} {hopWord} · {rCmd}",
-                            () => OnCommandRequested?.Invoke(rCmd),
-                            $"quest route walk board ashore vehicle bay {rRoom} {rCmd} {tracked.Title}"));
+                        if (!(aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal)) && !IsBlockedShipCommand(rCmd))
+                        {
+                            routeCmdTrimmed = rCmd.Trim();
+                            string rRoom = _quests.TrackerRouteRoomName;
+                            int rHops = _quests.TrackerRouteHops;
+                            string rTitle = FormatQuestRouteTitle(rCmd, rRoom, rHops);
+                            string hopWord = rHops == 1 ? "hop" : "hops";
+                            _allEntries.Add(new PaletteEntry(
+                                "QUEST ROUTE",
+                                $"{rTitle}{trackedStepSfx}",
+                                $"{tagPfx}{rHops} {hopWord} · {rCmd}",
+                                () => OnCommandRequested?.Invoke(rCmd),
+                                $"quest route walk board ashore vehicle bay {rRoom} {rCmd} {tracked.Title}"));
+                        }
                     }
                     if (_quests.TryGetStowageAwareSuggestedCommand(tracked, out string sugLbl, out string sugCmd))
                     {
@@ -1174,7 +1210,7 @@ namespace TacSim.UI
                                         string.Equals(sugTrimmed, (tracked.CheckCmd ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
                         bool dupRecover = pushedRecoverRigCmd &&
                                           string.Equals(sugTrimmed, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase);
-                        if (!dupRoute && !dupFinish && !dupCheck && !dupRecover)
+                        if (!dupRoute && !dupFinish && !dupCheck && !dupRecover && !IsBlockedShipCommand(sugTrimmed))
                         {
                             pushedSuggestedCmd = sugTrimmed;
                             string sub = !string.IsNullOrEmpty(tracked.NextStep)
@@ -1255,7 +1291,7 @@ namespace TacSim.UI
                                                 : slug;
                                     }
                                 }
-                                if (!string.IsNullOrEmpty(retPortId))
+                                if (!string.IsNullOrEmpty(retPortId) && !palettePlanBlocked)
                                 {
                                     string planCmd = $"+ship/plan {retPortId}";
                                     if (!string.Equals(pushedSuggestedCmd, planCmd, StringComparison.OrdinalIgnoreCase))
@@ -1298,16 +1334,19 @@ namespace TacSim.UI
                     if (_quests.TrackerRouteHops > 0 && !string.IsNullOrEmpty(_quests.TrackerRouteCommand))
                     {
                         string rCmd = _quests.TrackerRouteCommand;
-                        string rRoom = _quests.TrackerRouteRoomName;
-                        int rHops = _quests.TrackerRouteHops;
-                        string rTitle = FormatQuestRouteTitle(rCmd, rRoom, rHops);
-                        string hopWord = rHops == 1 ? "hop" : "hops";
-                        _allEntries.Add(new PaletteEntry(
-                            "QUEST ROUTE",
-                            $"{rTitle}{nextStepSfx}",
-                            $"{rHops} {hopWord} to {nextGuided.GiverRoomName} · {rCmd}",
-                            () => OnCommandRequested?.Invoke(rCmd),
-                            $"quest route walk board ashore vehicle bay {rRoom} {nextGuided.GiverRoomName} {rCmd} next guided"));
+                        if (!(aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal)) && !IsBlockedShipCommand(rCmd))
+                        {
+                            string rRoom = _quests.TrackerRouteRoomName;
+                            int rHops = _quests.TrackerRouteHops;
+                            string rTitle = FormatQuestRouteTitle(rCmd, rRoom, rHops);
+                            string hopWord = rHops == 1 ? "hop" : "hops";
+                            _allEntries.Add(new PaletteEntry(
+                                "QUEST ROUTE",
+                                $"{rTitle}{nextStepSfx}",
+                                $"{rHops} {hopWord} to {nextGuided.GiverRoomName} · {rCmd}",
+                                () => OnCommandRequested?.Invoke(rCmd),
+                                $"quest route walk board ashore vehicle bay {rRoom} {nextGuided.GiverRoomName} {rCmd} next guided"));
+                        }
                     }
 
                     string curPort = _station != null
@@ -1315,7 +1354,7 @@ namespace TacSim.UI
                         : null;
                     if (string.IsNullOrEmpty(curPort) && _trade != null)
                         curPort = !string.IsNullOrEmpty(_trade.AboardDockedPortHint) ? _trade.AboardDockedPortHint : _trade.ActiveVenue;
-                    if (_quests.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
+                    if (!palettePlanBlocked && _quests.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                     {
                         string planCmd = $"+ship/plan {nextDest.PortId}";
                         string pfPrefix = _quests.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _)
@@ -1438,7 +1477,7 @@ namespace TacSim.UI
                         long cr = localPay.EstimatedGrossMinor / 100;
                         if (aboardShipForCorridor)
                         {
-                            if (!HasQuestCommandAlready("+ship/leave"))
+                            if (!paletteAshoreBlocked && !HasQuestCommandAlready("+ship/leave"))
                             {
                                 _allEntries.Add(new PaletteEntry(
                                     "TRADE",
@@ -1496,7 +1535,7 @@ namespace TacSim.UI
                             string etaParen = !string.IsNullOrEmpty(etaSummary) ? $" ({etaSummary})" : string.Empty;
                             if (aboardShipForCorridor)
                             {
-                                if (!HasQuestCommandAlready("+ship/leave"))
+                                if (!paletteAshoreBlocked && !HasQuestCommandAlready("+ship/leave"))
                                 {
                                     _allEntries.Add(new PaletteEntry(
                                         "SUPPLY",
@@ -1516,7 +1555,7 @@ namespace TacSim.UI
                                     $"fuel refuel stores provisions resupply supply exchange market {destLabel}"));
                             }
                         }
-                        else
+                        else if (!palettePlanBlocked)
                         {
                             string planCmd = $"+ship/plan {destCode}";
                             if (!HasQuestCommandAlready(planCmd))

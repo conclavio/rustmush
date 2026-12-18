@@ -2387,12 +2387,55 @@ export class GameApp {
       }
     }
 
+    const paletteSpaceHullWrecked =
+      typeof this.tacsim.spaceFire?.hullPct === "number" &&
+      Number.isFinite(this.tacsim.spaceFire.hullPct) &&
+      this.tacsim.spaceFire.hullPct <= 0;
+    const paletteDockingActive =
+      this.picture.spaceMode === "docking" ||
+      (this.picture.spaceDockingData !== null &&
+        typeof this.picture.spaceDockingData === "object" &&
+        (this.picture.spaceDockingData as { active?: unknown }).active !== false &&
+        (this.picture.spaceDockingData as { closed?: unknown }).closed !== true &&
+        (this.picture.spaceDockingData as { refused?: unknown }).refused !== true);
+    const paletteActiveVoyage = Boolean(this.tacsim.trade?.voyage);
+    const palettePlanBlocked = paletteSpaceHullWrecked || paletteDockingActive;
+    const paletteAshoreBlocked =
+      Boolean(this.tacsim.isAboardShip) &&
+      (paletteSpaceHullWrecked || paletteDockingActive || paletteActiveVoyage);
+    const isBlockedPaletteShipCmd = (rawCmd: string | null | undefined): boolean => {
+      if (!rawCmd) return false;
+      const c = rawCmd.trim().toLowerCase();
+      if (
+        palettePlanBlocked &&
+        (c.startsWith("+ship/plan") ||
+          c.startsWith("+ship/undock") ||
+          c.startsWith("+ship/order depart"))
+      ) {
+        return true;
+      }
+      if (
+        paletteAshoreBlocked &&
+        (c === "+ship/leave" || c.startsWith("+ship/leave ") || c.startsWith("+market/"))
+      ) {
+        return true;
+      }
+      if (
+        this.tacsim.isAboardShip &&
+        (paletteSpaceHullWrecked || paletteDockingActive) &&
+        (c.startsWith("+tv/bay") || c === "sim" || c.startsWith("sim "))
+      ) {
+        return true;
+      }
+      return false;
+    };
+
     if (tracked) {
       let routeCrumb = null;
       let palettePort: string | null =
         this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort ?? null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm) {
+        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
           const settledPad = Boolean(this.tacsim.ambient?.settledPad);
           const dockedPortId =
             this.tacsim.ambient?.docked && !settledPad
@@ -2451,7 +2494,7 @@ export class GameApp {
       const trackedReadyTag = questReadinessTag(tracked);
       const trackedStepSfx = stepSuffix(tracked.key);
       const tagPrefix = trackedReadyTag ? `${trackedReadyTag} ` : "";
-      if (routeCrumb) {
+      if (routeCrumb && !isBlockedPaletteShipCmd(routeCrumb.nextExitCommand)) {
         routeCmdLower = routeCrumb.nextExitCommand.trim().toLowerCase();
         const routeBase =
           routeCrumb.nextExitCommand === "+ship/board"
@@ -2471,7 +2514,7 @@ export class GameApp {
         });
       }
       const suggested = extractQuestSuggestedAction(tracked, liveStowage, palettePort);
-      if (suggested) {
+      if (suggested && !isBlockedPaletteShipCmd(suggested.command)) {
         const sugLower = suggested.command.trim().toLowerCase();
         const dupFinish =
           tracked.canFinishNow &&
@@ -2540,7 +2583,7 @@ export class GameApp {
                 returnDest = { questTitle: tracked.title, portId: slug, portLabel: label };
               }
             }
-            if (returnDest) {
+            if (returnDest && !palettePlanBlocked) {
               const planCmd = `+ship/plan ${returnDest.portId}`;
               if (pushedSuggestedCmd !== planCmd.toLowerCase()) {
                 const oreBadge = miningHold?.tag === "[ORE HOLD READY]" ? " [ORE HOLD READY]" : "";
@@ -2595,11 +2638,11 @@ export class GameApp {
           ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
           : null;
       const nextRestock =
-        nextPreflight && !nextPreflight.ready
+        nextPreflight && !nextPreflight.ready && !paletteAshoreBlocked
           ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
           : null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm) {
+        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
           const targetComp = resolveQuestShipTargetCompartment(
             this.quests.active,
             this.quests.trackedKey,
@@ -2626,7 +2669,7 @@ export class GameApp {
         );
       }
 
-      if (routeCrumb) {
+      if (routeCrumb && !isBlockedPaletteShipCmd(routeCrumb.nextExitCommand)) {
         const routeTitle =
           routeCrumb.nextExitCommand === "+ship/board"
             ? "Board Ship"
@@ -2644,7 +2687,7 @@ export class GameApp {
           tone: nextRestock ? "warn" : undefined,
         });
       }
-      if (nextDest) {
+      if (nextDest && !palettePlanBlocked) {
         const pfPrefix = nextPreflight
           ? nextPreflight.ready
             ? "[PRE-FLIGHT OK] "
@@ -2732,7 +2775,8 @@ export class GameApp {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
       const activeVoy = this.tacsim.trade?.voyage;
-      if (activeVoy && activeVoy.status === "under_way") {
+      if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
+        const isDeparting = activeVoy.status === "departing";
         const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
         const etaSec = activeVoy.etaRealSeconds ?? 0;
         const etaTxt =
@@ -2751,8 +2795,12 @@ export class GameApp {
           kind: "step",
           key: "corridor.voyage",
           command: "+ship/orders",
-          title: `Voyage → ${destName} (${pct}%${etaPart})`,
-          detail: `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
+          title: isDeparting
+            ? `Voyage → ${destName} (Departing)`
+            : `Voyage → ${destName} (${pct}%${etaPart})`,
+          detail: isDeparting
+            ? `Departing${haulPart} · +ship/orders`
+            : `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
           tone: "quest",
           keywords: `voyage transit eta orders cargo ${destName}`,
         });
@@ -2781,7 +2829,7 @@ export class GameApp {
         if (localPay && localPay.estGrossMinor > 0) {
           const cr = Math.round(localPay.estGrossMinor / 100);
           if (this.tacsim.isAboardShip) {
-            if (!hasQuestCmd("+ship/leave")) {
+            if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
               questItems.push({
                 kind: "step",
                 key: "corridor.sell_ashore",
@@ -2843,7 +2891,7 @@ export class GameApp {
               if (lowStores) defs.push(`+${needStoresD - haveStoresD}d stores`);
               const defText = defs.join(", ");
               if (this.tacsim.isAboardShip) {
-                if (!hasQuestCmd("+ship/leave")) {
+                if (!paletteAshoreBlocked && !hasQuestCmd("+ship/leave")) {
                   questItems.push({
                     kind: "step",
                     key: "corridor.resupply_ashore",
@@ -2865,7 +2913,7 @@ export class GameApp {
                   keywords: `fuel refuel stores provisions resupply supply exchange market ${destLabel}`,
                 });
               }
-            } else {
+            } else if (!palettePlanBlocked) {
               const planCmd = `+ship/plan ${destCode}`;
               if (!hasQuestCmd(planCmd)) {
                 const destPay = estimateDestinationCargoPayout(destCode, liveStowage);
@@ -2951,7 +2999,7 @@ export class GameApp {
             },
           );
         }
-        if (!unarmedHull) {
+        if (!unarmedHull && !allWeaponsDry && !powerNotOnline) {
           combatItems.push({
             command: groundFrame.weapons_free ? "fire hold" : "fire free",
             label: groundFrame.weapons_free ? "Set Weapons Hold" : "Set Weapons Free",

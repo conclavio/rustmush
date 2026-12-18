@@ -4809,4 +4809,113 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(unarmedCmds).toContain("scan");
     expect(unarmedCmds).toContain("exit");
   });
+
+  it("Wave KZ: Command Palette suppresses weapons-free toggle when arena is dry/cold and guards aboard ship/corridor/quest actions when wrecked, docking, or departing", () => {
+    const app = new GameApp();
+
+    // 1. Ground Arena with all-dry weapons or starting reactor hides fire hold/free
+    app.cockpit.frame = {
+      callsign: "R4",
+      wreck: false,
+      immobile: false,
+      power: "online",
+      armed: true,
+      weapons_free: true,
+      weapons: [{ id: "main_gun", name: "Railgun", ready: false, rounds: 0, rounds_max: 12 }],
+      contacts: [{ designator: "B1", class: "line_tank", friendly: false, relation: "hostile", reads_dead: false, range_m: 200 }],
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const dryCmds = app.paletteEntries.map((e) => e.insert);
+    expect(dryCmds).not.toContain("fire hold");
+    expect(dryCmds).not.toContain("fire free");
+    expect(dryCmds).toContain("lock B1");
+
+    app.cockpit.frame = {
+      callsign: "R4",
+      wreck: false,
+      immobile: false,
+      power: "starting",
+      armed: true,
+      weapons_free: false,
+      weapons: [{ id: "main_gun", name: "Railgun", ready: true, rounds: 10, rounds_max: 12 }],
+      contacts: [{ designator: "B1", class: "line_tank", friendly: false, relation: "hostile", reads_dead: false, range_m: 200 }],
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const bootCmds = app.paletteEntries.map((e) => e.insert);
+    expect(bootCmds).not.toContain("fire hold");
+    expect(bootCmds).not.toContain("fire free");
+    app.cockpit.frame = null;
+
+    // 2. Aboard ship with cargo + route: healthy shows Sail → Stickney Yards; wrecked/docking suppress Sail → & Step Ashore; departing shows Voyage → (Departing)
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.settledPad = false;
+    app.tacsim.ambient.port = "ceres";
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 5000,
+      cargoMaxKg: 100_000,
+      cargoL: 5000,
+      cargoMaxL: 100_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 30,
+      cargoLines: [{ good: "water_ice", label: "Water Ice", qty: 5, unit: "t", massKg: 5000 }],
+    };
+    app.chart.frame = {
+      chart: {
+        vantage: { body: "ceres", port: "Ceres Freeport" },
+        bodies: [],
+        routes: [
+          {
+            to: "Stickney Yards",
+            venue: "stickney",
+            body: "phobos",
+            loaded: { total_s: 72000, burn_t: 10, crew_days: 2 },
+            empty: { total_s: 72000, burn_t: 10, crew_days: 2 },
+          },
+        ],
+      },
+    } as unknown as typeof app.chart.frame;
+
+    app.tacsim.spaceFire.hullPct = 90;
+    app.paletteQuery("/");
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(true);
+
+    // Hull wrecked
+    app.tacsim.spaceFire.hullPct = 0;
+    app.paletteQuery("/");
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
+
+    // Active 6-DOF docking
+    app.tacsim.spaceFire.hullPct = 90;
+    app.picture.spaceMode = "docking";
+    app.picture.spaceDockingData = { active: true };
+    app.paletteQuery("/");
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
+
+    // Departing voyage renders Voyage → ... (Departing) and suppresses Step Ashore / Sail →
+    app.picture.spaceMode = null;
+    app.picture.spaceDockingData = null;
+    app.tacsim.trade.voyage = {
+      status: "departing",
+      origin: "Ceres Freeport",
+      destination: "Stickney Yards",
+      leg: 1,
+      legs: 1,
+      progressPermille: 0,
+      etaIcDays: "1",
+      etaRealSeconds: 600,
+      etaUtc: "",
+      summary: "Departing for Stickney Yards",
+    };
+    app.paletteQuery("/");
+    expect(app.paletteEntries.some((e) => e.label.includes("Voyage → Stickney Yards (Departing)"))).toBe(true);
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
+    expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
+  });
 });
