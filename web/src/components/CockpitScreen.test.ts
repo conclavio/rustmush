@@ -4074,5 +4074,49 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: /^Volley \(2\)/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "turn front armor toward closest threat" }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it("Wave IS: Ground Cockpit disables auto-fire weapon select, odds slider, and odds presets when unarmed with all weapons dry", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = vi.mocked(app.helm);
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      rules: [],
+      weapons: [
+        { id: "cannon", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 12, heat: 12, range_m: 400, armed: null },
+      ],
+    });
+    await tick();
+
+    const sel = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
+    const slider = screen.getByLabelText("weapons free odds") as HTMLInputElement;
+    const presetsWrap = screen.getByRole("group", { name: "weapons free odds presets" });
+    const presetBtns = Array.from(presetsWrap.querySelectorAll("button")) as HTMLButtonElement[];
+    expect(sel.disabled).toBe(true);
+    expect(slider.disabled).toBe(true);
+    expect(presetBtns.length).toBe(3);
+    expect(presetBtns.every((b) => b.disabled)).toBe(true);
+
+    helmMock.mockClear();
+    await fireEvent.click(presetBtns[1]!);
+    expect(helmMock).not.toHaveBeenCalled();
+
+    // Reloaded weapon re-enables auto-fire controls cleanly
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      rules: [],
+      weapons: [
+        { id: "cannon", ready: true, ready_in_ms: 0, rounds: 6, rounds_max: 12, heat: 12, range_m: 400, armed: null },
+      ],
+    });
+    await tick();
+    expect((screen.getByLabelText("weapons free weapon") as HTMLSelectElement).disabled).toBe(false);
+    expect((screen.getByLabelText("weapons free odds") as HTMLInputElement).disabled).toBe(false);
+  });
 });
 

@@ -399,7 +399,9 @@ namespace TacSim.UI
             for (int i = 0; i < st.Contacts.Count; i++)
             {
                 var ct = st.Contacts[i];
-                if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || string.IsNullOrEmpty(ct.Designator)) continue;
+                if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
+                    string.Equals(ct.Relation, "neutral", StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrEmpty(ct.Designator)) continue;
                 if (best == null ||
                     ct.HitOddsPct > best.HitOddsPct ||
                     (ct.HitOddsPct == best.HitOddsPct && ct.RangeM < best.RangeM))
@@ -736,7 +738,14 @@ namespace TacSim.UI
             {
                 bool spaceDryHdr = isSpace && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 string arenaStateTag = isArena && _arena?.State != null
-                    ? (_arena.State.IsWreck ? " [WRECK]" : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))
+                    ? (_arena.State.IsWreck
+                        ? " [WRECK]"
+                        : (string.Equals(_arena.State.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(_arena.State.Power, "offline", StringComparison.OrdinalIgnoreCase)
+                            ? " [COLD]"
+                            : (string.Equals(_arena.State.Power, "starting", StringComparison.OrdinalIgnoreCase)
+                                ? " [BOOT]"
+                                : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))))
                     : string.Empty;
                 _headerText.text = stage == TacSimActiveStage.PlanetarySurface
                     ? (QuestEntryCount > 0

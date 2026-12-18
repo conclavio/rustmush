@@ -679,10 +679,11 @@ namespace TacSim.UI
                         row.Background.color = isObj ? new Color(0.24f, 0.20f, 0.08f, 0.96f) : new Color(0.07f, 0.12f, 0.19f, 0.92f);
                         bool arenaWrecked = _arena.State != null && _arena.State.IsWreck;
                         bool arenaImmobile = _arena.State != null && _arena.State.Immobile;
+                        bool arenaPowerNotOnline = _arena.IsPowerNotOnline;
                         if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "SQUAD ADV";
                         if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = "DRIVE";
                         row.TrailButton.interactable = !arenaWrecked;
-                        row.WalkButton.interactable = !arenaWrecked && !arenaImmobile;
+                        row.WalkButton.interactable = !arenaWrecked && !arenaImmobile && !arenaPowerNotOnline;
                         row.Root.SetActive(true);
                     }
                 }
@@ -707,13 +708,13 @@ namespace TacSim.UI
 
                     string roleTag = b.IsRock
                         ? "<color=#FFCC55>[ROCK]</color>"
-                        : (b.IsHostile
-                            ? "<color=#FF6655>[HOSTILE]</color>"
-                            : (b.IsDerelict
-                                ? "<color=#55EEAA>[DERELICT]</color>"
+                        : (b.IsDerelict
+                            ? "<color=#55EEAA>[DERELICT]</color>"
+                            : (b.IsHostile
+                                ? "<color=#FF6655>[HOSTILE]</color>"
                                 : (b.IsFriendly ? "<color=#66CCFF>[ALLY]</color>" : "<color=#AACCEE>[SHIP]</color>")));
                     string lbl = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(b.Label) ? safeId : b.Label);
-                    bool inPdc = !b.IsRock && !b.IsFriendly && pdcRangeKm > 0.0 && b.RangeKm <= pdcRangeKm;
+                    bool inPdc = !b.IsRock && !b.IsDerelict && !b.IsFriendly && pdcRangeKm > 0.0 && b.RangeKm <= pdcRangeKm;
                     string pdcTag = inPdc ? " <color=#FF7755>[IN PDC]</color>" : string.Empty;
                     string closeTag = b.HasClosingSpeed && b.ClosingMps != 0
                         ? (b.ClosingMps > 0 ? $" · +{b.ClosingMps}m/s" : $" · {b.ClosingMps}m/s")
@@ -1101,8 +1102,8 @@ namespace TacSim.UI
                 for (int i = 0; blips != null && i < blips.Count; i++)
                 {
                     if (blips[i].IsTorpedo || blips[i].IsRock) continue;
-                    if (blips[i].IsHostile) foes++;
-                    else if (blips[i].IsDerelict) hulks++;
+                    if (blips[i].IsDerelict) hulks++;
+                    else if (blips[i].IsHostile) foes++;
                 }
 
                 string lockDesc = "NO LOCK";
@@ -1111,9 +1112,13 @@ namespace TacSim.UI
                     var lk = _space.ActiveLock;
                     string lkName = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label);
                     double rangeKm = lk.RangeM / 1000.0;
-                    bool inPdc = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
+                    bool inPdc = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     string pdcTag = inPdc ? " [IN PDC]" : string.Empty;
-                    lockDesc = $"LOCK {lkName} · {rangeKm:0.0} km · {(lk.Facet ?? "front").ToUpperInvariant()}{pdcTag}";
+                    string rolePart = lockNonThreat
+                        ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
+                        : (lk.Facet ?? "front").ToUpperInvariant();
+                    lockDesc = $"LOCK {lkName} · {rangeKm:0.0} km · {rolePart}{pdcTag}";
                 }
 
                 string torpDesc = _space.IncomingTorpedoCount > 0
