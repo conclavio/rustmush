@@ -14769,4 +14769,100 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LF: Bridge Visor suppresses offensive strike band, firing solution, intercept advisory, spinal alignment & In PDC on wreck/docking while keeping Abort Dock live when wrecked", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 808,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#88",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.spaceHolotankData = {
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_lf", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 0, y_km: 8, z_km: 0, bearing_deg: 90, pitch_deg: 0, closing_mps: -40 },
+        { id: "hulk_lf", label: "Drifter Hulk", kind: "derelict", relation: "derelict", locked: false, x_km: 5, y_km: 0, z_km: 0, bearing_deg: 45, pitch_deg: 0 },
+      ],
+    };
+    const fireFrame = {
+      lock_id: "raider_lf",
+      lock: { id: "raider_lf", label: "Corsair", range_m: 8_000, facet: "rear" },
+      mounts: [
+        { id: "beam_lf", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 70 },
+        { id: "rail_lf", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 120 },
+      ],
+    };
+
+    // 1. Healthy undocked shows strike diagram, firing solution, intercept advisory, spinal alignment & In PDC
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 300,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      fire: fireFrame,
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    expect(screen.getByLabelText("five band strike diagram")).toBeTruthy();
+    expect(screen.getByLabelText("space weapon firing solution")).toBeTruthy();
+    expect(screen.getByLabelText("space intercept maneuver advisory")).toBeTruthy();
+    expect(screen.getByLabelText("spinal target alignment")).toBeTruthy();
+    expect(screen.getByLabelText("locked target in pdc range")).toBeTruthy();
+
+    // 2. Active 6-DOF docking suppresses offensive strike band, firing solution, intercept advisory & In PDC, and disables Slew to Lock
+    app.picture.spaceDockingData = { active: true, target_label: "Ceres Bay 2" };
+    await tick();
+
+    expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
+    expect(screen.queryByLabelText("space weapon firing solution")).toBeNull();
+    expect(screen.queryByLabelText("space intercept maneuver advisory")).toBeNull();
+    expect((screen.getByLabelText("slew nose to locked target") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
+
+    // 3. Wrecked hull during active docking also suppresses spinal alignment while keeping Abort Dock buttons clickable (+helm/dock abort)
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      fire: fireFrame,
+    });
+    await tick();
+
+    expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
+    expect(screen.queryByLabelText("space weapon firing solution")).toBeNull();
+    expect(screen.queryByLabelText("space intercept maneuver advisory")).toBeNull();
+    expect(screen.queryByLabelText("spinal target alignment")).toBeNull();
+    const abortBtns = screen.getAllByRole("button", { name: "Abort Dock" }) as HTMLButtonElement[];
+    expect(abortBtns.length).toBeGreaterThanOrEqual(2);
+    for (const btn of abortBtns) {
+      expect(btn.disabled, "Abort Dock must remain clickable even when wrecked mid-dock").toBe(false);
+    }
+    onCmd.mockClear();
+    await fireEvent.click(abortBtns[0]!);
+    expect(onCmd).toHaveBeenCalledWith("+helm/dock abort");
+
+    deck.unmount();
+  });
 });

@@ -3466,9 +3466,26 @@ namespace TacSim.UI
                     ActiveSpaceVectorAlignmentSnapshot = string.Empty;
                     IsSpaceAimNoseAligned = false;
                     IsSpaceLeadNoseAligned = false;
-                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = !dockWrecked;
+                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = true;
                     if (_spaceDockLabel != null) _spaceDockLabel.text = "ABORT DOCK";
-                    if (_spaceDockBg != null) _spaceDockBg.color = !dockWrecked ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
+                    if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.68f, 0.20f, 0.18f);
+                    IsSpaceLockInPdcRangeSnapshot = false;
+                    if (_spaceBandDiagramText != null)
+                    {
+                        _spaceBandDiagramText.text = dockWrecked
+                            ? "<color=#FF6655>F L R A T</color>  HULL WRECKED"
+                            : "<color=#66DDFF>F L R A T</color>  DOCKING ACTIVE";
+                    }
+                    if (_spaceLockSummaryText != null && _space.ActiveLock != null)
+                    {
+                        var dlk = _space.ActiveLock;
+                        string drng = dlk.RangeM >= 1000 ? $"{dlk.RangeM / 1000f:0.0} km" : $"{dlk.RangeM} m";
+                        string dlbl = MushProtocol.EscapeUnityRichText((string.IsNullOrEmpty(dlk.Label) ? dlk.ShipId : dlk.Label).ToUpperInvariant());
+                        string dtag = dockWrecked
+                            ? "<color=#FF6655><b>[HULL WRECKED]</b></color>"
+                            : "<color=#66DDFF><b>[DOCKING]</b></color>";
+                        _spaceLockSummaryText.text = $"LOCK: <b>{dlbl}</b> ({MushProtocol.EscapeUnityRichText(dlk.ShipId ?? string.Empty)})  |  <b>{drng}</b>  |  {dtag}";
+                    }
                     for (int ai = 0; ai < _spaceAttitudeBtns.Count; ai++)
                     {
                         if (_spaceAttitudeBtns[ai] != null) _spaceAttitudeBtns[ai].interactable = false;
@@ -3536,6 +3553,7 @@ namespace TacSim.UI
                 return;
             }
 
+            bool lockHullWrecked = _space.IsHullWrecked;
             TacSimSpaceCombatTactics.SpaceEngagementSolutionResult activeSol = default;
             TacSimSpaceCombatTactics.SpaceInterceptAdvisoryResult activeInterceptAdv = default;
             if (_space.ActiveLock != null)
@@ -3543,8 +3561,11 @@ namespace TacSim.UI
                 var lk = _space.ActiveLock;
                 bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
                 bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
-                activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId, lockedIsNonThreat: lockNonThreat);
-                activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps, lockNonThreat);
+                if (!lockHullWrecked)
+                {
+                    activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId, lockedIsNonThreat: lockNonThreat);
+                    activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps, lockNonThreat);
+                }
                 if (_spaceLockSummaryText != null)
                 {
                     string rangeTxt = lk.RangeM >= 1000 ? $"{lk.RangeM / 1000f:0.0} km" : $"{lk.RangeM} m";
@@ -3569,25 +3590,27 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(altCompact))
                             altTag = $"  |  <color=#88EEFF><b>{altCompact}</b></color>";
                     }
-                    string spinalTag = !lockNonThreat && _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
+                    string spinalTag = !lockHullWrecked && !lockNonThreat && _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
                         : string.Empty;
-                    string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
-                    string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
-                    bool lockInPdc = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    string solTag = !lockHullWrecked && activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
+                    string advTag = !lockHullWrecked && activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
+                    bool lockInPdc = !lockHullWrecked && !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     IsSpaceLockInPdcRangeSnapshot = lockInPdc;
                     string pdcTag = lockInPdc ? "  |  <color=#FF7755><b>[IN PDC]</b></color>" : string.Empty;
-                    string bandPart = lockNonThreat
-                        ? (lockIsDerelict
-                            ? "<color=#55DDBB><b>[SALVAGE HULK]</b></color>"
-                            : "<color=#66BBFF><b>[FRIENDLY]</b></color>")
-                        : $"BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>";
+                    string bandPart = lockHullWrecked
+                        ? "<color=#FF6655><b>[HULL WRECKED]</b></color>"
+                        : (lockNonThreat
+                            ? (lockIsDerelict
+                                ? "<color=#55DDBB><b>[SALVAGE HULK]</b></color>"
+                                : "<color=#66BBFF><b>[FRIENDLY]</b></color>")
+                            : $"BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>");
                     _spaceLockSummaryText.text =
                         $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  {bandPart}{pdcTag}{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
                 else
                 {
-                    IsSpaceLockInPdcRangeSnapshot = !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    IsSpaceLockInPdcRangeSnapshot = !lockHullWrecked && !lockNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                 }
             }
             else
@@ -3868,7 +3891,11 @@ namespace TacSim.UI
 
             if (_spaceBandDiagramText != null)
             {
-                if (_space.ActiveLock != null)
+                if (hullWrecked)
+                {
+                    _spaceBandDiagramText.text = "<color=#FF6655>F L R A T</color>  HULL WRECKED";
+                }
+                else if (_space.ActiveLock != null)
                 {
                     if (_space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict))
                     {

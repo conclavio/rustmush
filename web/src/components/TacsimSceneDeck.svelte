@@ -1639,7 +1639,9 @@
     );
   });
   const spaceFireSolution = $derived(
-    evaluateSpaceEngagementSolution(app.tacsim.spaceFire, lockedOrbitalNonThreat),
+    spaceHullWrecked || dockingActive
+      ? null
+      : evaluateSpaceEngagementSolution(app.tacsim.spaceFire, lockedOrbitalNonThreat),
   );
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -1677,11 +1679,13 @@
   });
   const lockedOrbitalClosingBadge = $derived(formatClosingSpeedBadge(lockedOrbitalClosingMps));
   const spaceInterceptAdvisory = $derived(
-    evaluateSpaceInterceptAdvisory(
-      app.tacsim.spaceFire,
-      lockedOrbitalClosingMps,
-      lockedOrbitalNonThreat,
-    ),
+    spaceHullWrecked || dockingActive
+      ? null
+      : evaluateSpaceInterceptAdvisory(
+          app.tacsim.spaceFire,
+          lockedOrbitalClosingMps,
+          lockedOrbitalNonThreat,
+        ),
   );
   const lockedOrbitalBurnBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -2623,13 +2627,13 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:danger={!spaceHullWrecked && dockingActive}
-                    disabled={spaceHullWrecked || (!dockingActive && spaceBurnDry)}
+                    class:danger={dockingActive}
+                    disabled={!dockingActive && (spaceHullWrecked || spaceBurnDry)}
                     data-dry-dv={!spaceHullWrecked && !dockingActive && spaceBurnDry ? "true" : undefined}
-                    title={spaceHullWrecked
-                      ? "Hull wrecked — docking collar offline"
-                      : dockingActive
-                        ? "+helm/dock abort"
+                    title={dockingActive
+                      ? "+helm/dock abort"
+                      : spaceHullWrecked
+                        ? "Hull wrecked — docking collar offline"
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
                           : `+helm/dock ${nearestDerelictOrbital.id}`}
@@ -2990,10 +2994,10 @@
                 >
               {/if}
               {#if app.tacsim.spaceFire.lock}
-                {#if !spaceHullWrecked && !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
+                {#if !spaceHullWrecked && !dockingActive && !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
                   <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
                 {/if}
-                {#if !lockedOrbitalNonThreat}
+                {#if !spaceHullWrecked && !dockingActive && !lockedOrbitalNonThreat}
                   <div
                     class="band-diagram"
                     aria-label="five band strike diagram"
@@ -3748,13 +3752,13 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:danger={!spaceHullWrecked && dockingActive}
-                    disabled={spaceHullWrecked || (!dockingActive && spaceBurnDry)}
+                    class:danger={dockingActive}
+                    disabled={!dockingActive && (spaceHullWrecked || spaceBurnDry)}
                     data-dry-dv={!spaceHullWrecked && !dockingActive && spaceBurnDry ? "true" : undefined}
-                    title={spaceHullWrecked
-                      ? "Hull wrecked — docking collar offline"
-                      : dockingActive
-                        ? "+helm/dock abort"
+                    title={dockingActive
+                      ? "+helm/dock abort"
+                      : spaceHullWrecked
+                        ? "Hull wrecked — docking collar offline"
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
                           : `+helm/dock ${lockTarget}`}
