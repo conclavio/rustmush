@@ -2172,7 +2172,8 @@ namespace TacSim.Space
                                                  relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                  relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                  string.Equals(relation.Trim(), "own", StringComparison.OrdinalIgnoreCase));
-                    bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
+                    bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase) ||
+                                    c.Bool("derelict", false) || c.Bool("disabled", false);
                     string name = c.Str("name", c.Str("label", id));
                     Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, obsXKm, obsYKm, obsZKm, defaultRadius: 85f, index: i);
                     Quaternion rot = ComputeContactRotation(c, pos, OrbitalStageOrigin);
@@ -3264,17 +3265,20 @@ namespace TacSim.Space
                         else if (allowFallbackShips)
                         {
                             Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
-                            string relation = c.Str("relation", "neutral");
+                            string relation = c.Str("relation", c.Str("iff", "neutral"));
                             bool hostile = relation.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                            relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
-                            bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                         relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
-                            bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
+                            bool friendly = !hostile && (c.Bool("friendly", false) ||
+                                                         relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                         relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                         string.Equals(relation.Trim(), "own", StringComparison.OrdinalIgnoreCase));
+                            bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase) ||
+                                            c.Bool("derelict", false) || c.Bool("disabled", false);
                             Color col = derelict ? new Color(0.28f, 0.90f, 0.68f)
                                       : (hostile ? new Color(1f, 0.42f, 0.36f)
                                         : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f)));
                             string displayLabel = derelict ? $"{cid} — {label} [DERELICT]" : $"{cid} — {label}";
-                            UpsertNavalContact(cid, displayLabel, pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly);
+                            UpsertNavalContact(cid, displayLabel, pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly, isDerelict: derelict);
                             bool ctLocked = c.Bool("locked", false);
                             bool burning = c.Bool("burning", false);
                             int brg = (((int)Math.Round(c.Double("bearing_deg", 0.0)) % 360) + 360) % 360;

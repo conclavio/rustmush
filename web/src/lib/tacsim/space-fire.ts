@@ -379,8 +379,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       const id = typeof c["id"] === "string" ? c["id"].trim() : "";
       if (!id) continue;
       const rawKind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "ship";
+      const isDerelictContact =
+        rawKind === "derelict" || c["derelict"] === true || c["disabled"] === true;
       const kind: "ship" | "derelict" | "torpedo" =
-        rawKind === "derelict" ? "derelict" : rawKind === "torpedo" ? "torpedo" : "ship";
+        isDerelictContact ? "derelict" : rawKind === "torpedo" ? "torpedo" : "ship";
       const label =
         typeof c["label"] === "string" && c["label"].trim().length > 0 ? c["label"].trim() : id;
       const relation =
@@ -1521,7 +1523,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
           : "";
     if (!rawId) continue;
     const isRock = kind === "rock" || kind === "asteroid";
-    const isDerelict = kind === "derelict";
+    const isDerelict = kind === "derelict" || c["derelict"] === true || c["disabled"] === true;
     if (isDerelict) derelictCount += 1;
     const id = isRock ? rawId.toUpperCase() : rawId;
     const key = id.toLowerCase();
@@ -3098,7 +3100,8 @@ export function computeOrbitalRadarPlot(
     const isHostile = rec["hostile"] === true || rel === "hostile" || rel === "enemy";
     const isFriendly = isFriendlyHolotankRecord(rec, rel);
     const isRock = rawKind === "rock" || rawKind === "asteroid";
-    const isDerelict = rawKind === "derelict";
+    const isDerelict =
+      rawKind === "derelict" || rec["derelict"] === true || rec["disabled"] === true;
     const kind: OrbitalRadarBlipKind = isTorp
       ? isOutboundTorpedoRecord(rec, obsX, obsY, obsZ)
         ? "torpedo_out"
