@@ -198,14 +198,14 @@ namespace TacSim.UI
         public bool ClickDockDampenersForTests()
         {
             if (!IsDockingReticleVisible) return false;
-            _space?.ProcessDockingHotkeys(true, false, false);
+            _space?.TriggerDockingDampenerToggle();
             OnDockDampenersToggleClicked?.Invoke();
             return true;
         }
         public bool ClickDockAssistForTests()
         {
             if (!IsDockingReticleVisible) return false;
-            _space?.ProcessDockingHotkeys(false, true, false);
+            _space?.TriggerDockingAssistToggle();
             OnDockAssistToggleClicked?.Invoke();
             return true;
         }
@@ -1121,11 +1121,16 @@ namespace TacSim.UI
                 }
                 else
                 {
+                    string pwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
+                    bool powerCold = pwrLow == "off" || pwrLow == "offline";
+                    bool powerStarting = pwrLow == "starting";
                     bool receiverJammed = st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100;
-                    if (st.Overheated || !st.WeaponsFree || receiverJammed)
+                    if (powerCold || powerStarting || st.Overheated || !st.WeaponsFree || receiverJammed)
                     {
                         var hdrSb = new System.Text.StringBuilder(64);
                         hdrSb.Append($"HULL {hullPct}%");
+                        if (powerCold) hdrSb.Append("  |  REACTOR COLD");
+                        else if (powerStarting) hdrSb.Append("  |  STARTING");
                         if (st.Overheated) hdrSb.Append("  |  OVERHEAT");
                         if (!st.WeaponsFree) hdrSb.Append("  |  HOLD FIRE");
                         if (receiverJammed) hdrSb.Append($"  |  JAMMED {st.ReceiverReachPercent}%");
@@ -1165,12 +1170,15 @@ namespace TacSim.UI
                     _arena.TryGetLockedContact(out driveLkCt) && driveLkCt != null;
                 bool lockedDriveWreck = hasDriveLkCt && driveLkCt.IsWreck;
                 bool lockedDriveFriendly = hasDriveLkCt && !lockedDriveWreck && TacSimGroundCombatTactics.IsFriendlyContact(driveLkCt);
+                bool lockedDriveNeutral = hasDriveLkCt && !lockedDriveWreck && !lockedDriveFriendly && TacSimGroundCombatTactics.IsNeutralContact(driveLkCt);
                 string lockTag = !string.IsNullOrEmpty(st.LockedDesignator)
                     ? (lockedDriveWreck
                         ? $" | LOCK {st.LockedDesignator} [WRECK]"
                         : (lockedDriveFriendly
                             ? $" | LOCK {st.LockedDesignator} [ALLY]"
-                            : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)"))
+                            : (lockedDriveNeutral
+                                ? $" | LOCK {st.LockedDesignator} [NEUT]"
+                                : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))
                     : " | TAB: LOCK";
                 var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
                 string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
@@ -1291,19 +1299,23 @@ namespace TacSim.UI
                 bool isOffscreen = isBehind || clamped;
 
                 bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
+                bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
+                bool isNonHostile = isFriendly || isNeutral;
                 if (!isLocked && isOffscreen)
                 {
-                    if (!isFriendly)
+                    if (!isNonHostile)
                         offscreenHostiles.Add((ct, pos, pos.x < 0f));
                     continue;
                 }
 
-                bool isUnknown = !isFriendly && string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
+                bool isUnknown = !isNonHostile && string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
                 Color col = isFriendly
                     ? new Color(0.28f, 0.92f, 0.72f, isLocked ? 0.98f : 0.90f)
-                    : (isLocked
-                        ? new Color(1.0f, 0.30f, 0.22f, 0.98f)
-                        : (isUnknown ? new Color(0.98f, 0.78f, 0.28f, 0.92f) : new Color(1.0f, 0.56f, 0.24f, 0.92f)));
+                    : (isNeutral
+                        ? new Color(0.64f, 0.84f, 0.94f, isLocked ? 0.96f : 0.88f)
+                        : (isLocked
+                            ? new Color(1.0f, 0.30f, 0.22f, 0.98f)
+                            : (isUnknown ? new Color(0.98f, 0.78f, 0.28f, 0.92f) : new Color(1.0f, 0.56f, 0.24f, 0.92f))));
 
                 string prefix = clamped ? "» " : string.Empty;
                 string aspectSuffix = !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
@@ -1312,10 +1324,12 @@ namespace TacSim.UI
                 string tag = isLocked
                     ? (isFriendly
                         ? $"{prefix}[{ct.Designator}] ALLY"
-                        : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}")
+                        : (isNeutral
+                            ? $"{prefix}[{ct.Designator}] NEUT"
+                            : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))
                     : (isUnknown
                         ? $"{prefix}[{ct.Designator}] UNID"
-                        : (!isFriendly && ct.HitOddsPct > 0
+                        : (!isNonHostile && ct.HitOddsPct > 0
                             ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
                             : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
@@ -1325,14 +1339,14 @@ namespace TacSim.UI
                 IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
                     ? st.ScanTables[ct.ConditionTable]
                     : null;
-                string vitalPart = !isFriendly && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
+                string vitalPart = !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
                     ? " · VITAL!"
                     : string.Empty;
                 string movePart = ct.Moving ? " · MOV" : string.Empty;
                 string stalePart = ct.AgeMs >= 10000 ? $" · STALE {ct.AgeMs / 1000}s" : string.Empty;
                 string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}{stalePart}";
 
-                ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !st.IsWreck && !isFriendly);
+                ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !st.IsWreck && !isNonHostile);
                 used++;
             }
 
@@ -1674,7 +1688,7 @@ namespace TacSim.UI
             dampBtn.targetGraphic = _dockDampImg;
             dampBtn.onClick.AddListener(() =>
             {
-                _space?.ProcessDockingHotkeys(true, false, false);
+                _space?.TriggerDockingDampenerToggle();
                 OnDockDampenersToggleClicked?.Invoke();
             });
             _dockDampText = CreateText(dampGo.transform, "DAMP: COUPLED [X]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.97f, 1f));
@@ -1686,7 +1700,7 @@ namespace TacSim.UI
             assistBtn.targetGraphic = _dockAssistImg;
             assistBtn.onClick.AddListener(() =>
             {
-                _space?.ProcessDockingHotkeys(false, true, false);
+                _space?.TriggerDockingAssistToggle();
                 OnDockAssistToggleClicked?.Invoke();
             });
             _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF [G]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
@@ -1976,7 +1990,7 @@ namespace TacSim.UI
 
             // Locked Hostile Contact Pip
             bool lockNonHostile = _arena.TryGetLockedContact(out var compassLk) && compassLk != null &&
-                (compassLk.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(compassLk));
+                (compassLk.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(compassLk) || TacSimGroundCombatTactics.IsNeutralContact(compassLk));
             if (_compassLockPip != null)
             {
                 float lockBearing = 0f;
@@ -2416,7 +2430,7 @@ namespace TacSim.UI
                     var lc = st.Contacts[li];
                     if (lc != null && string.Equals(lc.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
-                        lockedOpticsNonThreat = lc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lc);
+                        lockedOpticsNonThreat = lc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lc) || TacSimGroundCombatTactics.IsNeutralContact(lc);
                         break;
                     }
                 }
@@ -2452,6 +2466,11 @@ namespace TacSim.UI
                     {
                         _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [FRIENDLY] · TAB NEXT{objOpticsTag}";
                         _opticsRangefinderLabel.color = new Color(0.45f, 0.86f, 1.0f);
+                    }
+                    else if (locked != null && TacSimGroundCombatTactics.IsNeutralContact(locked))
+                    {
+                        _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [NEUTRAL] · TAB NEXT{objOpticsTag}";
+                        _opticsRangefinderLabel.color = new Color(0.68f, 0.86f, 0.96f);
                     }
                     else
                     {

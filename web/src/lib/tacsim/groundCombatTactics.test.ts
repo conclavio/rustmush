@@ -1894,4 +1894,76 @@ describe("groundCombatTactics", () => {
     expect(unlockedVisor?.rangefinderLabel).toContain("B2");
     expect(unlockedVisor?.rangefinderLabel).not.toContain("N1");
   });
+
+  it("Wave IZ: neutral ground contacts suppress dossier/volley/odds/scan advisories and surface Neutral alerts & rangefinder", () => {
+    const base = makeFrame();
+    const proto = base.contacts[0]!;
+    const neutral: CockpitContact = {
+      ...proto,
+      designator: "N1",
+      party: "N",
+      friendly: false,
+      relation: "neutral",
+      reads_dead: false,
+      range_m: 110,
+      bearing_deg: 45,
+      relative_deg: 0,
+      aspect: "rear",
+      condition: null,
+      odds: [{ weapon: "cannon", percent: 94, p_permille: 940 }],
+    };
+    const hostile: CockpitContact = {
+      ...proto,
+      designator: "B2",
+      party: "B",
+      friendly: false,
+      relation: "hostile",
+      reads_dead: false,
+      range_m: 260,
+      bearing_deg: 10,
+      relative_deg: 10,
+      aspect: "front",
+      condition: null,
+      odds: [{ weapon: "cannon", percent: 70, p_permille: 700 }],
+    };
+    const frame = makeFrame({
+      lock_designator: "N1",
+      lock_range_m: 110,
+      lock_percent: 94,
+      weapons_free: false,
+      contacts: [neutral, hostile],
+      weapons: [
+        {
+          id: "cannon",
+          ready: true,
+          ready_in_ms: 0,
+          rounds: 8,
+          rounds_max: 12,
+          heat_per_shot: 12,
+          percent: 94,
+          p_permille: 940,
+          armed: null,
+          range_m: 400,
+          bands: [],
+        } as unknown as CockpitFrame["weapons"][number],
+      ],
+    });
+
+    const dossier = evaluateLockedTargetDossier(frame);
+    expect(dossier?.bestWeaponId).toBeNull();
+    expect(dossier?.rangeAdvice).toBeNull();
+    expect(evaluateGroundVolleyPlan(frame)).toBeNull();
+    expect(summarizeLockedWeaponOdds(frame)).toEqual([]);
+    expect(evaluateUnscannedContactAdvisory([neutral, hostile])?.designator).toBe("B2");
+
+    const alerts = evaluateGroundCombatAlerts(frame);
+    expect(alerts.some((a) => a.id === "weapons_hold_lock")).toBe(false);
+    const neutAlert = alerts.find((a) => a.id === "locked_neutral");
+    expect(neutAlert?.label).toBe("Neutral Locked");
+    expect(neutAlert?.actionCommands).toEqual(["LOCK B2"]);
+
+    const visor = evaluateGroundVisorRangefinder(frame);
+    expect(visor?.rangefinderLabel).toContain("Neutral · Tab Next");
+    expect(visor?.rangefinderLabel).not.toContain("Hit 94%");
+  });
 });

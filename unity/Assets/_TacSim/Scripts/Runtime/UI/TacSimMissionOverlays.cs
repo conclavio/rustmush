@@ -821,8 +821,9 @@ namespace TacSim.UI
             if (_space == null) return false;
             var tally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
             bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+            bool hasThreatLock = hasLock && !_space.IsLockedContactDerelictOrFriendly(out _);
             var adv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
-                _space.EmconPosture, tally.Hostiles, _space.IncomingTorpedoCount, hasLock);
+                _space.EmconPosture, tally.Hostiles, _space.IncomingTorpedoCount, hasThreatLock);
             if (!adv.Valid || string.IsNullOrEmpty(adv.ActionCommand)) return false;
             OnCommandRequested?.Invoke(adv.ActionCommand);
             return true;
