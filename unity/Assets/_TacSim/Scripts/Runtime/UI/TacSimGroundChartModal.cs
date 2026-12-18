@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -293,6 +294,8 @@ namespace TacSim.UI
         private Button _undockSiteBtn;
         private Image _undockSiteBg;
         private Text _undockSiteLbl;
+        private Button _departSiteBtn;
+        private Text _departSiteLbl;
         private GameObject _questBanner;
         private Text _questBannerText;
         private Button _questWashBtn;
@@ -300,6 +303,7 @@ namespace TacSim.UI
         private RectTransform _sitesListBoxRect;
         private TacSimQuestJournal _questJournal;
         private TacSimTradeAndShipState _tradeState;
+        private SpaceFlightController _spaceStage;
         private string _questRecommendedFamily = string.Empty;
         private string _questReturnPortId = string.Empty;
         private string _questRestockCmd = string.Empty;
@@ -318,6 +322,9 @@ namespace TacSim.UI
         public string DossierTextSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
         public string UndockSiteLabelSnapshot => _undockSiteLbl != null ? _undockSiteLbl.text : string.Empty;
         public Color UndockSiteColorSnapshot => _undockSiteBg != null ? _undockSiteBg.color : Color.clear;
+        public bool IsUndockSiteButtonInteractable => _undockSiteBtn != null && _undockSiteBtn.interactable;
+        public bool IsQueueDepartButtonInteractable => _departSiteBtn != null && _departSiteBtn.interactable;
+        public string QueueDepartButtonLabelSnapshot => _departSiteLbl != null ? _departSiteLbl.text : string.Empty;
         public bool IsSelectedSiteLowSupplies { get; private set; }
         public GroundChartFrame CurrentFrame { get; private set; }
         public string ActiveFamily { get; private set; } = "volatiles";
@@ -484,7 +491,8 @@ namespace TacSim.UI
             _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", new Color(0.14f, 0.56f, 0.36f), DispatchUndockToSite);
             _undockSiteBg = _undockSiteBtn.GetComponent<Image>();
             _undockSiteLbl = _undockSiteBtn.GetComponentInChildren<Text>();
-            CreateButton(act1.transform, "Queue Depart", new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
+            _departSiteBtn = CreateButton(act1.transform, "Queue Depart", new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
+            _departSiteLbl = _departSiteBtn.GetComponentInChildren<Text>();
 
             var act2 = CreatePanel(rightPane.transform, "GroundActs2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a2 = act2.AddComponent<HorizontalLayoutGroup>();
@@ -543,6 +551,38 @@ namespace TacSim.UI
             if (_tradeState != null)
                 _tradeState.OnStateChanged += HandleTradeStateChanged;
             HandleTradeStateChanged();
+        }
+
+        public void BindSpaceStage(SpaceFlightController space)
+        {
+            _spaceStage = space;
+            RefreshSiteRowsAndDossier();
+        }
+
+        private bool IsShipDepartureBlocked(out string label)
+        {
+            if (_spaceStage != null && _spaceStage.IsHullWrecked)
+            {
+                label = "Hull Wrecked";
+                return true;
+            }
+            if (_spaceStage != null && _spaceStage.IsDockingActive)
+            {
+                label = "Docking Active";
+                return true;
+            }
+            if (_tradeState != null && _tradeState.IsVoyageUnderWay)
+            {
+                label = "Under Way";
+                return true;
+            }
+            if (_questNeedsRigRecovery)
+            {
+                label = "Recover Rig First";
+                return true;
+            }
+            label = string.Empty;
+            return false;
         }
 
         public bool TriggerQuestBannerAction()
@@ -861,12 +901,16 @@ namespace TacSim.UI
 
         public void DispatchQueueDepart()
         {
+            if (IsShipDepartureBlocked(out _)) return;
+            var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
+            if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
                 OnCommandRequested?.Invoke($"+ship/order depart {venue}");
         }
 
         public void DispatchUndockToSite()
         {
+            if (IsShipDepartureBlocked(out _)) return;
             var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
@@ -1043,11 +1087,15 @@ namespace TacSim.UI
 
             if (_dossierText == null) return;
             IsSelectedSiteLowSupplies = false;
+            bool departBlocked = IsShipDepartureBlocked(out string departBlockedLabel);
             var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
             if (active == null)
             {
-                if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
-                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
+                if (_undockSiteBtn != null) _undockSiteBtn.interactable = false;
+                if (_undockSiteLbl != null) _undockSiteLbl.text = departBlocked ? departBlockedLabel : "Undock to Site";
+                if (_undockSiteBg != null) _undockSiteBg.color = departBlocked ? new Color(0.42f, 0.16f, 0.16f) : new Color(0.14f, 0.56f, 0.36f);
+                if (_departSiteBtn != null) _departSiteBtn.interactable = false;
+                if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : "Queue Depart";
                 _dossierText.text = CurrentFrame != null && CurrentFrame.Lines.Count > 0
                     ? MushProtocol.EscapeUnityRichText(string.Join("\n", CurrentFrame.Lines))
                     : "Click <b>REFRESH GROUND</b> to pull the server's live planetary survey wash (`body.ground`).";
@@ -1079,7 +1127,16 @@ namespace TacSim.UI
                 sb.AppendLine($"READINGS: {MushProtocol.EscapeUnityRichText(active.BestLine)}");
 
             bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
-            if (active.Here)
+            bool canUndockThisSite = !active.Here && !departBlocked;
+            if (_undockSiteBtn != null) _undockSiteBtn.interactable = canUndockThisSite;
+            if (_departSiteBtn != null) _departSiteBtn.interactable = canUndockThisSite;
+            if (_departSiteLbl != null) _departSiteLbl.text = departBlocked ? departBlockedLabel : (active.Here ? "At Site" : "Queue Depart");
+            if (departBlocked)
+            {
+                if (_undockSiteLbl != null) _undockSiteLbl.text = departBlockedLabel;
+                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.42f, 0.16f, 0.16f);
+            }
+            else if (active.Here)
             {
                 if (hasShipVitals)
                     sb.AppendLine($"<color=#66FFAA>Ship: Fuel {_tradeState.TankTonnes}/{_tradeState.TankLimitTonnes}t · Stores {_tradeState.StoresCrewDays}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t · Settled at this site</color>");

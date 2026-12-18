@@ -175,6 +175,28 @@
       app.tacsim?.trade?.stowage ??
       null,
   );
+  const quarryHullWrecked = $derived(
+    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
+  const quarryDockingActive = $derived(Boolean(app.picture?.spaceDockingData));
+  const quarryUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  const quarryDepartBlock = $derived.by((): { label: string; reason: string } | null => {
+    if (quarryHullWrecked) {
+      return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
+    }
+    if (quarryDockingActive) {
+      return { label: "Docking Active", reason: "Complete or abort 6-DOF docking first" };
+    }
+    if (quarryUnderWay) {
+      return { label: "Under Way", reason: "Ship is already under way" };
+    }
+    if (questMiningHoldState === "recover") {
+      return { label: "Recover Rig First", reason: "Recover surface rig (+tv/1 recover go) before undocking" };
+    }
+    return null;
+  });
 
   const questMiningHoldQty = $derived.by((): number | null => {
     if (!questMining) return null;
@@ -724,12 +746,17 @@
                 <button
                   type="button"
                   class="gsb-btn"
-                  class:warn={!groundShipPreflight.ready}
-                  class:ready={groundShipPreflight.ready}
-                  title={`Prefill +ship/undock ${groundShipPreflight.targetSite.venue}`}
-                  onclick={() => prefill(`+ship/undock ${groundShipPreflight.targetSite!.venue}`)}
+                  class:warn={!quarryDepartBlock && !groundShipPreflight.ready}
+                  class:ready={!quarryDepartBlock && groundShipPreflight.ready}
+                  disabled={quarryDepartBlock !== null}
+                  title={quarryDepartBlock?.reason ?? `Prefill +ship/undock ${groundShipPreflight.targetSite.venue}`}
+                  onclick={() => {
+                    if (!quarryDepartBlock) prefill(`+ship/undock ${groundShipPreflight.targetSite!.venue}`);
+                  }}
                 >
-                  {#if !groundShipPreflight.ready}
+                  {#if quarryDepartBlock}
+                    {quarryDepartBlock.label}
+                  {:else if !groundShipPreflight.ready}
                     {groundShipPreflight.lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock"}
                   {:else}
                     Undock: {groundShipPreflight.targetSite.site}
@@ -933,11 +960,14 @@
                   <button
                     type="button"
                     class="site-undock-btn"
-                    class:warn={siteLowFuel}
-                    title={`Prefill +ship/undock ${s.venue}`}
-                    onclick={() => prefill(`+ship/undock ${s.venue}`)}
+                    class:warn={!quarryDepartBlock && siteLowFuel}
+                    disabled={quarryDepartBlock !== null}
+                    title={quarryDepartBlock?.reason ?? `Prefill +ship/undock ${s.venue}`}
+                    onclick={() => {
+                      if (!quarryDepartBlock) prefill(`+ship/undock ${s.venue}`);
+                    }}
                   >
-                    {siteLowFuel ? "Low Fuel" : "Undock"}
+                    {quarryDepartBlock ? quarryDepartBlock.label : siteLowFuel ? "Low Fuel" : "Undock"}
                   </button>
                 {/if}
               </div>
