@@ -28,10 +28,12 @@ namespace TacSim.UI
 
         private JsonNode _doc;
         private UnitShipModel _model;
+        private IReadOnlyList<StudioUnitCatalogEntry> _fleetUnits;
 
         public GameObject Root => _root;
         public UnitShipModel CurrentModel => _model;
         public DuelSimulationResult LastDuelResult { get; private set; }
+        public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -48,9 +50,10 @@ namespace TacSim.UI
             if (_root != null) _root.SetActive(visible);
         }
 
-        public void Refresh(JsonNode doc)
+        public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
         {
             _doc = doc;
+            if (fleetUnits != null) _fleetUnits = fleetUnits;
             _model = TacSimUnitDesignerModel.Parse(doc);
             if (_model == null)
             {
@@ -207,6 +210,8 @@ namespace TacSim.UI
             LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(_model, _model.IsShip ? "corvette" : "line_tank", 1000.0, "front");
             string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s" : "n/a";
             sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalEffectiveDps:0.##} eff DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
+            sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
             UnitSectionInfo sel = null;

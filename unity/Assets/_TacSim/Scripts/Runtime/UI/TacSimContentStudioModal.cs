@@ -1947,7 +1947,7 @@ namespace TacSim.UI
             }
             else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null && _unitDesignerView != null)
             {
-                _unitDesignerView.Refresh(ActiveDocument);
+                _unitDesignerView.Refresh(ActiveDocument, Catalog.Units);
             }
             else if (ActiveTab == ContentStudioTab.Looks && ActiveDocument != null && _lookStudioView != null)
             {
