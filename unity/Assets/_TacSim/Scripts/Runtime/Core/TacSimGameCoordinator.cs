@@ -2327,6 +2327,7 @@ namespace TacSim.Core
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
                         bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
+                        bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
                         bool inPdc = !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
                         string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
                         string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
@@ -2342,27 +2343,42 @@ namespace TacSim.Core
                                 activeTowId.TrimStart('#'),
                                 (lk.ShipId ?? string.Empty).TrimStart('#'),
                                 StringComparison.OrdinalIgnoreCase);
+                        string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : "LOCK");
+                        Color tgtCrestCol = lockedIsDerelict
+                            ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
+                            : (lockedIsFriendly ? new Color(0.16f, 0.48f, 0.72f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f));
+                        string tgtSubRole = lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : lk.Facet.ToUpperInvariant());
+                        string tgtBarTxt = lockedIsDerelict
+                            ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
+                            : (lockedIsFriendly ? "FRIENDLY SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})");
+                        Color tgtBarCol = lockedIsDerelict
+                            ? new Color(0.22f, 0.86f, 0.62f, 0.95f)
+                            : (lockedIsFriendly ? new Color(0.24f, 0.72f, 0.94f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f));
+                        string act1Label = lockedIsDerelict
+                            ? (lockedIsTowed ? "RELEASE" : "TOW")
+                            : (lockedIsFriendly ? "HAIL" : "BEAM");
+                        Action act1Cb = lockedIsDerelict
+                            ? (lockedIsTowed
+                                ? (Action)(() => ExecutePlayerCommand("+helm/tow release"))
+                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
+                            : (lockedIsFriendly
+                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
+                                : (Action)(() => ExecutePlayerCommand("+tac/beam")));
                         Hud.UnitFrames.SetTarget(
-                            lockedIsDerelict ? "HULK" : "LOCK",
-                            lockedIsDerelict ? new Color(0.14f, 0.56f, 0.42f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f),
+                            tgtCrest,
+                            tgtCrestCol,
                             string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
-                            $"{rangeKm:0.0} km | {lk.Facet.ToUpperInvariant()}{pdcPart}{closePart}",
+                            $"{rangeKm:0.0} km | {tgtSubRole}{pdcPart}{closePart}",
                             1.0f,
-                            lockedIsDerelict
-                                ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
-                                : $"LOCKED ({lk.Facet.ToUpperInvariant()})",
-                            lockedIsDerelict ? new Color(0.22f, 0.86f, 0.62f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f),
-                            lockedIsDerelict ? (lockedIsTowed ? "RELEASE" : "TOW") : "BEAM",
-                            lockedIsDerelict
-                                ? (lockedIsTowed
-                                    ? (Action)(() => ExecutePlayerCommand("+helm/tow release"))
-                                    : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
-                                : (Action)(() => ExecutePlayerCommand("+tac/beam")),
+                            tgtBarTxt,
+                            tgtBarCol,
+                            act1Label,
+                            act1Cb,
                             "SCAN",
                             () => ExecutePlayerCommand("+tac/scan"),
                             "MATCH",
                             () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
-                            action1Interactable: lockedIsDerelict || !spaceBeamsBlocked,
+                            action1Interactable: lockedIsDerelict || lockedIsFriendly || !spaceBeamsBlocked,
                             action2Interactable: true,
                             action3Interactable: !spaceDryDv);
                     }
@@ -2555,6 +2571,12 @@ namespace TacSim.Core
                                 if (lockedCt.IsWreck) healthBadge = " [WRECK]";
                                 else if (hw == "crippled" || hw == "critical") healthBadge = " [CRIT]";
                                 else if (hw == "scarred" || hw == "damaged") healthBadge = " [SCAR]";
+                                else if (!string.IsNullOrEmpty(lockedCt.ConditionBands))
+                                {
+                                    string lowBands = lockedCt.ConditionBands.ToLowerInvariant();
+                                    if (lowBands.IndexOf('r') >= 0 || lowBands.IndexOf('d') >= 0) healthBadge = " [CRIT]";
+                                    else if (lowBands.IndexOf('y') >= 0) healthBadge = " [SCAR]";
+                                }
                                 if (!string.IsNullOrEmpty(lockedCt.Band))
                                     bandMoveInfo += $" · {lockedCt.Band.ToUpperInvariant()}";
                                 if (lockedCt.Moving)
@@ -2565,6 +2587,7 @@ namespace TacSim.Core
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
+                            int bestLoadedHitPct = -1;
                             bool allArenaWeaponsDry = totalArenaWeapons > 0;
                             if (st.Weapons != null)
                             {
@@ -2576,19 +2599,21 @@ namespace TacSim.Core
                                     if (!wpDry)
                                     {
                                         allArenaWeaponsDry = false;
+                                        if (wp.HitPercent > bestLoadedHitPct) bestLoadedHitPct = wp.HitPercent;
                                         if (wp.Ready) readyArenaWeapons++;
                                     }
                                 }
                             }
+                            int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
                             bool canFireTarget = totalArenaWeapons == 0 || readyArenaWeapons > 0;
                             string targetCrest = targetWrecked ? "WRECK" : "LOCK";
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
                                 : new Color(0.76f, 0.20f, 0.18f, 0.96f);
-                            float targetBarFill = (targetWrecked || allArenaWeaponsDry) ? 0f : st.LockHitPercent / 100f;
+                            float targetBarFill = (targetWrecked || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
                             string targetBarTxt = targetWrecked
                                 ? "TARGET WRECKED"
-                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {st.LockHitPercent}%");
+                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%");
                             Color targetBarCol = targetWrecked
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
                                 : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f));
