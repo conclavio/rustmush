@@ -1355,4 +1355,86 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave HS: Space z/x/c weapon hotkeys block on friendly or derelict locks while preserving scan and PDC", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceHolotank({
+      range_km: 100,
+      lock: "ally_hs",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ally_hs", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "hulk_hs", label: "Drifter", kind: "derelict", relation: "hostile", x_km: 14, y_km: 0, z_km: 0 },
+        { id: "raider_hs", label: "Corsair", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
+      ],
+    });
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "ally_hs",
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "holotank";
+    await tick();
+
+    // 1. Locked friendly blocks z/x/c while allowing r (scan) and p (PDC)
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(sp.frame, { key: "r" });
+    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
+
+    // 2. Locked derelict also blocks z/x/c
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "hulk_hs",
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+
+    // 3. Switching lock to hostile restores z/x/c firing cleanly
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "raider_hs",
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
+    sp.unmount();
+  });
 });

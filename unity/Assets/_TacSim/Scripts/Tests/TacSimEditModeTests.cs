@@ -35657,5 +35657,120 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHS_SpaceNonThreatFireHotkeysOverviewHailAndArenaMinimapFriendlyParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHSTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overview = coord.Hud.TacticalOverview;
+                var minimap = coord.Hud.Minimap;
+                var emitted = new List<string>();
+                coord.OnCommandDispatched += emitted.Add;
+
+                // 1. Space offensive hotkeys (quick-fire, beam, torp, railgun) block when locked onto friendly/derelict,
+                //    while pdc/scan continue working; Tactical Overview renders HAIL on friendly ships and sends +tac/hail
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_hs"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_hs"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""ally_hs"",
+                        ""lock"": { ""id"": ""ally_hs"", ""label"": ""Escort"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hs"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_hs"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_hs"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                emitted.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                Assert.AreEqual(0, emitted.Count, "Offensive space hotkeys must not fire at a locked friendly ship");
+                Assert.AreEqual("FRIENDLY TARGET — FIRE BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+                coord.TriggerSpaceCombatHotkeyForTests("scan");
+                CollectionAssert.Contains(emitted, "+tac/scan");
+
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                Assert.AreEqual("HAIL", overview.GetRowActionLabelForTests(0),
+                    "Friendly ship in Tactical Overview must expose HAIL instead of BEAM");
+                emitted.Clear();
+                Assert.IsTrue(overview.ClickRowSecondaryByIndex(0));
+                CollectionAssert.AreEqual(new[] { "+tac/hail ally_hs" }, emitted);
+
+                // Locked derelict also blocks offensive weapon hotkeys
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_hs"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hs"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hs"",
+                        ""lock"": { ""id"": ""hulk_hs"", ""label"": ""Drifter"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hs"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_hs"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 }
+                        ]
+                    }
+                }"));
+                emitted.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                Assert.AreEqual(0, emitted.Count, "Offensive space hotkeys must not fire at a locked derelict");
+                Assert.AreEqual("SALVAGE HULK — FIRE BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+
+                // 2. Arena Overview blocks click-to-lock on relation:"friend" allies; Arena Minimap suppresses lock line on ally & ECM ring on own wreck
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 125, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""R2"", ""ecm"": ""on"", ""ecm_radius_m"": 120,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""relation"": ""friend"", ""range_m"": 150, ""bearing_deg"": 0 }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
+                Assert.IsFalse(overview.IsRowPrimaryInteractableForTests(0),
+                    "Friendly contact row in Arena Overview must disable primary click-to-lock");
+                Assert.IsTrue(overview.IsRowSecondaryInteractableForTests(0),
+                    "Friendly contact row in Arena Overview must keep SCAN enabled");
+
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastArenaMinimapHasLockLine,
+                    "Arena Minimap must not draw hostile red fire-control sightline to a friendly contact");
+                Assert.IsTrue(minimap.LastArenaMinimapHasEcmRing);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 125, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""offline"",
+                    ""wreck"": true, ""ecm"": ""on"", ""ecm_radius_m"": 120, ""contacts"": []
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastArenaMinimapHasEcmRing,
+                    "Arena Minimap must suppress active ECM jammer ring when own hull is wrecked");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

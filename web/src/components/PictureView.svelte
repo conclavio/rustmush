@@ -100,6 +100,7 @@
   import {
     decodeSpaceFireFeed,
     evaluateDockingTelemetry,
+    extractOrbitalHolotankSummary,
     summarizeBeamReadiness,
     summarizeSpinalInventory,
     summarizeTorpedoInventory,
@@ -359,6 +360,29 @@
       ? decodeSpaceFireFeed(app.picture.spaceCockpitData)
       : null,
   );
+  const lockedSpaceContactIsNonThreat = $derived.by(() => {
+    if (spaceMode === null || !app.picture.spaceHolotankData) return false;
+    const rawHolo =
+      typeof app.picture.spaceHolotankData === "object" &&
+      app.picture.spaceHolotankData !== null &&
+      !Array.isArray(app.picture.spaceHolotankData)
+        ? (app.picture.spaceHolotankData as Record<string, unknown>)
+        : null;
+    const fallbackLock =
+      typeof rawHolo?.["lock"] === "string"
+        ? rawHolo["lock"]
+        : typeof rawHolo?.["locked_id"] === "string"
+          ? rawHolo["locked_id"]
+          : "";
+    const lockId = (spaceFireSnap?.lock?.id ?? spaceFireSnap?.lockId ?? fallbackLock)
+      .trim()
+      .toLowerCase();
+    if (!lockId) return false;
+    const holoSummary = extractOrbitalHolotankSummary(app.picture.spaceHolotankData);
+    const matched = holoSummary.contacts.find((c) => c.id.trim().toLowerCase() === lockId);
+    if (!matched) return false;
+    return matched.isDerelict === true || matched.isRock || matched.isFriendly;
+  });
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
   /** The zoom of the camera that is up, permille: the store's, so each
    * ground camera keeps its own (the TUI's `zoom_by_camera`) and the screen
@@ -985,6 +1009,11 @@
           break;
         case "spaceOrder":
           if (!ev.repeat) {
+            const isOffensiveWeapon =
+              skey.cmd === "+tac/beam" || skey.cmd === "+tac/railgun" || skey.cmd === "+tac/torp";
+            if (isOffensiveWeapon && lockedSpaceContactIsNonThreat) {
+              break;
+            }
             if (spaceFireSnap !== null) {
               if (skey.cmd === "+tac/beam" && summarizeBeamReadiness(spaceFireSnap.mounts).isBlocked) {
                 break;

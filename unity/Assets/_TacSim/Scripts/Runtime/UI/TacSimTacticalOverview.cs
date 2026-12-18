@@ -29,6 +29,7 @@ namespace TacSim.UI
         public readonly bool IsLocked;
         public readonly bool IsRock;
         public readonly bool IsDerelict;
+        public readonly bool IsFriendly;
         public readonly bool IsQuestTarget;
         public readonly int SurfaceCellX;
         public readonly int SurfaceCellY;
@@ -47,7 +48,8 @@ namespace TacSim.UI
             int surfaceCellY = -1,
             bool isQuestTarget = false,
             bool isDerelict = false,
-            int spectatorRosterIndex = -1)
+            int spectatorRosterIndex = -1,
+            bool isFriendly = false)
         {
             Id = id ?? string.Empty;
             DisplayName = displayName ?? string.Empty;
@@ -58,6 +60,7 @@ namespace TacSim.UI
             IsLocked = isLocked;
             IsRock = isRock;
             IsDerelict = isDerelict;
+            IsFriendly = isFriendly;
             IsQuestTarget = isQuestTarget;
             SurfaceCellX = surfaceCellX;
             SurfaceCellY = surfaceCellY;
@@ -78,6 +81,7 @@ namespace TacSim.UI
         public event Action<string, bool> OnSpaceRowClicked;       // (id, isRock)
         public event Action<string, bool> OnSpaceRowSecondaryAct;  // (id, isRock -> match vel / beam)
         public event Action<string> OnSpaceDerelictTowClicked;     // (derelictId -> +helm/tow)
+        public event Action<string> OnSpaceFriendlyHailClicked;    // (friendlyId -> +tac/hail)
         public event Action<int, int> OnSurfaceBeaconDriveClicked; // (siteX, siteY)
         public event Action<string> OnArenaContactLockClicked;     // (designator)
         public event Action<string> OnArenaContactScanClicked;     // (designator)
@@ -136,6 +140,14 @@ namespace TacSim.UI
         public string FirstRowBadge => _entries.Count > 0 ? _entries[0].Badge : string.Empty;
         public string FirstRowDistanceText => _entries.Count > 0 ? _entries[0].DistanceText : string.Empty;
         public string FirstRowActionLabelForTests => VisibleRowCount > 0 && _rowPool.Count > 0 && _rowPool[0].ActLabel != null ? (_rowPool[0].ActLabel.text ?? string.Empty) : string.Empty;
+        public string GetRowActionLabelForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActLabel != null
+                ? (_rowPool[index].ActLabel.text ?? string.Empty)
+                : string.Empty;
+        public bool IsRowPrimaryInteractableForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].RowBtn != null && _rowPool[index].RowBtn.interactable;
+        public bool IsRowSecondaryInteractableForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActBtn != null && _rowPool[index].ActBtn.interactable;
         public string SortButtonLabelForTests => _sortBtnLabel != null ? (_sortBtnLabel.text ?? string.Empty) : string.Empty;
         public bool IsLockBestInteractable => _lockBestBtn != null && _lockBestBtn.interactable;
         public bool IsLockBestAlreadyLockedSnapshot { get; private set; }
@@ -463,7 +475,7 @@ namespace TacSim.UI
                                     : (b.IsHostile ? new Color(1.0f, 0.44f, 0.36f) : new Color(0.36f, 0.90f, 1.0f))));
                         string badge = b.IsLocked
                             ? "LOCK"
-                            : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : "SHIP")));
+                            : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : (b.IsFriendly ? "ALLY" : "SHIP"))));
                         float sortKey;
                         if (_sortArenaByOdds)
                         {
@@ -484,7 +496,8 @@ namespace TacSim.UI
                             col,
                             b.IsLocked,
                             b.IsRock,
-                            isDerelict: b.IsDerelict));
+                            isDerelict: b.IsDerelict,
+                            isFriendly: b.IsFriendly));
                     }
                     break;
                 }
@@ -618,17 +631,19 @@ namespace TacSim.UI
                     {
                         var ct = st.Contacts[i];
                         if (ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
-                        if (ActiveFilter == TacticalOverviewFilter.Primary && ct.Friendly) continue;
-                        if (ActiveFilter == TacticalOverviewFilter.Secondary && !ct.Friendly) continue;
+                        string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                        bool isFriendly = ct.Friendly || cRel == "friend" || cRel == "friendly" || cRel == "own";
+                        if (ActiveFilter == TacticalOverviewFilter.Primary && isFriendly) continue;
+                        if (ActiveFilter == TacticalOverviewFilter.Secondary && !isFriendly) continue;
 
                         bool isLocked = string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
-                        bool isUnknown = string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
+                        bool isUnknown = !isFriendly && cRel == "unknown";
                         Color col = isLocked
                             ? new Color(1.0f, 0.30f, 0.22f)
-                            : (ct.Friendly
+                            : (isFriendly
                                 ? new Color(0.30f, 0.90f, 0.68f)
                                 : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f)));
-                        string oddsTag = ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (ct.Friendly ? "ALLY" : (isUnknown ? "UNID" : "FOE"));
+                        string oddsTag = !isFriendly && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isUnknown ? "UNID" : "FOE"));
                         string aspectTag = !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
                             ? $" [{ct.Aspect.ToUpperInvariant()}]"
                             : string.Empty;
@@ -642,7 +657,7 @@ namespace TacSim.UI
                             : string.Empty;
                         string staleTag = ct.AgeMs >= 10000 ? $" [STALE {ct.AgeMs / 1000}s]" : string.Empty;
                         float sortKey = _sortArenaByOdds
-                            ? (ct.Friendly ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
+                            ? (isFriendly ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
                             : ct.RangeM;
                         _entries.Add(new OverviewRowEntry(
                             ct.Designator,
@@ -651,7 +666,8 @@ namespace TacSim.UI
                             sortKey,
                             isLocked ? "LOCK" : oddsTag,
                             col,
-                            isLocked: isLocked));
+                            isLocked: isLocked,
+                            isFriendly: isFriendly));
                     }
                     break;
                 }
@@ -754,8 +770,10 @@ namespace TacSim.UI
                 {
                     var ct = contacts[i];
                     if (ct == null || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                    string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                    bool isFriendly = ct.Friendly || cRel == "friend" || cRel == "friendly" || cRel == "own";
                     totalLive++;
-                    if (ct.Friendly) allyLive++;
+                    if (isFriendly) allyLive++;
                     else hostileLive++;
                 }
                 if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalLive})";
@@ -837,14 +855,16 @@ namespace TacSim.UI
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
-                        row.RowBtn.interactable = !arenaWreck && !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
+                        row.RowBtn.interactable = !arenaWreck &&
+                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && e.IsFriendly) &&
+                            !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
                     if (row.ActBtn != null)
                     {
                         bool secOk = !arenaWreck;
                         if (stage == TacSimActiveStage.ShipHelmSeated)
                         {
                             if (e.IsRock) secOk = !spaceDryDv;
-                            else if (!e.IsDerelict) secOk = !spaceBeamBlocked;
+                            else if (!e.IsDerelict && !e.IsFriendly) secOk = !spaceBeamBlocked;
                         }
                         row.ActBtn.interactable = secOk;
                     }
@@ -854,7 +874,7 @@ namespace TacSim.UI
                             ? "DRIVE"
                             : (stage == TacSimActiveStage.SimulatorArena
                                 ? (isSpectator ? "FOLLOW" : "SCAN")
-                                : (e.IsRock ? "MATCH" : (e.IsDerelict ? "TOW" : "BEAM")));
+                                : (e.IsRock ? "MATCH" : (e.IsDerelict ? "TOW" : (e.IsFriendly ? "HAIL" : "BEAM"))));
                     }
                     row.Root.SetActive(true);
                 }
@@ -880,7 +900,7 @@ namespace TacSim.UI
                     OnArenaSpectatorUnitSelected?.Invoke(e.SpectatorRosterIndex);
                     return;
                 }
-                if (_arena?.State?.IsWreck == true) return;
+                if (_arena?.State?.IsWreck == true || e.IsFriendly) return;
                 OnArenaContactLockClicked?.Invoke(e.Id);
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
@@ -912,6 +932,11 @@ namespace TacSim.UI
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
+                if (e.IsFriendly && !e.IsDerelict)
+                {
+                    OnSpaceFriendlyHailClicked?.Invoke(e.Id);
+                    return;
+                }
                 if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict && OnSpaceDerelictTowClicked != null)
                     OnSpaceDerelictTowClicked.Invoke(e.Id);

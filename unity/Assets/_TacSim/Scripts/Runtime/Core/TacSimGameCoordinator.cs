@@ -880,6 +880,11 @@ namespace TacSim.Core
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     ExecutePlayerCommand(TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeId, release: false));
                 };
+                Hud.TacticalOverview.OnSpaceFriendlyHailClicked += id =>
+                {
+                    if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
+                    ExecutePlayerCommand($"+tac/hail {safeId}");
+                };
                 Hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (sx, sy) =>
                 {
                     if (SurfaceStage != null && _ws != null && _ws.IsConnected)
@@ -1716,6 +1721,14 @@ namespace TacSim.Core
                 return;
             if (SpaceStage.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
             {
+                if (SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
+                {
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        lockedIsDerelict ? "SALVAGE HULK — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED",
+                        new Color(0.42f, 0.90f, 0.78f, 1f),
+                        1.2f);
+                    return;
+                }
                 if (TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked)
                 {
                     Hud?.FloatingCallouts?.ShowCallout("BEAMS BLOCKED", new Color(1f, 0.72f, 0.24f, 1f), 1.2f);
@@ -1730,6 +1743,15 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
+            if ((actionKey == "beam" || actionKey == "torp" || actionKey == "railgun") &&
+                SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
+            {
+                Hud?.FloatingCallouts?.ShowCallout(
+                    lockedIsDerelict ? "SALVAGE HULK — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED",
+                    new Color(0.42f, 0.90f, 0.78f, 1f),
+                    1.2f);
+                return;
+            }
             if (actionKey == "beam")
             {
                 var beamInv = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts);
