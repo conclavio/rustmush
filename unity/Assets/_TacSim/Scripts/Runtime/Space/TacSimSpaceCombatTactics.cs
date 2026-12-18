@@ -142,11 +142,12 @@ namespace TacSim.Space
                 var m = mounts[i];
                 if (m == null) continue;
                 bool isDef = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                bool isPdc = string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase);
                 if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) && isDef)
                     defLasers++;
-                else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
+                else if (!isPdc && string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                     ready++;
-                else if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0 && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
+                else if (!isPdc && string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0 && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
                     minCycleMs = m.ReadyInMs;
                 if (string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
                     torps += m.Rounds;
@@ -229,9 +230,10 @@ namespace TacSim.Space
                     var m = mounts[i];
                     if (m == null) continue;
                     bool isDef = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                    bool isPdc = string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase);
                     if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) && isDef)
                         defLasers++;
-                    else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
+                    else if (!isPdc && string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                         readyOffense++;
                 }
             }
