@@ -702,6 +702,41 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(dId, release: false));
             return true;
         }
+        private bool TryResolveSpaceTowTargetId(out string targetId)
+        {
+            targetId = string.Empty;
+            if (_space == null) return false;
+            string lockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
+                ? _space.ActiveLock.ShipId
+                : _space.LockedContactId;
+            if (!string.IsNullOrEmpty(lockId) && !_space.IsLockedContactKnownNonDerelict())
+            {
+                targetId = lockId;
+                return true;
+            }
+            if (_space.TryGetNearestDerelictContact(out string dId, out _, out _) && !string.IsNullOrEmpty(dId))
+            {
+                targetId = dId;
+                return true;
+            }
+            return false;
+        }
+        private void HandleSpaceTowButtonClick()
+        {
+            if (!string.IsNullOrEmpty(_spaceTowTarget)) return;
+            if (!TryResolveSpaceTowTargetId(out string targetId)) return;
+            string cmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(targetId, release: false);
+            if (!string.IsNullOrEmpty(cmd))
+                OnCommandRequested?.Invoke(cmd);
+        }
+        public bool ClickSpaceTowButtonForTests()
+        {
+            if (_spaceTowBtn != null && !_spaceTowBtn.interactable) return false;
+            if (!string.IsNullOrEmpty(_spaceTowTarget)) return false;
+            if (!TryResolveSpaceTowTargetId(out _)) return false;
+            HandleSpaceTowButtonClick();
+            return true;
+        }
         public bool ClickDockSalvageTargetForTests()
         {
             if (_space == null) return false;
@@ -3009,13 +3044,7 @@ namespace TacSim.UI
             _spaceApproachBtn = AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             _spaceMatchBtn = AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             _spaceDockBtn = AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
-            _spaceTowBtn = AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
-            {
-                string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
-                if (string.IsNullOrEmpty(lockId) && _space != null && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
-                    lockId = dId;
-                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(lockId, false));
-            });
+            _spaceTowBtn = AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), HandleSpaceTowButtonClick);
             _spaceTowBg = _spaceTowBtn.GetComponent<Image>();
             _spaceTowLabel = _spaceTowBtn.GetComponentInChildren<Text>();
             _spaceRelTowBtn = AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true)));
@@ -3833,7 +3862,8 @@ namespace TacSim.UI
             if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget && hasBurnDv;
             if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget && hasBurnDv;
             if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget && hasBurnDv;
-            if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasManeuverTarget && string.IsNullOrEmpty(_spaceTowTarget);
+            bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
+            if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !string.IsNullOrEmpty(_spaceTowTarget);
             RefreshSpaceLogLockVisual();
 

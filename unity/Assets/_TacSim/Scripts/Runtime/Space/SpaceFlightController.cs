@@ -147,6 +147,8 @@ namespace TacSim.Space
         public bool GuidanceAssistEnabled { get; set; }
         public bool KeyboardSuspended { get; set; }
         public int LiveTorpedoCount => _liveTorpedoMarkers.Count;
+        public bool IsActiveNavalBeamVfxVisible => _activeBeamRenderer != null && _activeBeamRenderer.enabled;
+        public bool IsActiveNavalTorpedoVfxVisible => _activeTorpedoVisual != null && _activeTorpedoVisual.gameObject.activeSelf;
         public bool HasPendingDockingAbort => _pendingAbort;
         public bool HasPendingDampenerToggle => _pendingDampenerToggle;
 
@@ -377,6 +379,24 @@ namespace TacSim.Space
                     isDerelict = b.IsDerelict;
                     return b.IsDerelict || b.IsFriendly;
                 }
+            }
+            return false;
+        }
+
+        public bool IsLockedContactKnownNonDerelict()
+        {
+            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lockId))
+                return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
+                    continue;
+                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
+                    return !b.IsDerelict;
             }
             return false;
         }
@@ -2805,15 +2825,17 @@ namespace TacSim.Space
                 return;
             }
 
+            if (PlayerShipTransform == null) return;
             string tgtKey = !string.IsNullOrWhiteSpace(targetDesignator) ? targetDesignator : LockedContactId;
             Transform target = ResolveExactTarget(tgtKey);
-            if (target == null || PlayerShipTransform == null) return;
-
             Vector3 muzzle = PlayerShipTransform.position + PlayerShipTransform.forward * 12f;
+            Vector3 targetPos = target != null
+                ? target.position
+                : (PlayerShipTransform.position + PlayerShipTransform.forward * 64f);
             if (wk.Contains("torp"))
             {
                 _torpStart = muzzle;
-                _torpEnd = target.position;
+                _torpEnd = targetPos;
                 _torpProgress = 0f;
                 if (_activeTorpedoVisual != null)
                 {
@@ -2831,12 +2853,12 @@ namespace TacSim.Space
             _activeBeamRenderer.startWidth = wk.Contains("rail") ? 0.28f : 0.52f;
             _activeBeamRenderer.endWidth = wk.Contains("rail") ? 0.18f : 0.35f;
             _activeBeamRenderer.SetPosition(0, muzzle);
-            _activeBeamRenderer.SetPosition(1, target.position);
+            _activeBeamRenderer.SetPosition(1, targetPos);
             _activeBeamRenderer.enabled = true;
 
             if (_activeBeamEndGlow != null)
             {
-                _activeBeamEndGlow.position = target.position;
+                _activeBeamEndGlow.position = targetPos;
                 _activeBeamEndGlow.gameObject.SetActive(true);
             }
             _beamExpireTime = Time.time + (wk.Contains("rail") ? 0.45f : 1.6f);

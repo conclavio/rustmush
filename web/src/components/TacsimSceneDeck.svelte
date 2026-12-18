@@ -1325,6 +1325,12 @@
     return null;
   });
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
+  const lockedOrbitalKnownNonDerelict = $derived.by(() => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return false;
+    const match = orbitalHolotankSummary.contacts.find((c) => !c.isRock && c.id.toLowerCase() === lid);
+    return match !== undefined && match.isDerelict !== true;
+  });
   const orbitalLeadFlightMs = $derived(pickBestBallisticFlightMs(app.tacsim.spaceFire.mounts));
   const orbitalLeadPip = $derived.by(() => {
     if (!orbitalLeadFlightMs || lockedOrbitalNonThreat) return null;
@@ -3253,6 +3259,9 @@
                 {/if}
                 {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                   {@const lockTarget = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+                  {@const towTarget = lockedOrbitalKnownNonDerelict
+                    ? (nearestDerelictOrbital?.id ?? null)
+                    : lockTarget}
                   <button
                     type="button"
                     class="qbtn"
@@ -3283,12 +3292,15 @@
                     class="qbtn"
                     class:active={Boolean(app.tacsim.spaceTowTarget)}
                     aria-pressed={Boolean(app.tacsim.spaceTowTarget)}
-                    disabled={Boolean(app.tacsim.spaceTowTarget)}
+                    disabled={Boolean(app.tacsim.spaceTowTarget) || !towTarget}
                     title={app.tacsim.spaceTowTarget
                       ? `Already towing ${app.tacsim.spaceTowTarget} — release tow first`
-                      : `+helm/tow ${lockTarget}`}
-                    onclick={() => onCmd(buildSalvageTowCommand(lockTarget))}
-                    >{app.tacsim.spaceTowTarget ? `Tow ${app.tacsim.spaceTowTarget}` : "Attach Tow"}</button
+                      : towTarget
+                        ? `+helm/tow ${towTarget}`
+                        : "Locked contact is not a salvageable derelict"}
+                    onclick={() => {
+                      if (towTarget) onCmd(buildSalvageTowCommand(towTarget));
+                    }}>{app.tacsim.spaceTowTarget ? `Tow ${app.tacsim.spaceTowTarget}` : "Attach Tow"}</button
                   >
                 {/if}
                 <button

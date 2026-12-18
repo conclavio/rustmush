@@ -12612,4 +12612,74 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IQ: Attach Tow disables on non-derelict lock without derelict and falls back to nearest derelict when one exists", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 794,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_iq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_iq",
+        lock: { id: "raider_iq", label: "Corsair", range_m: 20000, facet: "front" },
+        mounts: [],
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Hostile locked and no derelict in bubble -> Attach Tow disabled
+    const towBtn1 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
+    expect(towBtn1.disabled).toBe(true);
+
+    // Add a derelict to the bubble while hostile stays locked -> Attach Tow targets derelict, never hostile
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_iq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        { id: "hulk_iq", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 9, y_km: 0, z_km: 0 },
+      ],
+    };
+    await tick();
+
+    const towBtn2 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
+    expect(towBtn2.disabled).toBe(false);
+    await fireEvent.click(towBtn2);
+    expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iq");
+
+    deck.unmount();
+  });
 });
