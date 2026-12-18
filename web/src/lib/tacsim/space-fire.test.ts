@@ -2597,4 +2597,46 @@ describe("space-fire combat tactics", () => {
     });
     expect(evaluateSpaceEngagementSolution(wreckedSnap, false)).toBeNull();
   });
+
+  it("Wave LM: SpacePdcMode decodes OFF/OFFENSE for center reticle & torpedo alerts, and evaluateSpaceBurnEndurance returns null at 0 dV or wrecked hull", () => {
+    const offSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "OFF", yaw_deg: 0, pitch_deg: 0 });
+    expect(offSnap.pdcMode).toBe("OFF");
+    expect(
+      evaluateSpaceCenterReticle(offSnap, null, { inPdcCount: 1, minTtiS: 5, nearestInboundKm: 4.2 }),
+    ).toEqual({
+      tone: "danger",
+      label: "Incoming Torp (T-5s)! · PDC Off! · 4.2 km",
+    });
+
+    const offenseSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "offence", yaw_deg: 0, pitch_deg: 0 });
+    expect(offenseSnap.pdcMode).toBe("OFFENSE");
+    expect(
+      evaluateSpaceCenterReticle(offenseSnap, null, { inPdcCount: 1, minTtiS: 6 }),
+    ).toEqual({
+      tone: "danger",
+      label: "Incoming Torp (T-6s)! · PDC Offense!",
+    });
+
+    const threatOff = summarizeCombinedTorpedoThreat(
+      {
+        liveTorpedoCount: 1,
+        inPdcEnvelopeCount: 1,
+        minTorpedoTtiS: 5,
+        minIncomingTorpedoKm: 4.2,
+        outboundTorpedoCount: 0,
+        minOutboundTorpedoTtiS: null,
+      },
+      [],
+      offSnap.pdcMode,
+      [],
+    );
+    expect(threatOff.pdcManualWarning).toBe(true);
+
+    const burningHolo = {
+      contacts: [{ id: "self", you: true, ax_mps2: 15, ay_mps2: 0, az_mps2: 0, vx_kms: 0.2, vy_kms: 0, vz_kms: 0 }],
+    };
+    expect(evaluateSpaceBurnEndurance(burningHolo, 0, false)).toBeNull();
+    expect(evaluateSpaceBurnEndurance(burningHolo, 400, true)).toBeNull();
+    expect(evaluateSpaceBurnEndurance(burningHolo, 400, false)).not.toBeNull();
+  });
 });

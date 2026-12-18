@@ -3737,7 +3737,9 @@ namespace TacSim.UI
                         if (!hullWrecked)
                         {
                             float ownSpeedMps = _space.ShipSpeedMps > 0.5f ? _space.ShipSpeedMps : _space.OwnVelocityUnityMps.magnitude;
-                            string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps);
+                            string burnEndurance = hasBurnDv
+                                ? TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps)
+                                : string.Empty;
                             if (!string.IsNullOrEmpty(burnEndurance))
                                 vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
                             if (_space.HeatPermille >= 750)

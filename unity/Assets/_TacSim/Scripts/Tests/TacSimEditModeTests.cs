@@ -44652,5 +44652,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLM_SpaceBracketsUnitFramesBurnEnduranceAndArenaSchematicUnitFrameGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLM_TestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var overlays = coord.Hud.Overlays;
+                var frames = coord.Hud.UnitFrames;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+
+                // 1. Wrecked ship suppresses [LOCK] on 3D projected space brackets and sets Docking target action2 label to RCS OFF
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_lm"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 15, ""ay_mps2"": 0, ""az_mps2"": 0 },
+                        { ""id"": ""raider_lm"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""thrust_permille"": 500,
+                    ""fire"": { ""lock_id"": ""raider_lm"", ""lock"": { ""id"": ""raider_lm"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""rear"" } }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                {
+                    StringAssert.DoesNotContain("[LOCK]", brackets.GetActiveBracketTagSnapshot(i),
+                        "Wrecked ship must not paint [LOCK] tags on 3D space brackets");
+                }
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lm.1"", ""target_label"": ""Ceres Bay 5"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 200 }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("RCS OFF", frames.TargetAction2Label, "Wrecked docking target unit frame must label dampener button RCS OFF");
+                space.StopDockingSession();
+
+                // 2. Healthy ship with 0 dV suppresses phantom BURN endurance in Space Fire Card vitals
+                overlays.BindControllers(null, arena, space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""heat_permille"": 300, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_lm"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                StringAssert.DoesNotContain("BURN ", overlays.SpaceVitalsSnapshot, "0 dV ship must not display phantom BURN endurance");
+
+                // 3. Arena: cold/unarmed/immobile rigs suppress HOLD FIRE in armor header, drive waypoint 3D bracket, VITAL! on contact bracket, and ECM/HOLD in player unit frame
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 93, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": false, ""immobile"": false, ""weapons_free"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""ecm"": ""on"",
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180, ""condition_table"": 0, ""condition"": ""dr"", ""fatal"": ""ff"" }]
+                }"));
+                arena.ExecuteCockpitAction("drive 22,22");
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.IsTrue(brackets.ArenaDriveWaypointBracketActive);
+                StringAssert.Contains("HOLD FIRE", brackets.ArenaArmorHeaderSnapshot);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("| ECM", frames.PlayerFooterText);
+                StringAssert.Contains("| HOLD", frames.PlayerFooterText);
+
+                // Cold reactor suppresses HOLD FIRE header, drive waypoint bracket, VITAL! contact tag, and ECM/HOLD unit frame tags
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 93, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""off"", ""armed"": true, ""wreck"": false, ""immobile"": false, ""weapons_free"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""ecm"": ""on"",
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180, ""condition_table"": 0, ""condition"": ""dr"", ""fatal"": ""ff"" }]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.IsFalse(brackets.ArenaDriveWaypointBracketActive, "Cold reactor must hide 3D drive waypoint bracket");
+                StringAssert.DoesNotContain("HOLD FIRE", brackets.ArenaArmorHeaderSnapshot);
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                    StringAssert.DoesNotContain("VITAL!", brackets.GetActiveBracketSubSnapshot(i));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.DoesNotContain("| ECM", frames.PlayerFooterText);
+                StringAssert.DoesNotContain("| HOLD", frames.PlayerFooterText);
+
+                // Unarmed online hull suppresses HOLD FIRE in armor header and VITAL! on contact bracket
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 93, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
+                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""immobile"": true, ""weapons_free"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000,
+                    ""scan_tables"": [[""hull"", ""turret""]],
+                    ""weapons"": [],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180, ""condition_table"": 0, ""condition"": ""dr"", ""fatal"": ""ff"" }]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.IsFalse(brackets.ArenaDriveWaypointBracketActive, "Immobile hull must hide 3D drive waypoint bracket");
+                StringAssert.DoesNotContain("HOLD FIRE", brackets.ArenaArmorHeaderSnapshot);
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                    StringAssert.DoesNotContain("VITAL!", brackets.GetActiveBracketSubSnapshot(i));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

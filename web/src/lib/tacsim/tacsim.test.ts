@@ -15040,4 +15040,79 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave LM: Bridge Visor hides Burn endurance & Cut Burn at 0 dV or hull wreck and renders PDC Off on pdc_mode OFF", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 806,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 15, ay_mps2: 0, az_mps2: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 400,
+      thrust_permille: 500,
+      pdc_mode: "OFF",
+      fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    // 1. Healthy burning ship with dV > 0 shows burn endurance & PDC Off button
+    expect(screen.getByLabelText("ship burn endurance")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "PDC Off" })).toBeTruthy();
+
+    // 2. 0 dV suppresses phantom burn endurance & Cut Burn button
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 0,
+      thrust_permille: 500,
+      pdc_mode: "OFF",
+      fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    await tick();
+    expect(screen.queryByLabelText("ship burn endurance")).toBeNull();
+    expect(screen.queryByLabelText("cut burn thrust to zero")).toBeNull();
+
+    // 3. Wrecked hull with dV > 0 also suppresses burn endurance & Cut Burn
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 400,
+      thrust_permille: 500,
+      pdc_mode: "OFF",
+      fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    await tick();
+    expect(screen.queryByLabelText("ship burn endurance")).toBeNull();
+    expect(screen.queryByLabelText("cut burn thrust to zero")).toBeNull();
+
+    deck.unmount();
+  });
 });
