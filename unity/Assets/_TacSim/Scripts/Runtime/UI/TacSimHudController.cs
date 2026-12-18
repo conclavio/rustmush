@@ -1115,6 +1115,8 @@ namespace TacSim.UI
             _lastQuickActionKey = null;
             _lastQuickActionSeated = null;
             _lastQuickActionUnderWay = null;
+            _lastQuickActionHullWrecked = null;
+            _lastQuickActionDockingActive = null;
             _lastQuickActionRefitBlocked = null;
             _lastQuickActionNeedsRigRecovery = null;
             _lastQuickActionOreHoldReady = null;
@@ -1677,6 +1679,7 @@ namespace TacSim.UI
 
             _helmStepAshoreArrivalBtn = CreateButton(primaryBtnStrip.transform, "STEP ASHORE", new Color(0.14f, 0.62f, 0.42f), () =>
             {
+                if (IsSailingUndockBlocked(out _)) return;
                 _boundTradeState?.ClearRecentArrival();
                 OnCommandSubmitted?.Invoke("+ship/leave");
             });
@@ -1711,6 +1714,7 @@ namespace TacSim.UI
             // Wave 173: Dedicated aboard-ship low-fuel/stores resupply handoff button (keeps Wave 166 arrival button state distinct)
             _helmResupplyAshoreBtn = CreateButton(primaryBtnStrip.transform, "RESUPPLY ASHORE", new Color(0.62f, 0.40f, 0.10f), () =>
             {
+                if (IsSailingUndockBlocked(out _)) return;
                 OnCommandSubmitted?.Invoke("+ship/leave");
             });
             _helmResupplyAshoreLbl = _helmResupplyAshoreBtn.GetComponentInChildren<Text>();
@@ -4937,6 +4941,8 @@ namespace TacSim.UI
         private string _lastQuickActionKey;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
+        private bool? _lastQuickActionHullWrecked;
+        private bool? _lastQuickActionDockingActive;
         private bool? _lastQuickActionRefitBlocked;
         private bool? _lastQuickActionNeedsRigRecovery;
         private bool? _lastQuickActionOreHoldReady;
@@ -5394,9 +5400,18 @@ namespace TacSim.UI
             if (_quickActionsContainer == null) return;
             string normalizedKey = roomOrModeKey ?? string.Empty;
             bool isUnderWayNow = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+            bool hullWreckedNow = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
+            bool dockingActiveNow = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
+            bool ashoreBlockedNow = hullWreckedNow || dockingActiveNow || isUnderWayNow;
+            bool sailBlockedNow = hullWreckedNow || dockingActiveNow;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
+            if (ashoreBlockedNow)
+            {
+                originRestockBlockedNow = false;
+                stepAshoreReasonNow = DockedStepAshoreReason.None;
+            }
             MushActiveQuest secondaryReadyNow = QuestJournal?.FindSecondaryReadyTurnInQuest();
             string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
             ComputeBerthBoardingReadiness(
@@ -5409,11 +5424,19 @@ namespace TacSim.UI
                 out int interiorSellCrNow,
                 out int interiorFuelAddNow,
                 out int interiorStoresAddNow);
+            if (ashoreBlockedNow)
+            {
+                interiorSellCrNow = 0;
+                interiorFuelAddNow = 0;
+                interiorStoresAddNow = 0;
+            }
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
             if (_lastQuickActionKey == normalizedKey &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
+                _lastQuickActionHullWrecked == hullWreckedNow &&
+                _lastQuickActionDockingActive == dockingActiveNow &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
                 _lastQuickActionNeedsRigRecovery == needsRigRecoveryNow &&
                 _lastQuickActionOreHoldReady == oreHoldReadyNow &&
@@ -5438,6 +5461,8 @@ namespace TacSim.UI
             _lastQuickActionKey = normalizedKey;
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
+            _lastQuickActionHullWrecked = hullWreckedNow;
+            _lastQuickActionDockingActive = dockingActiveNow;
             _lastQuickActionRefitBlocked = refitHoldBlockedNow;
             _lastQuickActionNeedsRigRecovery = needsRigRecoveryNow;
             _lastQuickActionOreHoldReady = oreHoldReadyNow;
@@ -5504,20 +5529,25 @@ namespace TacSim.UI
                         () => OnCommandSubmitted?.Invoke("ui:open_sailing"),
                         sailQ,
                         oreHoldReadyNow ? QuickActionTone.Ready : (sailQ ? QuickActionTone.Quest : QuickActionTone.Default));
-                    AddQuickBtn("Depart / Undock", () => OnCommandSubmitted?.Invoke("action:undock_selected"), isQuestHighlight: sailQ, tone: QuickActionTone.Ready);
+                    if (!sailBlockedNow)
+                        AddQuickBtn("Depart / Undock", () => OnCommandSubmitted?.Invoke("action:undock_selected"), isQuestHighlight: sailQ, tone: QuickActionTone.Ready);
                 }
                 else
                 {
                     AddQuickBtn("Solar Map [M]", () => OnCommandSubmitted?.Invoke("ui:open_map"));
                     AddQuickBtn("Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
-                    AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
+                    if (!sailBlockedNow)
+                        AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
                 }
-                AddQuickBtn("Orbital View", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
+                if (!dockingActiveNow)
+                    AddQuickBtn("Orbital View", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
                 AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
                 return;
             }
 
-            if (!string.IsNullOrEmpty(_questBreadcrumbLabel) && !string.IsNullOrEmpty(_questBreadcrumbCommand))
+            bool suppressCrumb = isShipDeck &&
+                (sailBlockedNow || (ashoreBlockedNow && string.Equals(_questBreadcrumbCommand, "+ship/leave", StringComparison.OrdinalIgnoreCase)));
+            if (!suppressCrumb && !string.IsNullOrEmpty(_questBreadcrumbLabel) && !string.IsNullOrEmpty(_questBreadcrumbCommand))
             {
                 string crumbCmd = _questBreadcrumbCommand;
                 AddQuickBtn(_questBreadcrumbLabel, () => OnCommandSubmitted?.Invoke(crumbCmd), isQuestHighlight: true);
@@ -5643,7 +5673,7 @@ namespace TacSim.UI
                     AddQuickBtn((questWantsSailing || questWantsMining || oreHoldReadyNow) ? "[Q] Sailing Plan" : "Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), questWantsSailing || questWantsMining || oreHoldReadyNow, oreHoldReadyNow ? QuickActionTone.Ready : QuickActionTone.Default);
                     break;
                 case "interior:airlock":
-                    if (!crumbIsLeave)
+                    if (!crumbIsLeave && !ashoreBlockedNow)
                     {
                         if (!needsRigRecoveryNow && originRestockBlockedNow)
                             AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
@@ -5715,7 +5745,8 @@ namespace TacSim.UI
                     }
                     else if (dockedStationBeforeSurfaceNow)
                     {
-                        AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke("+ship/plan commons"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                        if (!sailBlockedNow)
+                            AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke("+ship/plan commons"), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                         AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
@@ -5743,17 +5774,20 @@ namespace TacSim.UI
                     bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow == DockedStepAshoreReason.None && (questWantsSailing || questWantsMining);
                     AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
                     AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
-                    AddQuickBtn("Preview Route", () => OnCommandSubmitted?.Invoke("+ship/plan"));
-                    var bridgeSimCareer = Overlays?.BoundArena != null
-                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                        : null;
-                    string engSimLabel = bridgeSimCareer != null
-                        ? $"Eng Sim Bay ({(bridgeSimCareer.AllAce ? "All Ace" : $"{bridgeSimCareer.ClearedDrills}/{bridgeSimCareer.TotalDrills}")})"
-                        : "Eng Sim Bay";
-                    if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                        AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
-                    else
-                        AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
+                    if (!sailBlockedNow)
+                    {
+                        AddQuickBtn("Preview Route", () => OnCommandSubmitted?.Invoke("+ship/plan"));
+                        var bridgeSimCareer = Overlays?.BoundArena != null
+                            ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                            : null;
+                        string engSimLabel = bridgeSimCareer != null
+                            ? $"Eng Sim Bay ({(bridgeSimCareer.AllAce ? "All Ace" : $"{bridgeSimCareer.ClearedDrills}/{bridgeSimCareer.TotalDrills}")})"
+                            : "Eng Sim Bay";
+                        if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
+                            AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
+                        else
+                            AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
+                    }
                     break;
                 case "interior:crew":
                     var crewSimCareer = Overlays?.BoundArena != null
@@ -5764,7 +5798,8 @@ namespace TacSim.UI
                         : "Eng Sim Bay";
                     AddQuickBtn("Ship Log & Board", () => OnCommandSubmitted?.Invoke("ui:open_ship_log"), tone: QuickActionTone.Ready);
                     AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
-                    AddQuickBtn(crewEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
+                    if (!sailBlockedNow)
+                        AddQuickBtn(crewEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     break;
                 case "interior:passage":
@@ -5777,22 +5812,26 @@ namespace TacSim.UI
                     AddQuickBtn("Look Around", () => OnCommandSubmitted?.Invoke("look"));
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    AddQuickBtn(passageEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
+                    if (!sailBlockedNow)
+                        AddQuickBtn(passageEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
                     break;
                 case "interior:engineering":
                     // Wave 196 + Wave 207: Engineering houses the hull-isolated Combat Simulator Bay
                     // and surfaces live career medal progress + 1-click recommended next drill on slot [2].
-                    var engSimCareer = Overlays?.BoundArena != null
-                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                        : null;
-                    string simBayBtnLabel = engSimCareer != null
-                        ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
-                        : "Combat Sim Bay";
-                    AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                    if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
+                    if (!sailBlockedNow)
                     {
-                        string recId = engSimCareer.RecommendedDrillId;
-                        AddQuickBtn(engSimCareer.RecommendedActionLabel, () => OnCommandSubmitted?.Invoke($"sim drill {recId}"), tone: QuickActionTone.Quest);
+                        var engSimCareer = Overlays?.BoundArena != null
+                            ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                            : null;
+                        string simBayBtnLabel = engSimCareer != null
+                            ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
+                            : "Combat Sim Bay";
+                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                        if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
+                        {
+                            string recId = engSimCareer.RecommendedDrillId;
+                            AddQuickBtn(engSimCareer.RecommendedActionLabel, () => OnCommandSubmitted?.Invoke($"sim drill {recId}"), tone: QuickActionTone.Quest);
+                        }
                     }
                     else
                     {
@@ -5983,6 +6022,8 @@ namespace TacSim.UI
             GroundChart?.BindSpaceStage(space);
             QuestJournal?.BindSpaceStage(space);
             InventoryModal?.BindSpaceStage(space);
+            if (_lastQuickActionSeated.HasValue)
+                RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
         }
 
         private bool IsSailingUndockBlocked(out string blockedLabel)

@@ -514,13 +514,20 @@
     const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
     return rec.active !== false && rec.closed !== true && rec.refused !== true;
   });
+  const spaceHullWrecked = $derived(
+    app.tacsim.spaceFire.hullPct !== null &&
+      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+      app.tacsim.spaceFire.hullPct <= 0,
+  );
   const activeVoyage = $derived(app.tacsim.trade.voyage);
   const isUnderWay = $derived(
     activeVoyage !== null ||
       (app.tacsim.isAboardShip && !app.tacsim.ambient.docked && !app.tacsim.ambient.settledPad),
   );
   const recentArrivalPort = $derived(
-    app.tacsim.isAboardShip && !isUnderWay ? app.tacsim.recentArrivalPort : null,
+    app.tacsim.isAboardShip && !isUnderWay && !spaceHullWrecked && !dockingActive
+      ? app.tacsim.recentArrivalPort
+      : null,
   );
   const isDepartingStation = $derived(
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
@@ -682,7 +689,7 @@
     );
   });
   const arrivedAtQuestDest = $derived.by(() => {
-    if (!questDest || dockingActive || questRecoverRigFirst) return false;
+    if (!questDest || dockingActive || spaceHullWrecked || isUnderWay || questRecoverRigFirst) return false;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
     const curPort = normalizePortVenueTarget(
       app.tacsim.ambient.port || app.tacsim.trade?.hullPort || "",
@@ -704,6 +711,7 @@
     return evaluateSailingPreflightReadiness(questDest, need, liveStowage);
   });
   const helmOriginRestock = $derived.by(() => {
+    if (spaceHullWrecked || dockingActive || isUnderWay) return null;
     if (!helmPreflight || helmPreflight.ready || !app.quests) return null;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
@@ -716,12 +724,14 @@
     );
   });
   const helmPreExpeditionRestock = $derived.by(() => {
+    if (spaceHullWrecked || dockingActive || isUnderWay) return null;
     if (questDest || !questMining || questMining.mineDone || !app.quests) return null;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
   });
   const helmOriginBuyCargo = $derived.by(() => {
+    if (spaceHullWrecked || dockingActive || isUnderWay) return false;
     if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
@@ -1189,15 +1199,26 @@
         },
       ];
     }
-    return effectiveQuickActions.map((qa): ContextActionSlot => {
+    const aboardAshoreBlocked = app.tacsim.isAboardShip && (spaceHullWrecked || dockingActive || isUnderWay);
+    const aboardSailBlocked = app.tacsim.isAboardShip && (spaceHullWrecked || dockingActive);
+    const filteredQuickActions = aboardAshoreBlocked
+      ? effectiveQuickActions.filter((qa) => qa.action.trim().toLowerCase() !== "+ship/leave")
+      : effectiveQuickActions;
+    return filteredQuickActions.map((qa): ContextActionSlot => {
       if (qa.action === "ui:open_sim" && simCareerBadge) {
         return {
           id: `${qa.action}:${qa.label}`,
           label: qa.label,
-          tone: qa.tone ?? "ready",
-          accent: qa.accent,
-          badge: simCareerBadge,
-          onTrigger: () => handleAction(qa.action),
+          title: aboardSailBlocked
+            ? (spaceHullWrecked ? "Hull wrecked — simulator bay offline" : "6-DOF docking approach active — abort dock first")
+            : undefined,
+          tone: aboardSailBlocked ? (spaceHullWrecked ? "danger" : "default") : (qa.tone ?? "ready"),
+          accent: aboardSailBlocked ? false : qa.accent,
+          badge: aboardSailBlocked ? (spaceHullWrecked ? "Offline" : undefined) : simCareerBadge,
+          disabled: aboardSailBlocked,
+          onTrigger: () => {
+            if (!aboardSailBlocked) handleAction(qa.action);
+          },
         };
       }
       if (qa.action === "SIM DRILL gunnery" && simCareer?.recommendedDrillId) {
@@ -1205,28 +1226,49 @@
         return {
           id: `sim.recommended:${simCareer.recommendedDrillId}`,
           label: simCareer.recommendedActionLabel,
-          title: recCmd,
-          tone: "quest",
-          badge: simCareer.recommendedNextMedal !== "None" ? simCareer.recommendedNextMedal : undefined,
-          onTrigger: () => handleAction(recCmd),
+          title: aboardSailBlocked
+            ? (spaceHullWrecked ? "Hull wrecked — simulator bay offline" : "6-DOF docking approach active — abort dock first")
+            : recCmd,
+          tone: aboardSailBlocked ? (spaceHullWrecked ? "danger" : "default") : "quest",
+          badge: aboardSailBlocked ? (spaceHullWrecked ? "Offline" : undefined) : (simCareer.recommendedNextMedal !== "None" ? simCareer.recommendedNextMedal : undefined),
+          disabled: aboardSailBlocked,
+          onTrigger: () => {
+            if (!aboardSailBlocked) handleAction(recCmd);
+          },
         };
       }
-      if (qa.action === "ui:goto_engineering" && (simCareerBadge || isUnderWay)) {
+      if (qa.action === "ui:goto_engineering" && (simCareerBadge || isUnderWay || aboardSailBlocked)) {
         return {
           id: `${qa.action}:${qa.label}`,
           label: qa.label,
-          tone: isUnderWay ? "ready" : (qa.tone ?? "default"),
-          accent: qa.accent,
-          badge: simCareerBadge ?? "Transit",
-          onTrigger: () => handleAction(qa.action),
+          title: aboardSailBlocked
+            ? (spaceHullWrecked ? "Hull wrecked — Engineering simulator bay offline" : "6-DOF docking approach active — abort dock first")
+            : undefined,
+          tone: spaceHullWrecked ? "danger" : dockingActive ? "default" : (isUnderWay ? "ready" : (qa.tone ?? "default")),
+          accent: aboardSailBlocked ? false : qa.accent,
+          badge: spaceHullWrecked ? "Offline" : dockingActive ? undefined : (simCareerBadge ?? "Transit"),
+          disabled: aboardSailBlocked,
+          onTrigger: () => {
+            if (!aboardSailBlocked) handleAction(qa.action);
+          },
         };
       }
+      const isDeckSimOrPlanBlocked =
+        aboardSailBlocked &&
+        (qa.action === "ui:open_sim" ||
+          qa.action.trim().toLowerCase().startsWith("+ship/plan"));
       return {
         id: qa.action === "ui:sit_helm" || qa.action === "seat:helm" ? "ui:sit_helm" : `${qa.action}:${qa.label}`,
         label: qa.label,
-        tone: qa.tone ?? "default",
-        accent: qa.accent,
-        onTrigger: () => handleAction(qa.action),
+        title: isDeckSimOrPlanBlocked
+          ? (spaceHullWrecked ? "Hull wrecked — drive offline" : "Complete or abort 6-DOF docking first")
+          : undefined,
+        tone: isDeckSimOrPlanBlocked ? (spaceHullWrecked ? "danger" : "default") : (qa.tone ?? "default"),
+        accent: isDeckSimOrPlanBlocked ? false : qa.accent,
+        disabled: isDeckSimOrPlanBlocked,
+        onTrigger: () => {
+          if (!isDeckSimOrPlanBlocked) handleAction(qa.action);
+        },
       };
     });
   });
@@ -1349,7 +1391,7 @@
   });
 
   const minimapStatusCue = $derived.by(() => {
-    if (showOrbitalCruise3D || isUnderWay || recentArrivalPort || !liveStowage) return null;
+    if (showOrbitalCruise3D || isUnderWay || recentArrivalPort || spaceHullWrecked || dockingActive || !liveStowage) return null;
     if (resolvedQuestStationTarget || resolvedQuestShipTarget) return null;
     if (quickActionQuestCtx.wantsRefit || questRecoverRigFirst) return null;
     const curPort = app.tacsim.isAboardShip
@@ -1674,11 +1716,6 @@
     }
     return null;
   });
-  const spaceHullWrecked = $derived(
-    app.tacsim.spaceFire.hullPct !== null &&
-      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-      app.tacsim.spaceFire.hullPct <= 0,
-  );
   const lockedSpinalAlignment = $derived(
     !spaceHullWrecked && lockedOrbitalAim && !lockedOrbitalNonThreat
       ? classifySpinalAlignment(
@@ -1850,7 +1887,7 @@
   const activeTradeDeltas = $derived(app.tacsim.tradeDeltas ?? []);
 
   function planQuestDestination(): void {
-    if (!questDest) return;
+    if (!questDest || spaceHullWrecked || dockingActive) return;
     app.tacsim.selectedDestination = questDest.portId;
     onCmd(`+ship/plan ${questDest.portId}`);
   }
@@ -1861,6 +1898,7 @@
       return;
     }
     if (arrivedAtQuestDest || helmOriginRestock || helmOriginBuyCargo) {
+      if (spaceHullWrecked || dockingActive || isUnderWay) return;
       onCmd("+ship/leave");
       return;
     }
@@ -2196,7 +2234,11 @@
       <div class="helm-visor">
         <div class="visor-bar">
           <span class="visor-title">
-            {#if isUnderWay && activeVoyage}
+            {#if spaceHullWrecked}
+              Bridge Visor · Hull Wrecked
+            {:else if dockingActive}
+              Bridge Visor · 6-DOF Docking
+            {:else if isUnderWay && activeVoyage}
               Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText}){#if liveVoyageFlipCountdown}{" "}· {liveVoyageFlipCountdown.label}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
             {:else}
               Bridge Flight Deck · Docked
