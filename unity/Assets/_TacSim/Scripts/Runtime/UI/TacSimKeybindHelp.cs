@@ -125,9 +125,9 @@ namespace TacSim.UI
             string arenaCardBody =
                 "<b>[W A S D]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
                 "<b>[LMB Unit]</b> Lock   <b>[Shift+LMB / Minimap]</b> Drive Cell\n" +
-                "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F]</b> Hold/Free   <b>[Tab]</b> Cycle\n" +
+                "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F/Shift+F]</b> Hold/Auto   <b>[Tab]</b> Cycle\n" +
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
-                "<b>[Y]</b> Detachment Wilco   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
+                "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
                 "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(

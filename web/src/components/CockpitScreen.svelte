@@ -707,9 +707,20 @@
       {
         id: "combat.emcon",
         label: "ECM / EMCON",
-        title: "emcon",
-        disabled: frame.wreck,
-        onTrigger: () => app.focusComposer("emcon"),
+        title:
+          frame.ecm === null
+            ? "No ECM pod mounted"
+            : frame.ecm === "on"
+              ? "emcon off"
+              : "emcon on",
+        disabled: frame.wreck || frame.ecm === null,
+        badge:
+          frame.ecm === null
+            ? "No ECM"
+            : frame.ecm === "on"
+              ? "Active"
+              : "Standby",
+        onTrigger: () => app.focusComposer(frame.ecm === "on" ? "emcon off" : "emcon on"),
       },
       {
         id: "combat.gate",

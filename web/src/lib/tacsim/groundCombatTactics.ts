@@ -352,6 +352,13 @@ export function isFriendlyGroundContact(
   );
 }
 
+export function isNeutralGroundContact(
+  contact: Pick<CockpitContact, "relation"> | null | undefined,
+): boolean {
+  if (!contact) return false;
+  return (contact.relation ?? "").trim().toLowerCase() === "neutral";
+}
+
 /**
  * Selects the highest-priority live hostile contact (highest peak weapon hit odds,
  * tie-breaking on closest range), mirroring Unity's `LockBestArenaTarget`.
@@ -362,7 +369,7 @@ export function pickBestHostileContact(
   let best: BestHostileTarget | null = null;
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (isFriendlyGroundContact(c)) continue;
+    if (isFriendlyGroundContact(c) || isNeutralGroundContact(c)) continue;
     const odds = peakContactOdds(c);
     if (
       best === null ||
@@ -400,7 +407,7 @@ export function filterAndSortContactRows<T extends { designator: string }>(
     const c = byDesig.get(r.designator);
     if (!c) return filter === "all";
     const isAlly = isFriendlyGroundContact(c);
-    if (filter === "hostile") return !isAlly;
+    if (filter === "hostile") return !isAlly && !isNeutralGroundContact(c);
     if (filter === "friendly") return isAlly;
     return true;
   });
@@ -1614,7 +1621,7 @@ export function evaluateClosestThreatAdvisory(
   let nearest: CockpitContact | null = null;
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (isFriendlyGroundContact(c)) continue;
+    if (isFriendlyGroundContact(c) || isNeutralGroundContact(c)) continue;
     if (nearest === null || c.range_m < nearest.range_m) {
       nearest = c;
     }
@@ -1659,7 +1666,7 @@ export function evaluateExposedRearOpportunity(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (isFriendlyGroundContact(c)) continue;
+    if (isFriendlyGroundContact(c) || isNeutralGroundContact(c)) continue;
     if ((c.aspect || "").trim().toLowerCase() !== "rear") continue;
     if (curLock && c.designator.toUpperCase() === curLock) continue;
     const odds = peakContactOdds(c);
@@ -1811,7 +1818,7 @@ export function evaluateCrippledFinishOpportunity(
 
   for (const c of contacts) {
     if (!c.designator || c.reads_dead === true) continue;
-    if (isFriendlyGroundContact(c)) continue;
+    if (isFriendlyGroundContact(c) || isNeutralGroundContact(c)) continue;
     if (curLock && c.designator.toUpperCase() === curLock) continue;
     const bands = (c.condition?.bands ?? "").toLowerCase();
     if (!bands) continue;
@@ -2602,7 +2609,7 @@ export function evaluateGroundVisorRangefinder(
     rangefinderLabel = parts.join(" · ");
   } else {
     const liveHostiles = frame.contacts.filter(
-      (c) => !c.reads_dead && !isFriendlyGroundContact(c),
+      (c) => !c.reads_dead && !isFriendlyGroundContact(c) && !isNeutralGroundContact(c),
     );
     if (liveHostiles.length > 0) {
       let nearest = liveHostiles[0]!;

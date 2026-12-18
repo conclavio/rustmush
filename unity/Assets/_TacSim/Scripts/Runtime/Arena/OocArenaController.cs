@@ -1059,7 +1059,7 @@ namespace TacSim.Arena
             return true;
         }
 
-        public bool HandleArenaCombatHotkey(KeyCode key)
+        public bool HandleArenaCombatHotkey(KeyCode key, bool shiftHeld = false)
         {
             if (KeyboardSuspended) return false;
             bool wrecked = State != null && State.IsWreck;
@@ -1099,8 +1099,21 @@ namespace TacSim.Arena
                     if (wrecked || immobile || powerNotOnline) return false;
                     ExecuteCockpitAction("speed 0");
                     return true;
+                case KeyCode.X:
+                    if (wrecked || immobile || powerNotOnline) return false;
+                    long stopNowMs = CurrentHelmClockMs();
+                    Helm.Stop(stopNowMs);
+                    Throttle.Stop(stopNowMs);
+                    ExecuteCockpitAction("speed 0");
+                    return true;
                 case KeyCode.F:
                     if (wrecked) return false;
+                    if (shiftHeld)
+                    {
+                        if (!HasAutoFireRule && AreAllArenaWeaponsDry()) return false;
+                        ToggleAutoFireRule(minOddsPct: 60);
+                        return true;
+                    }
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
@@ -1108,6 +1121,20 @@ namespace TacSim.Arena
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
+                    if (shiftHeld)
+                    {
+                        if (wrecked) return false;
+                        if (State?.Detachment != null &&
+                            !State.DetachmentProjectionInvalid &&
+                            State.Detachment.MyOrder != null &&
+                            !string.Equals(State.Detachment.MyOrder.Response, "negative", StringComparison.OrdinalIgnoreCase) &&
+                            !string.IsNullOrEmpty(State.Detachment.NegativeCommand))
+                        {
+                            OnLiveCockpitVerbRequested?.Invoke(State.Detachment.NegativeCommand);
+                            return true;
+                        }
+                        return false;
+                    }
                     if (wrecked || lockedTargetWrecked) return false;
                     ExecuteCockpitAction("scan");
                     return true;
@@ -1129,7 +1156,7 @@ namespace TacSim.Arena
                     if (State?.Detachment != null &&
                         !State.DetachmentProjectionInvalid &&
                         State.Detachment.MyOrder != null &&
-                        string.IsNullOrEmpty(State.Detachment.MyOrder.Response) &&
+                        !string.Equals(State.Detachment.MyOrder.Response, "wilco", StringComparison.OrdinalIgnoreCase) &&
                         !string.IsNullOrEmpty(State.Detachment.WilcoCommand))
                     {
                         OnLiveCockpitVerbRequested?.Invoke(State.Detachment.WilcoCommand);
@@ -3722,6 +3749,7 @@ namespace TacSim.Arena
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             if (!KeyboardSuspended)
             {
+                bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 if (Input.GetKeyDown(KeyCode.Space)) HandleArenaCombatHotkey(KeyCode.Space);
                 else if (Input.GetKeyDown(KeyCode.V)) HandleArenaCombatHotkey(KeyCode.V);
                 else if (Input.GetKeyDown(KeyCode.Q)) HandleArenaCombatHotkey(KeyCode.Q);
@@ -3730,9 +3758,10 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.Alpha3)) HandleArenaCombatHotkey(KeyCode.Alpha3);
                 else if (Input.GetKeyDown(KeyCode.Alpha4)) HandleArenaCombatHotkey(KeyCode.Alpha4);
                 else if (Input.GetKeyDown(KeyCode.Alpha0)) HandleArenaCombatHotkey(KeyCode.Alpha0);
-                else if (Input.GetKeyDown(KeyCode.F)) HandleArenaCombatHotkey(KeyCode.F);
+                else if (Input.GetKeyDown(KeyCode.X)) HandleArenaCombatHotkey(KeyCode.X);
+                else if (Input.GetKeyDown(KeyCode.F)) HandleArenaCombatHotkey(KeyCode.F, shiftHeld);
                 else if (Input.GetKeyDown(KeyCode.G)) HandleArenaCombatHotkey(KeyCode.G);
-                else if (Input.GetKeyDown(KeyCode.N)) HandleArenaCombatHotkey(KeyCode.N);
+                else if (Input.GetKeyDown(KeyCode.N)) HandleArenaCombatHotkey(KeyCode.N, shiftHeld);
                 else if (Input.GetKeyDown(KeyCode.M)) HandleArenaCombatHotkey(KeyCode.M);
                 else if (Input.GetKeyDown(KeyCode.Z)) HandleArenaCombatHotkey(KeyCode.Z);
                 else if (Input.GetKeyDown(KeyCode.L)) HandleArenaCombatHotkey(KeyCode.L);
@@ -3835,12 +3864,6 @@ namespace TacSim.Arena
                     {
                         Throttle.Bump(-1, nowMs);
                         _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
-                    }
-
-                    if (Input.GetKeyDown(KeyCode.X))
-                    {
-                        Helm.Stop(nowMs);
-                        Throttle.Stop(nowMs);
                     }
                 }
 
