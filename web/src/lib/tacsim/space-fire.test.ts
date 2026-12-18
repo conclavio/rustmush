@@ -2094,4 +2094,47 @@ describe("space-fire combat tactics", () => {
     ];
     expect(evaluateSpaceEngagementSolution(snap, true)?.kind).toBe("ordnance_dry");
   });
+
+  it("Wave HN: evaluateSpaceCenterReticle suppresses [Aft]/Def Screen/Past Reach on non-threat locks, escalates 0 dV!, and surfaces long-range torpedoes while locked", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 40,
+      delta_v_mps: 0,
+      heat_permille: 200,
+      fire: {
+        lock_id: "hulk_hn",
+        lock: { id: "hulk_hn", label: "Drifter", range_m: 8000, facet: "rear" },
+        mounts: [
+          { id: "laser_def", family: "laser", mode: "defense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    const res = evaluateSpaceCenterReticle(
+      snap,
+      { bearingDeg: 0, pitchDeg: 0 },
+      { count: 1, inPdcCount: 0, minTtiS: 14 },
+      null,
+      null,
+      null,
+      null,
+      12,
+      null,
+      true,
+    );
+    expect(res?.tone).toBe("danger");
+    expect(res?.label).not.toContain("[Aft]");
+    expect(res?.label).not.toContain("Def Screen");
+    expect(res?.label).toContain("1 In T-14s");
+    expect(res?.label).toContain("0 dV!");
+    expect(res?.label).not.toContain("Low dV!");
+
+    const freeZeroDv = evaluateSpaceCenterReticle(
+      decodeSpaceFireFeed({ seated: true, yaw_deg: 90, pitch_deg: 0, speed_mps: 10, delta_v_mps: 0, heat_permille: 200 }),
+      null,
+      { count: 0, inPdcCount: 0, minTtiS: null },
+    );
+    expect(freeZeroDv).toEqual({ tone: "danger", label: "Hdg 090° · 10 m/s · 0 dV!" });
+  });
 });

@@ -35283,5 +35283,69 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHN_SpaceCenterReticleNonThreatBandSuppressionZeroDvAndLockedLongRangeTorpedoParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHN_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                // 1. Locked derelict with rear facet, defense-screen laser, 0 dV, and long-range inbound torpedo outside PDC:
+                //    must suppress [AFT] & DEF SCREEN, escalate 0 dV!, and surface 1 IN T-14s while locked
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12, ""lock"": ""hulk_hn"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hn"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 0, ""y_km"": 8, ""z_km"": 0, ""bearing_deg"": 0, ""pitch_deg"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_hn"", ""x_km"": 35, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -2, ""vy_kms"": 0, ""vz_kms"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 14 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 40, ""delta_v_mps"": 0, ""heat_permille"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hn"",
+                        ""lock"": { ""id"": ""hulk_hn"", ""label"": ""Drifter"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_def"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                string snap = brackets.SpaceReticleStatusSnapshot;
+                StringAssert.DoesNotContain("[AFT]", snap, "Locked derelict center reticle must suppress offensive [AFT] band tag");
+                StringAssert.DoesNotContain("DEF SCREEN", snap, "Locked derelict center reticle must suppress DEF SCREEN offensive prompt");
+                StringAssert.Contains("0 dV!", snap, "0 m/s dV must escalate from LOW dV! to 0 dV!");
+                StringAssert.DoesNotContain("LOW dV!", snap);
+                StringAssert.Contains("1 IN T-14s", snap, "Locked center reticle must still surface long-range inbound torpedo TTI");
+
+                // 2. Free-flight at 0 m/s dV also displays 0 dV! instead of LOW dV!
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 10, ""delta_v_mps"": 0, ""heat_permille"": 200,
+                    ""fire"": { ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("0 dV!", brackets.SpaceReticleStatusSnapshot);
+                StringAssert.DoesNotContain("LOW dV!", brackets.SpaceReticleStatusSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
