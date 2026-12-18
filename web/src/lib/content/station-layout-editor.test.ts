@@ -1,0 +1,269 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import {
+  addStationDeck,
+  addStationExit,
+  addStationFeature,
+  addStationRoom,
+  addStationStorefrontItem,
+  buildStationOverlays,
+  extractStationBlueprint,
+  removeStationRoom,
+  snapToGrid,
+  updateStationRoomMeta,
+  updateStationRoomRect,
+  upsertStationNpcInCastDoc,
+  upsertStationStorefrontInLaneDoc,
+  validateStationBlueprint,
+} from "./station-layout-editor";
+
+function sampleStationDoc(): JsonValue {
+  return {
+    manifest: {
+      id: "neighborhood.ceres_freeport",
+      kind: "neighborhood",
+      version: 4,
+      requires: [{ id: "region.ceres_freeport", version: 1 }],
+      digest: "0".repeat(64),
+    },
+    entries: {
+      "site.freeport_hub": {
+        kind: "site",
+        def: { name: "Freeport Hub", site_kind: "site.transit" },
+      },
+      "structure.freeport_hub": {
+        kind: "structure",
+        def: {
+          site: "site.freeport_hub",
+          floors: [
+            { index: 0, name: "Freight Deck", height_m: 6, z_offset_m: 0 },
+            { index: 1, name: "Public Deck", height_m: 4.5, z_offset_m: 6 },
+          ],
+        },
+      },
+      "room.c01_berth": {
+        kind: "room",
+        def: {
+          name: "Visiting Berth Gallery",
+          short_desc: "Gallery over berths.",
+          desc: "Long gallery.",
+          kind: "indoor",
+          markers: ["port.dock"],
+          site: "site.freeport_hub",
+          surface: { floor: ["structure.freeport_hub", 1] },
+          footprint: { rect: [[110, 110], [210, 125]] },
+          details: { cradles: "Hoses and clamps." },
+        },
+      },
+      "room.c03_arrivals": {
+        kind: "room",
+        def: {
+          name: "Port Watch Arrivals",
+          short_desc: "Arrivals hall.",
+          desc: "Customs desk.",
+          kind: "indoor",
+          site: "site.freeport_hub",
+          surface: { floor: ["structure.freeport_hub", 1] },
+          footprint: { rect: [[110, 125], [140, 150]] },
+          details: {},
+        },
+      },
+      "room.c14_dockmaster": {
+        kind: "room",
+        def: {
+          name: "Dockmaster Office",
+          short_desc: "Freight deck office.",
+          desc: "Pump noise below.",
+          kind: "indoor",
+          site: "site.freeport_hub",
+          surface: { floor: ["structure.freeport_hub", 0] },
+          footprint: { rect: [[110, 125], [140, 150]] },
+          details: {},
+        },
+      },
+      "exit.c01_c03": {
+        kind: "exit",
+        def: {
+          from: "room.c01_berth",
+          to: "room.c03_arrivals",
+          names: ["Arrivals <N>;n", "Berth <S>;s"],
+          portal: { mode: "door" },
+        },
+      },
+      "exit.c03_c14": {
+        kind: "exit",
+        def: {
+          from: "room.c03_arrivals",
+          to: "room.c14_dockmaster",
+          names: ["Dockmaster <D>;d", "Arrivals <U>;u"],
+          portal: { mode: "stair", dz_m: -6 },
+        },
+      },
+      "item.occator_manifold": {
+        kind: "item",
+        def: {
+          name: "Occator manifold",
+          desc: "Volatiles stock.",
+          room: "room.c14_dockmaster",
+        },
+      },
+    },
+  };
+}
+
+function sampleCastDoc(): JsonValue {
+  return {
+    manifest: { id: "tacsim.cast.ceres_freeport", kind: "campaign_seed", version: 1, requires: [], digest: "0".repeat(64) },
+    entries: {
+      "npc.qureshi": {
+        kind: "npc",
+        def: {
+          name: "Rosalind Qureshi",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c03_arrivals",
+          tier: "major",
+          profile: { persona: "Careful registrar.", interfaces: ["coop"], command_refs: ["+coop"] },
+        },
+      },
+    },
+  };
+}
+
+function sampleLaneDoc(): JsonValue {
+  return {
+    manifest: { id: "tacsim.lane.ceres_phobos", kind: "campaign_seed", version: 55, requires: [], digest: "0".repeat(64) },
+    entries: {
+      ceres_port: {
+        kind: "port",
+        def: {
+          area: "neighborhood.ceres_freeport",
+          gallery: "neighborhood.ceres_freeport.room.c01_berth",
+          rooms: { arrivals: "neighborhood.ceres_freeport.room.c03_arrivals" },
+          orgs: [{ id: "occator", name: "Occator W&P", faction: "freeport", capital_major: 50000 }],
+          vendors: [
+            {
+              org: "occator",
+              storefront: "neighborhood.ceres_freeport.item.occator_manifold",
+              agent: "ceres_port.clerk",
+              signatory: "neighborhood.ceres_freeport.npc.qureshi",
+              stock: [{ good: "volatiles", qty: 9600, grade: 50, issue: 1 }],
+              asks: [{ good: "volatiles", price_major: 100, boards: ["exchange"] }],
+              bids: [{ good: "ice_ore", price_major: 35, intake: 240, boards: ["exchange"] }],
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+describe("Station Layout & Storefront Editor model", () => {
+  it("extracts multi-deck blueprint and validates clean connectivity with zero issues", () => {
+    const bp = extractStationBlueprint(sampleStationDoc())!;
+    expect(bp).not.toBeNull();
+    expect(bp.decks).toHaveLength(2);
+    expect(bp.rooms).toHaveLength(3);
+    expect(bp.exits).toHaveLength(2);
+    expect(bp.items).toHaveLength(1);
+
+    const overlays = buildStationOverlays(bp, null, sampleCastDoc(), sampleLaneDoc());
+    expect(overlays.portId).toBe("ceres_port");
+    expect(overlays.npcs).toHaveLength(1);
+    expect(overlays.npcs[0]?.signatoryOf).toEqual(["occator"]);
+    expect(overlays.vendors).toHaveLength(1);
+    expect(overlays.vendors[0]?.resolvedRoomId).toBe("room.c14_dockmaster");
+    expect(overlays.roomRoles["room.c03_arrivals"]).toContain("arrivals");
+
+    const issues = validateStationBlueprint(bp, overlays);
+    expect(issues).toEqual([]);
+  });
+
+  it("supports adding decks, rooms, exits (auto dz_m), features, items, and flags overlaps/unreachability", () => {
+    let doc = addStationDeck(sampleStationDoc(), { name: "Office Deck", heightM: 3.5 });
+    const added = addStationRoom(doc, {
+      name: "Council Office",
+      floorIndex: 2,
+      rect: [110, 125, 160, 150],
+      access: "staff",
+    });
+    doc = added.doc;
+    expect(added.roomId).toBe("room.council_office");
+
+    // Unconnected room triggers unreachable_room warning
+    let bp = extractStationBlueprint(doc)!;
+    expect(bp.decks).toHaveLength(3);
+    expect(validateStationBlueprint(bp).some((i) => i.code === "unreachable_room")).toBe(true);
+
+    // Connect stair from Public Deck (z=6) to Office Deck (z=10.5 -> dz_m = 4.5)
+    const exitAdded = addStationExit(doc, {
+      from: "room.c03_arrivals",
+      to: added.roomId,
+      lock: "staff",
+    });
+    doc = exitAdded.doc;
+    bp = extractStationBlueprint(doc)!;
+    const stair = bp.exits.find((e) => e.id === exitAdded.exitId);
+    expect(stair?.dzM).toBe(4.5);
+    expect(stair?.portalMode).toBe("stair");
+    expect(validateStationBlueprint(bp)).toEqual([]);
+
+    // Moving room.c03_arrivals to overlap room.c01_berth on Deck 1 flags room_overlap
+    doc = updateStationRoomRect(doc, "room.c03_arrivals", [110, 115, 145, 145]);
+    bp = extractStationBlueprint(doc)!;
+    expect(validateStationBlueprint(bp).some((i) => i.code === "room_overlap")).toBe(true);
+
+    // Feature + storefront item + room meta + room removal cleanup
+    const feat = addStationFeature(doc, {
+      featureKind: "counter",
+      room: "room.c03_arrivals",
+      floorIndex: 1,
+      polyline: [[112, 130], [135, 130]],
+    });
+    doc = feat.doc;
+    const item = addStationStorefrontItem(doc, {
+      name: "Parts Cage",
+      desc: "Alloy spares.",
+      room: added.roomId,
+    });
+    doc = item.doc;
+    doc = updateStationRoomMeta(doc, added.roomId, {
+      details: { ledger: "Signed quarterly." },
+    });
+    doc = removeStationRoom(doc, added.roomId);
+    bp = extractStationBlueprint(doc)!;
+    expect(bp.rooms.find((r) => r.id === added.roomId)).toBeUndefined();
+    expect(bp.exits.find((e) => e.id === exitAdded.exitId)).toBeUndefined();
+    expect(validateStationBlueprint(bp).some((i) => i.code === "dangling_item_room")).toBe(true);
+    expect(snapToGrid(113, 5)).toBe(115);
+  });
+
+  it("co-edits station NPCs in cast pack and storefront vendors in lane pack", () => {
+    const npcResult = upsertStationNpcInCastDoc(sampleCastDoc(), "neighborhood.ceres_freeport", {
+      name: "Mira Chen",
+      room: "room.c03_arrivals",
+      tier: "supporting",
+      persona: "Sharp quartermaster.",
+      background: "Runs chandlery intake.",
+      speechStyle: "Terse.",
+      interfaces: ["help"],
+      commandRefs: ["+market"],
+    });
+    expect(npcResult.entryId).toBe("npc.mira_chen");
+
+    const updatedLane = upsertStationStorefrontInLaneDoc(sampleLaneDoc(), "ceres_port", null, {
+      org: "occator",
+      storefront: "neighborhood.ceres_freeport.item.occator_manifold",
+      signatory: `neighborhood.ceres_freeport.${npcResult.entryId}`,
+      stock: [{ good: "propellant", qty: 5000, grade: 50, issue: 1 }],
+      asks: [{ good: "propellant", priceMajor: 40, boards: ["exchange"] }],
+      bids: [],
+    });
+
+    const bp = extractStationBlueprint(sampleStationDoc())!;
+    const overlays = buildStationOverlays(bp, null, npcResult.doc, updatedLane);
+    expect(overlays.npcs).toHaveLength(2);
+    expect(overlays.vendors).toHaveLength(2);
+    expect(overlays.npcs.find((n) => n.entryId === "npc.mira_chen")?.signatoryOf).toContain("occator");
+    expect(validateStationBlueprint(bp, overlays)).toEqual([]);
+  });
+});

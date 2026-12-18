@@ -1,0 +1,879 @@
+// Pure DOM-free Station Layout, NPC, and Storefront blueprint model & geometry
+// validator for the Unity Content Studio (parity with web station-layout-editor.ts).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StationDeckInfo
+    {
+        public string StructureId = string.Empty;
+        public int Index;
+        public string Name = "Deck";
+        public float ZOffsetM;
+        public float HeightM = 4.5f;
+    }
+
+    public sealed class StationRoomInfo
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string ShortDesc = string.Empty;
+        public string Desc = string.Empty;
+        public string Kind = "indoor";
+        public string Access = string.Empty;
+        public string Site = string.Empty;
+        public string StructureId = string.Empty;
+        public int FloorIndex;
+        public bool HasRect;
+        public float X0, Y0, X1, Y1;
+        public readonly List<string> Markers = new List<string>();
+        public readonly Dictionary<string, string> Details = new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    public sealed class StationExitInfo
+    {
+        public string Id = string.Empty;
+        public string From = string.Empty;
+        public string To = string.Empty;
+        public string Lock = string.Empty;
+        public string PortalMode = "door";
+        public float? DzM;
+        public string Visibility = string.Empty;
+        public readonly List<string> Names = new List<string>();
+    }
+
+    public sealed class StationFeatureInfo
+    {
+        public string Id = string.Empty;
+        public string FeatureKind = "wall";
+        public string Room = string.Empty;
+        public int FloorIndex;
+        public bool BlocksMovement;
+        public bool BlocksSight;
+        public readonly List<(float x, float y)> Polyline = new List<(float x, float y)>();
+    }
+
+    public sealed class StationItemInfo
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Desc = string.Empty;
+        public string Room = string.Empty;
+    }
+
+    public sealed class StationValidationIssue
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+        public string FocusId = string.Empty;
+    }
+
+    public sealed class StationBlueprint
+    {
+        public string PackId = string.Empty;
+        public string Name = string.Empty;
+        public string Region = string.Empty;
+        public string Setting = "station";
+        public string PrimaryStructureId = string.Empty;
+        public string PrimarySiteId = string.Empty;
+        public float MinX, MinY, MaxX, MaxY;
+        public readonly List<StationDeckInfo> Decks = new List<StationDeckInfo>();
+        public readonly List<StationRoomInfo> Rooms = new List<StationRoomInfo>();
+        public readonly List<StationExitInfo> Exits = new List<StationExitInfo>();
+        public readonly List<StationFeatureInfo> Features = new List<StationFeatureInfo>();
+        public readonly List<StationItemInfo> Items = new List<StationItemInfo>();
+    }
+
+    public static class TacSimStationLayoutModel
+    {
+        public static float SnapToGrid(float value, float gridSize)
+        {
+            if (gridSize <= 0f) return (float)Math.Round(value, 1);
+            return (float)(Math.Round(value / gridSize) * gridSize);
+        }
+
+        public static string SlugifyToken(string raw, string fallback = "entry")
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            var sb = new StringBuilder();
+            bool prevUnderscore = false;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = char.ToLowerInvariant(raw[i]);
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                {
+                    sb.Append(ch);
+                    prevUnderscore = false;
+                }
+                else if (sb.Length > 0 && !prevUnderscore)
+                {
+                    sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string s = sb.ToString().Trim('_');
+            return s.Length > 0 ? s : fallback;
+        }
+
+        public static string CastPackIdForStation(string stationPackId)
+        {
+            if (string.IsNullOrEmpty(stationPackId)) return "tacsim.cast.station";
+            const string prefix = "neighborhood.";
+            string slug = stationPackId.StartsWith(prefix, StringComparison.Ordinal)
+                ? stationPackId.Substring(prefix.Length)
+                : stationPackId;
+            return "tacsim.cast." + slug;
+        }
+
+        public static StationBlueprint ParseBlueprint(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return null;
+
+            var bp = new StationBlueprint
+            {
+                PackId = doc["manifest"].Str("id", "neighborhood.custom"),
+            };
+
+            if (entries.TryGetValue("neighborhood", out JsonNode nbEntry) && nbEntry.IsObject)
+            {
+                var nbDef = nbEntry["def"];
+                bp.Name = nbDef.Str("name", bp.PackId);
+                bp.Region = nbDef.Str("region", string.Empty);
+                bp.Setting = nbDef.Str("setting", "station");
+            }
+            else
+            {
+                bp.Name = bp.PackId;
+            }
+
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject) continue;
+                string kind = kv.Value.Str("kind", string.Empty);
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+
+                if (kind == "site" && string.IsNullOrEmpty(bp.PrimarySiteId))
+                {
+                    bp.PrimarySiteId = kv.Key;
+                }
+                else if (kind == "structure")
+                {
+                    if (string.IsNullOrEmpty(bp.PrimaryStructureId))
+                        bp.PrimaryStructureId = kv.Key;
+                    var floors = def["floors"].AsArray();
+                    if (floors != null)
+                    {
+                        for (int i = 0; i < floors.Count; i++)
+                        {
+                            var fl = floors[i];
+                            if (!fl.IsObject) continue;
+                            int idx = fl.Int("index", 0);
+                            bp.Decks.Add(new StationDeckInfo
+                            {
+                                StructureId = kv.Key,
+                                Index = idx,
+                                Name = fl.Str("name", "Deck " + idx.ToString(CultureInfo.InvariantCulture)),
+                                ZOffsetM = fl.Float("z_offset_m", 0f),
+                                HeightM = fl.Float("height_m", 4.5f),
+                            });
+                        }
+                    }
+                }
+                else if (kind == "room")
+                {
+                    var room = new StationRoomInfo
+                    {
+                        Id = kv.Key,
+                        Name = def.Str("name", kv.Key),
+                        ShortDesc = def.Str("short_desc", string.Empty),
+                        Desc = def.Str("desc", string.Empty),
+                        Kind = def.Str("kind", "indoor"),
+                        Access = def.Str("access", string.Empty),
+                        Site = def.Str("site", string.Empty),
+                    };
+
+                    var floorArr = def["surface"]["floor"].AsArray();
+                    if (floorArr != null && floorArr.Count >= 2)
+                    {
+                        room.StructureId = floorArr[0].AsString(string.Empty);
+                        room.FloorIndex = floorArr[1].AsInt(0);
+                    }
+
+                    var rectArr = def["footprint"]["rect"].AsArray();
+                    if (rectArr != null && rectArr.Count == 2)
+                    {
+                        var p0 = rectArr[0].AsArray();
+                        var p1 = rectArr[1].AsArray();
+                        if (p0 != null && p0.Count >= 2 && p1 != null && p1.Count >= 2)
+                        {
+                            room.X0 = p0[0].AsFloat(0f);
+                            room.Y0 = p0[1].AsFloat(0f);
+                            room.X1 = p1[0].AsFloat(20f);
+                            room.Y1 = p1[1].AsFloat(20f);
+                            room.HasRect = true;
+                        }
+                    }
+
+                    ContentStudioCatalog.ReadStringList(def["markers"], room.Markers);
+                    var detailsObj = def["details"].AsObject();
+                    if (detailsObj != null)
+                    {
+                        foreach (var dk in detailsObj)
+                        {
+                            string s = dk.Value.AsString();
+                            if (s != null) room.Details[dk.Key] = s;
+                        }
+                    }
+                    bp.Rooms.Add(room);
+                }
+                else if (kind == "exit")
+                {
+                    var portal = def["portal"];
+                    var ex = new StationExitInfo
+                    {
+                        Id = kv.Key,
+                        From = def.Str("from", string.Empty),
+                        To = def.Str("to", string.Empty),
+                        Lock = def.Str("lock", string.Empty),
+                        PortalMode = portal.IsObject ? portal.Str("mode", "door") : "door",
+                        DzM = portal.IsObject && portal.ContainsKey("dz_m") && !portal["dz_m"].IsNull
+                            ? (float?)portal.Float("dz_m", 0f)
+                            : null,
+                        Visibility = portal.IsObject ? portal.Str("visibility", string.Empty) : string.Empty,
+                    };
+                    ContentStudioCatalog.ReadStringList(def["names"], ex.Names);
+                    bp.Exits.Add(ex);
+                }
+                else if (kind == "feature")
+                {
+                    var floorArr = def["surface"]["floor"].AsArray();
+                    var blocks = def["blocks"];
+                    var feat = new StationFeatureInfo
+                    {
+                        Id = kv.Key,
+                        FeatureKind = def.Str("feature_kind", "wall"),
+                        Room = def.Str("room", string.Empty),
+                        FloorIndex = floorArr != null && floorArr.Count >= 2 ? floorArr[1].AsInt(0) : 0,
+                        BlocksMovement = blocks.IsObject && blocks.Bool("movement", false),
+                        BlocksSight = blocks.IsObject && blocks.Bool("sight", false),
+                    };
+                    var poly = def["polyline"].AsArray();
+                    if (poly != null)
+                    {
+                        for (int i = 0; i < poly.Count; i++)
+                        {
+                            var pt = poly[i].AsArray();
+                            if (pt != null && pt.Count >= 2)
+                                feat.Polyline.Add((pt[0].AsFloat(0f), pt[1].AsFloat(0f)));
+                        }
+                    }
+                    bp.Features.Add(feat);
+                }
+                else if (kind == "item")
+                {
+                    bp.Items.Add(new StationItemInfo
+                    {
+                        Id = kv.Key,
+                        Name = def.Str("name", kv.Key),
+                        Desc = def.Str("desc", string.Empty),
+                        Room = def.Str("room", string.Empty),
+                    });
+                }
+            }
+
+            bp.Decks.Sort((a, b) => a.Index.CompareTo(b.Index));
+            bp.Rooms.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            bp.Exits.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            bp.Features.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            bp.Items.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+
+            int fallbackIdx = 0;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                var r = bp.Rooms[i];
+                if (!r.HasRect)
+                {
+                    int col = fallbackIdx % 3;
+                    int row = fallbackIdx / 3;
+                    r.X0 = 100f + col * 35f;
+                    r.Y0 = 100f + row * 30f;
+                    r.X1 = r.X0 + 30f;
+                    r.Y1 = r.Y0 + 25f;
+                    fallbackIdx++;
+                }
+            }
+
+            if (bp.Decks.Count == 0)
+            {
+                var floorSet = new SortedSet<int>();
+                for (int i = 0; i < bp.Rooms.Count; i++) floorSet.Add(bp.Rooms[i].FloorIndex);
+                if (floorSet.Count == 0) floorSet.Add(0);
+                foreach (int fl in floorSet)
+                {
+                    bp.Decks.Add(new StationDeckInfo
+                    {
+                        StructureId = bp.PrimaryStructureId,
+                        Index = fl,
+                        Name = fl == 0 ? "Surface / Deck 0" : "Deck " + fl.ToString(CultureInfo.InvariantCulture),
+                        ZOffsetM = fl * 5f,
+                        HeightM = 4.5f,
+                    });
+                }
+            }
+
+            float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                var r = bp.Rooms[i];
+                minX = Math.Min(minX, Math.Min(r.X0, r.X1));
+                minY = Math.Min(minY, Math.Min(r.Y0, r.Y1));
+                maxX = Math.Max(maxX, Math.Max(r.X0, r.X1));
+                maxY = Math.Max(maxY, Math.Max(r.Y0, r.Y1));
+            }
+            if (float.IsInfinity(minX))
+            {
+                minX = 90f; minY = 90f; maxX = 220f; maxY = 200f;
+            }
+            bp.MinX = minX - 10f;
+            bp.MinY = minY - 10f;
+            bp.MaxX = maxX + 10f;
+            bp.MaxY = maxY + 10f;
+            return bp;
+        }
+
+        public static List<StationValidationIssue> Validate(StationBlueprint bp)
+        {
+            var issues = new List<StationValidationIssue>();
+            if (bp == null) return issues;
+
+            var roomById = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                var r = bp.Rooms[i];
+                roomById[r.Id] = r;
+                if (r.X1 <= r.X0 || r.Y1 <= r.Y0)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "degenerate_rect",
+                        Message = $"Room {r.Id} has non-positive footprint dimensions.",
+                        FocusId = r.Id,
+                    });
+                }
+            }
+
+            // Same-deck overlap detection (shared walls where overlap == 0 are allowed)
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                var a = bp.Rooms[i];
+                if (!a.HasRect) continue;
+                for (int j = i + 1; j < bp.Rooms.Count; j++)
+                {
+                    var b = bp.Rooms[j];
+                    if (!b.HasRect || a.FloorIndex != b.FloorIndex) continue;
+                    float ox = Math.Min(a.X1, b.X1) - Math.Max(a.X0, b.X0);
+                    float oy = Math.Min(a.Y1, b.Y1) - Math.Max(a.Y0, b.Y0);
+                    if (ox > 0.01f && oy > 0.01f)
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = false,
+                            Code = "room_overlap",
+                            Message = $"Deck {a.FloorIndex}: {a.Name} overlaps {b.Name} ({ox:0.#}m x {oy:0.#}m).",
+                            FocusId = a.Id,
+                        });
+                    }
+                }
+            }
+
+            // Exit endpoints & undirected BFS connectivity
+            var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < bp.Rooms.Count; i++)
+                adj[bp.Rooms[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+
+            string limboTarget = null;
+            for (int i = 0; i < bp.Exits.Count; i++)
+            {
+                var ex = bp.Exits[i];
+                if (string.Equals(ex.From, "limbo", StringComparison.Ordinal))
+                {
+                    if (!roomById.ContainsKey(ex.To))
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = true,
+                            Code = "dangling_exit",
+                            Message = $"Limbo exit {ex.Id} targets missing room {ex.To}.",
+                            FocusId = ex.Id,
+                        });
+                    }
+                    else
+                    {
+                        limboTarget = ex.To;
+                    }
+                    continue;
+                }
+                if (!roomById.ContainsKey(ex.From) || !roomById.ContainsKey(ex.To))
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "dangling_exit",
+                        Message = $"Exit {ex.Id} links {ex.From} -> {ex.To} with missing room.",
+                        FocusId = ex.Id,
+                    });
+                    continue;
+                }
+                adj[ex.From].Add(ex.To);
+                adj[ex.To].Add(ex.From);
+            }
+
+            if (bp.Rooms.Count > 1)
+            {
+                string start = null;
+                for (int i = 0; i < bp.Rooms.Count; i++)
+                {
+                    if (bp.Rooms[i].Markers.Contains("port.dock"))
+                    {
+                        start = bp.Rooms[i].Id;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(start))
+                    start = !string.IsNullOrEmpty(limboTarget) ? limboTarget : bp.Rooms[0].Id;
+
+                var visited = new HashSet<string>(StringComparer.Ordinal) { start };
+                var queue = new Queue<string>();
+                queue.Enqueue(start);
+                while (queue.Count > 0)
+                {
+                    string cur = queue.Dequeue();
+                    foreach (string nxt in adj[cur])
+                    {
+                        if (visited.Add(nxt))
+                            queue.Enqueue(nxt);
+                    }
+                }
+                for (int i = 0; i < bp.Rooms.Count; i++)
+                {
+                    if (!visited.Contains(bp.Rooms[i].Id))
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = false,
+                            Code = "unreachable_room",
+                            Message = $"Room {bp.Rooms[i].Name} ({bp.Rooms[i].Id}) is unreachable from {start}.",
+                            FocusId = bp.Rooms[i].Id,
+                        });
+                    }
+                }
+            }
+
+            // Storefront item room references
+            for (int i = 0; i < bp.Items.Count; i++)
+            {
+                var item = bp.Items[i];
+                if (!roomById.ContainsKey(item.Room))
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "dangling_item_room",
+                        Message = $"Storefront manifold {item.Id} points to missing room {item.Room}.",
+                        FocusId = item.Id,
+                    });
+                }
+            }
+
+            return issues;
+        }
+
+        public static JsonNode AddDeck(JsonNode doc, string name, float heightM = 4.5f)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+
+            JsonNode structEntry = null;
+            foreach (var kv in entries.AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "structure")
+                {
+                    structEntry = kv.Value;
+                    break;
+                }
+            }
+            if (structEntry == null)
+            {
+                string slug = SlugifyToken(next["manifest"].Str("id", "station"), "station");
+                structEntry = JsonNode.NewObject();
+                structEntry["kind"] = JsonNode.FromString("structure");
+                var sDef = JsonNode.NewObject();
+                var initFloors = JsonNode.NewArray();
+                var fl0 = JsonNode.NewObject();
+                fl0["index"] = JsonNode.FromLong(0);
+                fl0["name"] = JsonNode.FromString("Deck 0");
+                fl0["height_m"] = JsonNode.FromDouble(4.5);
+                fl0["z_offset_m"] = JsonNode.FromDouble(0.0);
+                initFloors.Add(fl0);
+                sDef["floors"] = initFloors;
+                structEntry["def"] = sDef;
+                entries["structure." + slug] = structEntry;
+            }
+
+            if (!structEntry["def"].IsObject) structEntry["def"] = JsonNode.NewObject();
+            if (!structEntry["def"]["floors"].IsArray) structEntry["def"]["floors"] = JsonNode.NewArray();
+            var floors = structEntry["def"]["floors"];
+            int maxIdx = -1;
+            double topZ = 0.0;
+            for (int i = 0; i < floors.Count; i++)
+            {
+                int idx = floors[i].Int("index", 0);
+                if (idx > maxIdx) maxIdx = idx;
+                double zt = floors[i].Double("z_offset_m", 0.0) + floors[i].Double("height_m", 4.5);
+                if (zt > topZ) topZ = zt;
+            }
+
+            var flNew = JsonNode.NewObject();
+            flNew["index"] = JsonNode.FromLong(maxIdx + 1);
+            flNew["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Deck " + (maxIdx + 1) : name.Trim());
+            flNew["height_m"] = JsonNode.FromDouble(heightM > 0f ? heightM : 4.5f);
+            flNew["z_offset_m"] = JsonNode.FromDouble(Math.Round(topZ, 1));
+            floors.Add(flNew);
+            return next;
+        }
+
+        public static JsonNode AddRoom(
+            JsonNode doc,
+            string name,
+            int floorIndex,
+            float x0,
+            float y0,
+            float x1,
+            float y1,
+            out string createdRoomId,
+            string kind = "indoor",
+            string access = "")
+        {
+            createdRoomId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+            var bp = ParseBlueprint(doc);
+
+            string baseId = "room." + SlugifyToken(name, "chamber");
+            string roomId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(roomId))
+            {
+                roomId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            createdRoomId = roomId;
+
+            var def = JsonNode.NewObject();
+            def["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "New Compartment" : name.Trim());
+            def["short_desc"] = JsonNode.FromString("A newly commissioned station compartment.");
+            def["desc"] = JsonNode.FromString("Clean deck plates run between service panels and bright wayfinding strips.");
+            def["kind"] = JsonNode.FromString(string.IsNullOrWhiteSpace(kind) ? "indoor" : kind);
+            if (!string.IsNullOrWhiteSpace(access))
+                def["access"] = JsonNode.FromString(access.Trim());
+            if (bp != null && !string.IsNullOrEmpty(bp.PrimarySiteId))
+                def["site"] = JsonNode.FromString(bp.PrimarySiteId);
+            if (bp != null && !string.IsNullOrEmpty(bp.PrimaryStructureId))
+            {
+                var surface = JsonNode.NewObject();
+                var fl = JsonNode.NewArray();
+                fl.Add(JsonNode.FromString(bp.PrimaryStructureId));
+                fl.Add(JsonNode.FromLong(floorIndex));
+                surface["floor"] = fl;
+                def["surface"] = surface;
+            }
+            def["footprint"] = BuildRectNode(x0, y0, x1, y1);
+            def["details"] = JsonNode.NewObject();
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("room");
+            entry["def"] = def;
+            entries[roomId] = entry;
+            return next;
+        }
+
+        public static JsonNode UpdateRoomRect(JsonNode doc, string roomId, float x0, float y0, float x1, float y1, int? floorIndex = null)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
+            var next = doc.Clone();
+            var def = next["entries"][roomId]["def"];
+            if (!def.IsObject) return doc;
+
+            float rx0 = Math.Min(x0, x1);
+            float ry0 = Math.Min(y0, y1);
+            float rx1 = Math.Max(rx0 + 2f, Math.Max(x0, x1));
+            float ry1 = Math.Max(ry0 + 2f, Math.Max(y0, y1));
+            def["footprint"] = BuildRectNode(rx0, ry0, rx1, ry1);
+
+            if (floorIndex.HasValue)
+            {
+                var bp = ParseBlueprint(doc);
+                string structId = def["surface"]["floor"].IsArray && def["surface"]["floor"].Count >= 1
+                    ? def["surface"]["floor"][0].AsString(string.Empty)
+                    : (bp != null ? bp.PrimaryStructureId : string.Empty);
+                if (!string.IsNullOrEmpty(structId))
+                {
+                    var surface = JsonNode.NewObject();
+                    var fl = JsonNode.NewArray();
+                    fl.Add(JsonNode.FromString(structId));
+                    fl.Add(JsonNode.FromLong(floorIndex.Value));
+                    surface["floor"] = fl;
+                    def["surface"] = surface;
+                }
+            }
+            return next;
+        }
+
+        public static JsonNode UpdateRoomMeta(JsonNode doc, string roomId, string name, string shortDesc, string desc)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
+            var next = doc.Clone();
+            var def = next["entries"][roomId]["def"];
+            if (!def.IsObject) return doc;
+            if (name != null) def["name"] = JsonNode.FromString(name);
+            if (shortDesc != null) def["short_desc"] = JsonNode.FromString(shortDesc);
+            if (desc != null) def["desc"] = JsonNode.FromString(desc);
+            return next;
+        }
+
+        public static JsonNode ToggleRoomMarker(JsonNode doc, string roomId, string marker)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId) || string.IsNullOrEmpty(marker))
+                return doc;
+            var next = doc.Clone();
+            var def = next["entries"][roomId]["def"];
+            if (!def.IsObject) return doc;
+
+            var list = new List<string>();
+            ContentStudioCatalog.ReadStringList(def["markers"], list);
+            if (list.Contains(marker)) list.Remove(marker);
+            else list.Add(marker);
+
+            if (list.Count == 0)
+            {
+                def.RemoveKey("markers");
+            }
+            else
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < list.Count; i++) arr.Add(JsonNode.FromString(list[i]));
+                def["markers"] = arr;
+            }
+            return next;
+        }
+
+        public static JsonNode RemoveRoom(JsonNode doc, string roomId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(roomId)) return doc;
+
+            entries.RemoveKey(roomId);
+            var deadExits = new List<string>();
+            foreach (var kv in entries.AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "exit")
+                {
+                    var d = kv.Value["def"];
+                    if (d.Str("from", string.Empty) == roomId || d.Str("to", string.Empty) == roomId)
+                        deadExits.Add(kv.Key);
+                }
+            }
+            for (int i = 0; i < deadExits.Count; i++)
+                entries.RemoveKey(deadExits[i]);
+            return next;
+        }
+
+        public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "")
+        {
+            createdExitId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(fromRoom) || string.IsNullOrEmpty(toRoom))
+                return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject) return doc;
+
+            var bp = ParseBlueprint(doc);
+            StationRoomInfo rFrom = null, rTo = null;
+            if (bp != null)
+            {
+                for (int i = 0; i < bp.Rooms.Count; i++)
+                {
+                    if (bp.Rooms[i].Id == fromRoom) rFrom = bp.Rooms[i];
+                    if (bp.Rooms[i].Id == toRoom) rTo = bp.Rooms[i];
+                }
+            }
+
+            string fSlug = SlugifyToken(fromRoom.Replace("room.", string.Empty), "a");
+            string tSlug = SlugifyToken(toRoom.Replace("room.", string.Empty), "b");
+            string baseId = "exit." + fSlug + "_" + tSlug;
+            string exitId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(exitId))
+            {
+                exitId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            createdExitId = exitId;
+
+            float? dzM = null;
+            if (rFrom != null && rTo != null && rFrom.FloorIndex != rTo.FloorIndex && bp != null)
+            {
+                float zFrom = 0f, zTo = 0f;
+                for (int i = 0; i < bp.Decks.Count; i++)
+                {
+                    if (bp.Decks[i].Index == rFrom.FloorIndex) zFrom = bp.Decks[i].ZOffsetM;
+                    if (bp.Decks[i].Index == rTo.FloorIndex) zTo = bp.Decks[i].ZOffsetM;
+                }
+                dzM = (float)Math.Round(zTo - zFrom, 1);
+            }
+
+            string resolvedMode = !string.IsNullOrWhiteSpace(mode)
+                ? mode
+                : (dzM.HasValue ? (Math.Abs(dzM.Value) >= 4f ? "stair" : "ladder") : "door");
+
+            var portal = JsonNode.NewObject();
+            portal["mode"] = JsonNode.FromString(resolvedMode);
+            if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
+
+            var names = JsonNode.NewArray();
+            names.Add(JsonNode.FromString($"{(rTo != null ? rTo.Name : toRoom)} <{char.ToUpperInvariant(tSlug[0])}>;{tSlug}"));
+            names.Add(JsonNode.FromString($"{(rFrom != null ? rFrom.Name : fromRoom)} <{char.ToUpperInvariant(fSlug[0])}>;{fSlug}"));
+
+            var def = JsonNode.NewObject();
+            def["from"] = JsonNode.FromString(fromRoom);
+            def["to"] = JsonNode.FromString(toRoom);
+            def["names"] = names;
+            def["portal"] = portal;
+            if (!string.IsNullOrWhiteSpace(lockKind))
+                def["lock"] = JsonNode.FromString(lockKind.Trim());
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("exit");
+            entry["def"] = def;
+            entries[exitId] = entry;
+            return next;
+        }
+
+        public static JsonNode AddFeature(JsonNode doc, string featureKind, string roomId, int floorIndex, float x0, float y0, float x1, float y1, out string createdFeatureId)
+        {
+            createdFeatureId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject) return doc;
+            var bp = ParseBlueprint(doc);
+
+            string kSlug = SlugifyToken(featureKind, "feature");
+            string rSlug = !string.IsNullOrEmpty(roomId) ? SlugifyToken(roomId.Replace("room.", string.Empty), "r") : "deck";
+            string baseId = "feature." + kSlug + "_" + rSlug;
+            string featId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(featId))
+            {
+                featId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            createdFeatureId = featId;
+
+            bool isWall = string.Equals(featureKind, "wall", StringComparison.Ordinal);
+            var blocks = JsonNode.NewObject();
+            blocks["movement"] = JsonNode.FromBool(isWall);
+            blocks["sight"] = JsonNode.FromBool(isWall);
+
+            var poly = JsonNode.NewArray();
+            var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromDouble(x0)); p0.Add(JsonNode.FromDouble(y0));
+            var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromDouble(x1)); p1.Add(JsonNode.FromDouble(y1));
+            poly.Add(p0); poly.Add(p1);
+
+            var zRange = JsonNode.NewArray();
+            zRange.Add(JsonNode.FromDouble(0.0));
+            zRange.Add(JsonNode.FromDouble(isWall ? 4.5 : 1.1));
+
+            var def = JsonNode.NewObject();
+            def["feature_kind"] = JsonNode.FromString(featureKind);
+            def["blocks"] = blocks;
+            def["polyline"] = poly;
+            def["z_range"] = zRange;
+            if (!string.IsNullOrEmpty(roomId))
+                def["room"] = JsonNode.FromString(roomId);
+            if (bp != null && !string.IsNullOrEmpty(bp.PrimaryStructureId))
+            {
+                var surface = JsonNode.NewObject();
+                var fl = JsonNode.NewArray();
+                fl.Add(JsonNode.FromString(bp.PrimaryStructureId));
+                fl.Add(JsonNode.FromLong(floorIndex));
+                surface["floor"] = fl;
+                def["surface"] = surface;
+            }
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("feature");
+            entry["def"] = def;
+            entries[featId] = entry;
+            return next;
+        }
+
+        public static JsonNode AddStorefrontItem(JsonNode doc, string name, string desc, string roomId, out string createdItemId)
+        {
+            createdItemId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject) return doc;
+
+            string baseId = "item." + SlugifyToken(name, "storefront");
+            string itemId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(itemId))
+            {
+                itemId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            createdItemId = itemId;
+
+            var def = JsonNode.NewObject();
+            def["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Storefront Manifold" : name.Trim());
+            def["desc"] = JsonNode.FromString(string.IsNullOrWhiteSpace(desc) ? "Tagged stock manifold serving the station board." : desc.Trim());
+            def["room"] = JsonNode.FromString(roomId);
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("item");
+            entry["def"] = def;
+            entries[itemId] = entry;
+            return next;
+        }
+
+        private static JsonNode BuildRectNode(float x0, float y0, float x1, float y1)
+        {
+            var fp = JsonNode.NewObject();
+            var rect = JsonNode.NewArray();
+            var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromDouble(Math.Round(x0, 1))); p0.Add(JsonNode.FromDouble(Math.Round(y0, 1)));
+            var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromDouble(Math.Round(x1, 1))); p1.Add(JsonNode.FromDouble(Math.Round(y1, 1)));
+            rect.Add(p0);
+            rect.Add(p1);
+            fp["rect"] = rect;
+            return fp;
+        }
+    }
+}

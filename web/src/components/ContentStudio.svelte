@@ -12,6 +12,7 @@
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
   import QuestStudio from "./QuestStudio.svelte";
+  import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import {
     type CatalogData,
     DocumentHistory,
@@ -252,6 +253,16 @@
       <button
         type="button"
         role="tab"
+        aria-selected={subTab === "stations"}
+        class="pill"
+        class:active={subTab === "stations"}
+        onclick={() => selectSubTab("stations")}
+      >
+        Stations &amp; Storefronts ({catalog.stations.length})
+      </button>
+      <button
+        type="button"
+        role="tab"
         aria-selected={subTab === "npcs"}
         class="pill"
         class:active={subTab === "npcs"}
@@ -391,7 +402,16 @@
     </div>
 
     <div class="editor-pane">
-      {#if subTab === "npcs"}
+      {#if subTab === "stations"}
+        <StationLayoutStudio
+          {documentJson}
+          {catalog}
+          {rpc}
+          onChange={applyStructuredEdit}
+          onStatus={(msg) => (statusMessage = msg)}
+          onError={(msg) => (errorMessage = msg)}
+        />
+      {:else if subTab === "npcs"}
         <NpcStudio
           {documentJson}
           {catalog}
