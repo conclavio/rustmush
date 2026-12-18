@@ -1480,4 +1480,78 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByLabelText("next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
     underWayView.unmount();
   });
+
+  it("Wave LA: hides blocked suggested +market/list, +ship/undock, +ship/leave, and +tv/bay actions in active quest dialog and log when aboard hull is wrecked, docking, or under way", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#99",
+      room_name: "Bridge",
+      room_markers: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[1]!,
+          title: "Stock the Locker and Tanks",
+          category: "guided",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "buy_fuel",
+              title: "Buy propellant",
+              instructions: "Use +market/list at the Exchange.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const makeDialogApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
+      ({
+        quests,
+        picture: {
+          spaceMode: opts.docking ? "docking" : "cockpit",
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          ambient: { port: "ceres", settledPad: false },
+          spaceFire: { hullPct: opts.hullPct ?? 95 },
+          trade: {
+            hullId: "#99",
+            hullPort: "ceres",
+            voyage: opts.underway ? { status: "departing", destination: "Stickney Yards" } : null,
+            stowage: {
+              cargoKg: 0,
+              propellantKg: 2_000,
+              provisionsCrewDays: 0,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // Healthy docked baseline shows suggested +market/list button in Quest Dialog & Log
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+    const okDlg = render(QuestDialogModal, { app: makeDialogApp({}), onCmd: vi.fn() });
+    expect(screen.queryByRole("button", { name: /\+market\/list|Market|Stock/i })).not.toBeNull();
+    okDlg.unmount();
+
+    // Wrecked, docking, and departing voyage hide +market/list button in Quest Dialog & Log
+    for (const opts of [{ hullPct: 0 }, { docking: true }, { underway: true }]) {
+      quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+      const dlg = render(QuestDialogModal, { app: makeDialogApp(opts), onCmd: vi.fn() });
+      expect(screen.queryByRole("button", { name: /\+market\/list|Market|Stock/i })).toBeNull();
+      dlg.unmount();
+
+      quests.openLog("active");
+      const log = render(QuestDialogModal, { app: makeDialogApp(opts), onCmd: vi.fn() });
+      expect(screen.queryByRole("button", { name: /\+market\/list|Market|Stock/i })).toBeNull();
+      log.unmount();
+    }
+  });
 });

@@ -430,14 +430,39 @@ namespace TacSim.UI
         private bool IsAboardUnderWay => _boundTradeState != null && _boundTradeState.HasActiveVoyage;
         private bool IsAboardAshoreBlocked => IsAboardHullWrecked || IsAboardDockingActive || IsAboardUnderWay;
         private bool IsAboardSailBlocked => IsAboardHullWrecked || IsAboardDockingActive;
+        private bool IsAboardShipContext =>
+            _boundTradeState != null &&
+            (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint) ||
+             string.IsNullOrEmpty(_boundTradeState.ActiveVenue));
+
+        private bool IsSuggestedCommandBlocked(string command)
+        {
+            if (string.IsNullOrWhiteSpace(command)) return false;
+            string c = command.Trim().ToLowerInvariant();
+            if (IsAboardSailBlocked &&
+                (c.StartsWith("+ship/plan", StringComparison.Ordinal) ||
+                 c.StartsWith("+ship/undock", StringComparison.Ordinal) ||
+                 c.StartsWith("+ship/order depart", StringComparison.Ordinal)))
+                return true;
+            if (IsAboardAshoreBlocked &&
+                (c == "+ship/leave" ||
+                 c.StartsWith("+ship/leave ", StringComparison.Ordinal) ||
+                 (IsAboardShipContext && c.StartsWith("+market/", StringComparison.Ordinal))))
+                return true;
+            if (IsAboardShipContext && IsAboardSailBlocked &&
+                (c.StartsWith("+tv/bay", StringComparison.Ordinal) ||
+                 c == "sim" ||
+                 c.StartsWith("sim ", StringComparison.Ordinal)))
+                return true;
+            return false;
+        }
 
         private bool IsTrackerRouteSuppressed(string command)
         {
             if (string.IsNullOrEmpty(command)) return true;
-            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase) && IsAboardAshoreBlocked)
+            if (IsSuggestedCommandBlocked(command))
                 return true;
-            bool onStation = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ActiveVenue);
-            if (!onStation && (IsAboardDockingActive || IsAboardHullWrecked))
+            if (IsAboardShipContext && (IsAboardDockingActive || IsAboardHullWrecked))
                 return true;
             return false;
         }
@@ -1251,7 +1276,8 @@ namespace TacSim.UI
                 kind = NpcQuestQuickActionKind.DestSell;
                 return true;
             }
-            if (!atDest &&
+            if (!IsAboardSailBlocked &&
+                !atDest &&
                 hasDest &&
                 !string.IsNullOrEmpty(dest.PortId) &&
                 !string.Equals(dest.PortId, "commons", StringComparison.OrdinalIgnoreCase) &&
@@ -4168,6 +4194,19 @@ namespace TacSim.UI
         /// - Steps 3 & 4 buy+deliver with cargo not yet loaded -> Buy Cargo (+market/list) until loaded.
         /// </summary>
         public bool TryGetStowageAwareSuggestedCommand(MushActiveQuest active, out string label, out string command)
+        {
+            if (!TryGetStowageAwareSuggestedCommandCore(active, out label, out command))
+                return false;
+            if (IsSuggestedCommandBlocked(command))
+            {
+                label = string.Empty;
+                command = string.Empty;
+                return false;
+            }
+            return true;
+        }
+
+        private bool TryGetStowageAwareSuggestedCommandCore(MushActiveQuest active, out string label, out string command)
         {
             label = string.Empty;
             command = string.Empty;

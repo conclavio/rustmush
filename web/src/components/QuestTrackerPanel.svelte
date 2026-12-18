@@ -109,6 +109,29 @@
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
   const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
+  function isBlockedTrackerCmd(rawCmd: string | null | undefined): boolean {
+    if (!rawCmd) return false;
+    const c = rawCmd.trim().toLowerCase();
+    if (
+      aboardSailBlocked &&
+      (c.startsWith("+ship/plan") ||
+        c.startsWith("+ship/undock") ||
+        c.startsWith("+ship/order depart"))
+    ) {
+      return true;
+    }
+    if (
+      aboardAshoreBlocked &&
+      (c === "+ship/leave" || c.startsWith("+ship/leave ") || c.startsWith("+market/"))
+    ) {
+      return true;
+    }
+    if (aboardSailBlocked && (c.startsWith("+tv/bay") || c === "sim" || c.startsWith("sim "))) {
+      return true;
+    }
+    return false;
+  }
   const nextOfferRestockNeed = $derived(
     nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
@@ -221,7 +244,7 @@
     if (!tracked) {
       if (firstOffer || !nextOffer) return null;
       if (tacsim.isAboardShip) {
-        if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
+        if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
         const settledPad = Boolean(tacsim.ambient?.settledPad);
         const dockedPortId =
           tacsim.ambient?.docked && !settledPad
@@ -238,7 +261,7 @@
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
         const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
-        if (crumb && crumb.nextExitCommand === "+ship/leave" && aboardAshoreBlocked) return null;
+        if (crumb && isBlockedTrackerCmd(crumb.nextExitCommand)) return null;
         return crumb;
       }
       const currentEntry =
@@ -250,7 +273,7 @@
       );
     }
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
+      if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -267,7 +290,7 @@
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
-      if (crumb && crumb.nextExitCommand === "+ship/leave" && aboardAshoreBlocked) return null;
+      if (crumb && isBlockedTrackerCmd(crumb.nextExitCommand)) return null;
       return crumb;
     }
     const targetEntry =
@@ -426,7 +449,7 @@
             Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
           {/if}
         </button>
-      {:else if suggested}
+      {:else if suggested && !isBlockedTrackerCmd(suggested.command)}
         <button
           type="button"
           class="tbtn primary"
@@ -599,7 +622,7 @@
           {/if}
         </button>
       {/if}
-      {#if nextOfferDest}
+      {#if nextOfferDest && !aboardSailBlocked}
         <button
           type="button"
           class="tbtn primary"
