@@ -1459,8 +1459,18 @@
     return typeof match?.closingMps === "number" ? match.closingMps : null;
   });
   const lockedOrbitalClosingBadge = $derived(formatClosingSpeedBadge(lockedOrbitalClosingMps));
+  const lockedOrbitalNonThreat = $derived.by((): boolean => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return false;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    return match ? match.isDerelict === true || match.isFriendly === true : false;
+  });
   const spaceInterceptAdvisory = $derived(
-    evaluateSpaceInterceptAdvisory(app.tacsim.spaceFire, lockedOrbitalClosingMps),
+    evaluateSpaceInterceptAdvisory(
+      app.tacsim.spaceFire,
+      lockedOrbitalClosingMps,
+      lockedOrbitalNonThreat,
+    ),
   );
   const lockedOrbitalBurnBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -1504,12 +1514,6 @@
         )
       : null,
   );
-  const lockedOrbitalNonThreat = $derived.by((): boolean => {
-    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
-    if (!lid) return false;
-    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    return match ? match.isDerelict === true || match.isFriendly === true : false;
-  });
   const spaceCenterReticle = $derived(
     evaluateSpaceCenterReticle(
       app.tacsim.spaceFire,

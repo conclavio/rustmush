@@ -725,14 +725,25 @@ namespace TacSim.Space
                         OfferCutThrust = true
                     });
                 }
-                if (deltaVMps < 35)
+                if (deltaVMps <= 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "low_dv",
+                        IsDanger = true,
+                        Label = "PROPELLANT EXHAUSTED",
+                        Detail = "0 m/s",
+                        OfferCutThrust = true
+                    });
+                }
+                else if (deltaVMps < 35)
                 {
                     alerts.Add(new SpaceCombatAlertItem
                     {
                         Id = "low_dv",
                         IsDanger = true,
                         Label = "BINGO DELTA-V",
-                        Detail = $"{Math.Max(0, deltaVMps)} m/s",
+                        Detail = $"{deltaVMps} m/s",
                         OfferCutThrust = true
                     });
                 }
@@ -743,7 +754,7 @@ namespace TacSim.Space
                         Id = "low_dv",
                         IsDanger = false,
                         Label = "LOW DELTA-V",
-                        Detail = $"{Math.Max(0, deltaVMps)} m/s"
+                        Detail = $"{deltaVMps} m/s"
                     });
                 }
             }
@@ -759,14 +770,22 @@ namespace TacSim.Space
                     var m = mounts[i];
                     if (m == null) continue;
                     string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
-                    if (st == "down" && down.Count < 2)
-                        down.Add((m.Id ?? "MNT").ToUpperInvariant());
-                    else if (st == "too_hot" && hot.Count < 2)
-                        hot.Add((m.Id ?? "MNT").ToUpperInvariant());
-                    else if ((st == "empty" || m.Rounds == 0) && dry.Count < 2)
-                        dry.Add((m.Id ?? "MNT").ToUpperInvariant());
-                    else if (m.RoundsMax > 0 && m.Rounds > 0 && m.Rounds * 4 <= m.RoundsMax && low.Count < 2)
-                        low.Add($"{(m.Id ?? "MNT").ToUpperInvariant()} ({m.Rounds}/{m.RoundsMax})");
+                    if (st == "down")
+                    {
+                        if (down.Count < 2) down.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    }
+                    else if (st == "empty" || m.Rounds == 0)
+                    {
+                        if (dry.Count < 2) dry.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    }
+                    else if (st == "too_hot")
+                    {
+                        if (hot.Count < 2) hot.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    }
+                    else if (m.RoundsMax > 0 && m.Rounds > 0 && m.Rounds * 4 <= m.RoundsMax)
+                    {
+                        if (low.Count < 2) low.Add($"{(m.Id ?? "MNT").ToUpperInvariant()} ({m.Rounds}/{m.RoundsMax})");
+                    }
                 }
                 if (down.Count > 0)
                 {
@@ -1068,7 +1087,8 @@ namespace TacSim.Space
             long rangeM,
             string facet,
             bool hasClosingSpeed,
-            int closingMps)
+            int closingMps,
+            bool lockedIsNonThreat = false)
         {
             var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty, ActionCommand = string.Empty };
             if (!hasLock) return res;
@@ -1093,16 +1113,19 @@ namespace TacSim.Space
                     ActionCommand = "+helm/guidance intercept"
                 };
             }
-            string f = (facet ?? string.Empty).Trim().ToLowerInvariant();
-            if (f == "rear" || f == "top")
+            if (!lockedIsNonThreat)
             {
-                return new SpaceInterceptAdvisoryResult
+                string f = (facet ?? string.Empty).Trim().ToLowerInvariant();
+                if (f == "rear" || f == "top")
                 {
-                    Valid = true,
-                    Kind = "weak_band",
-                    RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>",
-                    ActionCommand = string.Empty
-                };
+                    return new SpaceInterceptAdvisoryResult
+                    {
+                        Valid = true,
+                        Kind = "weak_band",
+                        RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>",
+                        ActionCommand = string.Empty
+                    };
+                }
             }
             return res;
         }

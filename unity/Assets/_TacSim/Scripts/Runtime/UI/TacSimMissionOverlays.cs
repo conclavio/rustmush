@@ -732,7 +732,8 @@ namespace TacSim.UI
             long rangeM = _space.ActiveLock != null ? _space.ActiveLock.RangeM : 0L;
             string facet = _space.ActiveLock != null ? _space.ActiveLock.Facet : string.Empty;
             bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
-            var adv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock, rangeM, facet, hasClose, closeMps);
+            bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
+            var adv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock, rangeM, facet, hasClose, closeMps, lockNonThreat);
             if (!adv.Valid || string.IsNullOrEmpty(adv.ActionCommand)) return false;
             OnCommandRequested?.Invoke(adv.ActionCommand);
             return true;
@@ -3097,8 +3098,9 @@ namespace TacSim.UI
             {
                 var lk = _space.ActiveLock;
                 bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
+                bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
                 activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
-                activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps);
+                activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps, lockNonThreat);
                 if (_spaceLockSummaryText != null)
                 {
                     string rangeTxt = lk.RangeM >= 1000 ? $"{lk.RangeM / 1000f:0.0} km" : $"{lk.RangeM} m";

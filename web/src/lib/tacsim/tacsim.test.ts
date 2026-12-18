@@ -11717,4 +11717,107 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HD: 3D Bridge Holotank omits [In PDC] for locked derelict/friendly and Bridge HUD shows Propellant Exhausted without Weak Band on derelict", async () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            { id: "hulk_hd", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 6, y_km: 0, z_km: 0 },
+          ],
+        },
+      });
+      const statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("Lock Drifter");
+      expect(statusText).not.toContain("[In PDC]");
+    } finally {
+      stage.dispose();
+    }
+
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 784,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "hulk_hd",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hd", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      emcon: "standard",
+      fire: {
+        lock_id: "hulk_hd",
+        lock: { id: "hulk_hd", label: "Drifter", range_m: 6000, facet: "rear" },
+        mounts: [
+          { id: "rail_hd", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 0, rounds_max: 6 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const alertBar = screen.getByLabelText("critical ship combat alerts");
+    expect(alertBar.textContent).toContain("Propellant Exhausted");
+    expect(alertBar.textContent).toContain("Ordnance Dry");
+    expect(alertBar.textContent).not.toContain("Mounts Hot");
+    expect(screen.queryByLabelText("space intercept maneuver advisory")).toBeNull();
+
+    deck.unmount();
+  });
 });

@@ -34427,5 +34427,110 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHD_SpaceAlertExclusivityZeroDvHolotankDerelictPdcAndNonThreatAdvisory()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHD_Root");
+            try
+            {
+                // 1. Mutually exclusive mount alert buckets & zero-dV propellant exhaustion
+                var alerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                    hasHullVitals: true,
+                    hullPct: 90,
+                    heatPermille: 200,
+                    deltaVMps: 0,
+                    mounts: new[]
+                    {
+                        new TacSim.Space.SpaceMountTelemetry { Id = "down_1", Family = "laser", State = "down", Rounds = -1 },
+                        new TacSim.Space.SpaceMountTelemetry { Id = "down_2", Family = "laser", State = "down", Rounds = -1 },
+                        new TacSim.Space.SpaceMountTelemetry { Id = "down_3", Family = "tubes", State = "down", Rounds = 0, RoundsMax = 4 },
+                        new TacSim.Space.SpaceMountTelemetry { Id = "hot_dry", Family = "spinal", State = "too_hot", Rounds = 0, RoundsMax = 8 }
+                    });
+                Assert.IsTrue(alerts.Exists(a => a.Id == "low_dv" && a.Label == "PROPELLANT EXHAUSTED" && a.Detail == "0 m/s" && a.OfferCutThrust),
+                    "0 dV must surface PROPELLANT EXHAUSTED");
+                Assert.IsTrue(alerts.Exists(a => a.Id == "mounts_down" && a.Detail == "DOWN_1, DOWN_2"),
+                    "Down mounts must be reported under mounts_down");
+                Assert.IsFalse(alerts.Exists(a => a.Id == "mounts_hot"),
+                    "Zero-round too_hot mount must NOT trigger MOUNTS HOT / Cut Thrust");
+                var dryAlert = alerts.Find(a => a.Id == "mounts_dry");
+                Assert.AreEqual("HOT_DRY", dryAlert.Detail,
+                    "Third down mount with 0 rounds must not spill into mounts_dry; only hot_dry belongs in mounts_dry");
+
+                // 2. 3D Bridge Holotank suppresses [IN PDC] when locked onto derelict or friendly within pdc_range_km
+                var shipGo = new UnityEngine.GameObject("ShipHD");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<ShipInteriorController>();
+                ship.BuildInterior(null, "dray_p");
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""hulk_hd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hd"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.IsFalse(ship.IsHoloLockedContactInPdc, "Locked derelict inside pdc_range_km must not flag [IN PDC]");
+                StringAssert.Contains("LOCK Drifter", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""escort_hd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""escort_hd"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.IsFalse(ship.IsHoloLockedContactInPdc, "Locked friendly inside pdc_range_km must not flag [IN PDC]");
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+
+                // 3. Space Intercept Advisory suppresses WEAK BAND on non-threat lock while preserving overshoot guidance
+                var suppressed = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(
+                    hasLock: true, rangeM: 8000, facet: "rear", hasClosingSpeed: true, closingMps: 40, lockedIsNonThreat: true);
+                Assert.IsFalse(suppressed.Valid, "Non-threat lock must suppress WEAK BAND: REAR attack advisory");
+                var kinematic = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(
+                    hasLock: true, rangeM: 8000, facet: "rear", hasClosingSpeed: true, closingMps: 180, lockedIsNonThreat: true);
+                Assert.IsTrue(kinematic.Valid && kinematic.Kind == "overshoot",
+                    "Non-threat lock must preserve kinematic OVERSHOOT warning for safe approach");
+
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""hulk_hd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hd"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""standard"",
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hd"",
+                        ""lock"": { ""id"": ""hulk_hd"", ""label"": ""Drifter"", ""range_m"": 6000, ""facet"": ""rear"" },
+                        ""mounts"": [ { ""id"": ""rail_hd"", ""family"": ""spinal"", ""state"": ""too_hot"", ""rounds"": 0, ""rounds_max"": 6 } ]
+                    }
+                }"));
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("DRIFTER", coord.Hud.Overlays.SpaceLockSummaryText);
+                StringAssert.DoesNotContain("WEAK BAND", coord.Hud.Overlays.SpaceLockSummaryText,
+                    "Locked derelict HUD summary must not display WEAK BAND strike advice");
+                StringAssert.Contains("PROPELLANT EXHAUSTED", coord.Hud.Overlays.SpaceCriticalAlertSnapshot);
+                StringAssert.Contains("ORDNANCE DRY", coord.Hud.Overlays.SpaceCriticalAlertSnapshot);
+                StringAssert.DoesNotContain("MOUNTS HOT", coord.Hud.Overlays.SpaceCriticalAlertSnapshot);
+                Assert.IsFalse(coord.Hud.Overlays.IsSpaceAlertCutThrustInteractable,
+                    "CUT THRUST button must be disabled when throttle is already 0%");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
