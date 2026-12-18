@@ -3495,5 +3495,32 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.disabled).toBe(true);
     expect(faceBtn.classList.contains("active")).toBe(false);
   });
+
+  it("Wave HM: disables weapons-free auto-fire toggle when all weapons are dry (while keeping armed rule disarmable)", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      rules: [],
+      weapons: weapons.map((w) => ({ ...w, ready: false, rounds: 0, rounds_max: 20, armed: null })),
+    });
+    await tick();
+    const wfToggleDry = screen.getByRole("button", { name: "weapons free toggle" }) as HTMLButtonElement;
+    expect(wfToggleDry.disabled).toBe(true);
+    expect(wfToggleDry.title).toBe("All weapons out of ammo");
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      rules: raw["rules"],
+      weapons: weapons.map((w) => ({ ...w, ready: false, rounds: 0, rounds_max: 20, armed: null })),
+    });
+    await tick();
+    const wfToggleArmed = screen.getByRole("button", { name: "weapons free toggle" }) as HTMLButtonElement;
+    expect(wfToggleArmed.disabled).toBe(false);
+  });
 });
 

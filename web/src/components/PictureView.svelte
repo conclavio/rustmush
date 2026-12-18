@@ -316,13 +316,22 @@
         ),
     ),
   );
+  const allWeaponsDry = $derived(
+    Boolean(
+      frame &&
+        frame.weapons.length > 0 &&
+        frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0),
+    ),
+  );
   const visorArmorQuads = $derived(
     spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
   );
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
   const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
   const visorTargetTerrainCover = $derived(
-    spaceMode === null && frame !== null && frame.lock_designator ? (targetTerrainCover ?? null) : null,
+    spaceMode === null && frame !== null && frame.lock_designator && !lockedContactWrecked
+      ? (targetTerrainCover ?? null)
+      : null,
   );
   const visorForceBalance = $derived(spaceMode === null && frame !== null ? (forceBalance ?? null) : null);
   const visorObjective = $derived(
@@ -773,13 +782,17 @@
 
   /** `n`: scan what is locked, the lock just asked for standing in for the
    * frame's as it does for `t`. */
-  function scanLock(): void {
+  function scanLock(): boolean {
     const asked = app.picture.lockAsked;
     const lock =
       asked !== null && Date.now() - asked.at < LOCK_PENDING_MS
         ? asked.designator
         : (frame?.lock_designator ?? null);
-    if (lock !== null) app.helm(`SCAN ${lock}`);
+    if (lock === null) return false;
+    const matched = frame?.contacts.find((c) => c.designator.toLowerCase() === lock.toLowerCase());
+    if (matched?.reads_dead) return false;
+    app.helm(`SCAN ${lock}`);
+    return true;
   }
 
   // -- weapons free auto-fire rule controls ----------------------------------
@@ -1047,9 +1060,8 @@
         if (!ev.repeat) toggleGlass();
         break;
       case "scan":
-        if (!ev.repeat && !frame?.wreck) {
+        if (!ev.repeat && !frame?.wreck && scanLock()) {
           tacsimAudio.playRadarPing();
-          scanLock();
         }
         break;
       case "startup":
@@ -1062,7 +1074,7 @@
         if (!ev.repeat && !frame?.wreck) toggleAutoLock();
         break;
       case "autoFire":
-        if (!ev.repeat && !frame?.wreck) toggleFireRule();
+        if (!ev.repeat && !frame?.wreck && (fireRuleArmed || !allWeaponsDry)) toggleFireRule();
         break;
       case "wilco":
         if (!ev.repeat && !frame?.wreck && frame?.detachment?.wilco_command) {
@@ -1162,6 +1174,8 @@
       pixH,
     );
     if (desig !== null) {
+      const clicked = frame.contacts.find((c) => c.designator === desig);
+      if (clicked?.reads_dead) return;
       app.picture.lockAsked = { designator: desig, at: Date.now() };
       app.helm(`LOCK ${desig}`);
     }
@@ -1225,10 +1239,12 @@
             class="toggle wf-btn"
             class:armed={fireRuleArmed}
             aria-pressed={fireRuleArmed}
-            disabled={frame.wreck}
+            disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
             title={fireRuleArmed
               ? `FIRE ${fireRuleWeapon} OFF`
-              : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
+              : allWeaponsDry
+                ? "All weapons out of ammo"
+                : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}

@@ -35204,5 +35204,84 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHM_GroundOpticsMixedAmmoHitScanWreckHotkeyAnd3DContactClickParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHM_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += v => emitted.Add(v);
+
+                var grid = new DecodedTerrainGrid
+                {
+                    Id = "hm_map",
+                    DisplayName = "HM Map",
+                    Biome = "temperate",
+                    Width = 64,
+                    Height = 64,
+                    SpanCells = 1,
+                    CellSizeM = 10f,
+                    OriginCellX = 0,
+                    OriginCellY = 0,
+                    Classes = new TerrainCellClass[64 * 64],
+                    ElevMeters = new float[64 * 64]
+                };
+                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), grid);
+
+                // 1. Mixed dry primary (74%) + loaded secondary (35%) with condition scan bands 'ggry':
+                //    Gunner Optics rangefinder reports loaded HIT 35% (not dry 74%) and · CRIT from bands
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 119, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 0, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 74,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 74 },
+                        { ""id"": ""coax"", ""ready"": true, ""rounds"": 250, ""rounds_max"": 500, ""percent"": 35 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 0, ""condition"": { ""table"": 0, ""bands"": ""ggry"", ""age_ms"": 1000 } },
+                        { ""designator"": ""B2"", ""cell"": [30, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 260, ""bearing_deg"": 45 },
+                        { ""designator"": ""R2"", ""cell"": [18, 24], ""class"": ""line_tank"", ""party"": ""R"", ""relation"": ""friend"", ""friendly"": true, ""range_m"": 180, ""bearing_deg"": 270 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("HIT 35%", brackets.GunnerOpticsRangefinderSnapshot,
+                    "Gunner Optics must report best loaded weapon Hit % rather than dry primary LockHitPercent");
+                StringAssert.DoesNotContain("HIT 74%", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.Contains("CRIT", brackets.GunnerOpticsRangefinderSnapshot,
+                    "Gunner Optics must surface CRIT from red/destroyed scan bands even when HealthWord is absent");
+
+                // 2. 3D viewport contact click blocks friendlies & wrecks and locks live hostiles
+                emitted.Clear();
+                Assert.IsFalse(arena.TryLock3DContactDesignator("R2"), "3D click must refuse locking friendly ally");
+                Assert.IsFalse(arena.TryLock3DContactDesignator("B2"), "3D click must refuse locking destroyed wreck");
+                Assert.IsTrue(arena.TryLock3DContactDesignator("B1"), "3D click must lock live hostile");
+                CollectionAssert.AreEqual(new[] { "lock B1" }, emitted);
+
+                // 3. KeyCode.N scan hotkey blocks when locked target is a destroyed wreck
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 119, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 0, ""lock_designator"": ""B2"", ""lock_range_m"": 260,
+                    ""contacts"": [
+                        { ""designator"": ""B2"", ""cell"": [30, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 260, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N),
+                    "Scan hotkey N must refuse scanning a locked destroyed wreck");
+                Assert.AreEqual(0, emitted.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

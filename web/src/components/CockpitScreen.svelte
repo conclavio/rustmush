@@ -2359,10 +2359,18 @@
               class:active={fireRuleArmed}
               aria-pressed={fireRuleArmed}
               aria-label="weapons free toggle"
-              disabled={frame.wreck}
+              disabled={frame.wreck ||
+                (!fireRuleArmed &&
+                  weaponsReadiness !== null &&
+                  weaponsReadiness.total > 0 &&
+                  weaponsReadiness.dry === weaponsReadiness.total)}
               title={fireRuleArmed
                 ? `FIRE ${fireRuleWeapon} OFF`
-                : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
+                : weaponsReadiness !== null &&
+                    weaponsReadiness.total > 0 &&
+                    weaponsReadiness.dry === weaponsReadiness.total
+                  ? "All weapons out of ammo"
+                  : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
