@@ -557,15 +557,32 @@ namespace TacSim.Net
             return id;
         }
 
-        public ulong SendMindInvoke(JsonNode mindRequest)
+        public ulong SendInvoke(string service, JsonNode requestPayload)
         {
+            if (string.IsNullOrWhiteSpace(service))
+                return 0;
             ulong id = _nextQueryId++;
-            string encoded = MushProtocol.BuildMindInvokeCommand(id, mindRequest);
+            string encoded = MushProtocol.BuildInvokeCommand(id, service.Trim(), requestPayload);
             if (Encoding.UTF8.GetByteCount(encoded) > MaxOutboundFrameBytes)
                 return 0;
             if (!EnqueueRaw(encoded))
                 return 0;
             return id;
+        }
+
+        public ulong SendMindInvoke(JsonNode mindRequest)
+        {
+            return SendInvoke("mind", mindRequest);
+        }
+
+        public ulong SendContentStudioInvoke(JsonNode studioRequest)
+        {
+            return SendInvoke("content_studio", studioRequest);
+        }
+
+        public ulong SendUnitDesignInvoke(JsonNode designRequest)
+        {
+            return SendInvoke("unit_design", designRequest);
         }
 
         public void SendChoiceResponse(MushServerRequest req, string choiceKey)

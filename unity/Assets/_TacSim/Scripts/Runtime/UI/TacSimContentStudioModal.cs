@@ -1,0 +1,1740 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TacSim.Core;
+using TacSim.Net;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    /// <summary>
+    /// Staff Content Studio modal for the Unity 3D client (`[F8]`, Command Palette "Content Studio").
+    /// Brings Unity to parity with Web's `ContentStudio.svelte` over `InvokeRequest::ContentStudio`
+    /// (`catalog`, `read`, `check`, `publish`, `assist`) and `InvokeRequest::UnitDesign`, with
+    /// bounded Undo/Redo, multi-file Workspace staging, live ballistics/stowage calculators,
+    /// structured NPC/Quest/Component/Corridor/Room editors, and a toggleable canonical Raw JSON view.
+    /// </summary>
+    public sealed class TacSimContentStudioModal : MonoBehaviour
+    {
+        private const int SortingOrderHiddenBehindLogin = 15;
+        private const int SortingOrderActiveOnline = 23;
+        private const int MaxPooledListButtons = 48;
+        public const int MaxPendingRequests = 64;
+        public const float PendingRequestTimeoutSec = 30f;
+
+        public static TacSimContentStudioModal ActiveInstance { get; private set; }
+        private static readonly List<TacSimContentStudioModal> LiveModals = new List<TacSimContentStudioModal>();
+
+        public static bool IsAnyInputFocused
+        {
+            get
+            {
+                for (int i = 0; i < LiveModals.Count; i++)
+                {
+                    var m = LiveModals[i];
+                    if (m != null && m.HasFocusedInput) return true;
+                }
+                return false;
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void EnsureRuntimeInstance()
+        {
+            if (FindAnyObjectByType<TacSimContentStudioModal>() != null)
+                return;
+            var go = new GameObject("TacSimContentStudioModal");
+            DontDestroyOnLoad(go);
+            var modal = go.AddComponent<TacSimContentStudioModal>();
+            modal.BuildStudioUi();
+            if (MushWsClient.LatestInstance != null)
+                modal.BindClient(MushWsClient.LatestInstance);
+        }
+
+        public bool IsStudioOpen => _windowRoot != null && _windowRoot.activeSelf;
+
+        public bool HasFocusedInput =>
+            IsStudioOpen && (
+                (_fieldAInput != null && _fieldAInput.isFocused) ||
+                (_fieldBInput != null && _fieldBInput.isFocused) ||
+                (_fieldCInput != null && _fieldCInput.isFocused) ||
+                (_bodyInput != null && _bodyInput.isFocused) ||
+                (_assistBriefInput != null && _assistBriefInput.isFocused) ||
+                (_rawJsonInput != null && _rawJsonInput.isFocused));
+
+        public bool CanOpenViaHotkey =>
+            _ws != null &&
+            _ws.State == MushWsConnectionState.Online &&
+            !IsLoginOverlayBlocking();
+
+        public ContentStudioTab ActiveTab { get; private set; } = ContentStudioTab.Npcs;
+        public ContentStudioCatalog Catalog { get; private set; } = ContentStudioCatalog.Empty();
+        public StudioDocumentHistory History { get; } = new StudioDocumentHistory(50);
+        public ContentWorkspaceChangeSet Workspace { get; } = new ContentWorkspaceChangeSet();
+
+        public string SelectedDocumentId { get; private set; } = string.Empty;
+        public string SelectedRepoPath { get; private set; } = string.Empty;
+        public string SelectedEntryId { get; private set; } = string.Empty;
+        public int? LatchedVersion { get; private set; }
+        public bool IsRetired { get; private set; }
+        public JsonNode BaselineDocument { get; private set; }
+        public JsonNode ActiveDocument { get; private set; }
+        public string ComputedDigest { get; private set; } = string.Empty;
+        public bool ShowRawJson { get; private set; }
+        public bool RelocateSelectedNpcLive { get; private set; }
+        public string StatusMessage { get; private set; } = "Ready. Press Refresh Catalog or select a document.";
+        public string ErrorMessage { get; private set; } = string.Empty;
+        public IReadOnlyList<string> LastRefusals => _refusals;
+        public IReadOnlyList<CascadePackEntry> LastCascade => _cascadePacks;
+        public int PendingRequestCount => _pending.Count;
+        public MushWsClient BoundClient => _ws;
+        public TacSimHudController BoundHud => _explicitHud;
+        public string InspectorSummaryText => _inspectorSummaryText != null ? _inspectorSummaryText.text : string.Empty;
+        public string BannerText => _bannerText != null ? _bannerText.text : string.Empty;
+
+        public event Action<ContentStudioCatalog> OnCatalogUpdated;
+        public event Action<string, JsonNode> OnDocumentLoaded;
+        public event Action<string, JsonNode> OnDocumentEdited;
+
+        private enum PendingOp
+        {
+            Catalog,
+            Read,
+            Check,
+            Publish,
+            Assist
+        }
+
+        private sealed class PendingStudioRequest
+        {
+            public PendingOp Op;
+            public string TargetId;
+            public string AssistFamily;
+            public string AssistScope;
+            public float SentAtRealtime;
+        }
+
+        private MushWsClient _ws;
+        private TacSimHudController _explicitHud;
+        private Font _font;
+        private Canvas _canvas;
+        private GameObject _windowRoot;
+
+        private readonly Dictionary<ulong, PendingStudioRequest> _pending = new Dictionary<ulong, PendingStudioRequest>();
+        private readonly List<string> _refusals = new List<string>();
+        private readonly List<CascadePackEntry> _cascadePacks = new List<CascadePackEntry>();
+        private readonly List<string> _relocateNpcIds = new List<string>();
+
+        private readonly List<Image> _tabImages = new List<Image>();
+        private readonly List<Button> _packButtons = new List<Button>();
+        private readonly List<Text> _packButtonLabels = new List<Text>();
+        private readonly List<string> _packButtonIds = new List<string>();
+        private readonly List<Button> _entryButtons = new List<Button>();
+        private readonly List<Text> _entryButtonLabels = new List<Text>();
+        private readonly List<string> _entryButtonIds = new List<string>();
+
+        private Text _docHeaderText;
+        private Text _bannerText;
+        private Text _inspectorTitleText;
+        private Text _inspectorSummaryText;
+        private Text _fieldALabel;
+        private Text _fieldBLabel;
+        private Text _fieldCLabel;
+        private Text _bodyLabel;
+        private InputField _fieldAInput;
+        private InputField _fieldBInput;
+        private InputField _fieldCInput;
+        private InputField _bodyInput;
+        private InputField _assistBriefInput;
+        private InputField _rawJsonInput;
+        private GameObject _rawJsonPanel;
+        private GameObject _structuredPanel;
+        private Button _undoBtn;
+        private Button _redoBtn;
+        private Button _checkBtn;
+        private Button _publishBtn;
+        private Button _rawToggleBtn;
+        private Button _applyFieldBtn;
+        private Button _addEntryBtn;
+        private Text _addEntryBtnLabel;
+        private Button _assistBtn;
+        private Button _relocateToggleBtn;
+        private Text _relocateToggleLabel;
+        private Transform _packListContainer;
+        private Transform _entryListContainer;
+
+        private void Awake()
+        {
+            ActiveInstance = this;
+            MushWsClient.OnInstanceCreated += HandleClientCreated;
+            if (!LiveModals.Contains(this))
+                LiveModals.Add(this);
+        }
+
+        private void OnDestroy()
+        {
+            if (ActiveInstance == this)
+                ActiveInstance = null;
+            LiveModals.Remove(this);
+            MushWsClient.OnInstanceCreated -= HandleClientCreated;
+            UnbindClient();
+        }
+
+        private void HandleClientCreated(MushWsClient client)
+        {
+            BindClient(client);
+        }
+
+        public void BindClient(MushWsClient client)
+        {
+            if (_ws == client) return;
+            UnbindClient();
+            _ws = client;
+            if (_ws != null)
+            {
+                _ws.OnInvokeResultReceived += HandleInvokeResult;
+                _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
+            }
+        }
+
+        private void UnbindClient()
+        {
+            if (_ws == null) return;
+            _ws.OnInvokeResultReceived -= HandleInvokeResult;
+            _ws.OnFatalSessionEnded -= HandleFatalSessionEnded;
+            _ws = null;
+        }
+
+        public void BindHud(TacSimHudController hud)
+        {
+            _explicitHud = hud;
+        }
+
+        private TacSimHudController ResolveActiveHud()
+        {
+            if (_explicitHud != null) return _explicitHud;
+            var active = TacSimHudController.ActiveInstance;
+            if (active == null) return null;
+            if (Application.isPlaying) return active;
+            if (_ws != null && ReferenceEquals(active.BoundWsClient, _ws)) return active;
+            return null;
+        }
+
+        private bool IsLoginOverlayBlocking()
+        {
+            var hud = ResolveActiveHud();
+            return hud != null && hud.IsLoginOverlayVisible;
+        }
+
+        private void HandleFatalSessionEnded(string _)
+        {
+            ResetSessionState();
+        }
+
+        public void ResetSessionState()
+        {
+            _pending.Clear();
+            _refusals.Clear();
+            _cascadePacks.Clear();
+            _relocateNpcIds.Clear();
+            Catalog = ContentStudioCatalog.Empty();
+            History.Clear();
+            Workspace.Clear();
+            SelectedDocumentId = string.Empty;
+            SelectedRepoPath = string.Empty;
+            SelectedEntryId = string.Empty;
+            LatchedVersion = null;
+            IsRetired = false;
+            BaselineDocument = null;
+            ActiveDocument = null;
+            ComputedDigest = string.Empty;
+            ShowRawJson = false;
+            RelocateSelectedNpcLive = false;
+            ErrorMessage = string.Empty;
+            StatusMessage = "Ready.";
+            if (_windowRoot != null) _windowRoot.SetActive(false);
+            if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
+            RefreshAllViews();
+        }
+
+        private void Update()
+        {
+            if (!Application.isPlaying) return;
+
+            var hud = ResolveActiveHud();
+            bool otherInputFocused = hud != null && hud.IsTextInputFocused && !HasFocusedInput;
+            if (Input.GetKeyDown(KeyCode.F8) && !otherInputFocused && !IsLoginOverlayBlocking())
+            {
+                ToggleStudio();
+            }
+            else if (IsStudioOpen && Input.GetKeyDown(KeyCode.Escape) && !HasFocusedInput)
+            {
+                SetStudioOpen(false);
+            }
+        }
+
+        public void ToggleStudio()
+        {
+            SetStudioOpen(!IsStudioOpen);
+        }
+
+        public void SetStudioOpen(bool open)
+        {
+            if (_windowRoot == null)
+                BuildStudioUi();
+            if (open && IsLoginOverlayBlocking())
+                open = false;
+
+            if (_windowRoot != null)
+                _windowRoot.SetActive(open);
+            if (_canvas != null)
+                _canvas.sortingOrder = open ? SortingOrderActiveOnline : SortingOrderHiddenBehindLogin;
+
+            if (open && Catalog.Packs.Count == 0 && _ws != null && _ws.CanEnqueueOutbound)
+            {
+                RequestCatalog();
+            }
+            RefreshAllViews();
+        }
+
+        public void SelectTab(ContentStudioTab tab)
+        {
+            ActiveTab = tab;
+            SelectedEntryId = string.Empty;
+            if (tab != ContentStudioTab.Workspace)
+            {
+                var packs = Catalog.FilterPacksForTab(tab);
+                bool currentMatches = false;
+                for (int i = 0; i < packs.Count; i++)
+                {
+                    if (string.Equals(packs[i].Id, SelectedDocumentId, StringComparison.Ordinal))
+                    {
+                        currentMatches = true;
+                        break;
+                    }
+                }
+                if (!currentMatches && packs.Count > 0 && _ws != null && _ws.CanEnqueueOutbound)
+                {
+                    RequestRead(packs[0].Id);
+                }
+            }
+            RefreshAllViews();
+        }
+
+        public void SetRawJsonVisible(bool visible)
+        {
+            ShowRawJson = visible;
+            if (_rawJsonPanel != null) _rawJsonPanel.SetActive(visible);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!visible);
+            if (visible && _rawJsonInput != null && ActiveDocument != null)
+                _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
+        }
+
+        // ---- Server RPC Requests ----
+
+        public ulong RequestCatalog()
+        {
+            if (_ws == null || !_ws.CanEnqueueOutbound)
+            {
+                ErrorMessage = "Not connected to server.";
+                RefreshBanner();
+                return 0;
+            }
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            if (_pending.Count >= MaxPendingRequests)
+            {
+                ErrorMessage = "Too many pending Content Studio requests.";
+                RefreshBanner();
+                return 0;
+            }
+            ulong id = _ws.SendContentStudioInvoke(MushProtocol.BuildContentStudioCatalogRequest());
+            if (id == 0)
+            {
+                ErrorMessage = "Failed to enqueue catalog request.";
+                RefreshBanner();
+                return 0;
+            }
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Catalog,
+                SentAtRealtime = Time.realtimeSinceStartup,
+            };
+            ErrorMessage = string.Empty;
+            StatusMessage = "Fetching live Content Studio catalog...";
+            RefreshBanner();
+            return id;
+        }
+
+        public ulong RequestRead(string documentId)
+        {
+            if (string.IsNullOrWhiteSpace(documentId)) return 0;
+            var staged = Workspace.Get(documentId);
+            if (staged != null && staged.CurrentDoc != null)
+            {
+                SelectedDocumentId = staged.Id;
+                SelectedRepoPath = staged.RepoPath;
+                ActiveDocument = staged.CurrentDoc.Clone();
+                ComputedDigest = staged.Digest;
+                SelectedEntryId = string.Empty;
+                History.Clear();
+                StatusMessage = $"Loaded staged workspace draft {staged.RepoPath}.";
+                ErrorMessage = string.Empty;
+                RefreshAllViews();
+                return 0;
+            }
+            if (_ws == null || !_ws.CanEnqueueOutbound)
+            {
+                ErrorMessage = "Not connected to server.";
+                RefreshBanner();
+                return 0;
+            }
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            ulong id = _ws.SendContentStudioInvoke(MushProtocol.BuildContentStudioReadRequest(documentId));
+            if (id == 0) return 0;
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Read,
+                TargetId = documentId,
+                SentAtRealtime = Time.realtimeSinceStartup,
+            };
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Loading {documentId}...";
+            RefreshBanner();
+            return id;
+        }
+
+        public ulong RequestCheck(bool liveCheck = true)
+        {
+            if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
+                return 0;
+            if (_ws == null || !_ws.CanEnqueueOutbound)
+            {
+                ErrorMessage = "Not connected to server.";
+                RefreshBanner();
+                return 0;
+            }
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            ulong id = _ws.SendContentStudioInvoke(
+                MushProtocol.BuildContentStudioCheckRequest(SelectedDocumentId, ActiveDocument, liveCheck));
+            if (id == 0)
+            {
+                ErrorMessage = "Document exceeds wire frame limit or client offline.";
+                RefreshBanner();
+                return 0;
+            }
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Check,
+                TargetId = SelectedDocumentId,
+                SentAtRealtime = Time.realtimeSinceStartup,
+            };
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Checking & signing {SelectedDocumentId}...";
+            RefreshBanner();
+            return id;
+        }
+
+        public ulong RequestPublish()
+        {
+            if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
+                return 0;
+            if (_ws == null || !_ws.CanEnqueueOutbound)
+            {
+                ErrorMessage = "Not connected to server.";
+                RefreshBanner();
+                return 0;
+            }
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            ulong id = _ws.SendContentStudioInvoke(
+                MushProtocol.BuildContentStudioPublishRequest(SelectedDocumentId, ActiveDocument, _relocateNpcIds));
+            if (id == 0)
+            {
+                ErrorMessage = "Publish payload exceeds wire limit or client offline.";
+                RefreshBanner();
+                return 0;
+            }
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Publish,
+                TargetId = SelectedDocumentId,
+                SentAtRealtime = Time.realtimeSinceStartup,
+            };
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Publishing {SelectedDocumentId} to live world...";
+            RefreshBanner();
+            return id;
+        }
+
+        public ulong RequestAssist(string family, string scope, string brief, JsonNode context)
+        {
+            if (_ws == null || !_ws.CanEnqueueOutbound)
+            {
+                ErrorMessage = "Not connected to server.";
+                RefreshBanner();
+                return 0;
+            }
+            PruneExpiredPending(Time.realtimeSinceStartup);
+            ulong id = _ws.SendContentStudioInvoke(
+                MushProtocol.BuildContentStudioAssistRequest(family, scope, brief, context));
+            if (id == 0) return 0;
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Assist,
+                TargetId = SelectedDocumentId,
+                AssistFamily = family,
+                AssistScope = scope,
+                SentAtRealtime = Time.realtimeSinceStartup,
+            };
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Running Content Assist ({family}/{scope})...";
+            RefreshBanner();
+            return id;
+        }
+
+        public void PruneExpiredPending(float nowRealtime)
+        {
+            if (_pending.Count == 0) return;
+            List<ulong> stale = null;
+            foreach (var kv in _pending)
+            {
+                if (nowRealtime - kv.Value.SentAtRealtime >= PendingRequestTimeoutSec)
+                {
+                    if (stale == null) stale = new List<ulong>();
+                    stale.Add(kv.Key);
+                }
+            }
+            if (stale != null)
+            {
+                for (int i = 0; i < stale.Count; i++)
+                    _pending.Remove(stale[i]);
+            }
+        }
+
+        // ---- Response Handling ----
+
+        private void HandleInvokeResult(ulong requestId, string service, JsonNode result)
+        {
+            if (!string.Equals(service, "content_studio", StringComparison.Ordinal))
+                return;
+
+            _pending.TryGetValue(requestId, out PendingStudioRequest req);
+            _pending.Remove(requestId);
+
+            if (result == null || !result.IsObject)
+                return;
+
+            string status = result.Str("status", string.Empty);
+            switch (status)
+            {
+                case "error":
+                    ErrorMessage = result.Str("message", "Content Studio request failed.");
+                    StatusMessage = string.Empty;
+                    break;
+
+                case "catalog":
+                    Catalog = ContentStudioCatalog.Parse(result["catalog"]);
+                    ErrorMessage = string.Empty;
+                    StatusMessage = $"Catalog loaded: {Catalog.Packs.Count} packs, {Catalog.Stations.Count} stations, {Catalog.Npcs.Count} NPCs.";
+                    OnCatalogUpdated?.Invoke(Catalog);
+                    if (string.IsNullOrEmpty(SelectedDocumentId))
+                    {
+                        var initialPacks = Catalog.FilterPacksForTab(ActiveTab);
+                        if (initialPacks.Count > 0 && _ws != null && _ws.CanEnqueueOutbound)
+                            RequestRead(initialPacks[0].Id);
+                    }
+                    break;
+
+                case "document":
+                    SelectedDocumentId = result.Str("id", string.Empty);
+                    SelectedRepoPath = result.Str("repo_path", string.Empty);
+                    LatchedVersion = result.ContainsKey("latched_version") && !result["latched_version"].IsNull
+                        ? (int?)result.Int("latched_version", 1)
+                        : null;
+                    IsRetired = result.Bool("retired", false);
+                    BaselineDocument = result["content"].IsObject ? result["content"].Clone() : JsonNode.NewObject();
+                    ActiveDocument = BaselineDocument.Clone();
+                    SelectedEntryId = string.Empty;
+                    ComputedDigest = string.Empty;
+                    _refusals.Clear();
+                    _cascadePacks.Clear();
+                    _relocateNpcIds.Clear();
+                    RelocateSelectedNpcLive = false;
+                    History.Clear();
+                    ErrorMessage = string.Empty;
+                    StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}).";
+                    OnDocumentLoaded?.Invoke(SelectedDocumentId, ActiveDocument);
+                    break;
+
+                case "checked":
+                {
+                    _refusals.Clear();
+                    ContentStudioCatalog.ReadStringList(result["refusals"], _refusals);
+                    _cascadePacks.Clear();
+                    var casArr = result["cascade"].AsArray();
+                    if (casArr != null)
+                    {
+                        for (int i = 0; i < casArr.Count; i++)
+                        {
+                            var c = casArr[i];
+                            if (!c.IsObject) continue;
+                            _cascadePacks.Add(new CascadePackEntry
+                            {
+                                Id = c.Str("id", string.Empty),
+                                RepoPath = c.Str("repo_path", string.Empty),
+                                Version = c.Int("version", 1),
+                                Digest = c.Str("digest", string.Empty),
+                                Pack = c["pack"].IsObject ? c["pack"].Clone() : null,
+                            });
+                        }
+                    }
+                    string checkedId = result.Str("id", SelectedDocumentId);
+                    string checkedRepo = result.Str("repo_path", SelectedRepoPath);
+                    string dig = result.ContainsKey("digest") && !result["digest"].IsNull ? result.Str("digest", string.Empty) : string.Empty;
+                    JsonNode signedPack = result["pack"].IsObject ? result["pack"].Clone() : null;
+                    ComputedDigest = dig;
+                    if (signedPack != null)
+                        ActiveDocument = signedPack.Clone();
+                    Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, _refusals, _cascadePacks);
+
+                    if (_refusals.Count > 0)
+                    {
+                        ErrorMessage = $"Validation refused ({_refusals.Count}): {_refusals[0]}";
+                        StatusMessage = string.Empty;
+                    }
+                    else
+                    {
+                        ErrorMessage = string.Empty;
+                        string shortDig = dig.Length >= 12 ? dig.Substring(0, 12) + "..." : dig;
+                        StatusMessage = string.IsNullOrEmpty(shortDig)
+                            ? $"Validated {checkedRepo}."
+                            : $"Signed {checkedRepo} (digest {shortDig}).";
+                    }
+                    break;
+                }
+
+                case "published":
+                {
+                    _refusals.Clear();
+                    ContentStudioCatalog.ReadStringList(result["refusals"], _refusals);
+                    string pubId = result.Str("id", SelectedDocumentId);
+                    JsonNode pubPack = result["pack"].IsObject ? result["pack"].Clone() : null;
+                    if (pubPack != null)
+                    {
+                        ActiveDocument = pubPack.Clone();
+                        Workspace.MarkPublished(pubId, pubPack);
+                    }
+                    if (_refusals.Count > 0)
+                    {
+                        ErrorMessage = $"Publish refused: {_refusals[0]}";
+                        StatusMessage = result.Str("summary", string.Empty);
+                    }
+                    else
+                    {
+                        ErrorMessage = string.Empty;
+                        StatusMessage = result.Str("summary", $"Published {pubId}.");
+                    }
+                    break;
+                }
+
+                case "assisted":
+                {
+                    string modelName = result.Str("model", "llm");
+                    string hash = result.Str("prompt_hash", string.Empty);
+                    string shortHash = hash.Length >= 8 ? hash.Substring(0, 8) : hash;
+                    ApplyAssistPatch(req != null ? req.AssistFamily : "npc", req != null ? req.AssistScope : "full", result["patch"]);
+                    ErrorMessage = string.Empty;
+                    StatusMessage = $"Content Assist applied ({modelName}, prompt {shortHash}).";
+                    break;
+                }
+            }
+
+            RefreshAllViews();
+        }
+
+        private void ApplyAssistPatch(string family, string scope, JsonNode patch)
+        {
+            if (ActiveDocument == null || patch == null || !patch.IsObject) return;
+            if (string.Equals(family, "npc", StringComparison.Ordinal))
+            {
+                var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
+                var target = FindSelectedNpc(npcs);
+                if (target == null) return;
+                if (patch.ContainsKey("name")) target.Name = patch.Str("name", target.Name);
+                if (patch.ContainsKey("persona")) target.Persona = patch.Str("persona", target.Persona);
+                if (patch.ContainsKey("background")) target.Background = patch.Str("background", target.Background);
+                if (patch.ContainsKey("speech_style")) target.SpeechStyle = patch.Str("speech_style", target.SpeechStyle);
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
+            }
+            else if (string.Equals(family, "quest", StringComparison.Ordinal))
+            {
+                var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
+                var target = FindSelectedQuest(quests);
+                if (target == null) return;
+                if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
+                if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
+                if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target));
+            }
+        }
+
+        // ---- Document Mutations & Undo/Redo ----
+
+        public void ApplyDocumentEdit(JsonNode nextDoc)
+        {
+            if (nextDoc == null || !nextDoc.IsObject) return;
+            if (ActiveDocument != null)
+                History.Record(ActiveDocument);
+            ActiveDocument = nextDoc.Clone();
+            ComputedDigest = string.Empty;
+            ErrorMessage = string.Empty;
+            _refusals.Clear();
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            OnDocumentEdited?.Invoke(SelectedDocumentId, ActiveDocument);
+            RefreshAllViews();
+        }
+
+        public bool ApplyRawJsonText(string rawText)
+        {
+            try
+            {
+                var parsed = JsonNode.Parse(rawText);
+                if (parsed == null || !parsed.IsObject)
+                {
+                    ErrorMessage = "JSON root must be an object.";
+                    RefreshBanner();
+                    return false;
+                }
+                ApplyDocumentEdit(parsed);
+                StatusMessage = "Applied raw JSON edits.";
+                RefreshBanner();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = $"JSON syntax error: {ex.Message}";
+                RefreshBanner();
+                return false;
+            }
+        }
+
+        public void UndoEdit()
+        {
+            if (ActiveDocument == null) return;
+            var prev = History.Undo(ActiveDocument);
+            if (prev == null) return;
+            ActiveDocument = prev;
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            StatusMessage = "Undid last edit.";
+            RefreshAllViews();
+        }
+
+        public void RedoEdit()
+        {
+            if (ActiveDocument == null) return;
+            var next = History.Redo(ActiveDocument);
+            if (next == null) return;
+            ActiveDocument = next;
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            StatusMessage = "Redid edit.";
+            RefreshAllViews();
+        }
+
+        public void ToggleRelocateNpc(string entryId)
+        {
+            if (string.IsNullOrWhiteSpace(entryId)) return;
+            if (_relocateNpcIds.Contains(entryId))
+                _relocateNpcIds.Remove(entryId);
+            else
+                _relocateNpcIds.Add(entryId);
+            RelocateSelectedNpcLive = _relocateNpcIds.Contains(entryId);
+            RefreshInspector();
+        }
+
+        // ---- Structured Form Actions ----
+
+        private StudioNpcModel FindSelectedNpc(List<StudioNpcModel> npcs)
+        {
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                if (string.Equals(npcs[i].EntryId, SelectedEntryId, StringComparison.Ordinal))
+                    return npcs[i];
+            }
+            return npcs.Count > 0 ? npcs[0] : null;
+        }
+
+        private StudioQuestModel FindSelectedQuest(List<StudioQuestModel> quests)
+        {
+            for (int i = 0; i < quests.Count; i++)
+            {
+                if (string.Equals(quests[i].EntryId, SelectedEntryId, StringComparison.Ordinal))
+                    return quests[i];
+            }
+            return quests.Count > 0 ? quests[0] : null;
+        }
+
+        private void ApplyActiveInspectorEdits()
+        {
+            if (ActiveDocument == null) return;
+            string a = _fieldAInput != null ? _fieldAInput.text : string.Empty;
+            string b = _fieldBInput != null ? _fieldBInput.text : string.Empty;
+            string c = _fieldCInput != null ? _fieldCInput.text : string.Empty;
+            string body = _bodyInput != null ? _bodyInput.text : string.Empty;
+
+            switch (ActiveTab)
+            {
+                case ContentStudioTab.Npcs:
+                {
+                    var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
+                    var npc = FindSelectedNpc(npcs);
+                    if (npc == null) return;
+                    npc.Name = a.Trim();
+                    npc.RoomPack = b.Trim();
+                    npc.Room = c.Trim();
+                    npc.Persona = body;
+                    var bounds = TacSimContentStudioModel.ValidateNpcBounds(npc);
+                    if (bounds.Count > 0)
+                    {
+                        ErrorMessage = bounds[0];
+                        RefreshBanner();
+                        return;
+                    }
+                    SelectedEntryId = npc.EntryId;
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    StatusMessage = $"Updated NPC {npc.Name} ({npc.EntryId}).";
+                    RefreshBanner();
+                    break;
+                }
+
+                case ContentStudioTab.Quests:
+                {
+                    var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
+                    var quest = FindSelectedQuest(quests);
+                    if (quest == null) return;
+                    quest.Title = a.Trim();
+                    quest.Npc = b.Trim();
+                    quest.Destination = c.Trim();
+                    quest.Introduction = body;
+                    SelectedEntryId = quest.EntryId;
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    StatusMessage = $"Updated Quest {quest.Title} ({quest.EntryId}).";
+                    RefreshBanner();
+                    break;
+                }
+
+                case ContentStudioTab.Components:
+                {
+                    var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);
+                    if (shape == ComponentDocShape.GoodsTable)
+                    {
+                        double price = ParseDoubleOr(b, 100.0);
+                        double massKg = ParseDoubleOr(c, 1000.0);
+                        var next = TacSimContentStudioModel.UpdateGoodRow(ActiveDocument, SelectedEntryId, row =>
+                        {
+                            row["label"] = JsonNode.FromString(a.Trim());
+                            row["reference_major"] = JsonNode.FromDouble(Math.Max(1.0, price));
+                            if (!row["measures"].IsObject) row["measures"] = JsonNode.NewObject();
+                            row["measures"]["si.mass_kg"] = JsonNode.FromDouble(Math.Max(1.0, massKg));
+                        });
+                        ApplyDocumentEdit(next);
+                        StatusMessage = $"Updated good {SelectedEntryId}.";
+                    }
+                    else if (shape == ComponentDocShape.RulesPack && !string.IsNullOrEmpty(SelectedEntryId))
+                    {
+                        var entry = ActiveDocument["entries"][SelectedEntryId];
+                        if (!entry.IsObject) return;
+                        var def = entry["def"].IsObject ? entry["def"].Clone() : JsonNode.NewObject();
+                        string kind = entry.Str("kind", string.Empty);
+                        def["label"] = JsonNode.FromString(a.Trim());
+                        if (kind == "weapon")
+                        {
+                            def["cycle_ms"] = JsonNode.FromLong(Math.Max(1000L, ParseLongOr(b, 6000L)));
+                            def["heat_per_shot"] = JsonNode.FromLong(Math.Max(0L, ParseLongOr(c, 0L)));
+                        }
+                        else if (kind == "ammunition")
+                        {
+                            def["damage"] = JsonNode.FromLong(Math.Max(1L, ParseLongOr(b, 20L)));
+                            def["count_per_load"] = JsonNode.FromLong(Math.Max(1L, ParseLongOr(c, 40L)));
+                        }
+                        else if (kind == "sensor")
+                        {
+                            def["max_range_cells"] = JsonNode.FromLong(Math.Max(1L, ParseLongOr(b, 60L)));
+                            def["max_attenuation"] = JsonNode.FromLong(Math.Max(0L, ParseLongOr(c, 40L)));
+                        }
+                        if (!string.IsNullOrEmpty(body))
+                            def["note"] = JsonNode.FromString(body);
+                        ApplyDocumentEdit(TacSimContentStudioModel.UpdateRulesPackEntryDef(ActiveDocument, SelectedEntryId, def));
+                        StatusMessage = $"Updated {kind} {SelectedEntryId}.";
+                    }
+                    RefreshBanner();
+                    break;
+                }
+
+                case ContentStudioTab.Stations:
+                case ContentStudioTab.Corridor:
+                {
+                    if (string.IsNullOrEmpty(SelectedEntryId) || !ActiveDocument["entries"].IsObject) return;
+                    var entry = ActiveDocument["entries"][SelectedEntryId];
+                    if (!entry.IsObject) return;
+                    string kind = entry.Str("kind", string.Empty);
+                    if (kind == "body")
+                    {
+                        ErrorMessage = "JPL Horizons ephemeris bodies are read-only.";
+                        RefreshBanner();
+                        return;
+                    }
+                    var def = entry["def"].IsObject ? entry["def"].Clone() : JsonNode.NewObject();
+                    if (kind == "room")
+                    {
+                        def["name"] = JsonNode.FromString(a.Trim());
+                        def["short_desc"] = JsonNode.FromString(b.Trim());
+                        if (!string.IsNullOrWhiteSpace(c))
+                            def = TacSimContentStudioModel.UpsertRoomDetail(def, c.Trim(), body);
+                        else
+                            def["desc"] = JsonNode.FromString(body);
+                    }
+                    else if (kind == "port")
+                    {
+                        def["venue"] = JsonNode.FromString(a.Trim());
+                        def["location"] = JsonNode.FromString(b.Trim());
+                        def["area"] = JsonNode.FromString(c.Trim());
+                    }
+                    else
+                    {
+                        def["label"] = JsonNode.FromString(a.Trim());
+                    }
+                    ApplyDocumentEdit(TacSimContentStudioModel.UpdateRulesPackEntryDef(ActiveDocument, SelectedEntryId, def));
+                    StatusMessage = $"Updated {kind} {SelectedEntryId}.";
+                    RefreshBanner();
+                    break;
+                }
+            }
+        }
+
+        private void AddEntryForActiveTab()
+        {
+            if (ActiveDocument == null) return;
+            switch (ActiveTab)
+            {
+                case ContentStudioTab.Npcs:
+                {
+                    var existing = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
+                    string slug = $"specialist_{existing.Count + 1}";
+                    var npc = new StudioNpcModel
+                    {
+                        Slug = slug,
+                        EntryId = $"npc.{slug}",
+                        Name = "New Corridor Specialist",
+                        Tier = "minor",
+                        RoomPack = "neighborhood.ceres_freeport",
+                        Room = "room.c10_slack_line",
+                        Persona = "Practical corridor hand with steady nerves and clean logbooks.",
+                        Background = "Worked Freeport drydocks and Belt hauler maintenance watches.",
+                        SpeechStyle = "Clipped, direct, and unhurried.",
+                        Role = "station",
+                    };
+                    npc.Goals.Add("Keep the watch bill square and hulls sealed.");
+                    npc.Knows.Add("Ceres Freeport berth schedules and repair yards.");
+                    npc.DoesNotKnow.Add("Classified fleet cipher keys.");
+                    npc.Fallback.Add("Check back after the watch bell clears.");
+                    npc.Tags.Add("corridor_trade");
+                    npc.Tags.Add("port_ceres");
+                    SelectedEntryId = npc.EntryId;
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    StatusMessage = $"Added NPC {npc.EntryId}.";
+                    break;
+                }
+
+                case ContentStudioTab.Quests:
+                {
+                    var existing = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
+                    string slug = $"quest_{existing.Count + 1}";
+                    var quest = new StudioQuestModel
+                    {
+                        EntryId = $"quest.{slug}",
+                        Title = "New Corridor Invitation",
+                        Npc = "npc.oduya",
+                        NpcPack = "neighborhood.ceres_freeport",
+                        Destination = "ceres",
+                        Introduction = "If this piece of corridor work suits your schedule, bring the record back to my desk.",
+                        Completion = "The captain completed the work and returned to account for it.",
+                    };
+                    quest.Checkpoints.Add(new StudioQuestCheckpoint
+                    {
+                        Id = "step_1",
+                        Title = "Check the Registry desk",
+                        RoomPack = "neighborhood.ceres_freeport",
+                        RoomEntry = "room.c05_registry",
+                        Detail = "hull registry board",
+                        Instructions = "Visit the Registry desk and verify your standing.",
+                    });
+                    SelectedEntryId = quest.EntryId;
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    StatusMessage = $"Added Quest {quest.EntryId}.";
+                    break;
+                }
+
+                case ContentStudioTab.Corridor:
+                {
+                    if (!string.IsNullOrEmpty(SelectedEntryId) && ActiveDocument["entries"].IsObject)
+                    {
+                        var entry = ActiveDocument["entries"][SelectedEntryId];
+                        if (entry.IsObject && entry.Str("kind", string.Empty) == "port")
+                        {
+                            var nextDef = TacSimContentStudioModel.AddPortOrg(entry["def"]);
+                            ApplyDocumentEdit(TacSimContentStudioModel.UpdateRulesPackEntryDef(ActiveDocument, SelectedEntryId, nextDef));
+                            StatusMessage = $"Added organization to port {SelectedEntryId}.";
+                        }
+                    }
+                    break;
+                }
+            }
+            RefreshAllViews();
+        }
+
+        // ---- UI Construction ----
+
+        public void BuildStudioUi()
+        {
+            if (_windowRoot != null) return;
+            _font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "DejaVu Sans", "Arial" }, 13);
+
+            var canvasGo = new GameObject("ContentStudioCanvas");
+            canvasGo.transform.SetParent(transform, false);
+            _canvas = canvasGo.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
+            canvasGo.AddComponent<CanvasScaler>();
+            canvasGo.AddComponent<GraphicRaycaster>();
+
+            _windowRoot = CreatePanel(
+                canvasGo.transform,
+                "ContentStudioWindow",
+                new Vector2(0.04f, 0.05f),
+                new Vector2(0.96f, 0.95f),
+                Vector2.zero,
+                Vector2.zero,
+                new Color(0.03f, 0.05f, 0.09f, 0.975f),
+                TacSimUiTheme.ChromeKind.Panel);
+
+            // Top accent line
+            CreatePanel(_windowRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.84f, 0.96f, 0.95f));
+
+            // Title bar
+            var titleText = CreateText(_windowRoot.transform, "CONTENT STUDIO [F8]  —  STATION, NPC, SHIP, UNIT & SOURCE WORKBENCH", 16, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+            SetRect(titleText.rectTransform, new Vector2(0f, 1f), new Vector2(0.78f, 1f), new Vector2(14f, -36f), new Vector2(0f, -6f));
+
+            var closeBtn = CreateButton(_windowRoot.transform, "Close [Esc]", new Color(0.45f, 0.16f, 0.18f), () => SetStudioOpen(false));
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-116f, -34f), new Vector2(-12f, -8f));
+
+            // Sub-tab bar
+            var tabBar = CreatePanel(_windowRoot.transform, "SubTabBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -70f), new Vector2(-12f, -40f), Color.clear);
+            string[] tabLabels = { "Stations", "NPCs & Cast", "Quests", "Ships & Units", "Components", "Corridor", "Workspace" };
+            float tabW = 1f / tabLabels.Length;
+            _tabImages.Clear();
+            for (int i = 0; i < tabLabels.Length; i++)
+            {
+                ContentStudioTab captured = (ContentStudioTab)i;
+                var btn = CreateButton(tabBar.transform, tabLabels[i], new Color(0.11f, 0.16f, 0.24f), () => SelectTab(captured), tintViaColorBlock: false);
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(i * tabW, 0f), new Vector2((i + 1) * tabW, 1f), new Vector2(2f, 0f), new Vector2(-2f, 0f));
+                _tabImages.Add(btn.GetComponent<Image>());
+            }
+
+            // Action toolbar
+            var toolBar = CreatePanel(_windowRoot.transform, "ActionToolbar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -106f), new Vector2(-12f, -74f), new Color(0.06f, 0.09f, 0.14f, 0.92f), TacSimUiTheme.ChromeKind.Card);
+            _docHeaderText = CreateText(toolBar.transform, "No document loaded", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.9f, 0.96f));
+            SetRect(_docHeaderText.rectTransform, new Vector2(0f, 0f), new Vector2(0.42f, 1f), new Vector2(10f, 0f), Vector2.zero);
+
+            var refreshBtn = CreateButton(toolBar.transform, "Refresh", new Color(0.14f, 0.22f, 0.30f), () => RequestCatalog());
+            SetRect(refreshBtn.GetComponent<RectTransform>(), new Vector2(0.43f, 0.12f), new Vector2(0.51f, 0.88f), Vector2.zero, Vector2.zero);
+
+            _undoBtn = CreateButton(toolBar.transform, "Undo", new Color(0.14f, 0.20f, 0.28f), UndoEdit);
+            SetRect(_undoBtn.GetComponent<RectTransform>(), new Vector2(0.515f, 0.12f), new Vector2(0.575f, 0.88f), Vector2.zero, Vector2.zero);
+
+            _redoBtn = CreateButton(toolBar.transform, "Redo", new Color(0.14f, 0.20f, 0.28f), RedoEdit);
+            SetRect(_redoBtn.GetComponent<RectTransform>(), new Vector2(0.58f, 0.12f), new Vector2(0.64f, 0.88f), Vector2.zero, Vector2.zero);
+
+            _checkBtn = CreateButton(toolBar.transform, "Check & Sign", new Color(0.16f, 0.34f, 0.44f), () => RequestCheck(true));
+            SetRect(_checkBtn.GetComponent<RectTransform>(), new Vector2(0.645f, 0.12f), new Vector2(0.755f, 0.88f), Vector2.zero, Vector2.zero);
+
+            _publishBtn = CreateButton(toolBar.transform, "Publish Live", new Color(0.16f, 0.42f, 0.28f), () => RequestPublish(), accent: true);
+            SetRect(_publishBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0.12f), new Vector2(0.88f, 0.88f), Vector2.zero, Vector2.zero);
+
+            _rawToggleBtn = CreateButton(toolBar.transform, "Raw JSON", new Color(0.20f, 0.18f, 0.28f), () => SetRawJsonVisible(!ShowRawJson));
+            SetRect(_rawToggleBtn.GetComponent<RectTransform>(), new Vector2(0.885f, 0.12f), new Vector2(0.992f, 0.88f), Vector2.zero, Vector2.zero);
+
+            // Status / Refusal banner
+            var bannerPanel = CreatePanel(_windowRoot.transform, "Banner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -138f), new Vector2(-12f, -110f), new Color(0.07f, 0.11f, 0.16f, 0.9f), TacSimUiTheme.ChromeKind.Card);
+            _bannerText = CreateText(bannerPanel.transform, "Ready.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.92f, 0.78f));
+            SetRect(_bannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+
+            // Main body split: Left (packs + entries), Right (inspector / raw JSON)
+            var bodyRoot = CreatePanel(_windowRoot.transform, "BodySplit", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 12f), new Vector2(-12f, -144f), Color.clear);
+
+            // Left column top: Pack selector list
+            var packPane = CreatePanel(bodyRoot.transform, "PackPane", new Vector2(0f, 0.52f), new Vector2(0.28f, 1f), Vector2.zero, new Vector2(-6f, 0f), new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
+            var packHdr = CreateText(packPane.transform, "DOCUMENTS / PACKS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.6f, 0.8f, 0.96f));
+            SetRect(packHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -24f), new Vector2(-8f, -4f));
+            _packListContainer = CreatePanel(packPane.transform, "PackList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear).transform;
+
+            // Left column bottom: Entry list inside active document
+            var entryPane = CreatePanel(bodyRoot.transform, "EntryPane", new Vector2(0f, 0f), new Vector2(0.28f, 0.50f), Vector2.zero, new Vector2(-6f, 0f), new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
+            var entryHdr = CreateText(entryPane.transform, "ENTRIES IN DOCUMENT", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.6f, 0.8f, 0.96f));
+            SetRect(entryHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.66f, 1f), new Vector2(8f, -26f), new Vector2(0f, -4f));
+            _addEntryBtn = CreateButton(entryPane.transform, "Add Entry", new Color(0.14f, 0.30f, 0.22f), AddEntryForActiveTab);
+            SetRect(_addEntryBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 1f), new Vector2(1f, 1f), new Vector2(0f, -26f), new Vector2(-6f, -4f));
+            _addEntryBtnLabel = _addEntryBtn.GetComponentInChildren<Text>();
+            _entryListContainer = CreatePanel(entryPane.transform, "EntryList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -30f), Color.clear).transform;
+
+            // Right column: Inspector & Raw JSON
+            var rightPane = CreatePanel(bodyRoot.transform, "RightPane", new Vector2(0.285f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero, new Color(0.05f, 0.08f, 0.13f, 0.92f), TacSimUiTheme.ChromeKind.Card);
+
+            _structuredPanel = CreatePanel(rightPane.transform, "StructuredInspector", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);
+
+            _inspectorTitleText = CreateText(_structuredPanel.transform, "Select a document and entry to inspect.", 14, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_inspectorTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(0f, -28f), Vector2.zero);
+
+            _relocateToggleBtn = CreateButton(_structuredPanel.transform, "Relocate Live: Off", new Color(0.18f, 0.22f, 0.30f), () => ToggleRelocateNpc(SelectedEntryId));
+            SetRect(_relocateToggleBtn.GetComponent<RectTransform>(), new Vector2(0.73f, 1f), new Vector2(1f, 1f), new Vector2(0f, -28f), Vector2.zero);
+            _relocateToggleLabel = _relocateToggleBtn.GetComponentInChildren<Text>();
+
+            // Summary / live calculator / DAG / digest box
+            var summaryBox = CreatePanel(_structuredPanel.transform, "SummaryBox", new Vector2(0f, 0.68f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -34f), new Color(0.03f, 0.05f, 0.09f, 0.94f), TacSimUiTheme.ChromeKind.Input);
+            _inspectorSummaryText = CreateText(summaryBox.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.78f, 0.88f, 0.96f));
+            SetRect(_inspectorSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+
+            // 3 compact single-line fields + 1 multiline body editor
+            _fieldALabel = CreateText(_structuredPanel.transform, "Field A", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(_fieldALabel.rectTransform, new Vector2(0f, 0.60f), new Vector2(0.32f, 0.66f), Vector2.zero, Vector2.zero);
+            _fieldAInput = CreateInputField(_structuredPanel.transform, "FieldAInput", string.Empty, false);
+            SetRect(_fieldAInput.GetComponent<RectTransform>(), new Vector2(0f, 0.53f), new Vector2(0.32f, 0.60f), Vector2.zero, Vector2.zero);
+
+            _fieldBLabel = CreateText(_structuredPanel.transform, "Field B", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(_fieldBLabel.rectTransform, new Vector2(0.34f, 0.60f), new Vector2(0.66f, 0.66f), Vector2.zero, Vector2.zero);
+            _fieldBInput = CreateInputField(_structuredPanel.transform, "FieldBInput", string.Empty, false);
+            SetRect(_fieldBInput.GetComponent<RectTransform>(), new Vector2(0.34f, 0.53f), new Vector2(0.66f, 0.60f), Vector2.zero, Vector2.zero);
+
+            _fieldCLabel = CreateText(_structuredPanel.transform, "Field C", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(_fieldCLabel.rectTransform, new Vector2(0.68f, 0.60f), new Vector2(1f, 0.66f), Vector2.zero, Vector2.zero);
+            _fieldCInput = CreateInputField(_structuredPanel.transform, "FieldCInput", string.Empty, false);
+            SetRect(_fieldCInput.GetComponent<RectTransform>(), new Vector2(0.68f, 0.53f), new Vector2(1f, 0.60f), Vector2.zero, Vector2.zero);
+
+            _bodyLabel = CreateText(_structuredPanel.transform, "Prose / Persona / Description", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
+            SetRect(_bodyLabel.rectTransform, new Vector2(0f, 0.46f), new Vector2(0.65f, 0.52f), Vector2.zero, Vector2.zero);
+
+            _applyFieldBtn = CreateButton(_structuredPanel.transform, "Apply Structured Edits", new Color(0.16f, 0.36f, 0.46f), ApplyActiveInspectorEdits);
+            SetRect(_applyFieldBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0.465f), new Vector2(1f, 0.52f), Vector2.zero, Vector2.zero);
+
+            _bodyInput = CreateInputField(_structuredPanel.transform, "BodyInput", string.Empty, true);
+            SetRect(_bodyInput.GetComponent<RectTransform>(), new Vector2(0f, 0.12f), new Vector2(1f, 0.455f), Vector2.zero, Vector2.zero);
+
+            // LLM Assist bar at bottom of inspector
+            _assistBriefInput = CreateInputField(_structuredPanel.transform, "AssistBriefInput", "Describe an NPC or quest change for LLM Assist...", false);
+            SetRect(_assistBriefInput.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.76f, 0.095f), Vector2.zero, Vector2.zero);
+            _assistBtn = CreateButton(_structuredPanel.transform, "LLM Assist Draft", new Color(0.28f, 0.22f, 0.46f), TriggerActiveAssist);
+            SetRect(_assistBtn.GetComponent<RectTransform>(), new Vector2(0.775f, 0f), new Vector2(1f, 0.095f), Vector2.zero, Vector2.zero);
+
+            // Raw JSON panel
+            _rawJsonPanel = CreatePanel(rightPane.transform, "RawJsonPanel", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);
+            var rawHdr = CreateText(_rawJsonPanel.transform, "CANONICAL PACK / TABLE JSON", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.7f, 0.88f, 1f));
+            SetRect(rawHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.65f, 1f), new Vector2(0f, -26f), Vector2.zero);
+            var applyRawBtn = CreateButton(_rawJsonPanel.transform, "Apply Raw JSON", new Color(0.16f, 0.36f, 0.46f), () => ApplyRawJsonText(_rawJsonInput != null ? _rawJsonInput.text : string.Empty));
+            SetRect(applyRawBtn.GetComponent<RectTransform>(), new Vector2(0.68f, 1f), new Vector2(0.84f, 1f), new Vector2(0f, -26f), Vector2.zero);
+            var copyRawBtn = CreateButton(_rawJsonPanel.transform, "Copy JSON", new Color(0.18f, 0.24f, 0.34f), CopyActiveJsonToClipboard);
+            SetRect(copyRawBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 1f), new Vector2(1f, 1f), new Vector2(0f, -26f), Vector2.zero);
+
+            _rawJsonInput = CreateInputField(_rawJsonPanel.transform, "RawJsonInput", "{}", true);
+            SetRect(_rawJsonInput.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -32f));
+            _rawJsonPanel.SetActive(false);
+
+            _windowRoot.SetActive(false);
+            RefreshAllViews();
+        }
+
+        private void TriggerActiveAssist()
+        {
+            string brief = _assistBriefInput != null ? _assistBriefInput.text : string.Empty;
+            if (string.IsNullOrWhiteSpace(brief))
+            {
+                ErrorMessage = "Enter a brief before running LLM Assist.";
+                RefreshBanner();
+                return;
+            }
+            string family = ActiveTab == ContentStudioTab.Quests ? "quest" : "npc";
+            var ctx = JsonNode.NewObject();
+            ctx["entry_id"] = JsonNode.FromString(SelectedEntryId ?? string.Empty);
+            ctx["pack_id"] = JsonNode.FromString(SelectedDocumentId ?? string.Empty);
+            RequestAssist(family, "full", brief.Trim(), ctx);
+        }
+
+        private void CopyActiveJsonToClipboard()
+        {
+            if (ActiveDocument == null) return;
+            GUIUtility.systemCopyBuffer = ActiveDocument.ToPrettyJson() + "\n";
+            StatusMessage = $"Copied canonical JSON for {SelectedRepoPath} to clipboard.";
+            RefreshBanner();
+        }
+
+        // ---- UI Refresh ----
+
+        private void RefreshAllViews()
+        {
+            RefreshTabsAndToolbar();
+            RefreshBanner();
+            RefreshPackList();
+            RefreshEntryList();
+            RefreshInspector();
+            if (ShowRawJson && _rawJsonInput != null && ActiveDocument != null)
+                _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
+        }
+
+        private void RefreshTabsAndToolbar()
+        {
+            for (int i = 0; i < _tabImages.Count; i++)
+            {
+                bool active = (int)ActiveTab == i;
+                _tabImages[i].color = active
+                    ? new Color(0.16f, 0.42f, 0.56f, 1f)
+                    : new Color(0.10f, 0.14f, 0.21f, 1f);
+            }
+            if (_docHeaderText != null)
+            {
+                if (string.IsNullOrEmpty(SelectedDocumentId))
+                {
+                    _docHeaderText.text = $"Workspace: {Workspace.Count} staged file(s)";
+                }
+                else
+                {
+                    string latch = LatchedVersion.HasValue ? $" [Live v{LatchedVersion.Value}]" : string.Empty;
+                    string ret = IsRetired ? " [RETIRED]" : string.Empty;
+                    string staged = Workspace.Get(SelectedDocumentId) != null ? " [STAGED]" : string.Empty;
+                    _docHeaderText.text = $"{SelectedRepoPath}{latch}{ret}{staged}";
+                }
+            }
+            if (_undoBtn != null) _undoBtn.interactable = History.CanUndo;
+            if (_redoBtn != null) _redoBtn.interactable = History.CanRedo;
+            if (_checkBtn != null) _checkBtn.interactable = ActiveDocument != null;
+            if (_publishBtn != null) _publishBtn.interactable = ActiveDocument != null;
+        }
+
+        private void RefreshBanner()
+        {
+            if (_bannerText == null) return;
+            if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                _bannerText.color = new Color(1f, 0.55f, 0.50f);
+                _bannerText.text = ErrorMessage;
+            }
+            else if (_refusals.Count > 0)
+            {
+                _bannerText.color = new Color(1f, 0.72f, 0.42f);
+                _bannerText.text = $"Refusals ({_refusals.Count}): " + string.Join(" | ", _refusals);
+            }
+            else
+            {
+                _bannerText.color = new Color(0.68f, 0.94f, 0.76f);
+                string cas = _cascadePacks.Count > 0 ? $"  |  Cascade re-signed: {_cascadePacks.Count} dependent pack(s)" : string.Empty;
+                _bannerText.text = (StatusMessage ?? "Ready.") + cas;
+            }
+        }
+
+        private void RefreshPackList()
+        {
+            if (_packListContainer == null) return;
+            var packs = Catalog.FilterPacksForTab(ActiveTab);
+            int count = Math.Min(packs.Count, MaxPooledListButtons);
+            EnsurePooledButtons(_packListContainer, _packButtons, _packButtonLabels, _packButtonIds, count, OnPackButtonClicked);
+
+            float rowH = 24f;
+            for (int i = 0; i < _packButtons.Count; i++)
+            {
+                bool active = i < count;
+                _packButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                var pk = packs[i];
+                _packButtonIds[i] = pk.Id;
+                bool selected = string.Equals(pk.Id, SelectedDocumentId, StringComparison.Ordinal);
+                bool staged = Workspace.Get(pk.Id) != null;
+                _packButtonLabels[i].text = $"{(staged ? "* " : string.Empty)}{pk.RepoPath} (v{pk.Version})";
+                _packButtons[i].GetComponent<Image>().color = selected
+                    ? new Color(0.18f, 0.36f, 0.50f)
+                    : new Color(0.09f, 0.13f, 0.20f);
+                SetRect(_packButtons[i].GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -(i + 1) * (rowH + 2f)), new Vector2(0f, -i * (rowH + 2f)));
+            }
+        }
+
+        private void OnPackButtonClicked(int idx)
+        {
+            if (idx < 0 || idx >= _packButtonIds.Count) return;
+            RequestRead(_packButtonIds[idx]);
+        }
+
+        private void RefreshEntryList()
+        {
+            if (_entryListContainer == null) return;
+            var items = new List<(string id, string label)>();
+
+            if (ActiveTab == ContentStudioTab.Workspace)
+            {
+                var staged = Workspace.GetAllFiles();
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var f = staged[i];
+                    string tag = f.Refusals.Count > 0 ? "ERR" : (f.IsChecked ? "OK" : "MOD");
+                    items.Add((f.Id, $"[{tag}] {f.RepoPath}"));
+                }
+            }
+            else if (ActiveDocument != null)
+            {
+                if (ActiveTab == ContentStudioTab.Npcs)
+                {
+                    var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
+                    for (int i = 0; i < npcs.Count; i++)
+                        items.Add((npcs[i].EntryId, $"{npcs[i].Name} ({npcs[i].Role})"));
+                }
+                else if (ActiveTab == ContentStudioTab.Quests)
+                {
+                    var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
+                    for (int i = 0; i < quests.Count; i++)
+                        items.Add((quests[i].EntryId, $"{quests[i].Title} ({quests[i].Checkpoints.Count} steps)"));
+                }
+                else if (ActiveTab == ContentStudioTab.Components)
+                {
+                    var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);
+                    if (shape == ComponentDocShape.GoodsTable && ActiveDocument["goods"].IsArray)
+                    {
+                        var goods = ActiveDocument["goods"].AsArray();
+                        for (int i = 0; i < goods.Count; i++)
+                            items.Add((goods[i].Str("id", string.Empty), $"{goods[i].Str("label", string.Empty)} ({goods[i].Str("stowage", string.Empty)})"));
+                    }
+                    else if (shape == ComponentDocShape.RulesPack && ActiveDocument["entries"].IsObject)
+                    {
+                        foreach (var kv in ActiveDocument["entries"].AsObject())
+                        {
+                            string lbl = kv.Value["def"].IsObject ? kv.Value["def"].Str("label", kv.Key) : kv.Key;
+                            items.Add((kv.Key, $"{lbl} [{kv.Value.Str("kind", "entry")}]"));
+                        }
+                    }
+                }
+                else
+                {
+                    var entries = TacSimContentStudioModel.ExtractCorridorEntries(ActiveDocument);
+                    for (int i = 0; i < entries.Count; i++)
+                        items.Add((entries[i].Id, $"{entries[i].Label} [{entries[i].Kind}]"));
+                }
+            }
+
+            if (items.Count > 0)
+            {
+                bool found = false;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (string.Equals(items[i].id, SelectedEntryId, StringComparison.Ordinal))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                    SelectedEntryId = items[0].id;
+            }
+            else
+            {
+                SelectedEntryId = string.Empty;
+            }
+
+            int count = Math.Min(items.Count, MaxPooledListButtons);
+            EnsurePooledButtons(_entryListContainer, _entryButtons, _entryButtonLabels, _entryButtonIds, count, OnEntryButtonClicked);
+            float rowH = 24f;
+            for (int i = 0; i < _entryButtons.Count; i++)
+            {
+                bool active = i < count;
+                _entryButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                _entryButtonIds[i] = items[i].id;
+                bool selected = string.Equals(items[i].id, SelectedEntryId, StringComparison.Ordinal);
+                _entryButtonLabels[i].text = items[i].label;
+                _entryButtons[i].GetComponent<Image>().color = selected
+                    ? new Color(0.18f, 0.36f, 0.50f)
+                    : new Color(0.09f, 0.13f, 0.20f);
+                SetRect(_entryButtons[i].GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -(i + 1) * (rowH + 2f)), new Vector2(0f, -i * (rowH + 2f)));
+            }
+
+            if (_addEntryBtnLabel != null)
+            {
+                switch (ActiveTab)
+                {
+                    case ContentStudioTab.Npcs: _addEntryBtnLabel.text = "Add NPC"; break;
+                    case ContentStudioTab.Quests: _addEntryBtnLabel.text = "Add Quest"; break;
+                    case ContentStudioTab.Corridor: _addEntryBtnLabel.text = "Add Org"; break;
+                    default: _addEntryBtnLabel.text = "New Entry"; break;
+                }
+            }
+        }
+
+        private void OnEntryButtonClicked(int idx)
+        {
+            if (idx < 0 || idx >= _entryButtonIds.Count) return;
+            SelectedEntryId = _entryButtonIds[idx];
+            if (ActiveTab == ContentStudioTab.Workspace)
+                RequestRead(SelectedEntryId);
+            else
+                RefreshInspector();
+        }
+
+        private void RefreshInspector()
+        {
+            if (_inspectorTitleText == null || _inspectorSummaryText == null) return;
+
+            if (_relocateToggleBtn != null)
+                _relocateToggleBtn.gameObject.SetActive(ActiveTab == ContentStudioTab.Npcs && !string.IsNullOrEmpty(SelectedEntryId));
+
+            if (ActiveTab == ContentStudioTab.Workspace)
+            {
+                _inspectorTitleText.text = $"Source Tree Workspace ({Workspace.Count} staged file(s))";
+                var sb = new StringBuilder();
+                sb.AppendLine(Workspace.BuildDigestPinSummary());
+                if (!string.IsNullOrEmpty(SelectedDocumentId))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("Historical snapshot path: " + TacSimContentStudioModel.HistoricalSnapshotPath(SelectedRepoPath, LatchedVersion ?? 1));
+                    sb.AppendLine(TacSimContentStudioModel.NewPackRegistrationSnippet(SelectedDocumentId, SelectedRepoPath));
+                }
+                _inspectorSummaryText.text = sb.ToString();
+                SetFieldLabels("Selected Pack ID", "Repo Path", "SHA-256 Digest", "Staged JSON Preview");
+                SetFieldValues(SelectedDocumentId, SelectedRepoPath, ComputedDigest, ActiveDocument != null ? ActiveDocument.ToPrettyJson() : string.Empty);
+                return;
+            }
+
+            if (ActiveDocument == null)
+            {
+                _inspectorTitleText.text = "No document loaded. Click Refresh or pick a pack on the left.";
+                _inspectorSummaryText.text = $"Catalog holds {Catalog.Packs.Count} packs, {Catalog.Stations.Count} stations, {Catalog.Npcs.Count} NPCs, {Catalog.Goods.Count} goods.";
+                return;
+            }
+
+            switch (ActiveTab)
+            {
+                case ContentStudioTab.Npcs:
+                {
+                    var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
+                    var npc = FindSelectedNpc(npcs);
+                    if (npc == null)
+                    {
+                        _inspectorTitleText.text = "No NPC entries in this pack.";
+                        _inspectorSummaryText.text = "Click Add NPC to author a new station cast, crew, or passenger NPC.";
+                        return;
+                    }
+                    SelectedEntryId = npc.EntryId;
+                    RelocateSelectedNpcLive = _relocateNpcIds.Contains(npc.EntryId);
+                    if (_relocateToggleLabel != null)
+                        _relocateToggleLabel.text = RelocateSelectedNpcLive ? "Relocate Live: ON" : "Relocate Live: Off";
+
+                    bool codeBound = false;
+                    for (int i = 0; i < Catalog.Npcs.Count; i++)
+                    {
+                        if (string.Equals(Catalog.Npcs[i].EntryId, npc.EntryId, StringComparison.Ordinal))
+                        {
+                            codeBound = Catalog.Npcs[i].CodeBound;
+                            break;
+                        }
+                    }
+
+                    _inspectorTitleText.text = $"{npc.Name} ({npc.EntryId}) [{npc.Tier}/{npc.Role}]{(codeBound ? " [CODE-BOUND]" : string.Empty)}";
+                    _inspectorSummaryText.text =
+                        $"Room: {npc.RoomPack} :: {npc.Room}  |  Interfaces: {string.Join(", ", npc.Interfaces)}\n" +
+                        $"Commands: {string.Join(", ", npc.CommandRefs)}  |  Tags: {string.Join(", ", npc.Tags)}\n" +
+                        $"Goals: {npc.Goals.Count}  |  Knows: {npc.Knows.Count}  |  Fallback: {npc.Fallback.Count}  |  Lore: {npc.Lore.Count}";
+                    SetFieldLabels("NPC Name", "Room Pack", "Room Entry", "Persona (UTF-8 <= 8 KiB)");
+                    SetFieldValues(npc.Name, npc.RoomPack, npc.Room, npc.Persona);
+                    break;
+                }
+
+                case ContentStudioTab.Quests:
+                {
+                    var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
+                    var quest = FindSelectedQuest(quests);
+                    if (quest == null)
+                    {
+                        _inspectorTitleText.text = "No quest entries in this pack.";
+                        _inspectorSummaryText.text = "Click Add Quest to create a quest invitation.";
+                        return;
+                    }
+                    SelectedEntryId = quest.EntryId;
+                    var edges = TacSimContentStudioModel.BuildQuestDagEdges(SelectedDocumentId, quests);
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"Giver: {quest.NpcPack} :: {quest.Npc}  |  Prerequisite: {quest.PrerequisiteKind} {quest.PrerequisiteQuest}");
+                    sb.AppendLine($"Checkpoints ({quest.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints})  |  DAG edges: {edges.Count}");
+                    for (int i = 0; i < quest.Checkpoints.Count; i++)
+                    {
+                        var cp = quest.Checkpoints[i];
+                        sb.AppendLine($"  {i + 1}. {cp.Title} [{cp.Objective.Kind}] @ {cp.RoomEntry}");
+                    }
+                    _inspectorTitleText.text = $"{quest.Title} ({quest.EntryId})";
+                    _inspectorSummaryText.text = sb.ToString().TrimEnd();
+                    SetFieldLabels("Quest Title", "Giver NPC", "Destination Port", "Introduction Prose");
+                    SetFieldValues(quest.Title, quest.Npc, quest.Destination, quest.Introduction);
+                    break;
+                }
+
+                case ContentStudioTab.Components:
+                {
+                    var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);
+                    if (shape == ComponentDocShape.GoodsTable && ActiveDocument["goods"].IsArray)
+                    {
+                        JsonNode good = null;
+                        var goods = ActiveDocument["goods"].AsArray();
+                        for (int i = 0; i < goods.Count; i++)
+                        {
+                            if (string.Equals(goods[i].Str("id", string.Empty), SelectedEntryId, StringComparison.Ordinal))
+                            {
+                                good = goods[i];
+                                break;
+                            }
+                        }
+                        if (good == null && goods.Count > 0) good = goods[0];
+                        if (good == null) return;
+                        SelectedEntryId = good.Str("id", string.Empty);
+                        double massKg = good["measures"].IsObject ? good["measures"].Double("si.mass_kg", 1000.0) : 1000.0;
+                        double volL = good["measures"].IsObject ? good["measures"].Double("si.volume_l", 1000.0) : 1000.0;
+                        string stow = good.Str("stowage", "stow.bulk");
+                        var calc = TacSimContentStudioModel.ComputeHoldStowage(massKg, volL, stow);
+                        _inspectorTitleText.text = $"{good.Str("label", SelectedEntryId)} ({SelectedEntryId})";
+                        _inspectorSummaryText.text =
+                            $"Stowage: {stow}  |  Mass: {massKg:0.#} kg  |  Volume: {volL:0.#} L\n" +
+                            $"Dray (100t / 120m3): {calc.DrayMaxUnits} units ({calc.DrayLimitingFactor})\n" +
+                            $"Dray-P (86t / 103.2m3): {calc.DrayPMaxUnits} units ({calc.DrayPLimitingFactor})";
+                        SetFieldLabels("Good Label", "Reference Price (cr)", "Mass kg (si.mass_kg)", "Ledger / Quote Notes");
+                        SetFieldValues(
+                            good.Str("label", string.Empty),
+                            good.Double("reference_major", 100.0).ToString("0.##", CultureInfo.InvariantCulture),
+                            massKg.ToString("0.##", CultureInfo.InvariantCulture),
+                            $"Ledger unit: {good.Str("ledger_unit", "t")} | Quote unit: {good.Str("quote_unit", "t")}");
+                    }
+                    else if (shape == ComponentDocShape.RulesPack && !string.IsNullOrEmpty(SelectedEntryId))
+                    {
+                        var entry = ActiveDocument["entries"][SelectedEntryId];
+                        if (!entry.IsObject) return;
+                        string kind = entry.Str("kind", "entry");
+                        var def = entry["def"];
+                        _inspectorTitleText.text = $"{def.Str("label", SelectedEntryId)} ({SelectedEntryId}) [{kind}]";
+                        if (kind == "weapon")
+                        {
+                            var b = TacSimContentStudioModel.ComputeWeaponBallistics(def);
+                            var sb = new StringBuilder();
+                            sb.AppendLine($"Max Range: {b.MaxRangeM:0.#} m  |  Rate of Fire: {b.RoundsPerMinute:0.#} rds/min  |  Delivery: {def.Str("delivery", "direct")}");
+                            for (int i = 0; i < b.Bands.Count; i++)
+                            {
+                                var band = b.Bands[i];
+                                sb.AppendLine($"  Band #{band.BandIndex}: <= {band.MaxRangeM:0.#} m | {band.DispersionMrad:0.#} mrad (1-sigma = {band.DispersionRadiusM:0.##} m) | Flight {band.FlightTimeS:0.##} s");
+                            }
+                            _inspectorSummaryText.text = sb.ToString().TrimEnd();
+                            SetFieldLabels("Weapon Label", "Cycle ms (>= 1000)", "Heat per Shot", "Designer Note");
+                            SetFieldValues(def.Str("label", string.Empty), def.Long("cycle_ms", 6000).ToString(CultureInfo.InvariantCulture), def.Long("heat_per_shot", 0).ToString(CultureInfo.InvariantCulture), def.Str("note", string.Empty));
+                        }
+                        else if (kind == "ammunition")
+                        {
+                            _inspectorSummaryText.text = $"Penetration: {def.Str("penetration_class", "he")}  |  Damage: {def.Long("damage", 20)}  |  Load: {def.Long("count_per_load", 40)}";
+                            SetFieldLabels("Ammo Label", "Damage per Hit", "Count per Load", "Designer Note");
+                            SetFieldValues(def.Str("label", string.Empty), def.Long("damage", 20).ToString(CultureInfo.InvariantCulture), def.Long("count_per_load", 40).ToString(CultureInfo.InvariantCulture), def.Str("note", string.Empty));
+                        }
+                        else
+                        {
+                            _inspectorSummaryText.text = $"Entry kind: {kind}  |  Pack: {SelectedDocumentId}";
+                            SetFieldLabels("Label", "Max Range Cells", "Max Attenuation", "Designer Note");
+                            SetFieldValues(def.Str("label", SelectedEntryId), def.Long("max_range_cells", 60).ToString(CultureInfo.InvariantCulture), def.Long("max_attenuation", 40).ToString(CultureInfo.InvariantCulture), def.Str("note", string.Empty));
+                        }
+                    }
+                    break;
+                }
+
+                default:
+                {
+                    var entries = TacSimContentStudioModel.ExtractCorridorEntries(ActiveDocument);
+                    CorridorEntrySummary active = null;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        if (string.Equals(entries[i].Id, SelectedEntryId, StringComparison.Ordinal))
+                        {
+                            active = entries[i];
+                            break;
+                        }
+                    }
+                    if (active == null && entries.Count > 0) active = entries[0];
+                    if (active == null) return;
+                    SelectedEntryId = active.Id;
+                    _inspectorTitleText.text = $"{active.Label} ({active.Id}) [{active.Kind}]";
+
+                    if (active.Kind == "room")
+                    {
+                        var rm = TacSimContentStudioModel.ExtractStationRoom(active.Def);
+                        var sb = new StringBuilder();
+                        sb.AppendLine($"Room Kind: {rm.Kind}  |  Details ({rm.Details.Count}): {string.Join(", ", rm.Details.Keys)}");
+                        sb.AppendLine($"Short Desc: {rm.ShortDesc}");
+                        _inspectorSummaryText.text = sb.ToString().TrimEnd();
+                        SetFieldLabels("Room Name", "Short Description", "Detail Keyword (optional upsert)", "Room Description / Detail Prose");
+                        SetFieldValues(rm.Name, rm.ShortDesc, string.Empty, rm.Desc);
+                    }
+                    else if (active.Kind == "port")
+                    {
+                        var orgs = TacSimContentStudioModel.ExtractPortOrgs(active.Def);
+                        var vendors = TacSimContentStudioModel.ExtractPortVendors(active.Def);
+                        var sb = new StringBuilder();
+                        sb.AppendLine($"Orgs ({orgs.Count}):  Vendors ({vendors.Count})");
+                        for (int i = 0; i < vendors.Count; i++)
+                            sb.AppendLine($"  Vendor {vendors[i].Org}: storefront={vendors[i].Storefront} sig={vendors[i].Signatory} (stock={vendors[i].StockCount}, asks={vendors[i].AskCount}, bids={vendors[i].BidCount})");
+                        _inspectorSummaryText.text = sb.ToString().TrimEnd();
+                        SetFieldLabels("Port Venue", "Location Ref", "Area Neighborhood", "Port Notes / Raw Summary");
+                        SetFieldValues(active.Def.Str("venue", string.Empty), active.Def.Str("location", string.Empty), active.Def.Str("area", string.Empty), active.Subtitle);
+                    }
+                    else
+                    {
+                        _inspectorSummaryText.text = active.Subtitle;
+                        SetFieldLabels("Label", "Entry ID", "Kind", "Raw Entry JSON");
+                        SetFieldValues(active.Label, active.Id, active.Kind, active.Def != null ? active.Def.ToPrettyJson() : string.Empty);
+                    }
+                    break;
+                }
+            }
+        }
+
+        private void SetFieldLabels(string a, string b, string c, string body)
+        {
+            if (_fieldALabel != null) _fieldALabel.text = a;
+            if (_fieldBLabel != null) _fieldBLabel.text = b;
+            if (_fieldCLabel != null) _fieldCLabel.text = c;
+            if (_bodyLabel != null) _bodyLabel.text = body;
+        }
+
+        private void SetFieldValues(string a, string b, string c, string body)
+        {
+            if (_fieldAInput != null) _fieldAInput.SetTextWithoutNotify(a ?? string.Empty);
+            if (_fieldBInput != null) _fieldBInput.SetTextWithoutNotify(b ?? string.Empty);
+            if (_fieldCInput != null) _fieldCInput.SetTextWithoutNotify(c ?? string.Empty);
+            if (_bodyInput != null) _bodyInput.SetTextWithoutNotify(body ?? string.Empty);
+        }
+
+        private static double ParseDoubleOr(string raw, double fallback)
+        {
+            return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && !double.IsNaN(v) && !double.IsInfinity(v)
+                ? v
+                : fallback;
+        }
+
+        private static long ParseLongOr(string raw, long fallback)
+        {
+            return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : fallback;
+        }
+
+        private void EnsurePooledButtons(
+            Transform parent,
+            List<Button> buttons,
+            List<Text> labels,
+            List<string> ids,
+            int needed,
+            Action<int> onClick)
+        {
+            while (buttons.Count < needed)
+            {
+                int idx = buttons.Count;
+                var btn = CreateButton(parent, string.Empty, new Color(0.09f, 0.13f, 0.20f), () => onClick(idx), tintViaColorBlock: false);
+                var txt = btn.GetComponentInChildren<Text>();
+                if (txt != null)
+                {
+                    txt.alignment = TextAnchor.MiddleLeft;
+                    txt.fontSize = 11;
+                }
+                buttons.Add(btn);
+                labels.Add(txt);
+                ids.Add(string.Empty);
+            }
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            if (rt == null) return;
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+        }
+
+        private GameObject CreatePanel(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color bg,
+            TacSimUiTheme.ChromeKind kind = TacSimUiTheme.ChromeKind.Panel)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            SetRect(rt, anchorMin, anchorMax, offsetMin, offsetMax);
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg, kind);
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string text, int fontSize, FontStyle style, TextAnchor align, Color color)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.text = text;
+            t.fontSize = fontSize;
+            t.fontStyle = style;
+            t.alignment = align;
+            t.color = color;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        private Button CreateButton(
+            Transform parent,
+            string label,
+            Color bg,
+            Action onClick,
+            bool tintViaColorBlock = true,
+            bool accent = false)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            var btn = go.AddComponent<Button>();
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock, accent);
+            if (onClick != null)
+                btn.onClick.AddListener(() => onClick());
+            var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            return btn;
+        }
+
+        private InputField CreateInputField(Transform parent, string name, string placeholder, bool multiline)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, new Color(0.03f, 0.05f, 0.09f, 0.96f), TacSimUiTheme.ChromeKind.Input);
+            var input = go.AddComponent<InputField>();
+            input.lineType = multiline ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
+
+            var txt = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 4f), new Vector2(-6f, -4f));
+            input.textComponent = txt;
+
+            var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, multiline ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, new Color(0.48f, 0.56f, 0.66f));
+            SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 4f), new Vector2(-6f, -4f));
+            input.placeholder = ph;
+            return input;
+        }
+    }
+}

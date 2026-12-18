@@ -202,6 +202,8 @@ namespace TacSim.Core
 
         public bool ContainsKey(string key) => Kind == JsonKind.Object && key != null && _objVal.ContainsKey(key);
 
+        public bool RemoveKey(string key) => Kind == JsonKind.Object && key != null && _objVal.Remove(key);
+
         public string Str(string key, string fallback = null) => this[key].AsString(fallback);
         public long Long(string key, long fallback = 0) => this[key].AsLong(fallback);
         public ulong ULong(string key, ulong fallback = 0) => this[key].AsULong(fallback);
@@ -265,6 +267,82 @@ namespace TacSim.Core
             var sb = new StringBuilder(128);
             WriteJson(sb, 0);
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Renders deterministic, sorted-key, pretty-printed JSON suitable for Content Studio
+        /// inspection, diffs, and canonical repository export.
+        /// </summary>
+        public string ToPrettyJson(int indentSpaces = 2)
+        {
+            int step = indentSpaces < 0 ? 0 : (indentSpaces > 8 ? 8 : indentSpaces);
+            var sb = new StringBuilder(256);
+            WritePrettyJson(sb, 0, step);
+            return sb.ToString();
+        }
+
+        private static void AppendIndent(StringBuilder sb, int count)
+        {
+            for (int i = 0; i < count; i++)
+                sb.Append(' ');
+        }
+
+        private void WritePrettyJson(StringBuilder sb, int depth, int indentSpaces)
+        {
+            if (depth > MaxDepth)
+                throw new InvalidOperationException($"JSON nesting depth exceeded maximum ({MaxDepth}).");
+            switch (Kind)
+            {
+                case JsonKind.Null:
+                case JsonKind.Bool:
+                case JsonKind.Int:
+                case JsonKind.Float:
+                case JsonKind.String:
+                    WriteJson(sb, depth);
+                    break;
+                case JsonKind.Array:
+                    if (depth >= MaxDepth)
+                        throw new InvalidOperationException($"JSON nesting depth exceeded maximum ({MaxDepth}).");
+                    if (_arrVal.Count == 0)
+                    {
+                        sb.Append("[]");
+                        break;
+                    }
+                    sb.Append("[\n");
+                    for (int i = 0; i < _arrVal.Count; i++)
+                    {
+                        if (i > 0) sb.Append(",\n");
+                        AppendIndent(sb, (depth + 1) * indentSpaces);
+                        (_arrVal[i] ?? Null).WritePrettyJson(sb, depth + 1, indentSpaces);
+                    }
+                    sb.Append('\n');
+                    AppendIndent(sb, depth * indentSpaces);
+                    sb.Append(']');
+                    break;
+                case JsonKind.Object:
+                    if (depth >= MaxDepth)
+                        throw new InvalidOperationException($"JSON nesting depth exceeded maximum ({MaxDepth}).");
+                    if (_objVal.Count == 0)
+                    {
+                        sb.Append("{}");
+                        break;
+                    }
+                    var keys = new List<string>(_objVal.Keys);
+                    keys.Sort(StringComparer.Ordinal);
+                    sb.Append("{\n");
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        if (i > 0) sb.Append(",\n");
+                        AppendIndent(sb, (depth + 1) * indentSpaces);
+                        WriteEscapedString(sb, keys[i]);
+                        sb.Append(": ");
+                        (_objVal[keys[i]] ?? Null).WritePrettyJson(sb, depth + 1, indentSpaces);
+                    }
+                    sb.Append('\n');
+                    AppendIndent(sb, depth * indentSpaces);
+                    sb.Append('}');
+                    break;
+            }
         }
 
         private void WriteJson(StringBuilder sb, int depth)
