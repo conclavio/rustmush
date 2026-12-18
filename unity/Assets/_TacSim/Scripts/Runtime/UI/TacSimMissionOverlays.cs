@@ -1262,11 +1262,14 @@ namespace TacSim.UI
         private GameObject _arenaLobbyWalkBlueBtn;
         private GameObject _arenaLobbyBoardBtn;
         private GameObject _arenaLobbyRangeBtn;
+        private Button _arenaLobbyRangeButton;
         private GameObject _arenaLobbyReturnIcBtn;
         private readonly List<Image> _teamBtnImages = new List<Image>();
         private readonly List<Image> _unitBtnImages = new List<Image>();
         private readonly List<Image> _aiFillBtnImages = new List<Image>();
         private readonly List<Button> _aiFillButtons = new List<Button>();
+        private readonly List<(Button btn, Text label, int rawCount, string mode, string defaultLabel)> _lobbyQuickPresets =
+            new List<(Button, Text, int, string, string)>();
         private readonly List<Image> _aiClassBtnImages = new List<Image>();
         private readonly List<Image> _modeBtnImages = new List<Image>();
         private int _selectedLobbyAiClassIdx = -1;
@@ -2052,6 +2055,18 @@ namespace TacSim.UI
             _rulesDrawerOpen = false;
             _parsedHistoryMatches.Clear();
             RefreshRecentReplayPills();
+            _recommendedDrillId = string.Empty;
+            _selectedTournamentFilter = string.Empty;
+            _selectedTournamentScope = TournamentBoardScope.All;
+            _selectedLobbyAiClassIdx = -1;
+            _selectedLobbyAiMindIdx = 0;
+            _selectedLobbyOwnMindIdx = -1;
+            if (_lobbyAiMindCycleLabel != null) _lobbyAiMindCycleLabel.text = "AI MIND: LINE";
+            if (_lobbyOwnMindCycleLabel != null) _lobbyOwnMindCycleLabel.text = "MY MIND: DEFAULT";
+            HighlightPillGroup(_aiClassBtnImages, -1, new Color(0.24f, 0.62f, 0.84f));
+            if (_arenaLobbyStartBtn != null) _arenaLobbyStartBtn.interactable = true;
+            if (_arenaLobbyRangeButton != null) _arenaLobbyRangeButton.interactable = true;
+            RefreshTournamentLeaderboardDisplay();
             if (_arenaLobbyLiveRosterText != null) _arenaLobbyLiveRosterText.text = DefaultLobbyRosterHint;
         }
 
@@ -4672,14 +4687,17 @@ namespace TacSim.UI
             SetRect(_arenaLobbyChassisSpecText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-10f, -2f));
 
             // Row 3: AI Wingman Fill (`SIM AI <n>`)
+            // Visual order: 1v1, 2v2, 3v3 (shown on 3v3 ship bays), 4v4, 6v6; list indices stay [1, 2, 4, 6, 3].
             var aiRow = CreateRow(_arenaLobbyModal.transform, "AiFillRow", -450f, -408f);
             (int count, string label)[] aiFills =
             {
                 (1, "SIM AI 1 (1v1)"),
                 (2, "SIM AI 2 (2v2)"),
+                (3, "SIM AI 3 (3v3)"),
                 (4, "SIM AI 4 (4v4)"),
                 (6, "SIM AI 6 (6v6 FULL)")
             };
+            Button aiThreeBtn = null;
             for (int i = 0; i < aiFills.Length; i++)
             {
                 int n = aiFills[i].count;
@@ -4689,8 +4707,20 @@ namespace TacSim.UI
                     RefreshLobbySelectionHighlights();
                     OnCommandRequested?.Invoke($"sim ai {n}");
                 });
-                _aiFillButtons.Add(ab);
-                _aiFillBtnImages.Add(ab.GetComponent<Image>());
+                if (n == 3)
+                {
+                    aiThreeBtn = ab;
+                }
+                else
+                {
+                    _aiFillButtons.Add(ab);
+                    _aiFillBtnImages.Add(ab.GetComponent<Image>());
+                }
+            }
+            if (aiThreeBtn != null)
+            {
+                _aiFillButtons.Add(aiThreeBtn);
+                _aiFillBtnImages.Add(aiThreeBtn.GetComponent<Image>());
             }
             var mindCycleBtn = CreateBtn(aiRow, "AI MIND: LINE", new Color(0.20f, 0.30f, 0.44f), () =>
             {
@@ -4742,10 +4772,22 @@ namespace TacSim.UI
             }
 
             // Row 4b: 1-Click Quick Match Presets & AI Core Class Cap (`sim ai class 0|I|II|III`)
+            _lobbyQuickPresets.Clear();
             var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -536f, -502f);
-            CreateBtn(quickRow, "1v1 DUEL", new Color(0.22f, 0.34f, 0.46f), () => ApplyLobbyQuickPreset(1, "skirmish"));
-            CreateBtn(quickRow, "4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f), () => ApplyLobbyQuickPreset(4, "skirmish"));
-            CreateBtn(quickRow, "6v6 HOLD", new Color(0.46f, 0.32f, 0.14f), () => ApplyLobbyQuickPreset(6, "hold"));
+            (int rawCount, string mode, string label, Color bg)[] quickSpecs =
+            {
+                (1, "skirmish", "1v1 DUEL", new Color(0.22f, 0.34f, 0.46f)),
+                (4, "skirmish", "4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f)),
+                (6, "hold", "6v6 HOLD", new Color(0.46f, 0.32f, 0.14f))
+            };
+            for (int q = 0; q < quickSpecs.Length; q++)
+            {
+                int qCount = quickSpecs[q].rawCount;
+                string qMode = quickSpecs[q].mode;
+                string qDef = quickSpecs[q].label;
+                var qb = CreateBtn(quickRow, qDef, quickSpecs[q].bg, () => ApplyLobbyQuickPreset(qCount, qMode));
+                _lobbyQuickPresets.Add((qb, qb.GetComponentInChildren<Text>(), qCount, qMode, qDef));
+            }
             string[] aiClassTiers = { "0", "I", "II", "III" };
             for (int c = 0; c < aiClassTiers.Length; c++)
             {
@@ -4773,17 +4815,22 @@ namespace TacSim.UI
             var startRow = CreateRow(_arenaLobbyModal.transform, "SimStartAndBayRow", -676f, -630f);
             _arenaLobbyStartBtn = CreateBtn(startRow, "OPEN PODS (SIM START)", new Color(0.16f, 0.54f, 0.36f), () =>
             {
+                if (_arena != null && string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase))
+                    return;
                 if (_arena != null && _arena.IsShipSimBay)
                     _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("sim start");
             });
             _arenaLobbyStartBtnLabel = _arenaLobbyStartBtn.GetComponentInChildren<Text>();
-            _arenaLobbyRangeBtn = CreateBtn(startRow, "TARGET RANGE (3 TARGETS)", new Color(0.48f, 0.36f, 0.14f), () =>
+            _arenaLobbyRangeButton = CreateBtn(startRow, "TARGET RANGE (3 TARGETS)", new Color(0.48f, 0.36f, 0.14f), () =>
             {
+                if (_arena != null && string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase))
+                    return;
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("sim range 3");
                 OnCommandRequested?.Invoke("sim start");
-            }).gameObject;
+            });
+            _arenaLobbyRangeBtn = _arenaLobbyRangeButton.gameObject;
             _arenaLobbyRangeBtn.SetActive(false);
             _arenaLobbyWalkRedBtn = CreateBtn(startRow, "WALK TO RED BAY", new Color(0.56f, 0.18f, 0.20f), () =>
             {
@@ -5492,12 +5539,26 @@ namespace TacSim.UI
         public int RecentReplayPillCount => _parsedHistoryMatches.Count;
         public bool IsLobbyReplayBoxVisible => _arenaLobbyReplayBox != null && _arenaLobbyReplayBox.activeSelf;
         public string LobbyOwnMindLabelSnapshot => _lobbyOwnMindCycleLabel != null ? _lobbyOwnMindCycleLabel.text : string.Empty;
+        public string LobbyAiMindLabelSnapshot => _lobbyAiMindCycleLabel != null ? _lobbyAiMindCycleLabel.text : string.Empty;
         public void ClickLobbyOwnMindCycleForTests() => _lobbyOwnMindCycleBtn?.onClick.Invoke();
+        public bool IsLobbyStartInteractable => _arenaLobbyStartBtn != null && _arenaLobbyStartBtn.interactable;
+        public string LobbyStartButtonLabelForTests => _arenaLobbyStartBtnLabel != null ? _arenaLobbyStartBtnLabel.text : string.Empty;
+        public bool IsLobbyRangeInteractable => _arenaLobbyRangeButton != null && _arenaLobbyRangeButton.interactable;
+        public string GetLobbyQuickPresetLabelForTests(int index) =>
+            (index >= 0 && index < _lobbyQuickPresets.Count && _lobbyQuickPresets[index].label != null)
+                ? (_lobbyQuickPresets[index].label.text ?? string.Empty)
+                : string.Empty;
         public bool IsLobbyAiFillInteractableForTests(int index)
         {
             if (index < 0 || index >= _aiFillButtons.Count || _aiFillButtons[index] == null)
                 return false;
             return _aiFillButtons[index].interactable;
+        }
+        public bool IsLobbyAiFillVisibleForTests(int index)
+        {
+            if (index < 0 || index >= _aiFillButtons.Count || _aiFillButtons[index] == null)
+                return false;
+            return _aiFillButtons[index].gameObject.activeSelf;
         }
 
         public void ApplyLobbyQuickPreset(int aiCount, string mode)
@@ -5674,9 +5735,15 @@ namespace TacSim.UI
                     _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
                 }
             }
+            bool matchRunning = string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase);
+            if (_arenaLobbyStartBtn != null)
+                _arenaLobbyStartBtn.interactable = !matchRunning;
             if (_arenaLobbyStartBtnLabel != null)
-                _arenaLobbyStartBtnLabel.text = shipBay ? "JACK IN & LAUNCH (SIM START)" : "OPEN PODS (SIM START)";
+                _arenaLobbyStartBtnLabel.text = matchRunning
+                    ? "MATCH RUNNING"
+                    : (shipBay ? "JACK IN & LAUNCH (SIM START)" : "OPEN PODS (SIM START)");
             if (_arenaLobbyRangeBtn != null) _arenaLobbyRangeBtn.SetActive(shipBay);
+            if (_arenaLobbyRangeButton != null) _arenaLobbyRangeButton.interactable = !matchRunning;
             if (_arenaLobbyWalkRedBtn != null) _arenaLobbyWalkRedBtn.SetActive(!shipBay);
             if (_arenaLobbyWalkBlueBtn != null) _arenaLobbyWalkBlueBtn.SetActive(!shipBay);
             if (_arenaLobbyBoardBtn != null) _arenaLobbyBoardBtn.SetActive(!shipBay);
@@ -5703,15 +5770,28 @@ namespace TacSim.UI
                 _arenaLobbyChassisSpecText.text = ResolveChassisTacticalSpecs(_arena.SelectedLobbyUnit);
 
             int maxCap = shipBay ? Mathf.Max(1, _arena.ShipSimMaxAi) : 6;
-            int[] aiCounts = { 1, 2, 4, 6 };
+            int[] aiCounts = { 1, 2, 4, 6, 3 };
             int aiIdx = Array.IndexOf(aiCounts, Mathf.Min(_arena.SelectedLobbyAiCount, maxCap));
             HighlightPillGroup(_aiFillBtnImages, aiIdx, new Color(0.22f, 0.64f, 0.86f));
             for (int i = 0; i < _aiFillButtons.Count && i < aiCounts.Length; i++)
             {
-                bool allowed = aiCounts[i] <= maxCap;
+                bool isThreePill = aiCounts[i] == 3;
+                bool showPill = !isThreePill || (shipBay && maxCap == 3);
+                if (_aiFillButtons[i] != null && _aiFillButtons[i].gameObject.activeSelf != showPill)
+                    _aiFillButtons[i].gameObject.SetActive(showPill);
+                bool allowed = showPill && aiCounts[i] <= maxCap;
                 if (_aiFillButtons[i] != null) _aiFillButtons[i].interactable = allowed;
                 if (!allowed && i < _aiFillBtnImages.Count && _aiFillBtnImages[i] != null)
                     _aiFillBtnImages[i].color = new Color(0.10f, 0.14f, 0.19f, 0.55f);
+            }
+            for (int q = 0; q < _lobbyQuickPresets.Count; q++)
+            {
+                var qp = _lobbyQuickPresets[q];
+                if (qp.label == null) continue;
+                int eff = Math.Min(qp.rawCount, maxCap);
+                qp.label.text = eff < qp.rawCount
+                    ? $"{eff}v{eff} {(string.Equals(qp.mode, "hold", StringComparison.OrdinalIgnoreCase) ? "HOLD" : "SKIRMISH")}"
+                    : qp.defaultLabel;
             }
 
             int mdIdx = _arena.SelectedLobbyMode == "hold" ? 1 : 0;

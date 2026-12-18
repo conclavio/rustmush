@@ -39751,5 +39751,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJM_SimulatorLobby3v3CapClampedPresetLabelsRunningMatchGuardAndSessionReset()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJM_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Onboard 3v3 Ship Sim Bay shows 3v3 AI pill, disables 4v4/6v6, and clamps Quick Preset labels
+                arena.IsShipSimBay = true;
+                arena.ShipSimMaxAi = 3;
+                arena.SelectedLobbyAiCount = 3;
+                arena.LiveLobbyMatchState = "idle";
+                overlays.ShowArenaLobbyModal(true);
+
+                Assert.IsTrue(overlays.IsLobbyAiFillVisibleForTests(4), "3v3 AI fill button must be visible on 3v3 Ship Sim Bay");
+                Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(4), "3v3 AI fill button must be interactable on 3v3 Ship Sim Bay");
+                Assert.IsFalse(overlays.IsLobbyAiFillInteractableForTests(2), "4v4 AI fill button must stay disabled on 3v3 bay");
+                Assert.IsFalse(overlays.IsLobbyAiFillInteractableForTests(3), "6v6 AI fill button must stay disabled on 3v3 bay");
+                Assert.AreEqual("1v1 DUEL", overlays.GetLobbyQuickPresetLabelForTests(0));
+                Assert.AreEqual("3v3 SKIRMISH", overlays.GetLobbyQuickPresetLabelForTests(1));
+                Assert.AreEqual("3v3 HOLD", overlays.GetLobbyQuickPresetLabelForTests(2));
+                Assert.IsTrue(overlays.IsLobbyStartInteractable);
+                Assert.IsTrue(overlays.IsLobbyRangeInteractable);
+                Assert.AreEqual("JACK IN & LAUNCH (SIM START)", overlays.LobbyStartButtonLabelForTests);
+
+                // 2. Active running match disables Start & Target Range buttons and relabels Start to MATCH RUNNING
+                arena.LiveLobbyMatchState = "running";
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.IsFalse(overlays.IsLobbyStartInteractable, "Running match must disable SIM START");
+                Assert.IsFalse(overlays.IsLobbyRangeInteractable, "Running match must disable TARGET RANGE");
+                Assert.AreEqual("MATCH RUNNING", overlays.LobbyStartButtonLabelForTests);
+
+                // 3. Returning to full 6v6 OOC center hides 3v3-only bay pill and restores full preset labels
+                arena.IsShipSimBay = false;
+                arena.LiveLobbyMatchState = "idle";
+                overlays.RefreshLobbySelectionHighlights();
+                Assert.IsFalse(overlays.IsLobbyAiFillVisibleForTests(4), "3v3 bay-only pill must hide on full 6v6 OOC center");
+                Assert.AreEqual("4v4 SKIRMISH", overlays.GetLobbyQuickPresetLabelForTests(1));
+                Assert.AreEqual("6v6 HOLD", overlays.GetLobbyQuickPresetLabelForTests(2));
+                Assert.IsTrue(overlays.IsLobbyStartInteractable);
+                Assert.AreEqual("OPEN PODS (SIM START)", overlays.LobbyStartButtonLabelForTests);
+
+                // 4. ResetSessionState clears tournament drill filter/scope and lobby doctrine labels
+                overlays.SelectTournamentLeaderboardFilter("gunnery");
+                overlays.SelectTournamentScopeFilter(TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.MyBest);
+                overlays.ClickLobbyOwnMindCycleForTests();
+                Assert.AreNotEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
+
+                overlays.ResetSessionState();
+                Assert.AreEqual(string.Empty, overlays.SelectedTournamentFilter);
+                Assert.AreEqual(TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.All, overlays.SelectedTournamentScope);
+                Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
+                Assert.AreEqual("AI MIND: LINE", overlays.LobbyAiMindLabelSnapshot);
+                Assert.IsTrue(overlays.IsLobbyStartInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
