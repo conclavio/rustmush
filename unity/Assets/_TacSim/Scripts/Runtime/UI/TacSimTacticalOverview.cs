@@ -473,7 +473,7 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(altTag))
                                 distStr = $"{distStr} {altTag}";
                         }
-                        if (blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                        if (!_space.IsHullWrecked && blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                             string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                         {
                             var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -649,6 +649,9 @@ namespace TacSim.UI
 
                     var st = _arena?.State;
                     if (st == null) break;
+                    bool arenaUnarmed = _arena != null && _arena.IsUnarmedHull;
+                    bool arenaAllDry = _arena != null && _arena.AreAllArenaWeaponsDry();
+                    bool arenaWeaponsUnavailable = st.IsWreck || _arena.IsPowerNotOnline || arenaUnarmed || arenaAllDry;
                     for (int i = 0; i < st.Contacts.Count; i++)
                     {
                         var ct = st.Contacts[i];
@@ -669,7 +672,6 @@ namespace TacSim.UI
                                 : (isLocked
                                     ? new Color(1.0f, 0.30f, 0.22f)
                                     : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f))));
-                        bool arenaWeaponsUnavailable = st.IsWreck || _arena.IsPowerNotOnline;
                         string oddsTag = !isNonHostile && !arenaWeaponsUnavailable && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isNeutral ? "NEUT" : (isUnknown ? "UNID" : "FOE")));
                         string aspectTag = !isNonHostile && !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
                             ? $" [{ct.Aspect.ToUpperInvariant()}]"
@@ -759,6 +761,8 @@ namespace TacSim.UI
             {
                 bool spaceWreckHdr = isSpace && _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
                 bool spaceDryHdr = isSpace && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
+                bool arenaUnarmedHdr = isArena && _arena != null && _arena.IsUnarmedHull;
+                bool arenaDryHdr = isArena && _arena != null && _arena.AreAllArenaWeaponsDry();
                 string arenaStateTag = isArena && _arena?.State != null
                     ? (_arena.State.IsWreck
                         ? " [WRECK]"
@@ -767,7 +771,11 @@ namespace TacSim.UI
                             ? " [COLD]"
                             : (string.Equals(_arena.State.Power, "starting", StringComparison.OrdinalIgnoreCase)
                                 ? " [BOOT]"
-                                : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))))
+                                : (arenaUnarmedHdr
+                                    ? " [UNARM]"
+                                    : (arenaDryHdr
+                                        ? " [DRY]"
+                                        : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))))))
                     : string.Empty;
                 _headerText.text = stage == TacSimActiveStage.PlanetarySurface
                     ? (QuestEntryCount > 0

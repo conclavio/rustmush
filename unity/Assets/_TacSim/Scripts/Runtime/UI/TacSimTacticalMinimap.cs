@@ -1630,6 +1630,7 @@ namespace TacSim.UI
             bool isSpectator = _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             var st = _arena?.State;
             bool arenaPowerNotOnline = _arena != null && _arena.IsPowerNotOnline;
+            bool arenaUnarmed = _arena != null && _arena.IsUnarmedHull;
             bool arenaAllWeaponsDry = false;
             if (st?.Weapons != null && st.Weapons.Count > 0)
             {
@@ -1702,8 +1703,8 @@ namespace TacSim.UI
                         : (pwrLow == "starting" ? " [BOOT]" : string.Empty);
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
-                        : $"{pwrTag}{(arenaAllWeaponsDry ? " [DRY]" : string.Empty)}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
-                    if (st.IsWreck || st.Overheated || st.Immobile || arenaAllWeaponsDry || !string.IsNullOrEmpty(pwrTag))
+                        : $"{pwrTag}{(arenaUnarmed ? " [UNARM]" : string.Empty)}{(arenaAllWeaponsDry ? " [DRY]" : string.Empty)}{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
+                    if (st.IsWreck || st.Overheated || st.Immobile || arenaUnarmed || arenaAllWeaponsDry || !string.IsNullOrEmpty(pwrTag))
                         _headerText.color = RecoverHeaderColor;
                     _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
                 }
@@ -1906,7 +1907,7 @@ namespace TacSim.UI
                 }
 
                 // Primary Weapon Max-Range Envelope Ring (subtle emerald-gold outline; suppressed when wrecked, reactor offline, or all weapons dry)
-                if (!st.IsWreck && !arenaPowerNotOnline && !arenaAllWeaponsDry && siteCellM > 0.01f && _arena.TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
+                if (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllWeaponsDry && siteCellM > 0.01f && _arena.TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
                 {
                     float wpnCells = primaryWpn.MaxRangeM / siteCellM;
                     float wpnPx = Mathf.Clamp((wpnCells / _arenaSpanCellsX) * MapTexSize, 10f, MapTexSize * 0.49f);
@@ -1954,7 +1955,7 @@ namespace TacSim.UI
                                 ? new Color32(168, 206, 228, 255)
                                 : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255))));
                     Vector2 p = UvToPx(uv);
-                    if (!st.IsWreck && !arenaPowerNotOnline && !arenaAllWeaponsDry && !ct.IsWreck && !isNonHostile &&
+                    if (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllWeaponsDry && !ct.IsWreck && !isNonHostile &&
                         !string.IsNullOrEmpty(st.LockedDesignator) &&
                         string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
