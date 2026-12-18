@@ -2373,4 +2373,19 @@ describe("space-fire combat tactics", () => {
     expect(plot!.blips.find((b) => b.id === "wing_ih")?.kind).toBe("friendly");
     expect(plot!.blips.find((b) => b.id === "foe_ih")?.kind).toBe("hostile");
   });
+
+  it("Wave IJ: parseSpaceCombatEvent ignores salvage tow lines mentioning disabled derelict while preserving real kill impacts", () => {
+    expect(
+      parseSpaceCombatEvent(
+        "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
+        1,
+      ),
+    ).toBeNull();
+    expect(
+      parseSpaceCombatEvent("[SALVAGE] Tow line and collar clamp released from derelict #42.", 2),
+    ).toBeNull();
+    expect(
+      parseSpaceCombatEvent("Torpedo impact registered on `raider_ij` — hull disabled (derelict).", 3),
+    ).toMatchObject({ kind: "impact", tag: "Impact", targetId: "raider_ij" });
+  });
 });

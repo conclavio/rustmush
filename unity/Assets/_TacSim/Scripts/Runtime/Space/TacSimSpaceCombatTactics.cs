@@ -342,7 +342,11 @@ namespace TacSim.Space
                 };
                 return true;
             }
-            if (low.Contains("disabled derelict") || low.Contains("hull disabled") || low.Contains("torpedo impact") || low.Contains("slug impact"))
+            bool isSalvageTowLine = low.StartsWith("[salvage]", StringComparison.Ordinal) ||
+                                    low.Contains("tow line") ||
+                                    low.Contains("collar clamp");
+            if (!isSalvageTowLine &&
+                (low.Contains("disabled derelict") || low.Contains("hull disabled") || low.Contains("torpedo impact") || low.Contains("slug impact")))
             {
                 ev = new SpaceCombatEventItem
                 {

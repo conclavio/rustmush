@@ -1678,7 +1678,7 @@
     const hadPrior = lastSpaceCombatAudioSeq > 0;
     lastSpaceCombatAudioSeq = latest.seq;
     if (hadPrior) {
-      tacsimAudio.playForSpaceCombatEvent(latest.kind);
+      tacsimAudio.playForSpaceCombatEvent(latest.kind, latest.summary);
     }
   });
 

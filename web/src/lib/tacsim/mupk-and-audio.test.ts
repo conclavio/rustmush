@@ -593,4 +593,15 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     expect(audio.playForGroundCombatNotice("disabled")).toBe("red_alert_klaxon");
     expect(audio.playForGroundCombatNotice("receiver_degraded")).toBe("red_alert_klaxon");
   });
+
+  it("Wave IJ: playForSpaceCombatEvent distinguishes PDC config toggles, lock clears, and non-kill impacts from live combat hits", () => {
+    const audio = new TacsimWebAudio();
+    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept disabled.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept enabled.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("pdc", "PDC auto-intercept destroyed incoming warhead.")).toBe("hit_confirm_tick");
+    expect(audio.playForSpaceCombatEvent("lock", "Target lock cleared.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("lock", "Target lock acquired on raider_1.")).toBe("target_lock_tone");
+    expect(audio.playForSpaceCombatEvent("impact", "Torpedo impact registered on raider_1.")).toBe("hit_confirm_tick");
+    expect(audio.playForSpaceCombatEvent("impact", "Hull disabled — target derelict.")).toBe("kill_confirm_chord");
+  });
 });

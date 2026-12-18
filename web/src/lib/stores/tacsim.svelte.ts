@@ -897,12 +897,16 @@ export class TacsimPortStore {
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {
       this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-24);
+      const isPdcConfigToggle =
+        spaceEv.kind === "pdc" &&
+        /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);
       if (
-        spaceEv.kind === "beam" ||
-        spaceEv.kind === "railgun" ||
-        spaceEv.kind === "torpedo" ||
-        spaceEv.kind === "pdc" ||
-        spaceEv.kind === "impact"
+        !isPdcConfigToggle &&
+        (spaceEv.kind === "beam" ||
+          spaceEv.kind === "railgun" ||
+          spaceEv.kind === "torpedo" ||
+          spaceEv.kind === "pdc" ||
+          spaceEv.kind === "impact")
       ) {
         const isKill =
           spaceEv.kind === "impact" &&

@@ -37206,5 +37206,58 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void WaveIJ_SpaceEventParserSalvageExclusionPdcToggleAndLockClearFeedback()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIJ_Root");
+            try
+            {
+                // 1. Salvage tow / collar clamp lines mentioning "disabled derelict" must NOT parse as naval kill impacts
+                Assert.IsFalse(
+                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                        "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
+                        out _),
+                    "Salvage tow line lock must not parse as a naval kill impact");
+                Assert.IsFalse(
+                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                        "[SALVAGE] Tow line and collar clamp released from derelict #42.",
+                        out _),
+                    "Salvage tow line release must not parse as a naval kill impact");
+                Assert.IsTrue(
+                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                        "Torpedo impact registered on `raider_ij` — hull disabled (derelict).",
+                        out var killEv));
+                Assert.AreEqual("impact", killEv.Kind);
+
+                // 2. Coordinator feedback: PDC config toggle plays UI click (not HitConfirmTick/POINT DEFENSE ACTIVE);
+                //    Lock cleared plays UI click (not TargetLockTone)
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept disabled.", out var pdcOff));
+                coord.DispatchSpaceCombatEventFeedback(pdcOff);
+                Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
+                Assert.AreEqual("PDC AUTO-INTERCEPT OFF", coord.Hud.FloatingCallouts.LastShownText);
+
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept destroyed incoming warhead.", out var pdcHit));
+                coord.DispatchSpaceCombatEventFeedback(pdcHit);
+                Assert.AreEqual("hit_confirm_tick", coord.Audio.LastPlayedSfxKindForTests);
+                Assert.AreEqual("POINT DEFENSE ACTIVE", coord.Hud.FloatingCallouts.LastShownText);
+
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock cleared.", out var lkClr));
+                coord.DispatchSpaceCombatEventFeedback(lkClr);
+                Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
+
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock acquired on `raider_ij`.", out var lkAcq));
+                coord.DispatchSpaceCombatEventFeedback(lkAcq);
+                Assert.AreEqual("target_lock_tone", coord.Audio.LastPlayedSfxKindForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -6625,14 +6625,32 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "pdc")
             {
-                SpaceStage.TriggerNavalWeaponVfx("pdc");
-                ShipInterior?.TriggerHoloTankCombatPulse("pdc");
-                if (Audio != null) Audio.PlayHitConfirmTick(isCrit: false);
-                Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
+                string pdcSum = (spaceEv.Summary ?? string.Empty).ToLowerInvariant();
+                bool isPdcConfigToggle = pdcSum.Contains("auto-intercept enabled") ||
+                                         pdcSum.Contains("auto-intercept disabled") ||
+                                         pdcSum.Contains("mode set");
+                if (isPdcConfigToggle)
+                {
+                    if (Audio != null) Audio.PlayUiClick();
+                    string toggleLbl = pdcSum.Contains("disabled") ? "PDC AUTO-INTERCEPT OFF" : "PDC AUTO-INTERCEPT ON";
+                    Hud?.FloatingCallouts?.ShowCallout(toggleLbl, new Color(0.55f, 0.88f, 0.96f, 1f), 1.3f);
+                }
+                else
+                {
+                    SpaceStage.TriggerNavalWeaponVfx("pdc");
+                    ShipInterior?.TriggerHoloTankCombatPulse("pdc");
+                    if (Audio != null) Audio.PlayHitConfirmTick(isCrit: false);
+                    Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
+                }
             }
             else if (spaceEv.Kind == "lock")
             {
-                if (Audio != null) Audio.PlayTargetLockTone();
+                string lockSum = (spaceEv.Summary ?? string.Empty).ToLowerInvariant();
+                if (Audio != null)
+                {
+                    if (lockSum.Contains("cleared")) Audio.PlayUiClick();
+                    else Audio.PlayTargetLockTone();
+                }
             }
             else if (spaceEv.Kind == "impact")
             {
