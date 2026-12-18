@@ -111,6 +111,19 @@ pub fn draw_panel(
     let seated = panel
         .cockpit
         .filter(|c| c.get("seated").and_then(Value::as_bool) != Some(false));
+    // Waves X–LR: render a 1-row tactical banner at the top of the panel when
+    // wrecked, critical alerts, locked dossier, EW/ECM, or `ship_sim` drill telemetry exist.
+    let area = if area.height >= 5
+        && let Some(c) = seated
+        && let Some(strip) = ground_tactical_strip(c)
+    {
+        let [top_strip, rest] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+        frame.render_widget(Paragraph::new(strip), top_strip);
+        rest
+    } else {
+        area
+    };
     let detachment = seated
         .and_then(|c| c.get("detachment"))
         .and_then(super::detachment::decode);
@@ -179,11 +192,31 @@ pub fn draw_panel(
                 let power = seated
                     .and_then(|c| c.get("power").and_then(Value::as_str))
                     .unwrap_or("?");
-                format!("ARMOR {cs} {power}")
+                let hull_tag = seated
+                    .and_then(super::ground_tactics::compute_own_hull_integrity_pct)
+                    .map(|p| format!(" {p}%"))
+                    .unwrap_or_default();
+                format!("ARMOR {cs} {power}{hull_tag}")
+            },
+        );
+    let weapons_title = seated
+        .and_then(super::ground_tactics::evaluate_thermal_telemetry)
+        .filter(|t| t.ready_volley_heat > 0)
+        .map_or_else(
+            || "WEAPONS / HEAT".to_string(),
+            |t| {
+                if t.volley_would_overheat {
+                    format!("WEAPONS / HEAT (+{} HOT!)", t.ready_volley_heat)
+                } else {
+                    format!(
+                        "WEAPONS / HEAT (+{} -> {}%)",
+                        t.ready_volley_heat, t.volley_projected_pct
+                    )
+                }
             },
         );
     column(frame, armour, &armour_title, armour_lines, false);
-    column(frame, weapons, "WEAPONS / HEAT", weapon_lines, false);
+    column(frame, weapons, &weapons_title, weapon_lines, false);
     column(frame, contacts, &title, contact_lines, false);
 
     // The notices over the comms.
@@ -275,28 +308,383 @@ pub fn space_fire_lines(space: Option<&Value>) -> Vec<Line<'static>> {
 /// the fire rows ([`space_fire_lines`] of the `space.cockpit` feed, `space`) beside the comms
 /// (`comms(w)`, the scrollback's tail). A mount row is at most 67 columns at its widest fill,
 /// so at the 120-column floor it never wraps; the lock row wraps inside its column.
+#[allow(dead_code)]
 pub fn draw_space_panel(
     frame: &mut Frame<'_>,
     area: Rect,
     space: Option<&Value>,
     comms: &dyn Fn(usize) -> Vec<Line<'static>>,
 ) {
+    draw_space_panel_full(
+        frame,
+        area,
+        super::pixel::PictureKind::SpaceCockpit,
+        space,
+        None,
+        None,
+        None,
+        None,
+        comms,
+    );
+}
+
+/// Waves Z–LR full context-aware Space Bridge / Holotank / 6-DOF Docking bottom panel:
+/// - Top 1-row tactical alert / torpedo threat / docking gate / mining collar strip
+/// - Left column: Mounts & Vitals (or 6-DOF Docking 5-Gate + Angular Rate + Coaching telemetry)
+/// - Middle column: Orbital Contacts (range, closing speed, altitude delta, burn G, tags) + Engagement Log
+/// - Right column: Comms (scrollback tail)
+#[allow(clippy::too_many_arguments)]
+pub fn draw_space_panel_full(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    kind: super::pixel::PictureKind,
+    space: Option<&Value>,
+    holotank: Option<&Value>,
+    docking_session: Option<&mush_pixel::docking::DockingClientSession>,
+    docking_feed: Option<&Value>,
+    space_log: Option<&super::space_tactics::SpaceEngagementLog>,
+    comms: &dyn Fn(usize) -> Vec<Line<'static>>,
+) {
+    use super::space_tactics as st;
+
     if area.height < 2 {
         return;
     }
-    let [left, right] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
+    let snap = space.map(st::SpaceFireSnapshot::decode).unwrap_or_default();
+    let docking_active = docking_session.is_some()
+        || kind == super::pixel::PictureKind::Docking
+            && docking_feed
+                .and_then(|d| d.get("session_id").and_then(Value::as_str))
+                .is_some_and(|s| !s.is_empty());
+    let contacts = st::extract_orbital_contacts(space, holotank);
+    let torp = st::summarize_torpedo_threat(&snap, space, holotank, docking_active);
+    let alerts = st::evaluate_space_alerts(&snap, docking_active);
+
+    // Top 1-row Space Tactical Strip when height permits.
+    let area = if area.height >= 5 && (space.is_some() || docking_session.is_some()) {
+        let [top_strip, rest] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        if let Some(alert) = alerts.first() {
+            let (fg, bg) = match alert.severity {
+                st::SpaceAlertSeverity::Danger => (Color::Black, Color::Red),
+                st::SpaceAlertSeverity::Warn => (Color::Black, Color::Yellow),
+            };
+            spans.push(Span::styled(
+                format!(" {} {} ", alert.label, alert.detail),
+                Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
+            ));
+            spans.push(Span::raw("  "));
+        }
+        if torp.inbound_count > 0 {
+            let tti = torp
+                .min_inbound_tti_s
+                .map(|t| format!(" T-{t:.0}s"))
+                .unwrap_or_default();
+            let pdc = torp
+                .pdc_warning
+                .map(|w| format!(" {w}"))
+                .unwrap_or_default();
+            spans.push(Span::styled(
+                format!(" TORP IN: {}{tti}{pdc} ", torp.inbound_count),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::LightRed)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            spans.push(Span::raw("  "));
+        }
+        if let Some(hull) = snap.hull_pct {
+            let col = if hull <= 0 {
+                Color::DarkGray
+            } else if hull < 30 {
+                Color::Red
+            } else if hull < 70 {
+                Color::Yellow
+            } else {
+                Color::Green
+            };
+            spans.push(Span::styled(
+                format!("Hull:{hull}% "),
+                Style::default().fg(col).add_modifier(Modifier::BOLD),
+            ));
+        }
+        if let Some(hp) = snap.heat_pct() {
+            let col = if hp >= 85 {
+                Color::Red
+            } else if hp >= 60 {
+                Color::Yellow
+            } else {
+                Color::Cyan
+            };
+            spans.push(Span::styled(
+                format!("Heat:{hp}% "),
+                Style::default().fg(col),
+            ));
+        }
+        if let Some(dv) = snap.delta_v_mps {
+            let col = if dv <= 0.0 {
+                Color::Red
+            } else if dv < 100.0 {
+                Color::Yellow
+            } else {
+                Color::Green
+            };
+            spans.push(Span::styled(
+                format!("dV:{dv:.0}m/s "),
+                Style::default().fg(col),
+            ));
+        }
+        if snap.thrust_permille > 0 {
+            spans.push(Span::styled(
+                format!("Thr:{}% ", snap.thrust_permille / 10),
+                Style::default().fg(Color::LightYellow),
+            ));
+        }
+        if let Some(pdc) = snap.pdc_mode {
+            spans.push(Span::styled(
+                format!("PDC:{} ", pdc.label()),
+                Style::default().fg(if pdc == st::SpacePdcMode::Auto {
+                    Color::Green
+                } else {
+                    Color::Yellow
+                }),
+            ));
+        }
+        spans.push(Span::styled(
+            format!("EMCON:{}", snap.emcon),
+            Style::default().fg(Color::Gray),
+        ));
+        if let Some(m) = &snap.mining
+            && let Some(rock) = m.matched_rock.as_deref().or(m.approaching_rock.as_deref())
+        {
+            spans.push(Span::styled(
+                format!("  |  Mining:{rock} Drones:{}", m.active_drones),
+                Style::default().fg(Color::LightCyan),
+            ));
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), top_strip);
+        rest
+    } else {
+        area
+    };
+
+    let has_contacts_or_log = !contacts.is_empty()
+        || space_log.is_some_and(|l| !l.entries().is_empty())
+        || kind == super::pixel::PictureKind::Docking;
+
+    if kind == super::pixel::PictureKind::Docking {
+        let [left, right] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
+            .spacing(1)
+            .areas(area);
+        let mut dock_lines: Vec<Line<'static>> = Vec::new();
+        if let Some(s) = docking_session {
+            let tel = st::evaluate_docking_telemetry(
+                &s.pose,
+                [s.pitch_rate_mdeg_s, s.yaw_rate_mdeg_s, s.roll_rate_mdeg_s],
+                s.frames_stepped(),
+                mush_pixel::docking::MAX_DOCKING_CLIENT_TAPE_FRAMES,
+            );
+            let gate = |ok: bool, name: &str| {
+                Span::styled(
+                    format!(" [{name}] "),
+                    Style::default()
+                        .fg(if ok { Color::Black } else { Color::Yellow })
+                        .bg(if ok { Color::Green } else { Color::DarkGray })
+                        .add_modifier(Modifier::BOLD),
+                )
+            };
+            dock_lines.push(Line::from(vec![
+                Span::raw(format!("Gates {}/5: ", tel.gates_green)),
+                gate(tel.lat_ok, "LAT"),
+                Span::raw(" "),
+                gate(tel.att_ok, "ATT"),
+                Span::raw(" "),
+                gate(tel.roll_ok, "ROLL"),
+                Span::raw(" "),
+                gate(tel.clos_ok, "CLOS"),
+                Span::raw(" "),
+                gate(tel.rng_ok, "RNG"),
+            ]));
+            dock_lines.push(Line::from(format!(
+                "Offset: dx {:+}mm dy {:+}mm dz {}mm  |  Vel: vx {:+} vy {:+} vz {:+} mm/s",
+                s.pose.dx_mm,
+                s.pose.dy_mm,
+                s.pose.dz_mm,
+                s.pose.vx_mmps,
+                s.pose.vy_mmps,
+                s.pose.vz_mmps
+            )));
+            dock_lines.push(Line::from(format!(
+                "Att: P {:+.1}° Y {:+.1}° R {:+.1}°  |  Rates: {:+.2}/{:+.2}/{:+.2} °/s  Damp:{}",
+                s.pose.pitch_mdeg as f64 / 1000.0,
+                s.pose.yaw_mdeg as f64 / 1000.0,
+                s.pose.roll_mdeg as f64 / 1000.0,
+                s.pitch_rate_mdeg_s as f64 / 1000.0,
+                s.yaw_rate_mdeg_s as f64 / 1000.0,
+                s.roll_rate_mdeg_s as f64 / 1000.0,
+                if s.dampeners_on { "Coupled" } else { "Free" }
+            )));
+            let eta = tel
+                .touchdown_eta_s
+                .map(|e| format!("Contact ETA {e:.1}s  |  "))
+                .unwrap_or_default();
+            dock_lines.push(Line::from(Span::styled(
+                format!(
+                    "{eta}Tape {:.0}s left  |  Coach: {}",
+                    tel.remaining_sec, tel.coach_hint
+                ),
+                Style::default()
+                    .fg(if tel.collar_scrape_danger || tel.overspeed {
+                        Color::LightRed
+                    } else if tel.capture_ready {
+                        Color::Green
+                    } else {
+                        Color::Yellow
+                    })
+                    .add_modifier(Modifier::BOLD),
+            )));
+            let [tp, ty, tr] = s.target_tumble_mdeg_s;
+            if tp != 0 || ty != 0 || tr != 0 {
+                dock_lines.push(Line::from(Span::styled(
+                    format!(
+                        "Target Tumble: P {:+.2} Y {:+.2} R {:+.2} °/s",
+                        tp as f64 / 1000.0,
+                        ty as f64 / 1000.0,
+                        tr as f64 / 1000.0
+                    ),
+                    Style::default().fg(Color::LightMagenta),
+                )));
+            }
+        } else {
+            dock_lines.push(dim(
+                "No active 6-DOF docking session. Use +helm/dock <port|target> to align.",
+            ));
+        }
+        column(frame, left, "6-DOF DOCKING TELEMETRY", dock_lines, true);
+        let block = header("COMMS");
+        let inner = block.inner(right);
+        frame.render_widget(block, right);
+        let lines = comms(usize::from(inner.width));
+        let skip = lines.len().saturating_sub(usize::from(inner.height));
+        frame.render_widget(
+            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
+            inner,
+        );
+        return;
+    }
+
+    if has_contacts_or_log && area.width >= 100 {
+        let [left, mid, right] = Layout::horizontal([
+            Constraint::Fill(3),
+            Constraint::Fill(3),
+            Constraint::Fill(2),
+        ])
         .spacing(1)
         .areas(area);
-    column(frame, left, "MOUNTS", space_fire_lines(space), true);
-    let block = header("COMMS");
-    let inner = block.inner(right);
-    frame.render_widget(block, right);
-    let lines = comms(usize::from(inner.width));
-    let skip = lines.len().saturating_sub(usize::from(inner.height));
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
-        inner,
-    );
+        column(frame, left, "MOUNTS", space_fire_lines(space), true);
+        let mut mid_lines: Vec<Line<'static>> = Vec::new();
+        for c in contacts.iter().take(6) {
+            let col = if c.is_derelict() {
+                Color::Green
+            } else if c.is_rock() {
+                Color::Yellow
+            } else if c.is_friendly() {
+                Color::LightBlue
+            } else if c.is_torpedo() {
+                Color::LightRed
+            } else {
+                Color::Red
+            };
+            let tag = if c.locked {
+                " [LOCK]"
+            } else if c.is_derelict() {
+                " [Hulk]"
+            } else if c.is_friendly() {
+                " [Ally]"
+            } else if c.is_rock() {
+                " [Rock]"
+            } else {
+                ""
+            };
+            let burn = if c.burn_g >= 0.05 {
+                format!(" {:.1}G", c.burn_g)
+            } else {
+                String::new()
+            };
+            let dz = if c.dz_km.abs() >= 1.0 {
+                if c.dz_km > 0.0 {
+                    format!(" ↑{:.0}k", c.dz_km)
+                } else {
+                    format!(" ↓{:.0}k", -c.dz_km)
+                }
+            } else {
+                String::new()
+            };
+            mid_lines.push(Line::from(Span::styled(
+                format!(
+                    "{:<12} {:>6.1}km {:>+5.0}m/s{burn}{dz}{tag}",
+                    c.label.chars().take(12).collect::<String>(),
+                    c.range_km,
+                    c.closing_mps,
+                ),
+                Style::default().fg(col).add_modifier(if c.locked {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+            )));
+        }
+        if let Some(log) = space_log
+            && !log.entries().is_empty()
+        {
+            mid_lines.push(dim("--- Engagement Log (L: copy) ---"));
+            for ev in log.entries().iter().rev().take(3) {
+                let col = match ev.category {
+                    st::SpaceEventCategory::Weapon => Color::Yellow,
+                    st::SpaceEventCategory::Pdc => Color::Cyan,
+                    st::SpaceEventCategory::Alert => Color::LightRed,
+                };
+                mid_lines.push(Line::from(Span::styled(
+                    ev.text.clone(),
+                    Style::default().fg(col),
+                )));
+            }
+        }
+        if mid_lines.is_empty() {
+            mid_lines.push(dim("(no orbital contacts)"));
+        }
+        column(
+            frame,
+            mid,
+            &format!("Orbital Contacts ({})", contacts.len()),
+            mid_lines,
+            false,
+        );
+        let block = header("COMMS");
+        let inner = block.inner(right);
+        frame.render_widget(block, right);
+        let lines = comms(usize::from(inner.width));
+        let skip = lines.len().saturating_sub(usize::from(inner.height));
+        frame.render_widget(
+            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
+            inner,
+        );
+    } else {
+        let [left, right] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
+            .spacing(1)
+            .areas(area);
+        column(frame, left, "MOUNTS", space_fire_lines(space), true);
+        let block = header("COMMS");
+        let inner = block.inner(right);
+        frame.render_widget(block, right);
+        let lines = comms(usize::from(inner.width));
+        let skip = lines.len().saturating_sub(usize::from(inner.height));
+        frame.render_widget(
+            Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
+            inner,
+        );
+    }
 }
 
 /// One titled pane of [`draw_replay_panel`]: its title and its rows at a
@@ -339,6 +727,136 @@ pub fn draw_replay_panel(
         Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()),
         inner,
     );
+}
+
+/// Compact 1-row Waves X–LR tactical strip above the ground pixel panel columns:
+/// Wreck Debrief CTA, prioritized Critical Alerts, Locked Target Dossier, EW/ECM/Armor Quads,
+/// Force Balance, and Onboard `ship_sim` drill/PAR/transit telemetry.
+#[must_use]
+pub fn ground_tactical_strip(cockpit: &Value) -> Option<Line<'static>> {
+    use super::ground_tactics as gt;
+
+    if gt::is_ground_wrecked(cockpit) {
+        return Some(Line::from(vec![
+            Span::styled(
+                " Hull Wrecked · Optics Offline ",
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Red)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "  [W] Copy Debrief   [p] Text Cockpit   [Ctrl+K] Exit Pod",
+                Style::default().fg(Color::Yellow),
+            ),
+        ]));
+    }
+
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let alerts = gt::evaluate_ground_alerts(cockpit);
+    if let Some(top) = alerts.first() {
+        let (fg, bg) = match top.severity {
+            gt::AlertSeverity::Critical => (Color::Black, Color::Red),
+            gt::AlertSeverity::Warn => (Color::Black, Color::Yellow),
+            gt::AlertSeverity::Info => (Color::Black, Color::Cyan),
+        };
+        let mut msg = format!(" {} ", top.label);
+        if let Some(act) = &top.action_label {
+            msg.push_str(&format!("({act}) "));
+        }
+        spans.push(Span::styled(
+            msg,
+            Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
+        ));
+    }
+
+    if let Some(dos) = gt::evaluate_locked_dossier(cockpit) {
+        if !spans.is_empty() {
+            spans.push(Span::raw("  "));
+        }
+        let mut d = format!(
+            "Lock {} {} {:.0}m {} {}",
+            dos.designator, dos.class_name, dos.range_m, dos.clock, dos.arc
+        );
+        if !dos.aspect.is_empty() {
+            d.push_str(&format!(" [{}]", dos.aspect));
+        }
+        if let Some(hit) = dos.hit_percent {
+            d.push_str(&format!(" {hit}%"));
+        }
+        if dos.kill_shot {
+            d.push_str(" Kill Shot");
+        } else if dos.stale_plot {
+            d.push_str(&format!(" Stale {:.0}s", dos.age_s));
+        }
+        let col = if dos.kill_shot {
+            Color::LightRed
+        } else if dos.reads_dead {
+            Color::DarkGray
+        } else {
+            Color::Yellow
+        };
+        spans.push(Span::styled(
+            d,
+            Style::default().fg(col).add_modifier(Modifier::BOLD),
+        ));
+    }
+
+    if let Some(quads) = gt::evaluate_armor_quads(cockpit) {
+        if !spans.is_empty() {
+            spans.push(Span::raw("  |  "));
+        }
+        spans.push(Span::styled(
+            format!(
+                "Armor F:{}% L:{}% R:{}% A:{}%",
+                quads.front, quads.left, quads.right, quads.rear
+            ),
+            Style::default().fg(Color::Cyan),
+        ));
+    }
+
+    if let Some(reach) = cockpit
+        .pointer("/receiver/reach_percent")
+        .and_then(Value::as_i64)
+        && reach < 100
+    {
+        spans.push(Span::styled(
+            format!("  EW:{reach}%"),
+            Style::default().fg(if reach < 85 {
+                Color::Yellow
+            } else {
+                Color::Gray
+            }),
+        ));
+    }
+
+    if let Some(posture) = cockpit.get("posture").and_then(Value::as_str) {
+        spans.push(Span::styled(
+            format!("  Posture:{posture}"),
+            Style::default().fg(Color::Gray),
+        ));
+    }
+
+    let (foes, allies, wrecks) = gt::summarize_force_balance(cockpit);
+    if foes > 0 || allies > 0 || wrecks > 0 {
+        spans.push(Span::styled(
+            format!("  Foes:{foes} Allies:{allies} Wrecks:{wrecks}"),
+            Style::default().fg(Color::Gray),
+        ));
+    }
+
+    if let Some(sim) = gt::format_ship_sim_banner(cockpit) {
+        if !spans.is_empty() {
+            spans.push(Span::raw("  |  "));
+        }
+        spans.push(Span::styled(sim, Style::default().fg(Color::LightCyan)));
+    }
+
+    if spans.is_empty() {
+        None
+    } else {
+        Some(Line::from(spans))
+    }
 }
 
 /// The chat line in `area`: while chatting, the prompt, the line and the

@@ -366,6 +366,8 @@ struct WalkActor {
     speech: String,
     quest_marker: Option<char>,
     quest_gold: bool,
+    suit_rgb: Option<Rgb>,
+    accent_rgb: Option<Rgb>,
 }
 
 #[derive(Clone, Debug)]
@@ -387,6 +389,8 @@ struct WalkScene {
     you_floor: i64,
     you_heading_mdeg: i64,
     you_stride: i64,
+    you_suit_rgb: Option<Rgb>,
+    you_accent_rgb: Option<Rgb>,
     cargo_fill_permille: i64,
     pulse_phase: i64,
     focus: Option<WalkFocus>,
@@ -423,6 +427,37 @@ fn as_str<'a>(v: Option<&'a Value>, def: &'a str) -> &'a str {
     v.and_then(Value::as_str).unwrap_or(def)
 }
 
+/// Parse an optional 6-digit hex RGB string and quantize each channel onto a
+/// 6-level lattice (`0, 51, 102, 153, 204, 255`) so custom avatar tints never
+/// breach the 256-color indexed-PNG and DEC Sixel palette ceiling (Wave N).
+fn parse_quantized_hex_rgb(v: Option<&Value>) -> Option<Rgb> {
+    let raw = v?.as_str()?.trim();
+    let hex = raw.strip_prefix('#').unwrap_or(raw);
+    let b = hex.as_bytes();
+    if b.len() != 6 {
+        return None;
+    }
+    let hex_nibble = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let byte_at = |hi: usize, lo: usize| -> Option<u8> {
+        let h = hex_nibble(*b.get(hi)?)?;
+        let l = hex_nibble(*b.get(lo)?)?;
+        Some((h << 4) | l)
+    };
+    let quant = |c: u8| -> u8 { (((u16::from(c) * 5 + 127) / 255) * 51) as u8 };
+    Some([
+        quant(byte_at(0, 1)?),
+        quant(byte_at(2, 3)?),
+        quant(byte_at(4, 5)?),
+    ])
+}
+
 impl WalkScene {
     fn decode(v: &Value) -> Option<WalkScene> {
         let obj = v.as_object()?;
@@ -438,6 +473,8 @@ impl WalkScene {
         let you_heading_mdeg =
             as_i64(you.and_then(|y| y.get("heading_mdeg")), 0).rem_euclid(360_000);
         let you_stride = as_i64(you.and_then(|y| y.get("stride")), 0);
+        let you_suit_rgb = parse_quantized_hex_rgb(you.and_then(|y| y.get("primary_hex")));
+        let you_accent_rgb = parse_quantized_hex_rgb(you.and_then(|y| y.get("accent_hex")));
 
         let cargo_fill_permille = as_i64(obj.get("cargo_fill_permille"), 0).clamp(0, 1000);
         let pulse_phase = as_i64(obj.get("pulse_phase"), 0).rem_euclid(60);
@@ -566,6 +603,8 @@ impl WalkScene {
                     speech: as_str(item.get("speech"), "").to_string(),
                     quest_marker,
                     quest_gold,
+                    suit_rgb: parse_quantized_hex_rgb(item.get("primary_hex")),
+                    accent_rgb: parse_quantized_hex_rgb(item.get("accent_hex")),
                 });
             }
         }
@@ -580,6 +619,8 @@ impl WalkScene {
             you_floor,
             you_heading_mdeg,
             you_stride,
+            you_suit_rgb,
+            you_accent_rgb,
             cargo_fill_permille,
             pulse_phase,
             focus,
@@ -1610,11 +1651,13 @@ fn draw_cutaway_25d(frame: &mut Frame, scene: &WalkScene, look: &Look) {
             }
             CutawayItem::Actor(act) => {
                 let (ax, ay, _) = proj.project(act.x_m, act.y_m, you_z);
-                let (suit, hi, tag) = if act.npc {
+                let (base_suit, base_hi, tag) = if act.npc {
                     (NPC_COAT, NPC_HIGHLIGHT, NPC_HIGHLIGHT)
                 } else {
                     (CREW_SUIT, CREW_HIGHLIGHT, GOOD)
                 };
+                let suit = act.suit_rgb.unwrap_or(base_suit);
+                let hi = act.accent_rgb.unwrap_or(base_hi);
                 draw_humanoid_sprite(frame, (ax, ay), sp_scale, (suit, hi), None, 0.0, 0);
                 let quest = act.quest_marker.map(|ch| (ch, act.quest_gold));
                 nameplates.push(ActorNameplate {
@@ -1628,11 +1671,13 @@ fn draw_cutaway_25d(frame: &mut Frame, scene: &WalkScene, look: &Look) {
             }
             CutawayItem::You => {
                 let (ux, uy, _) = proj.project(scene.you_x, scene.you_y, you_z);
+                let you_suit = scene.you_suit_rgb.unwrap_or(YOU_SUIT);
+                let you_hi = scene.you_accent_rgb.unwrap_or(YOU);
                 draw_humanoid_sprite(
                     frame,
                     (ux, uy),
                     sp_scale,
-                    (YOU_SUIT, YOU),
+                    (you_suit, you_hi),
                     Some(scene.you_heading_mdeg),
                     proj.az_rad,
                     scene.you_stride,
@@ -2212,11 +2257,13 @@ fn draw_first_person(
         if let Some(act) = scene.actors.get(idx) {
             let scale = (sh / 16).clamp(1, 3);
             let foot_y = (horizon as i64) + sh / 2;
-            let (suit, hi, tag) = if act.npc {
+            let (base_suit, base_hi, tag) = if act.npc {
                 (NPC_COAT, NPC_HIGHLIGHT, NPC_HIGHLIGHT)
             } else {
                 (CREW_SUIT, CREW_HIGHLIGHT, GOOD)
             };
+            let suit = act.suit_rgb.unwrap_or(base_suit);
+            let hi = act.accent_rgb.unwrap_or(base_hi);
             draw_humanoid_sprite(frame, (sx, foot_y), scale, (suit, hi), None, 0.0, 0);
             let quest = act.quest_marker.map(|ch| (ch, act.quest_gold));
             draw_speech_or_nameplate(
@@ -2762,5 +2809,41 @@ mod tests {
             "turning avatar heading must update visor & arrow"
         );
         assert!(f_passing.count_colours(257) <= 256);
+    }
+
+    #[test]
+    fn wave_n_custom_avatar_tints_update_sprite_within_palette_budget() {
+        let mut pic = StationWalkPicture::new();
+        let look = Look::default();
+        let base_scene = json!({
+            "camera": "cutaway",
+            "mode": "station",
+            "title": "Exchange Hall",
+            "you": { "x_m": 0.0, "y_m": 0.0, "floor": 0, "heading_mdeg": 0, "stride": 0 },
+            "rooms": [
+                { "name": "Exchange Hall", "floor": 0, "min_x": -8.0, "min_y": -8.0, "max_x": 8.0, "max_y": 8.0, "active": true, "kind": "room" }
+            ],
+            "actors": [
+                { "x_m": 3.0, "y_m": 1.0, "floor": 0, "name": "Pilot", "npc": false }
+            ]
+        });
+        let tinted_scene = json!({
+            "camera": "cutaway",
+            "mode": "station",
+            "title": "Exchange Hall",
+            "you": { "x_m": 0.0, "y_m": 0.0, "floor": 0, "heading_mdeg": 0, "stride": 0, "primary_hex": "a8323c", "accent_hex": "f0b83c" },
+            "rooms": [
+                { "name": "Exchange Hall", "floor": 0, "min_x": -8.0, "min_y": -8.0, "max_x": 8.0, "max_y": 8.0, "active": true, "kind": "room" }
+            ],
+            "actors": [
+                { "x_m": 3.0, "y_m": 1.0, "floor": 0, "name": "Pilot", "npc": false, "primary_hex": "2e8b57", "accent_hex": "5ce6a0" }
+            ]
+        });
+        let mut f_base = Frame::new(320, 200);
+        let mut f_tint = Frame::new(320, 200);
+        assert!(pic.draw(&mut f_base, &SingleFeed(base_scene), &look));
+        assert!(pic.draw(&mut f_tint, &SingleFeed(tinted_scene), &look));
+        assert_ne!(f_base.hash(), f_tint.hash());
+        assert!(f_tint.count_colours(257) <= 256);
     }
 }

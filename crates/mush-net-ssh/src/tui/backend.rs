@@ -22,13 +22,15 @@ use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 use ratatui::style::{Color, Modifier};
 
-/// Enter the alternate screen and hide the cursor. Emitted on `@tui`.
-pub const ENTER_ALT_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?25l";
+/// Enter the alternate screen, hide the cursor, and enable SGR 1006 button/wheel
+/// mouse reporting (`?1000h` + `?1006h`). Emitted on `@tui`.
+pub const ENTER_ALT_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h";
 
-/// Show the cursor and leave the alternate screen. Emitted on `@notui`, on a
-/// `Disconnect`, and best-effort when a TUI connection tears down — so no
-/// client is ever left stuck on the alternate screen (invariant T5).
-pub const LEAVE_ALT_SCREEN: &[u8] = b"\x1b[?25h\x1b[?1049l\x1b[0m";
+/// Disable SGR mouse reporting, show the cursor, and leave the alternate screen.
+/// Emitted on `@notui`, on a `Disconnect`, and best-effort when a TUI connection
+/// tears down — so no client is ever left stuck on the alternate screen or with
+/// mouse tracking active (invariant T5).
+pub const LEAVE_ALT_SCREEN: &[u8] = b"\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l\x1b[0m";
 
 /// Upper bound on reported terminal columns; shared with [`crate::caps::MAX_WIDTH`].
 /// ratatui allocates a `width * height` cell buffer (twice — front and back),

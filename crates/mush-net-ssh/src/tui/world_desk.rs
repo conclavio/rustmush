@@ -1,0 +1,578 @@
+//! **World Affairs Desk Modal** (Waves O, R, T & W parity for the SSH TUI).
+//!
+//! Provides a tabbed, Kitty-safe modal (`Alt+w` or Command Palette) covering:
+//! - Factions & Standing (`+factions`, `+standing`)
+//! - Progress Clocks, Territory & Chronicle (`+clocks`, `+territory`, `+chronicle`)
+//! - Compliance, Legal Record, End-User Registry & Support Tickets (`+record`, `+impounded`, `+enduser`, `+debts`, `+jobs`, `+request`)
+//! - Scene, Timestop, Recap Archive & Informant Intel (`+scene`, `+timestop`, `+recap`, `+intel`, `+npc/relationship`, `+npc/lore`)
+//! - Worldgen Site Proposal Studio (`+build`, `+build/status`, `+build/show`, `+build/place`, `+build/go`, `+build/withdraw`)
+
+use std::collections::VecDeque;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+
+use super::backend::sanitize_control_sequences as sanitize;
+use super::keys::Key;
+
+const LOG_CAP: usize = 120;
+
+/// Active tab inside [`WorldDeskState`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorldDeskTab {
+    #[default]
+    Factions,
+    Territory,
+    Compliance,
+    SceneIntel,
+    SiteStudio,
+}
+
+impl WorldDeskTab {
+    pub const ALL: [Self; 5] = [
+        Self::Factions,
+        Self::Territory,
+        Self::Compliance,
+        Self::SceneIntel,
+        Self::SiteStudio,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Factions => "Factions",
+            Self::Territory => "Clocks & Map",
+            Self::Compliance => "Compliance",
+            Self::SceneIntel => "Scene & Intel",
+            Self::SiteStudio => "Site Studio",
+        }
+    }
+
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Factions => Self::Territory,
+            Self::Territory => Self::Compliance,
+            Self::Compliance => Self::SceneIntel,
+            Self::SceneIntel => Self::SiteStudio,
+            Self::SiteStudio => Self::Factions,
+        }
+    }
+
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Factions => Self::SiteStudio,
+            Self::Territory => Self::Factions,
+            Self::Compliance => Self::Territory,
+            Self::SceneIntel => Self::Compliance,
+            Self::SiteStudio => Self::SceneIntel,
+        }
+    }
+
+    /// Silent background hydration queries run when entering this tab (Wave A).
+    #[must_use]
+    pub const fn refresh_queries(self) -> &'static [&'static str] {
+        match self {
+            Self::Factions => &["+factions", "+standing"],
+            Self::Territory => &["+clocks", "+territory", "+chronicle"],
+            Self::Compliance => &["+record", "+enduser", "+debts", "+jobs"],
+            Self::SceneIntel => &["+scene", "+timestop", "+recap", "+intel"],
+            Self::SiteStudio => &["+build", "+build/status"],
+        }
+    }
+}
+
+/// Interactive action entry inside a World Affairs Desk tab.
+#[derive(Clone, Copy, Debug)]
+pub struct DeskAction {
+    pub label: &'static str,
+    pub command: &'static str,
+    pub prefill_only: bool,
+}
+
+const FACTION_ACTIONS: [DeskAction; 4] = [
+    DeskAction {
+        label: "List All Factions",
+        command: "+factions",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Check My Standing",
+        command: "+standing",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Inspect Specific Faction...",
+        command: "+faction ",
+        prefill_only: true,
+    },
+    DeskAction {
+        label: "Read Corridor Chronicle",
+        command: "+chronicle",
+        prefill_only: false,
+    },
+];
+
+const TERRITORY_ACTIONS: [DeskAction; 4] = [
+    DeskAction {
+        label: "Refresh Progress Clocks",
+        command: "+clocks",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Territory & Isidis Status",
+        command: "+territory",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Corridor Chronicle",
+        command: "+chronicle",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Check Faction Standing",
+        command: "+standing",
+        prefill_only: false,
+    },
+];
+
+const COMPLIANCE_ACTIONS: [DeskAction; 7] = [
+    DeskAction {
+        label: "Legal Record & Impounds",
+        command: "+record",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Support Tickets & Requests",
+        command: "+jobs",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "End-User Registry Status",
+        command: "+enduser",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Apply for End-User Clearance",
+        command: "+enduser/apply",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Inspect Arrears & Debts",
+        command: "+debts",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Pay Outstanding Debts",
+        command: "+debts/pay",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Open Support Ticket...",
+        command: "+request ",
+        prefill_only: true,
+    },
+];
+
+const SCENE_INTEL_ACTIONS: [DeskAction; 8] = [
+    DeskAction {
+        label: "Current Scene Status",
+        command: "+scene",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Timestop Status",
+        command: "+timestop",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Timestop Roster",
+        command: "+timestop/who",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Recent Scene Recap",
+        command: "+recap",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Recap Archive",
+        command: "+recap/archive",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Informant Intel Briefings",
+        command: "+intel",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Contact Relationship...",
+        command: "+npc/relationship ",
+        prefill_only: true,
+    },
+    DeskAction {
+        label: "Contact Lore...",
+        command: "+npc/lore ",
+        prefill_only: true,
+    },
+];
+
+const SITE_STUDIO_ACTIONS: [DeskAction; 7] = [
+    DeskAction {
+        label: "List Site Proposals",
+        command: "+build",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Proposal Status",
+        command: "+build/status",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Inspect Active Proposal",
+        command: "+build/show",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Start New Site Proposal...",
+        command: "+build/place ",
+        prefill_only: true,
+    },
+    DeskAction {
+        label: "Answer Proposal Prompt...",
+        command: "+build/answer ",
+        prefill_only: true,
+    },
+    DeskAction {
+        label: "Submit Proposal (+build/go)",
+        command: "+build/go",
+        prefill_only: false,
+    },
+    DeskAction {
+        label: "Withdraw Proposal",
+        command: "+build/withdraw",
+        prefill_only: false,
+    },
+];
+
+/// Result of handling a key inside [`WorldDeskState`].
+#[derive(Debug, Default)]
+pub struct WorldDeskOutcome {
+    pub consumed: bool,
+    pub redraw: bool,
+    pub commands: Vec<String>,
+    pub silent_queries: Vec<String>,
+    pub prefill_input: Option<String>,
+}
+
+/// Interactive World Affairs Desk modal state (Waves O, R, T, W).
+#[derive(Clone, Debug, Default)]
+pub struct WorldDeskState {
+    pub open: bool,
+    pub tab: WorldDeskTab,
+    pub cursor: usize,
+    pub log_scroll: usize,
+    pub log_lines: VecDeque<String>,
+    pub active_clocks: usize,
+    pub active_factions: usize,
+    pub active_tickets: usize,
+    pub intel_notes: usize,
+}
+
+impl WorldDeskState {
+    /// Open the World Affairs Desk on `tab` and return initial silent hydration queries.
+    pub fn open_on(&mut self, tab: WorldDeskTab) -> Vec<String> {
+        self.open = true;
+        self.tab = tab;
+        self.cursor = 0;
+        self.log_scroll = 0;
+        self.tab
+            .refresh_queries()
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    /// Observe incoming `OutputEvent::Sys` lines while the desk is open to populate
+    /// its scrollable briefing pane and structured summary counters.
+    pub fn observe_sys_line(&mut self, raw: &str) {
+        if !self.open {
+            return;
+        }
+        for part in raw.lines() {
+            let line = sanitize(part).trim().to_string();
+            if line.is_empty() {
+                continue;
+            }
+            let low = line.to_ascii_lowercase();
+            if low.contains("clock") && (low.contains('/') || low.contains('[')) {
+                self.active_clocks = self.active_clocks.saturating_add(1).min(99);
+            }
+            if low.contains("standing") || low.contains("reputation") {
+                self.active_factions = self.active_factions.saturating_add(1).min(99);
+            }
+            if low.contains("ticket") || low.contains("job #") {
+                self.active_tickets = self.active_tickets.saturating_add(1).min(99);
+            }
+            if low.contains("intel") || low.contains("informant") {
+                self.intel_notes = self.intel_notes.saturating_add(1).min(99);
+            }
+            if self.log_lines.len() >= LOG_CAP {
+                self.log_lines.pop_front();
+            }
+            self.log_lines.push_back(line);
+        }
+    }
+
+    #[must_use]
+    pub fn current_actions(&self) -> &'static [DeskAction] {
+        match self.tab {
+            WorldDeskTab::Factions => &FACTION_ACTIONS,
+            WorldDeskTab::Territory => &TERRITORY_ACTIONS,
+            WorldDeskTab::Compliance => &COMPLIANCE_ACTIONS,
+            WorldDeskTab::SceneIntel => &SCENE_INTEL_ACTIONS,
+            WorldDeskTab::SiteStudio => &SITE_STUDIO_ACTIONS,
+        }
+    }
+
+    /// Handle a key while the World Affairs Desk is open.
+    pub fn handle_key(&mut self, key: Key) -> WorldDeskOutcome {
+        let mut out = WorldDeskOutcome {
+            consumed: true,
+            redraw: true,
+            ..Default::default()
+        };
+        let actions = self.current_actions();
+        match key {
+            Key::Esc | Key::Char('q') => {
+                self.open = false;
+            }
+            Key::Tab | Key::Right | Key::Char('l') => {
+                self.tab = self.tab.next();
+                self.cursor = 0;
+                self.log_scroll = 0;
+                out.silent_queries = self
+                    .tab
+                    .refresh_queries()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect();
+            }
+            Key::BackTab | Key::Left | Key::Char('h') => {
+                self.tab = self.tab.prev();
+                self.cursor = 0;
+                self.log_scroll = 0;
+                out.silent_queries = self
+                    .tab
+                    .refresh_queries()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect();
+            }
+            Key::Char(d @ '1'..='5') => {
+                let idx = usize::from(d as u8 - b'1');
+                if let Some(&t) = WorldDeskTab::ALL.get(idx) {
+                    self.tab = t;
+                    self.cursor = 0;
+                    self.log_scroll = 0;
+                    out.silent_queries = self
+                        .tab
+                        .refresh_queries()
+                        .iter()
+                        .map(|s| (*s).to_string())
+                        .collect();
+                }
+            }
+            Key::Up | Key::Char('k') => {
+                self.cursor = self.cursor.saturating_sub(1);
+            }
+            Key::Down | Key::Char('j') => {
+                if !actions.is_empty() {
+                    self.cursor = (self.cursor + 1).min(actions.len() - 1);
+                }
+            }
+            Key::PgUp => {
+                self.log_scroll = self.log_scroll.saturating_add(5).min(self.log_lines.len());
+            }
+            Key::PgDn => {
+                self.log_scroll = self.log_scroll.saturating_sub(5);
+            }
+            Key::Char('r' | 'R') => {
+                self.log_lines.clear();
+                self.log_scroll = 0;
+                out.silent_queries = self
+                    .tab
+                    .refresh_queries()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect();
+            }
+            Key::Char('x') if self.tab == WorldDeskTab::SceneIntel => {
+                out.commands.push("+intel/clear".to_string());
+            }
+            Key::Enter => {
+                if let Some(act) = actions.get(self.cursor) {
+                    if act.prefill_only {
+                        out.prefill_input = Some(act.command.to_string());
+                        self.open = false;
+                    } else {
+                        out.commands.push(act.command.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// Render the centered World Affairs Desk modal.
+    pub fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
+        if !self.open || area.width < 48 || area.height < 16 {
+            return;
+        }
+        let w = area.width.min(96);
+        let h = area.height.min(28);
+        let popup = Rect {
+            x: area.x + (area.width.saturating_sub(w)) / 2,
+            y: area.y + (area.height.saturating_sub(h)) / 2,
+            width: w,
+            height: h,
+        };
+        frame.render_widget(Clear, popup);
+
+        let mut title_spans = vec![Span::raw(" World Affairs: ")];
+        for (i, t) in WorldDeskTab::ALL.iter().enumerate() {
+            let lbl = format!("{}:{} ", i + 1, t.label());
+            if *t == self.tab {
+                title_spans.push(Span::styled(
+                    lbl,
+                    Style::default()
+                        .fg(Color::Black)
+                        .bg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            } else {
+                title_spans.push(Span::styled(lbl, Style::default().fg(Color::DarkGray)));
+            }
+        }
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan))
+            .title(Line::from(title_spans));
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+
+        let [top_area, log_area, footer_area] = Layout::vertical([
+            Constraint::Length(10.min(inner.height.saturating_sub(4))),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+
+        let actions = self.current_actions();
+        let mut act_lines = Vec::with_capacity(actions.len() + 1);
+        act_lines.push(Line::from(Span::styled(
+            format!(
+                " {} — Select an action and press Enter (r: refresh tab)",
+                self.tab.label()
+            ),
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )));
+        for (idx, act) in actions.iter().enumerate() {
+            let sel = idx == self.cursor;
+            let mark = if sel { "> " } else { "  " };
+            let st = if sel {
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            let suffix = if act.prefill_only {
+                format!(" [composer: {}]", act.command.trim())
+            } else {
+                format!(" ({})", act.command)
+            };
+            act_lines.push(Line::from(Span::styled(
+                format!("{mark}{:<32}{suffix}", act.label),
+                st,
+            )));
+        }
+        frame.render_widget(Paragraph::new(act_lines), top_area);
+
+        let log_block = Block::default()
+            .borders(Borders::TOP)
+            .border_style(Style::default().fg(Color::DarkGray))
+            .title(format!(
+                " Live Briefing ({} lines | PgUp/PgDn scroll) ",
+                self.log_lines.len()
+            ));
+        let log_inner = log_block.inner(log_area);
+        frame.render_widget(log_block, log_area);
+
+        let log_h = usize::from(log_inner.height);
+        let total = self.log_lines.len();
+        let end = total.saturating_sub(self.log_scroll);
+        let start = end.saturating_sub(log_h);
+        let log_rows: Vec<Line<'static>> = if total == 0 {
+            vec![Line::from(Span::styled(
+                "Awaiting server briefing (press r to refresh)...",
+                Style::default().fg(Color::DarkGray),
+            ))]
+        } else {
+            self.log_lines
+                .iter()
+                .skip(start)
+                .take(log_h)
+                .map(|l| Line::from(Span::styled(l.clone(), Style::default().fg(Color::Gray))))
+                .collect()
+        };
+        frame.render_widget(Paragraph::new(log_rows), log_inner);
+
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                "1-5 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close",
+                Style::default().fg(Color::Cyan),
+            ))),
+            footer_area,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn world_desk_tabs_hydrate_and_dispatch_actions() {
+        let mut desk = WorldDeskState::default();
+        let q = desk.open_on(WorldDeskTab::Factions);
+        assert!(desk.open);
+        assert_eq!(q, vec!["+factions", "+standing"]);
+
+        desk.observe_sys_line("Standing with Ceres Co-op: Trusted");
+        assert_eq!(desk.log_lines.len(), 1);
+
+        let tab_out = desk.handle_key(Key::Tab);
+        assert_eq!(desk.tab, WorldDeskTab::Territory);
+        assert!(tab_out.silent_queries.contains(&"+clocks".to_string()));
+
+        let run_out = desk.handle_key(Key::Enter);
+        assert_eq!(run_out.commands, vec!["+clocks"]);
+
+        let _ = desk.handle_key(Key::Char('5'));
+        assert_eq!(desk.tab, WorldDeskTab::SiteStudio);
+        let _ = desk.handle_key(Key::Esc);
+        assert!(!desk.open);
+    }
+}

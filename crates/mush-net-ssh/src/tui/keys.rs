@@ -96,6 +96,49 @@ pub enum Key {
     /// `ESC P >| <text> ESC \` to the probe's `XTVERSION` (`CSI > 0 q`).
     /// Not a key; the app hands it to the sounds.
     TermVersion(TermVersion),
+    /// An SGR 1006 mouse event (`CSI < cb ; cx ; cy M/m`) — click, release, or scroll wheel.
+    Mouse(MouseEvent),
+}
+
+/// Mouse button reported in an SGR 1006 sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    /// Primary (left) button.
+    Left,
+    /// Middle button.
+    Middle,
+    /// Secondary (right) button.
+    Right,
+}
+
+/// Kind of SGR 1006 mouse event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseKind {
+    /// Button pressed.
+    Down(MouseButton),
+    /// Button released.
+    Up(MouseButton),
+    /// Wheel scrolled up.
+    ScrollUp,
+    /// Wheel scrolled down.
+    ScrollDown,
+}
+
+/// Decoded SGR 1006 mouse event with 0-based terminal coordinates `(col, row)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseEvent {
+    /// Event kind (button press/release or scroll).
+    pub kind: MouseKind,
+    /// 0-based terminal column.
+    pub col: u16,
+    /// 0-based terminal row.
+    pub row: u16,
+    /// Shift modifier held.
+    pub shift: bool,
+    /// Alt/Meta modifier held.
+    pub alt: bool,
+    /// Control modifier held.
+    pub ctrl: bool,
 }
 
 /// An `XTVERSION` reply's text, cut to [`TermVersion::CAP`] bytes of
@@ -408,6 +451,11 @@ fn ctrl_letter(b: u8) -> char {
 }
 
 fn csi_key(params: &str, fin: u8) -> Option<Key> {
+    if let Some(sgr) = params.strip_prefix('<')
+        && matches!(fin, b'M' | b'm')
+    {
+        return sgr_mouse_key(sgr, fin == b'm').map(Key::Mouse);
+    }
     let first = params.split(';').next().unwrap_or("");
     // The kitty keyboard protocol's event type, `CSI 1 ; <mods>:<event> D`:
     // 1 press (also the default), 2 repeat, 3 release.
@@ -559,6 +607,52 @@ fn keypad_char(code: u32) -> Option<char> {
         57414 => '\r',
         57415 => '=',
         _ => return None,
+    })
+}
+
+fn sgr_mouse_key(params: &str, release: bool) -> Option<MouseEvent> {
+    let mut parts = params.split(';');
+    let cb: u16 = parts.next()?.parse().ok()?;
+    let cx: u16 = parts.next()?.parse().ok()?;
+    let cy: u16 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    // Ignore pure motion-only events (bit 32) so hover streams never flood input.
+    if cb & 32 != 0 {
+        return None;
+    }
+    let shift = cb & 4 != 0;
+    let alt = cb & 8 != 0;
+    let ctrl = cb & 16 != 0;
+    let col = cx.saturating_sub(1);
+    let row = cy.saturating_sub(1);
+    let kind = if cb & 64 != 0 {
+        match cb & 3 {
+            0 => MouseKind::ScrollUp,
+            1 => MouseKind::ScrollDown,
+            _ => return None,
+        }
+    } else {
+        let btn = match cb & 3 {
+            0 => MouseButton::Left,
+            1 => MouseButton::Middle,
+            2 => MouseButton::Right,
+            _ => return None,
+        };
+        if release {
+            MouseKind::Up(btn)
+        } else {
+            MouseKind::Down(btn)
+        }
+    };
+    Some(MouseEvent {
+        kind,
+        col,
+        row,
+        shift,
+        alt,
+        ctrl,
     })
 }
 
@@ -891,5 +985,76 @@ mod tests {
         // An over-long name is cut, never more than the cap.
         let long = format!("\x1bP>|{}\x1b\\", "x".repeat(200));
         assert_eq!(named(&keys(long.as_bytes())).len(), TermVersion::CAP);
+    }
+
+    #[test]
+    fn decodes_sgr_1006_mouse_clicks_releases_scrolls_and_modifiers() {
+        assert_eq!(
+            keys(b"\x1b[<0;12;5M\x1b[<0;12;5m"),
+            vec![
+                Key::Mouse(MouseEvent {
+                    kind: MouseKind::Down(MouseButton::Left),
+                    col: 11,
+                    row: 4,
+                    shift: false,
+                    alt: false,
+                    ctrl: false,
+                }),
+                Key::Mouse(MouseEvent {
+                    kind: MouseKind::Up(MouseButton::Left),
+                    col: 11,
+                    row: 4,
+                    shift: false,
+                    alt: false,
+                    ctrl: false,
+                }),
+            ]
+        );
+        // Right click with Shift+Ctrl (2 | 4 | 16 = 22) and scroll up/down (64 / 65).
+        assert_eq!(
+            keys(b"\x1b[<22;40;10M\x1b[<64;3;2M\x1b[<65;3;2M"),
+            vec![
+                Key::Mouse(MouseEvent {
+                    kind: MouseKind::Down(MouseButton::Right),
+                    col: 39,
+                    row: 9,
+                    shift: true,
+                    alt: false,
+                    ctrl: true,
+                }),
+                Key::Mouse(MouseEvent {
+                    kind: MouseKind::ScrollUp,
+                    col: 2,
+                    row: 1,
+                    shift: false,
+                    alt: false,
+                    ctrl: false,
+                }),
+                Key::Mouse(MouseEvent {
+                    kind: MouseKind::ScrollDown,
+                    col: 2,
+                    row: 1,
+                    shift: false,
+                    alt: false,
+                    ctrl: false,
+                }),
+            ]
+        );
+        // Split across bursts works identically.
+        let mut p = KeyParser::new();
+        assert!(p.feed(b"\x1b[<0;1").is_empty());
+        assert_eq!(
+            p.feed(b"0;20M"),
+            vec![Key::Mouse(MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                col: 9,
+                row: 19,
+                shift: false,
+                alt: false,
+                ctrl: false,
+            })]
+        );
+        // Motion-only events (bit 32) are ignored.
+        assert!(keys(b"\x1b[<35;10;10M").is_empty());
     }
 }

@@ -552,7 +552,11 @@ pub fn sky_holotank_scene(frame: &Frame, sky: &Value, look: &Look) -> Option<Sce
     }
 
     scene.layer();
-    let date = sky.get("date").and_then(Value::as_str).unwrap_or("");
+    let date = sky
+        .pointer("/chart/date")
+        .or_else(|| sky.get("date"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     scene.push(Item::Label {
         at: (4 * s, 2 * s),
         text: format!("SYSTEM 3D HOLO-TANK  {date}"),
@@ -604,8 +608,47 @@ pub fn draw_holotank_inset(
         let range_km = num(holo.get("range_km"))
             .filter(|r| *r > 0.0)
             .unwrap_or(1_000.0);
+        // Optional PDC range ring (crimson when hostile torpedo intrudes, else dim warn)
+        if let Some(pdc_km) = num(holo.get("pdc_range_km")).filter(|r| *r > 0.0) {
+            let pdc_frac = (pdc_km / range_km).clamp(0.05, 1.0);
+            let prx = ((rad_x as f64) * pdc_frac).round() as i64;
+            let pry = ((rad_y as f64) * pdc_frac).round() as i64;
+            let intruded = holo
+                .get("torpedoes")
+                .and_then(Value::as_array)
+                .is_some_and(|ts| {
+                    ts.iter().any(|t| {
+                        let rel = t
+                            .get("relation")
+                            .and_then(Value::as_str)
+                            .unwrap_or("hostile");
+                        if matches!(rel, "friend" | "friendly" | "ally" | "own") {
+                            return false;
+                        }
+                        let tx = num(t.get("x_km")).unwrap_or(0.0);
+                        let ty = num(t.get("y_km")).unwrap_or(0.0);
+                        let tz = num(t.get("z_km")).unwrap_or(0.0);
+                        (tx * tx + ty * ty + tz * tz).sqrt() <= pdc_km
+                    })
+                });
+            let ring_col = if intruded { HOSTILE } else { WARN };
+            let mut prev_p = None;
+            for i in 0..=16usize {
+                let theta = (i as f64) * std::f64::consts::TAU / 16.0;
+                let (s, c) = theta.det_sin_cos();
+                let px = cx + ((prx as f64) * c).round() as i64;
+                let py = cy + ((pry as f64) * s).round() as i64;
+                if let Some((ox, oy)) = prev_p {
+                    line(frame, ox, oy, px, py, ring_col);
+                }
+                prev_p = Some((px, py));
+            }
+        }
         if let Some(contacts) = holo.get("contacts").and_then(Value::as_array) {
             for c in contacts {
+                if c.get("you").and_then(Value::as_bool) == Some(true) {
+                    continue;
+                }
                 let (Some(x), Some(y)) = (num(c.get("x_km")), num(c.get("y_km"))) else {
                     continue;
                 };
@@ -619,15 +662,49 @@ pub fn draw_holotank_inset(
                 let pfy = cy - (fy.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pex = cx + (ex.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pey = cy - (ey.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
-                let col = match c.get("relation").and_then(Value::as_str) {
-                    Some("hostile") => HOSTILE,
-                    Some("friend" | "ally") => FRIEND,
-                    _ => GOOD,
+                let col = if c.get("kind").and_then(Value::as_str) == Some("rock") {
+                    WARN
+                } else {
+                    match c.get("relation").and_then(Value::as_str) {
+                        Some("hostile") => HOSTILE,
+                        Some("friend" | "friendly" | "ally") => FRIEND,
+                        _ => GOOD,
+                    }
                 };
                 if (pey - pfy).abs() > 1 {
                     line(frame, pfx, pfy, pex, pey, STALK_UP);
                 }
                 fill_rect(frame, pex - 1, pey - 1, 3, 3, col);
+                if c.get("locked").and_then(Value::as_bool) == Some(true) {
+                    outline_rect(frame, pex - 3, pey - 3, 7, 7, LOCK);
+                }
+            }
+        }
+        if let Some(torps) = holo.get("torpedoes").and_then(Value::as_array) {
+            for t in torps {
+                let (Some(x), Some(y)) = (num(t.get("x_km")), num(t.get("y_km"))) else {
+                    continue;
+                };
+                let z = num(t.get("z_km")).unwrap_or(0.0);
+                let (_, (ex, ey)) = project_3d(
+                    (x / range_km, y / range_km, z / range_km),
+                    az_deg,
+                    DEFAULT_TILT_DEG,
+                );
+                let pex = cx + (ex.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
+                let pey = cy - (ey.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
+                let friendly = matches!(
+                    t.get("relation").and_then(Value::as_str),
+                    Some("friend" | "friendly" | "ally" | "own")
+                );
+                fill_rect(
+                    frame,
+                    pex - 1,
+                    pey - 1,
+                    2,
+                    2,
+                    if friendly { YOU } else { HOSTILE },
+                );
             }
         }
     }

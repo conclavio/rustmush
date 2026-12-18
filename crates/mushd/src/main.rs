@@ -508,7 +508,8 @@ async fn serve(config: Config, mut quarantine_spool: QuarantineSpool) -> Result<
             Arc::clone(&guard),
         )
         .with_metrics(Arc::clone(&metrics))
-        .with_pixel(&config.pixel),
+        .with_pixel(&config.pixel)
+        .with_panels(panels.clone()),
     );
     let mut listener = start_listener_with(
         listen,

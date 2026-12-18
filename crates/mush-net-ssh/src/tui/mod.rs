@@ -20,9 +20,12 @@
 
 pub mod action_bar;
 pub mod app;
+pub mod avatar_modal;
 mod backend;
+pub mod chat_offers;
 mod cockpit_text;
 mod detachment;
+pub mod ground_tactics;
 pub mod helm;
 pub mod keys;
 // 17g cut C3b: the market screen's request state and the legal-actions
@@ -38,6 +41,10 @@ pub mod replay;
 pub mod screen;
 pub mod sheet;
 pub mod sound;
+pub mod space_tactics;
+pub mod squad_desk;
+pub mod trade_desk;
+pub mod world_desk;
 
 pub use app::{
     InputResult, MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, Mode, StickyMode, TuiApp,
@@ -161,6 +168,8 @@ impl TuiSession {
         // Doc 21 cut G.10: the sounds the events just painted rang, after
         // the frame (a BEL or an OSC 440 moves no cursor and draws nothing).
         bytes.extend(self.app.take_sound_bytes());
+        // OSC 52 clipboard copies (AAR, Engagement Log, Debrief) move no cursor.
+        bytes.extend(self.app.take_osc52_bytes());
         bytes
     }
 

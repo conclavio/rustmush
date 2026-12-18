@@ -2852,6 +2852,12 @@ impl GameCommands {
 
     fn prepare_tui(&self, resumed: bool) -> (Vec<u8>, Vec<(String, serde_json::Value)>) {
         let mut sh = self.lock();
+        if sh.manifest.panels.is_empty() {
+            let panels = self.hooks.manifest_panels();
+            if !panels.is_empty() {
+                sh.manifest.panels = panels;
+            }
+        }
         let caps = sh.caps;
         let mut tui = Box::new(TuiSession::new(caps, sh.manifest.clone()));
         if let Some(cell) = sh.cell_size {
