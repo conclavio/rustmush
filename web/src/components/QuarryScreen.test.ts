@@ -1616,4 +1616,104 @@ describe("QuarryScreen's side pane", () => {
     expect(drillSlotBtn.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave MU: Site Map offers Auto-Fill Plan builder, live Clear Plan, and guarded Stop Run controls", async () => {
+    const makeApp = (rigSpec: Record<string, unknown>, readings: Record<string, unknown>[]) => {
+      const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+      rawSite.site.family = "strategic";
+      rawSite.site.addressed = 1;
+      rawSite.site.rigs = [rigSpec];
+      rawSite.site.readings = readings;
+      const quarry = new QuarryStore();
+      quarry.applySite(rawSite, Date.now());
+      const focusComposer = vi.fn();
+      const app = {
+        quarry,
+        focusComposer,
+        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: 100 },
+          ambient: { docked: true, settledPad: true },
+          trade: { venueId: "ceres", voyage: null },
+          miningClaimLines: [],
+        },
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. Healthy rig with sounded pockets -> Auto-Fill Plan prefills +tv/1 plan A,B family=strategic go
+    const s1 = makeApp(
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "1 of 6 t", act: null, leg: null, line: "1  #1  bat 85%  hopper 1 of 6 t", run: null, queued: null, plan: null },
+      [
+        { target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" },
+        { target: "B", cell: [4, 4], m: 50, dir: "E", line: "B  50m E  strategic_ore fair pocket" },
+      ],
+    );
+    const r1 = render(QuarryScreen, { props: { app: s1.app } });
+    const autoGroup1 = screen.getByRole("group", { name: "surface automation controls" });
+    const autoFillBtn = autoGroup1.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement;
+    expect(autoFillBtn.disabled).toBe(false);
+    expect(autoFillBtn.textContent).toContain("Auto-Fill Plan (A,B)");
+    await fireEvent.click(autoFillBtn);
+    expect(s1.focusComposer).toHaveBeenCalledWith("+tv/1 plan A,B family=strategic go");
+    r1.unmount();
+
+    // 2. Active run (2/5) + live fill plan (3/9) -> Clear Plan & Stop Run prefill canonical commands
+    const s2 = makeApp(
+      {
+        slot: 1,
+        mark: "#1",
+        cell: [3, 3],
+        charge_pct: 70,
+        hopper: "3 of 6 t",
+        act: null,
+        leg: null,
+        line: "1  #1  bat 70%  hopper 3 of 6 t",
+        run: { addr: "A", ore: "strategic_ore", k: 2, cycles: 5, due_ic: 100, stop: false, blind: false, text: "Drilling A (2/5)" },
+        queued: null,
+        plan: { no: 1, state: "live", step: 3, steps: 9, next: ["mine", "recover"], deadline_ic: 500, end: null, text: "Plan #1 live (3/9)" },
+      },
+      [],
+    );
+    const r2 = render(QuarryScreen, { props: { app: s2.app } });
+    const autoGroup2 = screen.getByRole("group", { name: "surface automation controls" });
+    const clearPlanBtn = autoGroup2.querySelector("button.sp-auto-btn.warn") as HTMLButtonElement;
+    expect(clearPlanBtn.textContent).toContain("Clear Plan (3/9)");
+    await fireEvent.click(clearPlanBtn);
+    expect(s2.focusComposer).toHaveBeenCalledWith("+tv/1 plan clear");
+
+    const stopRunBtn = autoGroup2.querySelector("button.sp-auto-btn.danger") as HTMLButtonElement;
+    expect(stopRunBtn.disabled).toBe(false);
+    expect(stopRunBtn.textContent).toContain("Stop Run (2/5)");
+    await fireEvent.click(stopRunBtn);
+    expect(s2.focusComposer).toHaveBeenCalledWith("+tv/1 mine stop");
+    r2.unmount();
+
+    // 3. Stopping run disables Stop Run; low battery without plan disables Auto-Fill Plan
+    const s3 = makeApp(
+      {
+        slot: 1,
+        mark: "#1",
+        cell: [3, 3],
+        charge_pct: 15,
+        hopper: "3 of 6 t",
+        act: null,
+        leg: null,
+        line: "1  #1  bat 15%  hopper 3 of 6 t",
+        run: { addr: "A", ore: "strategic_ore", k: 2, cycles: 5, due_ic: 100, stop: true, blind: false, text: "Stopping A (2/5)" },
+        queued: null,
+        plan: null,
+      },
+      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" }],
+    );
+    const r3 = render(QuarryScreen, { props: { app: s3.app } });
+    const autoGroup3 = screen.getByRole("group", { name: "surface automation controls" });
+    expect((autoGroup3.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement).disabled).toBe(true);
+    const stoppingBtn = autoGroup3.querySelector("button.sp-auto-btn.danger") as HTMLButtonElement;
+    expect(stoppingBtn.disabled).toBe(true);
+    expect(stoppingBtn.textContent).toContain("Stopping... (2/5)");
+    r3.unmount();
+  });
 });

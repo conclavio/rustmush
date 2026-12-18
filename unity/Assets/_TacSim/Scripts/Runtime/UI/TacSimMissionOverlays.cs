@@ -50,7 +50,26 @@ namespace TacSim.UI
         public string SurfaceRigButtonLabelsSnapshot { get; private set; } = string.Empty;
         public string SurfaceOreMarketSnapshot { get; private set; } = string.Empty;
         public string SurfaceFleetExtractionSnapshot { get; private set; } = string.Empty;
+        public string SurfaceAutomationStatusSnapshot { get; private set; } = string.Empty;
         public bool IsSurfaceDrillInteractable => _surfMineBtn != null && _surfMineBtn.interactable;
+        public bool IsSurfaceAutoPlanVisible => _surfAutoPlanBtn != null && _surfAutoPlanBtn.gameObject.activeSelf;
+        public bool IsSurfaceAutoPlanInteractable => _surfAutoPlanBtn != null && _surfAutoPlanBtn.gameObject.activeSelf && _surfAutoPlanBtn.interactable;
+        public string SurfaceAutoPlanLabelSnapshot => _surfAutoPlanBtnLbl != null ? _surfAutoPlanBtnLbl.text : string.Empty;
+        public bool IsSurfaceStopRunVisible => _surfStopRunBtn != null && _surfStopRunBtn.gameObject.activeSelf;
+        public bool IsSurfaceStopRunInteractable => _surfStopRunBtn != null && _surfStopRunBtn.gameObject.activeSelf && _surfStopRunBtn.interactable;
+        public string SurfaceStopRunLabelSnapshot => _surfStopRunBtnLbl != null ? _surfStopRunBtnLbl.text : string.Empty;
+        public bool TriggerSurfaceAutoPlanForTests()
+        {
+            if (!IsSurfaceAutoPlanInteractable || string.IsNullOrEmpty(_surfAutoPlanCmd)) return false;
+            OnCommandRequested?.Invoke(_surfAutoPlanCmd);
+            return true;
+        }
+        public bool TriggerSurfaceStopRunForTests()
+        {
+            if (!IsSurfaceStopRunInteractable) return false;
+            OnCommandRequested?.Invoke("surface:mine_stop");
+            return true;
+        }
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
@@ -1407,6 +1426,14 @@ namespace TacSim.UI
         private Image _surfRecoverBtnBg;
         private Button _surfDriveNearestBtn;
         private Text _surfDriveNearestBtnLbl;
+        private GameObject _surfAutoOpsRow;
+        private Button _surfAutoPlanBtn;
+        private Image _surfAutoPlanBtnImg;
+        private Text _surfAutoPlanBtnLbl;
+        private string _surfAutoPlanCmd = string.Empty;
+        private Button _surfStopRunBtn;
+        private Image _surfStopRunBtnImg;
+        private Text _surfStopRunBtnLbl;
         private readonly List<Image> _surfPipeBtnImages = new List<Image>(4);
         private readonly List<Text> _surfPipeBtnLabels = new List<Text>(4);
         private Button _surfReturnPortBtn;
@@ -5196,6 +5223,34 @@ namespace TacSim.UI
             SetRect(_surfDriveNearestBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -176f), new Vector2(-10f, -152f));
             _surfDriveNearestBtn.gameObject.SetActive(false);
 
+            // Wave MU: Automated Surface Fill-Plan Builder & Active Drill Run Stop Row inside QuarryCard
+            _surfAutoOpsRow = CreatePanel(card.transform, "SurfaceAutoOpsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -204f), new Vector2(-10f, -180f), Color.clear);
+            var aoHlg = _surfAutoOpsRow.AddComponent<HorizontalLayoutGroup>();
+            aoHlg.spacing = 5f; aoHlg.childControlWidth = true; aoHlg.childControlHeight = true; aoHlg.childForceExpandWidth = true;
+
+            _surfAutoPlanBtn = CreateBtn(_surfAutoOpsRow.transform, "AUTO-FILL PLAN", new Color(0.14f, 0.50f, 0.36f), () =>
+            {
+                if (_surfAutoPlanBtn != null && _surfAutoPlanBtn.interactable && !string.IsNullOrEmpty(_surfAutoPlanCmd))
+                    OnCommandRequested?.Invoke(_surfAutoPlanCmd);
+            });
+            _surfAutoPlanBtn.name = "SurfaceAutoPlanBtn";
+            _surfAutoPlanBtnImg = _surfAutoPlanBtn.GetComponent<Image>();
+            _surfAutoPlanBtnLbl = _surfAutoPlanBtn.GetComponentInChildren<Text>();
+            if (_surfAutoPlanBtnLbl != null) _surfAutoPlanBtnLbl.fontSize = 10;
+            _surfAutoPlanBtn.gameObject.SetActive(false);
+
+            _surfStopRunBtn = CreateBtn(_surfAutoOpsRow.transform, "STOP RUN", new Color(0.58f, 0.18f, 0.18f), () =>
+            {
+                if (_surfStopRunBtn != null && _surfStopRunBtn.interactable)
+                    OnCommandRequested?.Invoke("surface:mine_stop");
+            });
+            _surfStopRunBtn.name = "SurfaceStopRunBtn";
+            _surfStopRunBtnImg = _surfStopRunBtn.GetComponent<Image>();
+            _surfStopRunBtnLbl = _surfStopRunBtn.GetComponentInChildren<Text>();
+            if (_surfStopRunBtnLbl != null) _surfStopRunBtnLbl.fontSize = 10;
+            _surfStopRunBtn.gameObject.SetActive(false);
+            _surfAutoOpsRow.SetActive(false);
+
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;
             SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -154f));
@@ -5267,9 +5322,86 @@ namespace TacSim.UI
                             : (bestBeacon.IsRich ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.14f, 0.44f, 0.56f));
                 }
             }
+            // Wave MU: Automated Fill-Plan Builder & Active Drill Run Stop Controls
+            _surfAutoPlanCmd = string.Empty;
+            SurfaceAutomationStatusSnapshot = string.Empty;
+            var autoParts = new List<string>(2);
+            bool showAutoPlan = false;
+            bool autoPlanInteractable = false;
+            if (_surface.HasActivePlan)
+            {
+                showAutoPlan = true;
+                autoPlanInteractable = true;
+                _surfAutoPlanCmd = "surface:plan_clear";
+                string pState = string.IsNullOrEmpty(_surface.ActivePlanState) ? "live" : _surface.ActivePlanState;
+                string prog = _surface.ActivePlanSteps > 0 ? $" ({_surface.ActivePlanStep}/{_surface.ActivePlanSteps})" : string.Empty;
+                autoParts.Add($"PLAN {pState.ToUpperInvariant()}{prog}");
+                if (_surfAutoPlanBtnLbl != null)
+                    _surfAutoPlanBtnLbl.text = string.Equals(pState, "ended", StringComparison.OrdinalIgnoreCase)
+                        ? $"STRIKE PLAN{prog}"
+                        : $"CLEAR PLAN{prog}";
+                if (_surfAutoPlanBtnImg != null)
+                    _surfAutoPlanBtnImg.color = new Color(0.58f, 0.30f, 0.14f);
+            }
+            else if (_surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
+            {
+                showAutoPlan = true;
+                autoPlanInteractable = !isLowBattery;
+                string targetsCsv = string.Join(",", _surface.SoundedPocketTargets);
+                string canonFam = TacSim.Surface.SurfaceMiningController.NormalizeCanonicalOreFamilyToken(_surface.ActiveOreFamily);
+                _surfAutoPlanCmd = string.IsNullOrEmpty(canonFam)
+                    ? $"surface:plan:{targetsCsv}"
+                    : $"surface:plan:{targetsCsv}:{canonFam}";
+                autoParts.Add($"AUTO-FILL READY: {targetsCsv}");
+                if (_surfAutoPlanBtnLbl != null)
+                    _surfAutoPlanBtnLbl.text = isLowBattery
+                        ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
+                        : $"AUTO-FILL ({targetsCsv})";
+                if (_surfAutoPlanBtnImg != null)
+                    _surfAutoPlanBtnImg.color = autoPlanInteractable
+                        ? new Color(0.14f, 0.50f, 0.36f)
+                        : new Color(0.24f, 0.24f, 0.28f);
+            }
+            if (_surfAutoPlanBtn != null)
+            {
+                _surfAutoPlanBtn.gameObject.SetActive(showAutoPlan);
+                _surfAutoPlanBtn.interactable = autoPlanInteractable;
+            }
+
+            bool showStopRun = _surface.HasActiveRun;
+            bool stopRunInteractable = showStopRun && !_surface.ActiveRunStopping;
+            if (showStopRun)
+            {
+                string rProg = _surface.ActiveRunCyclesTotal > 0 ? $" ({_surface.ActiveRunCyclesDone}/{_surface.ActiveRunCyclesTotal})" : string.Empty;
+                autoParts.Add(_surface.ActiveRunStopping ? $"RUN STOPPING{rProg}" : $"RUN ACTIVE{rProg}");
+                if (_surfStopRunBtnLbl != null)
+                    _surfStopRunBtnLbl.text = _surface.ActiveRunStopping ? $"STOPPING...{rProg}" : $"STOP RUN{rProg}";
+                if (_surfStopRunBtnImg != null)
+                    _surfStopRunBtnImg.color = stopRunInteractable
+                        ? new Color(0.60f, 0.18f, 0.18f)
+                        : new Color(0.32f, 0.22f, 0.22f);
+            }
+            if (_surfStopRunBtn != null)
+            {
+                _surfStopRunBtn.gameObject.SetActive(showStopRun);
+                _surfStopRunBtn.interactable = stopRunInteractable;
+            }
+            bool showAutoRow = showAutoPlan || showStopRun;
+            if (_surfAutoOpsRow != null)
+            {
+                _surfAutoOpsRow.SetActive(showAutoRow);
+                float autoTop = hasBestBeacon ? -180f : -152f;
+                SetRect(_surfAutoOpsRow.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, autoTop - 24f), new Vector2(-10f, autoTop));
+            }
+            if (autoParts.Count > 0)
+                SurfaceAutomationStatusSnapshot = string.Join(" · ", autoParts);
+
             if (_surfaceReadingsText != null)
             {
-                SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, hasBestBeacon ? -182f : -154f));
+                float readingsTop = hasBestBeacon
+                    ? (showAutoRow ? -210f : -182f)
+                    : (showAutoRow ? -182f : -154f);
+                SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, readingsTop));
             }
 
             float hopperFrac = _surface.HopperCapacityTonnes > 0
@@ -5358,9 +5490,16 @@ namespace TacSim.UI
             for (int a = 0; a < inactiveRigAlerts.Count; a++)
                 sb.AppendLine(inactiveRigAlerts[a]);
             if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
-                sb.AppendLine($"<color=#66DDFF><b>ACTIVE RUN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}");
+            {
+                string runProg = _surface.ActiveRunCyclesTotal > 0 ? $" [{_surface.ActiveRunCyclesDone}/{_surface.ActiveRunCyclesTotal}]" : string.Empty;
+                string stopTag = _surface.ActiveRunStopping ? " (STOPPING)" : string.Empty;
+                sb.AppendLine($"<color=#66DDFF><b>ACTIVE RUN{runProg}{stopTag}:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}");
+            }
             if (!string.IsNullOrEmpty(_surface.ActivePlanSummary))
-                sb.AppendLine($"<color=#88CCEE><b>FILL PLAN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActivePlanSummary)}");
+            {
+                string planProg = _surface.ActivePlanSteps > 0 ? $" [{_surface.ActivePlanStep}/{_surface.ActivePlanSteps}]" : string.Empty;
+                sb.AppendLine($"<color=#88CCEE><b>FILL PLAN{planProg}:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActivePlanSummary)}");
+            }
             SurfaceOreMarketSnapshot = string.Empty;
             SurfaceFleetExtractionSnapshot = string.Empty;
             long siteBestBidMinor = 0;

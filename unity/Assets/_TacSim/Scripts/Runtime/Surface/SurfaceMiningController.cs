@@ -29,8 +29,16 @@ namespace TacSim.Surface
         public int HopperCapacityTonnes;
         public bool OnGround;
         public string RunText = string.Empty;
+        public int RunCyclesDone;
+        public int RunCyclesTotal;
+        public bool RunStopping;
         public string PlanText = string.Empty;
+        public string PlanState = string.Empty;
+        public int PlanStep;
+        public int PlanSteps;
         public string QueuedText = string.Empty;
+        public bool HasActiveRun => !string.IsNullOrEmpty(RunText) || RunCyclesTotal > 0;
+        public bool HasActivePlan => !string.IsNullOrEmpty(PlanText) || PlanSteps > 0;
         public bool IsHopperFull => HopperCapacityTonnes > 0 && HopperLoadedTonnes >= HopperCapacityTonnes;
         public bool IsLowBattery => ChargePct <= 25;
         public bool NeedsAttention => IsHopperFull || IsLowBattery;
@@ -82,8 +90,18 @@ namespace TacSim.Surface
         private readonly List<SurfaceRigSummary> _ownedRigs = new List<SurfaceRigSummary>(4);
         public IReadOnlyList<SurfaceRigSummary> OwnedRigs => _ownedRigs;
         public string ActiveRunSummary { get; private set; } = string.Empty;
+        public bool HasActiveRun { get; private set; }
+        public int ActiveRunCyclesDone { get; private set; }
+        public int ActiveRunCyclesTotal { get; private set; }
+        public bool ActiveRunStopping { get; private set; }
         public string ActivePlanSummary { get; private set; } = string.Empty;
+        public bool HasActivePlan { get; private set; }
+        public string ActivePlanState { get; private set; } = string.Empty;
+        public int ActivePlanStep { get; private set; }
+        public int ActivePlanSteps { get; private set; }
         public string ActiveQueuedSummary { get; private set; } = string.Empty;
+        private readonly List<string> _soundedPocketTargets = new List<string>(8);
+        public IReadOnlyList<string> SoundedPocketTargets => _soundedPocketTargets;
         public string PresenceLine { get; private set; } = string.Empty;
         public string OtherRigsLine { get; private set; } = string.Empty;
 
@@ -185,8 +203,17 @@ namespace TacSim.Surface
             _recentSiteLines.Clear();
             _ownedRigs.Clear();
             ActiveRunSummary = string.Empty;
+            HasActiveRun = false;
+            ActiveRunCyclesDone = 0;
+            ActiveRunCyclesTotal = 0;
+            ActiveRunStopping = false;
             ActivePlanSummary = string.Empty;
+            HasActivePlan = false;
+            ActivePlanState = string.Empty;
+            ActivePlanStep = 0;
+            ActivePlanSteps = 0;
             ActiveQueuedSummary = string.Empty;
+            _soundedPocketTargets.Clear();
             PresenceLine = string.Empty;
             OtherRigsLine = string.Empty;
             HopperLoadedTonnes = 0;
@@ -238,6 +265,17 @@ namespace TacSim.Surface
         public float RoverHeadingDeg => _roverHeadingDeg;
         public float RoverSpeedKph => _roverSpeedKph;
         public bool IsDrillingActive => Time.time < _drillActiveUntil;
+
+        public static string NormalizeCanonicalOreFamilyToken(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string low = raw.Trim().ToLowerInvariant();
+            if (low.StartsWith("metal")) return "metals";
+            if (low.StartsWith("volatil") || low.StartsWith("ice")) return "volatiles";
+            if (low.StartsWith("carbon")) return "carbon";
+            if (low.StartsWith("strat")) return "strategic";
+            return string.Empty;
+        }
 
         /// <summary>
         /// Wave LV: Ranks scanned/sounded ore beacons (quest targets first, then rich pockets, then nearest)
@@ -1065,7 +1103,15 @@ namespace TacSim.Surface
                 // 2. Read authoritative battery, hopper ("3 of 6 t"), cell, run, fill plan, and active leg from `site.rigs[]`!
                 _ownedRigs.Clear();
                 ActiveRunSummary = string.Empty;
+                HasActiveRun = false;
+                ActiveRunCyclesDone = 0;
+                ActiveRunCyclesTotal = 0;
+                ActiveRunStopping = false;
                 ActivePlanSummary = string.Empty;
+                HasActivePlan = false;
+                ActivePlanState = string.Empty;
+                ActivePlanStep = 0;
+                ActivePlanSteps = 0;
                 ActiveQueuedSummary = string.Empty;
                 PresenceLine = siteBlock.Str("presence_line", string.Empty).Trim();
                 OtherRigsLine = siteBlock.Str("other_rigs", string.Empty).Trim();
@@ -1091,6 +1137,8 @@ namespace TacSim.Surface
                                 int.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopCap);
                             }
                         }
+                        var runNode = r["run"];
+                        var planNode = r["plan"];
                         var summary = new SurfaceRigSummary
                         {
                             Slot = rSlot,
@@ -1101,8 +1149,14 @@ namespace TacSim.Surface
                             HopperLoadedTonnes = Math.Max(0, hopLoaded),
                             HopperCapacityTonnes = Math.Max(0, hopCap),
                             OnGround = r["cell"].IsArray && r["cell"].AsArray().Count >= 2,
-                            RunText = r["run"].IsObject ? r["run"].Str("text", string.Empty).Trim() : string.Empty,
-                            PlanText = r["plan"].IsObject ? r["plan"].Str("text", string.Empty).Trim() : string.Empty,
+                            RunText = runNode.IsObject ? runNode.Str("text", string.Empty).Trim() : string.Empty,
+                            RunCyclesDone = runNode.IsObject ? Math.Max(0, runNode.Int("k", 0)) : 0,
+                            RunCyclesTotal = runNode.IsObject ? Math.Max(0, runNode.Int("cycles", 0)) : 0,
+                            RunStopping = runNode.IsObject && runNode.Bool("stop", false),
+                            PlanText = planNode.IsObject ? planNode.Str("text", string.Empty).Trim() : string.Empty,
+                            PlanState = planNode.IsObject ? planNode.Str("state", string.Empty).Trim().ToLowerInvariant() : string.Empty,
+                            PlanStep = planNode.IsObject ? Math.Max(0, planNode.Int("step", 0)) : 0,
+                            PlanSteps = planNode.IsObject ? Math.Max(0, planNode.Int("steps", 0)) : 0,
                             QueuedText = r.Str("queued", string.Empty).Trim()
                         };
                         _ownedRigs.Add(summary);
@@ -1114,8 +1168,18 @@ namespace TacSim.Surface
 
                     if (matchedRig.IsObject)
                     {
-                        ActiveRunSummary = matchedRig["run"].IsObject ? matchedRig["run"].Str("text", string.Empty).Trim() : string.Empty;
-                        ActivePlanSummary = matchedRig["plan"].IsObject ? matchedRig["plan"].Str("text", string.Empty).Trim() : string.Empty;
+                        var mRun = matchedRig["run"];
+                        var mPlan = matchedRig["plan"];
+                        ActiveRunSummary = mRun.IsObject ? mRun.Str("text", string.Empty).Trim() : string.Empty;
+                        ActiveRunCyclesDone = mRun.IsObject ? Math.Max(0, mRun.Int("k", 0)) : 0;
+                        ActiveRunCyclesTotal = mRun.IsObject ? Math.Max(0, mRun.Int("cycles", 0)) : 0;
+                        ActiveRunStopping = mRun.IsObject && mRun.Bool("stop", false);
+                        HasActiveRun = mRun.IsObject && (!string.IsNullOrEmpty(ActiveRunSummary) || ActiveRunCyclesTotal > 0);
+                        ActivePlanSummary = mPlan.IsObject ? mPlan.Str("text", string.Empty).Trim() : string.Empty;
+                        ActivePlanState = mPlan.IsObject ? mPlan.Str("state", string.Empty).Trim().ToLowerInvariant() : string.Empty;
+                        ActivePlanStep = mPlan.IsObject ? Math.Max(0, mPlan.Int("step", 0)) : 0;
+                        ActivePlanSteps = mPlan.IsObject ? Math.Max(0, mPlan.Int("steps", 0)) : 0;
+                        HasActivePlan = mPlan.IsObject && (!string.IsNullOrEmpty(ActivePlanSummary) || ActivePlanSteps > 0);
                         ActiveQueuedSummary = matchedRig.Str("queued", string.Empty).Trim();
                         ApplyRigRowNode(matchedRig);
                         if (TerrainGrid != null && matchedRig["cell"].IsArray && matchedRig["cell"].AsArray().Count >= 2)
@@ -1161,6 +1225,7 @@ namespace TacSim.Surface
                     StatusSummaryLine = _recentSiteLines[0];
                 }
 
+                RebuildSoundedPocketTargets(siteBlock["readings"].AsArray());
                 RebuildLiveReadingsMarkers(siteBlock["readings"].AsArray());
                 RebuildOtherRigsVisuals(siteBlock["others"].AsArray());
             }
@@ -1231,6 +1296,40 @@ namespace TacSim.Surface
                     ActiveRoverRig.Root.transform.position = SurfaceStageOrigin + curLocalPos;
                 }
             }
+        }
+
+        private void RebuildSoundedPocketTargets(List<JsonNode> readings)
+        {
+            _soundedPocketTargets.Clear();
+            if (readings == null || readings.Count == 0) return;
+            var ranked = new List<(string target, int rank, int distM)>(readings.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < readings.Count; i++)
+            {
+                var r = readings[i];
+                if (!r.IsObject) continue;
+                string target = r.Str("target", string.Empty).Trim().ToUpperInvariant();
+                if (string.IsNullOrEmpty(target) || target.Length > 8 || !seen.Add(target))
+                    continue;
+                string lineTxt = r.Str("line", r.Str("text", string.Empty));
+                bool isQuest = IsQuestMatchingReading(lineTxt);
+                bool isRich = lineTxt.IndexOf("rich", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isFair = lineTxt.IndexOf("fair", StringComparison.OrdinalIgnoreCase) >= 0;
+                int rank = isQuest ? 4 : (isRich ? 3 : (isFair ? 2 : 1));
+                int distM = Math.Max(0, r.Int("m", 9999));
+                ranked.Add((target, rank, distM));
+            }
+            ranked.Sort((a, b) =>
+            {
+                int cmp = b.rank.CompareTo(a.rank);
+                if (cmp != 0) return cmp;
+                cmp = a.distM.CompareTo(b.distM);
+                if (cmp != 0) return cmp;
+                return string.Compare(a.target, b.target, StringComparison.OrdinalIgnoreCase);
+            });
+            int take = Math.Min(4, ranked.Count);
+            for (int i = 0; i < take; i++)
+                _soundedPocketTargets.Add(ranked[i].target);
         }
 
         private void RebuildLiveReadingsMarkers(List<JsonNode> readings)
