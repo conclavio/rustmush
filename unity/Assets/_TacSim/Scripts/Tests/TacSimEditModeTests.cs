@@ -38369,5 +38369,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIW_UnityNeutralContactExclusionAndColdReactorHighlightGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIW_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 232, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": false, ""lock_designator"": ""R2"",
+                    ""max_speed_kph"": 40, ""reverse_kph"": 15, ""speed_kph"": 20,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [10, 10], ""relation"": ""friend"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 90, ""bearing_deg"": 0 },
+                        { ""designator"": ""N1"", ""cell"": [11, 11], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 60, ""bearing_deg"": 90, ""aspect"": ""rear"", ""odds"": 95, ""condition"": { ""table"": 0, ""bands"": ""rrd"", ""age_ms"": 0 } },
+                        { ""designator"": ""B2"", ""cell"": [22, 18], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 240, ""bearing_deg"": 15, ""aspect"": ""front"", ""odds"": 72, ""condition"": { ""table"": 0, ""bands"": ""grg"", ""age_ms"": 0 } }
+                    ]
+                }"));
+
+                // 1. Neutral N1 excluded from Tab hostile cycling, index count, Next Hostile alert, closest threat, exposed rear, and crippled finish
+                Assert.IsTrue(arena.TryCycleHostileDesignator(1, out string nextDesig, out int idx, out int total));
+                Assert.AreEqual("B2", nextDesig, "Hostile cycling must skip neutral N1");
+                Assert.AreEqual(1, idx);
+                Assert.AreEqual(1, total, "Total live hostiles must exclude neutral N1");
+
+                var alerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                var allyAlert = alerts.Find(a => a.Id == "locked_friendly");
+                Assert.IsNotNull(allyAlert);
+                Assert.AreEqual("B2", allyAlert.NextTargetDesignator, "Friendly lock alert must recommend hostile B2, not neutral N1");
+
+                var closest = TacSim.Arena.TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(arena.State.Contacts, arena.State.HeadingDeg);
+                Assert.IsTrue(closest.Found);
+                Assert.AreEqual("B2", closest.Designator, "Closest threat advisory must skip neutral N1");
+
+                var rear = TacSim.Arena.TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(arena.State.Contacts, arena.State.LockedDesignator);
+                Assert.IsFalse(rear.Found, "Exposed rear advisory must skip neutral N1");
+
+                var crippled = TacSim.Arena.TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(arena.State.Contacts, arena.State.LockedDesignator);
+                Assert.IsTrue(crippled.Found);
+                Assert.AreEqual("B2", crippled.Designator, "Crippled finish advisory must skip neutral N1");
+
+                // 2. Cold reactor suppresses active drive-spot and speed-preset highlights
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 232, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""wreck"": false, ""immobile"": false, ""max_speed_kph"": 40, ""reverse_kph"": 15, ""speed_kph"": 20,
+                    ""motor"": { ""goal"": ""A"", ""outcome"": null },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""contacts"": []
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaSpeedPresetSnapshot, "Cold reactor must not highlight active speed preset");
+                Assert.IsFalse(overlays.GetKeySpotDriveActiveForTests(0), "Cold reactor must not highlight active drive waypoint");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

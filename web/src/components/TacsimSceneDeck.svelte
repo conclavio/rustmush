@@ -1319,9 +1319,20 @@
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    if (!match) return null;
-    if (match.isDerelict === true) return "derelict";
-    if (match.isFriendly === true) return "friendly";
+    if (match) {
+      if (match.isDerelict === true) return "derelict";
+      if (match.isFriendly === true) return "friendly";
+      return null;
+    }
+    const cockpitMatch = app.tacsim.spaceFire.cockpitContacts?.find(
+      (c) => c.id.trim().toLowerCase() === lid,
+    );
+    if (!cockpitMatch) return null;
+    if (cockpitMatch.kind === "derelict") return "derelict";
+    const rel = cockpitMatch.relation.trim().toLowerCase();
+    if (rel === "friend" || rel === "friendly" || rel === "ally" || rel === "own") {
+      return "friendly";
+    }
     return null;
   });
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
@@ -1329,7 +1340,11 @@
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return false;
     const match = orbitalHolotankSummary.contacts.find((c) => !c.isRock && c.id.toLowerCase() === lid);
-    return match !== undefined && match.isDerelict !== true;
+    if (match !== undefined) return match.isDerelict !== true;
+    const cockpitMatch = app.tacsim.spaceFire.cockpitContacts?.find(
+      (c) => c.id.trim().toLowerCase() === lid,
+    );
+    return cockpitMatch !== undefined && cockpitMatch.kind !== "derelict";
   });
   const orbitalLeadFlightMs = $derived(pickBestBallisticFlightMs(app.tacsim.spaceFire.mounts));
   const orbitalLeadPip = $derived.by(() => {
