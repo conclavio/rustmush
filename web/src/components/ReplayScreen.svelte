@@ -239,6 +239,12 @@
           ? Math.min(SPEED_PRESETS.length - 1, base + 1)
           : Math.max(0, base - 1);
       playbackSpeed = SPEED_PRESETS[next] ?? 1;
+    } else if ((ev.key === "g" || ev.key === "G") && hasTimeline && topGunFocusIdx !== null) {
+      ev.preventDefault();
+      if (topGunFocusIdx !== app.replay.focus) {
+        app.replay.focus = topGunFocusIdx;
+        localReplay?.forget();
+      }
     } else if (ev.key >= "1" && ev.key <= "6" && doc !== null) {
       const idx = Number(ev.key) - 1;
       if (idx >= 0 && idx < doc.roster.length) {
@@ -866,6 +872,7 @@
             <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s (Shift ±1s)</span>
             <span><kbd>0</kbd>/<kbd>Home</kbd> Start · <kbd>Shift+R</kbd>/<kbd>End</kbd> End</span>
             <span><kbd>&lt;</kbd>/<kbd>&gt;</kbd> Speed</span>
+            <span><kbd>g</kbd> Top Gun</span>
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>
             <span><kbd>Tab</kbd> Next Unit</span>
@@ -918,7 +925,7 @@
                 aria-label="focus top gun unit"
                 title={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus
                   ? "Already following Top Gun unit"
-                  : "Follow Top Gun unit"}
+                  : "Follow Top Gun unit (g)"}
                 onclick={() => {
                   if (topGunFocusIdx !== null) {
                     app.replay.focus = topGunFocusIdx;

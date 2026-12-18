@@ -41197,5 +41197,93 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKD_ReplayTheaterHotkeysTopGunZeroDurationSpeedAndBridgeHolotankWreckBanner()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKD_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var replayHud = coord.Hud.ReplayHud;
+                var ship = coord.ShipInterior;
+
+                // 1. Replay Theater hotkeys: Home, End, Comma (<), Period (>), and G (Top Gun)
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""match"": 164, ""mode"": ""skirmish"", ""outcome"": ""red"", ""reason"": ""eliminated"",
+                    ""cell_cm"": 100, ""width"": 64, ""height"": 64, ""end_ms"": 10000,
+                    ""roster"": [
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""R2"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [10, 14, 90], [20, 10, 270]]],
+                        [10000, [[12, 10, 90], [12, 14, 90], [18, 10, 270]]]
+                    ],
+                    ""shots"": [
+                        [2000, 1, 2, ""hit""],
+                        [4000, 1, 2, ""hit""]
+                    ],
+                    ""destroyed"": [
+                        [4000, 2]
+                    ]
+                }"));
+                Assert.IsTrue(arena.IsReplayModeActive);
+                arena.SelectReplayFocusUnit(0);
+
+                // Shift+R pauses & seeks to end_ms; G focuses Top Gun (unit index 1: R2)
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R, shiftHeld: true));
+                Assert.IsFalse(arena.ReplayPlaying);
+                Assert.AreEqual(10000f, arena.ReplayCursorMs, 0.5f);
+
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.G));
+                Assert.AreEqual(1, arena.ReplayFocusUnitIndex, "G hotkey must focus Top Gun unit R2");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.G), "Already following Top Gun must return false");
+
+                // 2. Zero-duration replay clears non-unit speed highlight snapshot
+                arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Equals);
+                replayHud.RefreshView();
+                Assert.IsTrue(replayHud.IsReplayNonUnitSpeedSnapshot);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""match"": 165, ""mode"": ""skirmish"", ""cell_cm"": 100, ""width"": 64, ""height"": 64, ""end_ms"": 0,
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                replayHud.RefreshView();
+                Assert.IsFalse(replayHud.IsReplayNonUnitSpeedSnapshot, "Zero-duration replay must clear non-unit speed highlight");
+
+                // 3. Bridge 3D Holotank surfaces [HULL WRECKED] and suppresses [IN PDC] when wrecked
+                var holo = JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_kd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kd"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }");
+                ship.PopulateHoloBlips(holo);
+                StringAssert.Contains("[IN PDC]", ship.HoloStatusBannerText);
+
+                ship.SetHoloHullWrecked(true);
+                StringAssert.Contains("[HULL WRECKED]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[IN PDC]", ship.HoloStatusBannerText);
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [] }"));
+                StringAssert.Contains("HOLOTANK OFFLINE — HULL WRECKED", ship.HoloStatusBannerText);
+
+                ship.SetHoloHullWrecked(false);
+                ship.PopulateHoloBlips(holo);
+                StringAssert.Contains("[IN PDC]", ship.HoloStatusBannerText);
+                StringAssert.DoesNotContain("[HULL WRECKED]", ship.HoloStatusBannerText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

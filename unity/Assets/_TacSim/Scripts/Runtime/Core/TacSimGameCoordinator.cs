@@ -6250,6 +6250,7 @@ namespace TacSim.Core
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
+                    ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;

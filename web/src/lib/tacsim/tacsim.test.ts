@@ -14073,4 +14073,62 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KD: Bridge 3D holotank banner surfaces Hull Wrecked and suppresses In PDC when holotankHullWrecked is true", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const baseSync = {
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+      };
+      const holo = {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_kd",
+        contacts: [
+          { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+          { id: "raider_kd", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+        ],
+      };
+      stage.syncWorldState({ ...baseSync, holotankData: holo, holotankHullWrecked: false });
+      let statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("[In PDC]");
+      expect(statusText).not.toContain("[Hull Wrecked]");
+
+      stage.syncWorldState({ ...baseSync, holotankData: holo, holotankHullWrecked: true });
+      statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("[Hull Wrecked]");
+      expect(statusText).not.toContain("[In PDC]");
+
+      stage.syncWorldState({ ...baseSync, holotankData: null, holotankHullWrecked: true });
+      statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toBe("Holotank Offline — Hull Wrecked");
+    } finally {
+      stage.dispose();
+    }
+  });
 });

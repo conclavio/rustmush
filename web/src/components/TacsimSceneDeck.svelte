@@ -310,6 +310,7 @@
       holotankData: app.picture.spaceHolotankData,
       holotankLockSolution: spaceHullWrecked ? null : (spaceFireSolution?.kind ?? null),
       holotankLeadFlightMs: spaceHullWrecked ? null : orbitalLeadFlightMs,
+      holotankHullWrecked: spaceHullWrecked,
       voyageTransit: activeVoyage
         ? {
             origin: activeVoyage.origin ?? null,

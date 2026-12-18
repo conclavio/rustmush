@@ -852,4 +852,41 @@ describe("ReplayScreen mounted live", () => {
     expect(speedBtn.classList.contains("active")).toBe(false);
     expect(speedBtn.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave KD: pressing g focuses Top Gun unit in replay mode and Keys strip documents g Top Gun", async () => {
+    const { replay } = await opened();
+    const rawDoc = read("replay", "replay.json");
+    replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 10_000,
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "RB", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [
+        [0, [[10, 10, 90], [10, 14, 90], [20, 10, 270]]],
+        [10_000, [[12, 10, 90], [12, 14, 90], [18, 10, 270]]],
+      ],
+      shots: [
+        [2000, 1, 2, "hit"],
+        [4000, 1, 2, "hit"],
+      ],
+      destroyed: [[4000, 2]],
+    });
+    replay.seek(10_000);
+    replay.focus = 0;
+    await tick();
+
+    const gEv = new KeyboardEvent("keydown", { key: "g", cancelable: true });
+    window.dispatchEvent(gEv);
+    await tick();
+    expect(gEv.defaultPrevented).toBe(true);
+    expect(replay.focus).toBe(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    expect(screen.getByLabelText("replay keyboard shortcuts").textContent).toContain("Top Gun");
+  });
 });
