@@ -72,6 +72,7 @@ namespace TacSim.Space
         public readonly double TargetOffsetYKm;
         public readonly int TorpedoTtiSeconds;
         public readonly double OffsetZKm;
+        public readonly string SpectralClass;
 
         public OrbitalRadarBlip(
             string id,
@@ -97,7 +98,8 @@ namespace TacSim.Space
             double targetOffsetXKm = 0.0,
             double targetOffsetYKm = 0.0,
             int torpedoTtiSeconds = -1,
-            double offsetZKm = 0.0)
+            double offsetZKm = 0.0,
+            string spectralClass = "")
         {
             Id = id;
             Label = label;
@@ -123,6 +125,7 @@ namespace TacSim.Space
             TargetOffsetYKm = targetOffsetYKm;
             TorpedoTtiSeconds = torpedoTtiSeconds;
             OffsetZKm = offsetZKm;
+            SpectralClass = spectralClass ?? string.Empty;
         }
     }
 
@@ -677,6 +680,59 @@ namespace TacSim.Space
         public bool IsVelocityMatchedToRock(string rockId) =>
             !string.IsNullOrWhiteSpace(rockId) &&
             string.Equals(AuthoritativeMatchedRockId, rockId.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Wave MD: Returns detected orbital rock blips sorted nearest-first, with spectral class metadata.
+        /// </summary>
+        public List<OrbitalRadarBlip> GetDetectedOrbitalRocks()
+        {
+            var rocks = new List<OrbitalRadarBlip>();
+            if (RadarBlips == null || RadarBlips.Count == 0)
+                return rocks;
+            for (int i = 0; i < RadarBlips.Count; i++)
+            {
+                var b = RadarBlips[i];
+                if (b.IsRock && !string.IsNullOrEmpty(b.Id))
+                    rocks.Add(b);
+            }
+            rocks.Sort((a, b) =>
+            {
+                int rCmp = a.RangeKm.CompareTo(b.RangeKm);
+                return rCmp != 0 ? rCmp : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+            });
+            return rocks;
+        }
+
+        public bool TryGetOrbitalRockBlip(string rockId, out OrbitalRadarBlip rock)
+        {
+            rock = default;
+            if (string.IsNullOrWhiteSpace(rockId) || RadarBlips == null) return false;
+            string needle = rockId.Trim();
+            for (int i = 0; i < RadarBlips.Count; i++)
+            {
+                var b = RadarBlips[i];
+                if (b.IsRock && string.Equals(b.Id, needle, StringComparison.OrdinalIgnoreCase))
+                {
+                    rock = b;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static string ExtractRockSpectralToken(JsonNode node, string fallbackLabel)
+        {
+            string raw = node != null ? node.Str("spectral", string.Empty).Trim() : string.Empty;
+            if (!string.IsNullOrEmpty(raw)) return raw.ToUpperInvariant();
+            if (!string.IsNullOrEmpty(fallbackLabel))
+            {
+                string upper = fallbackLabel.ToUpperInvariant();
+                if (upper.Contains("M-TYPE")) return "M-TYPE";
+                if (upper.Contains("C-TYPE")) return "C-TYPE";
+                if (upper.Contains("S-TYPE")) return "S-TYPE";
+            }
+            return string.Empty;
+        }
 
         /// <summary>
         /// Wave LW: Collects all detected asteroid rocks from live radar blips, sorts by range ascending
@@ -2214,11 +2270,13 @@ namespace TacSim.Space
                     if (!MushProtocol.TryValidateSafeCommandToken(rawRockId, out string validRockId)) continue;
                     string rId = validRockId.ToUpperInvariant();
                     string spectral = rk.Str("spectral", rk.Str("label", "Pocket"));
+                    string spectralTok = ExtractRockSpectralToken(rk, spectral);
                     Vector3 offset = ComputeRelativeStageOffset(rk, obsXKm, obsYKm, obsZKm, defaultRadius: 48f, index: r);
                     UpsertOreRockTarget(rId, $"ROCK {rId} [{spectral}]", OrbitalStageOrigin + offset, r, rockMat, veinMat);
                     double rdx = rk.Double("x_km", 0.0) - obsXKm;
                     double rdy = rk.Double("y_km", 0.0) - obsYKm;
-                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase)));
+                    double rdz = rk.Double("z_km", 0.0) - obsZKm;
+                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), offsetZKm: rdz, spectralClass: spectralTok));
                     seenTargets.Add(rId);
                     rocksSpawned++;
                 }
@@ -2257,12 +2315,14 @@ namespace TacSim.Space
                     {
                         string rKey = id.ToUpperInvariant();
                         string lbl = c.Str("label", c.Str("name", $"ROCK {rKey}"));
+                        string spectralTok = ExtractRockSpectralToken(c, lbl);
                         Vector3 offset = ComputeRelativeStageOffset(c, obsXKm, obsYKm, obsZKm, defaultRadius: 50f, index: i);
                         UpsertOreRockTarget(rKey, lbl, OrbitalStageOrigin + offset, i, rockMat, veinMat);
                         double cdx = c.Double("x_km", 0.0) - obsXKm;
                         double cdy = c.Double("y_km", 0.0) - obsYKm;
+                        double cdz = c.Double("z_km", 0.0) - obsZKm;
                         bool rkLocked = c.Bool("locked", false);
-                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked));
+                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, offsetZKm: cdz, spectralClass: spectralTok));
                         seenTargets.Add(rKey);
                         contactsSpawned++;
                         if (rkLocked)

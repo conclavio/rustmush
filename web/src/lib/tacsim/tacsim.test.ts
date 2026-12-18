@@ -15749,4 +15749,126 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MD: Asteroid cluster rock selector shows spectral ore market valuation, sorts nearest-first, approaches rock on click, and guards wreck/0 dV", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 920,
+      name: "Belt Prospector — Bridge",
+      desc: "Seated at the helm.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#920",
+        hull_name: "Belt Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 29,
+        published_ic_secs: 2_505_600,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 150, is_current_port: false },
+          ],
+          carbon_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#920",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 10_000,
+          cargo_limit_kg: 86_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.920", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 1.5, y_km: 0, z_km: 0 },
+        { id: "B", kind: "rock", label: "ROCK B (C-TYPE)", spectral: "C-TYPE", x_km: 4.2, y_km: 0, z_km: 0 },
+        { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 350,
+      mining: { matched_rock: "A", active_drones: 1 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Collar displays live M-TYPE spectral ore valuation (Strategic Ore 820cr/t @ Stickney Yards)
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("M-TYPE: Metal + Strategic · Strategic Ore 820cr/t @ Stickney Yards");
+
+    // 2. Cluster Rocks selector sorts nearest-first (C 800m -> A 1.5km -> B 4.2km), highlights Rock A Matched, and emits +helm/approach B on click
+    const selector = screen.getByLabelText("orbital cluster rock selector");
+    const chips = [...selector.querySelectorAll("button.cr-chip")];
+    expect(chips.length).toBe(3);
+    expect(chips[0]?.textContent).toContain("Rock C");
+    expect(chips[0]?.textContent).toContain("S-TYPE");
+    expect(chips[0]?.textContent).toContain("800 m");
+    expect(chips[1]?.textContent).toContain("Rock A");
+    expect(chips[1]?.textContent).toContain("Strategic Ore 820cr/t");
+    expect(chips[1]?.textContent).toContain("Matched");
+    expect(chips[2]?.textContent).toContain("Rock B");
+    expect(chips[2]?.textContent).toContain("Carbon Ore 65cr/t");
+
+    await fireEvent.click(chips[2]!);
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach B");
+
+    // 3. 0 dV disables non-matched rock approaches while wreck disables all rock chips
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 0,
+      mining: { matched_rock: "A", active_drones: 1 },
+    });
+    await tick();
+    const dryChips = [...screen.getByLabelText("orbital cluster rock selector").querySelectorAll("button.cr-chip")] as HTMLButtonElement[];
+    expect(dryChips[0]!.disabled).toBe(true); // C not matched
+    expect(dryChips[1]!.disabled).toBe(false); // A matched
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 350,
+      mining: { matched_rock: "A", active_drones: 1 },
+    });
+    await tick();
+    const wreckedChips = [...screen.getByLabelText("orbital cluster rock selector").querySelectorAll("button.cr-chip")] as HTMLButtonElement[];
+    for (const c of wreckedChips) {
+      expect(c.disabled).toBe(true);
+    }
+
+    deck.unmount();
+  });
 });
