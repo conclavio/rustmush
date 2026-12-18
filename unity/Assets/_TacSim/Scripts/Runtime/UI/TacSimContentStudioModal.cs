@@ -97,7 +97,9 @@ namespace TacSim.UI
         public TacSimUnitDesignerView UnitDesignerView => _unitDesignerView;
         public TacSimComponentStudioView ComponentStudioView => _componentStudioView;
         public TacSimQuestNpcView QuestNpcView => _questNpcView;
+        public TacSimCorridorView CorridorView => _corridorView;
         public bool ShowQuestNpcGraph { get; private set; } = true;
+        public bool ShowCorridorVisuals { get; private set; } = true;
 
         public event Action<ContentStudioCatalog> OnCatalogUpdated;
         public event Action<string, JsonNode> OnDocumentLoaded;
@@ -160,6 +162,7 @@ namespace TacSim.UI
         private TacSimUnitDesignerView _unitDesignerView;
         private TacSimComponentStudioView _componentStudioView;
         private TacSimQuestNpcView _questNpcView;
+        private TacSimCorridorView _corridorView;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -347,6 +350,13 @@ namespace TacSim.UI
             RefreshInspector();
         }
 
+        public void SetCorridorVisualsVisible(bool visible)
+        {
+            ShowCorridorVisuals = visible;
+            UpdateRightPaneVisibility();
+            RefreshInspector();
+        }
+
         private void UpdateRightPaneVisibility()
         {
             bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
@@ -355,12 +365,14 @@ namespace TacSim.UI
             bool showQuestNpcGraph = !ShowRawJson && ShowQuestNpcGraph &&
                 (ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) &&
                 ActiveDocument != null;
+            bool showCorridorVisuals = !ShowRawJson && ShowCorridorVisuals && ActiveTab == ContentStudioTab.Corridor && ActiveDocument != null;
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
             if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
             if (_componentStudioView != null) _componentStudioView.SetVisible(showComponentStudio);
             if (_questNpcView != null) _questNpcView.SetVisible(showQuestNpcGraph);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio && !showQuestNpcGraph);
+            if (_corridorView != null) _corridorView.SetVisible(showCorridorVisuals);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio && !showQuestNpcGraph && !showCorridorVisuals);
         }
 
         // ---- Server RPC Requests ----
@@ -1329,6 +1341,24 @@ namespace TacSim.UI
                 },
                 () => SetQuestNpcGraphVisible(false));
 
+            // Visual Solar Corridor Map, Arbitrage Matrix & 4x4 Claim Heatmap (Corridor tab)
+            _corridorView = new TacSimCorridorView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                },
+                (entryId) =>
+                {
+                    SelectedEntryId = entryId;
+                    RefreshEntryList();
+                    RefreshInspector();
+                },
+                () => SetCorridorVisualsVisible(false));
+
             _windowRoot.SetActive(false);
             RefreshAllViews();
         }
@@ -1638,6 +1668,10 @@ namespace TacSim.UI
             else if ((ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && ActiveDocument != null && _questNpcView != null && ShowQuestNpcGraph)
             {
                 _questNpcView.Refresh(ActiveTab, SelectedDocumentId, ActiveDocument, SelectedEntryId, Catalog);
+            }
+            else if (ActiveTab == ContentStudioTab.Corridor && ActiveDocument != null && _corridorView != null && ShowCorridorVisuals)
+            {
+                _corridorView.Refresh(ActiveDocument, SelectedEntryId, Catalog);
             }
 
             switch (ActiveTab)

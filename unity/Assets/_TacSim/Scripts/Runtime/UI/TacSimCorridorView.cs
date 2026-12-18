@@ -1,0 +1,379 @@
+// Procedural UGUI Visual Solar Corridor Map, Cross-Port Trade Arbitrage Matrix,
+// and 4x4 Mining Site Claim Block (A-P) Heatmap view mounted inside
+// TacSimContentStudioModal's Corridor tab (Content Studio PR 8).
+using System;
+using System.Collections.Generic;
+using System.Text;
+using TacSim.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    public enum CorridorVisualMode
+    {
+        Map = 0,
+        Arbitrage = 1,
+        Claims = 2
+    }
+
+    public sealed class TacSimCorridorView
+    {
+        private const int MaxTiles = 16;
+
+        private readonly GameObject _root;
+        private readonly Font _font;
+        private readonly Action<JsonNode, string> _onCommitDoc;
+        private readonly Action<string> _onSelectEntry;
+        private readonly Action _onSwitchToForm;
+
+        private Text _headerText;
+        private Text _telemetryText;
+        private Text _detailText;
+        private Transform _gridArea;
+
+        private readonly List<Button> _tiles = new List<Button>();
+        private readonly List<Image> _tileImages = new List<Image>();
+        private readonly List<Text> _tileLabels = new List<Text>();
+        private readonly List<string> _tileKeys = new List<string>();
+
+        private JsonNode _doc;
+        private string _selectedEntryId = string.Empty;
+        private ContentStudioCatalog _catalog;
+
+        public GameObject Root => _root;
+        public CorridorVisualMode ActiveMode { get; private set; } = CorridorVisualMode.Map;
+        public int ActiveTileCount { get; private set; }
+        public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+
+        public TacSimCorridorView(
+            Transform parent,
+            Font font,
+            Action<JsonNode, string> onCommitDoc,
+            Action<string> onSelectEntry,
+            Action onSwitchToForm)
+        {
+            _font = font;
+            _onCommitDoc = onCommitDoc;
+            _onSelectEntry = onSelectEntry;
+            _onSwitchToForm = onSwitchToForm;
+            _root = CreatePanel(parent, "CorridorVisualView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
+            BuildUi();
+            _root.SetActive(false);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (_root != null) _root.SetActive(visible);
+        }
+
+        public void SetMode(CorridorVisualMode mode)
+        {
+            ActiveMode = mode;
+            RenderCurrentMode();
+        }
+
+        public void Refresh(JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
+        {
+            _doc = doc;
+            _selectedEntryId = selectedEntryId ?? string.Empty;
+            _catalog = catalog ?? ContentStudioCatalog.Empty();
+            RenderCurrentMode();
+        }
+
+        public void CycleClaimBlock(string blockId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(blockId)) return;
+            string portId = ResolveMiningSitePortId();
+            if (string.IsNullOrEmpty(portId)) return;
+            var next = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(_doc, portId, blockId);
+            _onCommitDoc?.Invoke(next, $"Cycled claim block {blockId} tenure on {portId}.");
+        }
+
+        private string ResolveMiningSitePortId()
+        {
+            if (_doc == null || !_doc["entries"].IsObject) return string.Empty;
+            if (!string.IsNullOrEmpty(_selectedEntryId))
+            {
+                var cur = _doc["entries"][_selectedEntryId];
+                if (cur.IsObject && cur.Str("kind", string.Empty) == "port" && cur["def"]["site"].IsObject)
+                    return _selectedEntryId;
+            }
+            foreach (var kv in _doc["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "port" && kv.Value["def"]["site"].IsObject)
+                    return kv.Key;
+            }
+            return string.Empty;
+        }
+
+        private void RenderCurrentMode()
+        {
+            if (_doc == null || !_doc.IsObject)
+            {
+                _headerText.text = "Solar Corridor & Trade Studio";
+                _telemetryText.text = "Load lane/ceres_phobos.json to inspect ports, routes, arbitrage, and mining claims.";
+                _detailText.text = string.Empty;
+                HideTiles();
+                return;
+            }
+
+            if (ActiveMode == CorridorVisualMode.Map) RenderMap();
+            else if (ActiveMode == CorridorVisualMode.Arbitrage) RenderArbitrage();
+            else RenderClaims();
+        }
+
+        private void RenderMap()
+        {
+            var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
+            int hubs = 0, sites = 0;
+            for (int i = 0; i < map.Ports.Count; i++)
+                if (map.Ports[i].IsMiningSite) sites++; else hubs++;
+
+            _headerText.text = $"Solar Corridor Ports & Routes  ({hubs} hubs, {sites} mining sites, {map.Routes.Count} routes)";
+            var tel = new StringBuilder();
+            tel.AppendLine($"Trade Hubs: {hubs}  |  Surface Mining Sites: {sites}  |  Orbital Routes: {map.Routes.Count}");
+            int shownRoutes = Math.Min(3, map.Routes.Count);
+            for (int i = 0; i < shownRoutes; i++)
+            {
+                var r = map.Routes[i];
+                if (i > 0) tel.Append("  |  ");
+                tel.Append($"{r.From} -> {r.To} ({r.DurationDays:0.#}d, haz {r.MaxHazard})");
+            }
+            _telemetryText.text = tel.ToString();
+
+            int count = Math.Min(map.Ports.Count, MaxTiles);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+            int cols = Math.Max(1, Math.Min(4, count));
+            int rows = Math.Max(1, (count + cols - 1) / cols);
+            float w = 1f / cols;
+            float h = 1f / rows;
+
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var p = map.Ports[i];
+                int col = i % cols;
+                int row = i / cols;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+                _tileKeys[i] = p.PortId;
+                bool sel = string.Equals(p.PortId, _selectedEntryId, StringComparison.Ordinal);
+                _tileImages[i].color = sel
+                    ? new Color(0.18f, 0.44f, 0.62f)
+                    : p.IsMiningSite ? new Color(0.12f, 0.30f, 0.20f) : new Color(0.10f, 0.18f, 0.30f);
+                _tileLabels[i].text = $"{p.Venue}\n{(p.IsMiningSite ? "Mining Site" : $"{p.VendorCount} vendors")}";
+            }
+
+            _detailText.text = "Click any port or mining site tile to select it. Switch to Arbitrage or Claims A-P above.";
+        }
+
+        private void RenderArbitrage()
+        {
+            var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
+            int loops = 0;
+            for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
+
+            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities)";
+            _telemetryText.text = loops > 0
+                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads."
+                : rows.Count > 0
+                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}"
+                    : "No overlapping vendor asks and bids in this corridor document.";
+
+            int count = Math.Min(rows.Count, 8);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+            int cols = 2;
+            int rCount = Math.Max(1, (count + 1) / 2);
+            float w = 0.5f;
+            float h = 1f / rCount;
+
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var r = rows[i];
+                int col = i % cols;
+                int row = i / cols;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+                _tileKeys[i] = r.BuyPortId;
+                _tileImages[i].color = r.IsSamePortLoop
+                    ? new Color(0.46f, 0.14f, 0.16f)
+                    : r.FullHoldProfitCr > 0 ? new Color(0.12f, 0.30f, 0.22f) : new Color(0.22f, 0.16f, 0.16f);
+                string loopTag = r.IsSamePortLoop ? " [LOOP]" : string.Empty;
+                _tileLabels[i].text = $"{r.GoodLabel}{loopTag}\n{r.BuyVenue} {r.AskPriceCr:0} -> {r.SellVenue} {r.BidPriceCr:0} (+{r.FullHoldProfitCr} cr)";
+            }
+
+            _detailText.text = "Click any commodity card to jump to its buy port.";
+        }
+
+        private void RenderClaims()
+        {
+            string portId = ResolveMiningSitePortId();
+            if (string.IsNullOrEmpty(portId))
+            {
+                _headerText.text = "4x4 Mining Site Claim Block Heatmap";
+                _telemetryText.text = "No mining site port found in this document.";
+                _detailText.text = string.Empty;
+                HideTiles();
+                return;
+            }
+
+            var portDef = _doc["entries"][portId]["def"];
+            var blocks = TacSimCorridorArbitrageModel.ExtractClaimBlocks(portDef);
+            int openCnt = 0, comCnt = 0, heldCnt = 0;
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                if (blocks[i].Tenure == "held") heldCnt++;
+                else if (blocks[i].Tenure == "commons") comCnt++;
+                else openCnt++;
+            }
+
+            _headerText.text = $"4x4 Mining Site Claim Heatmap  ({portDef["site"].Str("name", portId)})";
+            _telemetryText.text = $"Port: {portId}  |  Open: {openCnt}  |  Commons: {comCnt}  |  Held: {heldCnt}";
+
+            EnsureTiles(blocks.Count);
+            ActiveTileCount = blocks.Count;
+            float w = 0.25f;
+            float h = 0.25f;
+
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < blocks.Count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var b = blocks[i];
+                int col = i % 4;
+                int row = i / 4;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(3f, 3f), new Vector2(-3f, -3f));
+                _tileKeys[i] = b.Id;
+                _tileImages[i].color = b.Tenure == "held"
+                    ? new Color(0.42f, 0.30f, 0.10f)
+                    : b.Tenure == "commons" ? new Color(0.14f, 0.28f, 0.44f) : new Color(0.12f, 0.32f, 0.20f);
+                _tileLabels[i].text = $"Block {b.Id}\n{b.Tenure} ({b.WorkedPct}%)";
+            }
+
+            _detailText.text = "Click any block A-P above to cycle tenure (open -> commons -> held) and stage to Workspace.";
+        }
+
+        private void BuildUi()
+        {
+            _headerText = CreateText(_root.transform, "Solar Corridor Studio", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            AddModeButton(_root.transform, "Map", 0.57f, 0.67f, () => SetMode(CorridorVisualMode.Map));
+            AddModeButton(_root.transform, "Arbitrage", 0.68f, 0.79f, () => SetMode(CorridorVisualMode.Arbitrage));
+            AddModeButton(_root.transform, "Claims A-P", 0.80f, 0.90f, () => SetMode(CorridorVisualMode.Claims));
+            AddModeButton(_root.transform, "Form", 0.91f, 1.00f, () => _onSwitchToForm?.Invoke());
+
+            var telBg = CreatePanel(_root.transform, "CorridorTelemetry", new Vector2(0f, 0.78f), new Vector2(1f, 1f), new Vector2(0f, 2f), new Vector2(0f, -28f), new Color(0.03f, 0.06f, 0.11f, 0.96f), TacSimUiTheme.ChromeKind.Input);
+            _telemetryText = CreateText(telBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.92f, 0.96f));
+            SetRect(_telemetryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+
+            var gridBg = CreatePanel(_root.transform, "CorridorGrid", new Vector2(0f, 0.14f), new Vector2(1f, 0.77f), Vector2.zero, Vector2.zero, new Color(0.02f, 0.05f, 0.09f, 0.98f), TacSimUiTheme.ChromeKind.Card);
+            _gridArea = CreatePanel(gridBg.transform, "Tiles", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -6f), Color.clear).transform;
+
+            var detBg = CreatePanel(_root.transform, "CorridorDetail", new Vector2(0f, 0f), new Vector2(1f, 0.13f), Vector2.zero, Vector2.zero, new Color(0.04f, 0.07f, 0.12f, 0.95f), TacSimUiTheme.ChromeKind.Input);
+            _detailText = CreateText(detBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.88f, 0.96f));
+            SetRect(_detailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
+        }
+
+        private void EnsureTiles(int needed)
+        {
+            while (_tiles.Count < needed)
+            {
+                int idx = _tiles.Count;
+                var btn = CreateButton(_gridArea, string.Empty, new Color(0.10f, 0.18f, 0.28f), () => OnTileClicked(idx));
+                var lbl = btn.GetComponentInChildren<Text>();
+                if (lbl != null) lbl.fontSize = 10;
+                _tiles.Add(btn);
+                _tileImages.Add(btn.GetComponent<Image>());
+                _tileLabels.Add(lbl);
+                _tileKeys.Add(string.Empty);
+            }
+        }
+
+        private void HideTiles()
+        {
+            ActiveTileCount = 0;
+            for (int i = 0; i < _tiles.Count; i++) _tiles[i].gameObject.SetActive(false);
+        }
+
+        private void OnTileClicked(int idx)
+        {
+            if (idx < 0 || idx >= _tileKeys.Count) return;
+            string key = _tileKeys[idx];
+            if (ActiveMode == CorridorVisualMode.Claims)
+                CycleClaimBlock(key);
+            else
+                _onSelectEntry?.Invoke(key);
+        }
+
+        private void AddModeButton(Transform parent, string label, float x0, float x1, Action onClick)
+        {
+            var btn = CreateButton(parent, label, new Color(0.16f, 0.24f, 0.34f), onClick);
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(x0, 1f), new Vector2(x1, 1f), new Vector2(0f, -24f), Vector2.zero);
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = oMin;
+            rt.offsetMax = oMax;
+        }
+
+        private static GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg, TacSimUiTheme.ChromeKind kind = TacSimUiTheme.ChromeKind.Panel)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            SetRect(rt, aMin, aMax, oMin, oMax);
+            var img = go.AddComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg, kind);
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string text, int size, FontStyle style, TextAnchor align, Color color)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.text = text;
+            t.fontSize = size;
+            t.fontStyle = style;
+            t.alignment = align;
+            t.color = color;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            var btn = go.AddComponent<Button>();
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true, accent: false);
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            var txt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.96f, 1f));
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
+            return btn;
+        }
+    }
+}
