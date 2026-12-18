@@ -1694,6 +1694,8 @@ namespace TacSim.UI
             // Wave L: In-Transit Living Bridge Activity Quick-Buttons (Onboard Sim & Dest Market Prep)
             _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "SIM DRILL", new Color(0.54f, 0.36f, 0.10f), () =>
             {
+                if (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive))
+                    return;
                 OnCommandSubmitted?.Invoke("ui:open_ship_sim");
             });
             ConfigureTopStripButtonLabel(_helmTransitSimBtn);
@@ -1980,7 +1982,11 @@ namespace TacSim.UI
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
                 if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
                 if (_helmArrivalManifestBtn != null) _helmArrivalManifestBtn.gameObject.SetActive(false);
-                if (_helmTransitSimBtn != null) _helmTransitSimBtn.gameObject.SetActive(true);
+                if (_helmTransitSimBtn != null)
+                {
+                    _helmTransitSimBtn.gameObject.SetActive(true);
+                    _helmTransitSimBtn.interactable = !(_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive));
+                }
                 if (_helmTransitMarketBtn != null) _helmTransitMarketBtn.gameObject.SetActive(true);
                 if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(false);
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(true);
@@ -5841,6 +5847,7 @@ namespace TacSim.UI
             if (_helmMatchBtn != null) _helmMatchBtn.interactable = !helmMotionBlocked && !isDryDv && hasMatchTarget;
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmRunPicketBtn != null) _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
+            if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !helmMotionBlocked;
 
             if (_helmDockBtn != null) _helmDockBtn.interactable = isDocking || !isWrecked;
             if (_helmDockBtnLbl != null)
@@ -5880,6 +5887,7 @@ namespace TacSim.UI
             "autopilot" => _helmAutopilotBtn,
             "run_picket" => _helmRunPicketBtn,
             "dock" => _helmDockBtn,
+            "sim" => _helmTransitSimBtn,
             _ => null
         };
 

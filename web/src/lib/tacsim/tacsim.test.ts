@@ -14387,4 +14387,92 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KJ: Space Helm and Orbital Cruise action bars disable Eng Sim Bay during active docking or wrecked ship hull", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 808,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#80",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      voyage: {
+        status: "under_way",
+        origin: "Ceres Freeport",
+        destination: "Stickney Yards",
+        leg: 1,
+        legs: 2,
+        etaIcDays: "4.2",
+        etaUtc: "14:00 UTC",
+        etaRealSeconds: 600,
+        progressPermille: 400,
+        capturedAtMs: Date.now(),
+        summary: "Under way",
+      },
+    };
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      delta_v_mps: 300,
+      fire: { mounts: [] },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Healthy under-way baseline: Eng Sim Bay enabled
+    const bar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    expect((within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Active 6-DOF docking disables Eng Sim Bay slot
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.kj.web",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+    const dockSimBtn = within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement;
+    expect(dockSimBtn.disabled).toBe(true);
+    expect(dockSimBtn.title).toContain("6-DOF docking approach active");
+
+    // 3. Wrecked ship hull disables Eng Sim Bay in both Bridge Visor and Orbital Cruise action bars
+    app.picture.spaceDockingData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 300,
+      fire: { mounts: [] },
+    });
+    await tick();
+    const wreckSimBtn = within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement;
+    expect(wreckSimBtn.disabled).toBe(true);
+    expect(wreckSimBtn.textContent).toContain("Offline");
+
+    app.tacsim.orbitalCruiseView = true;
+    await tick();
+    const cruiseSimBtn = within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement;
+    expect(cruiseSimBtn.disabled).toBe(true);
+    expect(cruiseSimBtn.textContent).toContain("Offline");
+
+    deck.unmount();
+  });
 });

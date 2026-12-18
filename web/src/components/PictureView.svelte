@@ -404,7 +404,7 @@
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
   );
   const visorClockPosition = $derived.by(() => {
-    if (spaceMode !== null || frame === null || !frame.lock_designator) return null;
+    if (spaceMode !== null || frame === null || frame.wreck || !frame.lock_designator) return null;
     const locked = frame.contacts.find((c) => c.designator === frame.lock_designator);
     if (!locked || !Number.isFinite(locked.bearing_deg)) return null;
     return formatClockPosition(locked.bearing_deg, frame.heading_deg);
@@ -413,7 +413,7 @@
     spaceMode === null && frame !== null ? extractGroundVisorCombatFeedback(frame.notices) : null,
   );
   const visorImpactCallout = $derived(
-    spaceMode === null && frame !== null ? extractIncomingHullImpact(frame.notices) : null,
+    spaceMode === null && frame !== null && !frame.wreck ? extractIncomingHullImpact(frame.notices) : null,
   );
   const dockingHud = $derived(
     spaceMode === "docking"
@@ -2058,7 +2058,7 @@
                   cy="16"
                   r="2.8"
                   data-power-cold={powerCold ? "true" : "false"}
-                  fill={powerCold ? "#d97724" : "#38d976"}
+                  fill={frame?.wreck ? "#566374" : powerCold ? "#d97724" : "#38d976"}
                 />
                 <text x="579" y="19" fill="#9fb0c6">PWR</text>
 
@@ -2105,7 +2105,7 @@
                         : glassLockState === "wreck"
                           ? "#9aa6b5"
                           : "#68778c"}
-                >{frame?.lock_designator ? `LCK:${frame.lock_designator}` : "NO LCK"}</text>
+                >{!frame?.wreck && frame?.lock_designator ? `LCK:${frame.lock_designator}` : "NO LCK"}</text>
               </g>
 
               <!-- Center lower cowling look-angle indicator bar -->

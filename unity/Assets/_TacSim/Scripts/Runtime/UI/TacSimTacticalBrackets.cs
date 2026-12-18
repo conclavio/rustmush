@@ -167,6 +167,7 @@ namespace TacSim.UI
         public int ActiveBracketCount { get; private set; }
         public bool IsArenaArmorSchematicVisible => _arenaArmorWidget != null && _arenaArmorWidget.activeSelf;
         public string ArenaArmorHeaderSnapshot => _arenaArmorHeaderTxt != null ? _arenaArmorHeaderTxt.text : string.Empty;
+        public string ArenaHeatLabelSnapshot => _arenaHeatLabel != null ? _arenaHeatLabel.text : string.Empty;
         public bool IsArenaCompassVisible => _arenaCompassWidget != null && _arenaCompassWidget.activeSelf;
         public string ArenaCompassHeadingSnapshot => _arenaCompassHeadingTxt != null ? _arenaCompassHeadingTxt.text : string.Empty;
         public string ArenaCompassTelemetrySnapshot => _arenaCompassTelemetryTxt != null ? _arenaCompassTelemetryTxt.text : string.Empty;
@@ -1207,16 +1208,20 @@ namespace TacSim.UI
                 }
             }
 
-            float heatFrac = st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
+            float heatFrac = st.IsWreck ? 0f : (st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f);
             if (_arenaHeatFill != null)
             {
                 _arenaHeatFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, heatFrac), 1f);
-                _arenaHeatFill.color = st.Overheated || heatFrac > 0.78f
-                    ? new Color(1.0f, 0.24f, 0.20f, 0.98f)
-                    : (heatFrac > 0.45f ? new Color(0.96f, 0.64f, 0.16f, 0.96f) : new Color(0.24f, 0.76f, 0.95f, 0.94f));
+                _arenaHeatFill.color = st.IsWreck
+                    ? new Color(0.28f, 0.24f, 0.26f, 0.72f)
+                    : (st.Overheated || heatFrac > 0.78f
+                        ? new Color(1.0f, 0.24f, 0.20f, 0.98f)
+                        : (heatFrac > 0.45f ? new Color(0.96f, 0.64f, 0.16f, 0.96f) : new Color(0.24f, 0.76f, 0.95f, 0.94f)));
             }
             if (_arenaHeatLabel != null)
-                _arenaHeatLabel.text = st.Overheated ? $"OVERHEAT {st.Heat}/{st.HeatMax}" : $"HEAT {st.Heat}/{st.HeatMax}";
+                _arenaHeatLabel.text = st.IsWreck
+                    ? "HEAT OFFLINE"
+                    : (st.Overheated ? $"OVERHEAT {st.Heat}/{st.HeatMax}" : $"HEAT {st.Heat}/{st.HeatMax}");
 
             if (_arenaDriveStrip != null)
             {
@@ -1444,7 +1449,7 @@ namespace TacSim.UI
                         ? $"« [{ct.Designator}] THREAT"
                         : $"[{ct.Designator}] THREAT »";
                     string clockWord = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, st.HeadingDeg);
-                    string sub = ct.HitOddsPct > 0
+                    string sub = !arenaPwrCold && !arenaPwrStarting && ct.HitOddsPct > 0
                         ? $"{ct.RangeM:0}m · {clockWord} · {ct.HitOddsPct}%"
                         : $"{ct.RangeM:0}m · {clockWord}";
                     ConfigureBracket(
@@ -2545,7 +2550,9 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = "WEAPONS READY";
                     _opticsWeaponStatusLabel.color = new Color(0.38f, 0.98f, 0.64f);
                 }
-                string impactOpticsTag = TacSim.Arena.TacSimGroundCombatTactics.FormatIncomingHullImpactRich(st.RecentNotices);
+                string impactOpticsTag = !st.IsWreck
+                    ? TacSim.Arena.TacSimGroundCombatTactics.FormatIncomingHullImpactRich(st.RecentNotices)
+                    : string.Empty;
                 if (!string.IsNullOrEmpty(impactOpticsTag))
                     _opticsWeaponStatusLabel.text = $"{_opticsWeaponStatusLabel.text} · {impactOpticsTag}";
             }

@@ -2023,4 +2023,51 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     sp.unmount();
   });
+
+  it("Wave KJ: wrecked ground cockpit clears canopy lock label, dims PWR LED, and suppresses visor clock position and impact callout", async () => {
+    const raw = fixtureFrame();
+    raw.wreck = true;
+    raw.power = "online";
+    raw.lock_designator = "B1";
+    raw.contacts = [
+      {
+        designator: "B1",
+        alias: null,
+        class: "tank",
+        bearing_deg: 0,
+        relative_deg: 0,
+        band: "short",
+        range_m: 320,
+        age_ms: 0,
+        age_s: 0,
+        moving: false,
+        cell: [16, 10],
+        friendly: false,
+        relation: "hostile",
+        party: "B",
+        condition: null,
+        aspect: "front",
+        reads_dead: false,
+        odds: [{ weapon: "cannon", p_permille: 600, percent: 60 }],
+        fatal: null,
+      },
+    ];
+    raw.notices = [
+      { kind: "hit_taken", section: "turret", destroyed: true, spent: false } as unknown as (typeof raw.notices)[number],
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    // Canopy strut PWR LED is dimmed gray and lock text reads NO LCK
+    const pwrLed = document.querySelector("circle[data-power-cold]");
+    expect(pwrLed?.getAttribute("fill")).toBe("#566374");
+    const lockTxt = document.querySelector("text[data-lock-state]");
+    expect(lockTxt?.textContent).toBe("NO LCK");
+
+    // Rangefinder suppresses clock position suffix and incoming impact callout on wreck
+    expect(screen.queryByLabelText("visor incoming impact callout")).toBeNull();
+    expect(screen.getByLabelText("gunner visor rangefinder").textContent).not.toContain("o'clock");
+
+    mounted.unmount();
+  });
 });
