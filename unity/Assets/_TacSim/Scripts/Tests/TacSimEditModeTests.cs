@@ -41288,5 +41288,117 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKE_SpaceWeaponsDoctrineDecoupleLockTowMiningAndOffensiveMountsGuardActiveDocking()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKE_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                var cmds = new List<string>();
+                overlays.OnCommandRequested += cmds.Add;
+
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_ke1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ke1"", ""label"": ""Corsair-1"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ke2"", ""label"": ""Corsair-2"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 24, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_ke"", ""label"": ""Drift Hulk"", ""kind"": ""ship"", ""relation"": ""derelict"", ""derelict"": true, ""x_km"": 14, ""y_km"": 4, ""z_km"": 0 }
+                    ],
+                    ""mining"": { ""active"": true, ""matched_rock"": ""A"", ""laser_active"": true, ""rocks"": [{ ""id"": ""A"", ""range_m"": 400, ""rel_speed_mps"": 0.1 }] }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 94, ""delta_v_mps"": 420, ""thrust_permille"": 0, ""emcon"": ""ghost"",
+                    ""fire"": {
+                        ""pdc_mode"": ""POINT"",
+                        ""lock_id"": ""raider_ke1"",
+                        ""lock"": { ""id"": ""raider_ke1"", ""label"": ""Corsair-1"", ""range_m"": 8000, ""facet"": ""bow"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""ready_in_ms"": 0, ""damage_at_lock"": 12 },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 8, ""rounds_max"": 12, ""damage_at_lock"": 24 },
+                            { ""id"": ""torp_1"", ""family"": ""tubes"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 4, ""rounds_max"": 6, ""damage_at_lock"": 40 },
+                            { ""id"": ""pdc_1"", ""family"": ""point_defence"", ""mode"": ""defense"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 200, ""rounds_max"": 200 }
+                        ]
+                    }
+                }"));
+                overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
+
+                // 1. Healthy non-docking baseline: offensive weapons, doctrine, decouple, lock, tow, mining laser, and mounts are enabled
+                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceSalvoToggleInteractable);
+                Assert.IsTrue(overlays.IsSpaceAlphaStrikeInteractable);
+                Assert.IsTrue(overlays.IsSpaceDecoupleInteractable);
+                Assert.IsTrue(overlays.IsSpaceDoctrineBattleInteractable);
+                Assert.IsTrue(overlays.IsSpaceDoctrineSilentInteractable);
+                Assert.IsTrue(overlays.IsSpaceClearLockInteractable);
+                Assert.IsTrue(overlays.IsSpaceNextHostileInteractable);
+                Assert.IsTrue(overlays.IsSpaceLockHulkInteractable);
+                Assert.IsTrue(overlays.IsSpaceTowInteractable);
+                Assert.IsTrue(overlays.IsOrbitalCollarPrimaryInteractable);
+                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(0));
+                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(3));
+
+                // 2. Active 6-DOF docking locks out offensive weapons, salvo, alpha, decouple, silent running, target switching, tow, mining laser, and offensive mount rows
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ke.1"", ""target_label"": ""Ceres Bay 3"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
+
+                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "Docking must disable [3] BEAM");
+                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "Docking must disable [4] RAILGUN");
+                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "Docking must disable [5] TORPEDO");
+                Assert.IsFalse(overlays.IsSpaceSalvoToggleInteractable, "Docking must disable salvo toggle");
+                Assert.IsFalse(overlays.IsSpaceAlphaStrikeInteractable, "Docking must disable ALPHA STRIKE");
+                Assert.AreEqual("DOCKING", overlays.SpaceAlphaStrikeLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceDecoupleInteractable, "Docking must disable DECOUPLE");
+                Assert.IsFalse(overlays.IsSpaceDoctrineSilentInteractable, "Docking must disable SILENT doctrine");
+                Assert.IsTrue(overlays.IsSpaceDoctrineBattleInteractable, "Docking must keep defensive BATTLE doctrine usable");
+                Assert.IsFalse(overlays.IsSpaceClearLockInteractable, "Docking must disable CLEAR LOCK");
+                Assert.IsFalse(overlays.IsSpaceNextHostileInteractable, "Docking must disable NEXT FOE");
+                Assert.IsFalse(overlays.IsSpaceLockFoeInteractable, "Docking must disable LOCK FOE");
+                Assert.IsFalse(overlays.IsSpaceLockHulkInteractable, "Docking must disable LOCK HULK");
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "Docking must disable TOW");
+                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Docking must disable matched mining laser CTA");
+                Assert.AreEqual("DOCKING — LASER", overlays.OrbitalCollarPrimaryLabel);
+                Assert.IsFalse(overlays.IsSpaceMountPrimaryInteractableForTests(0), "Docking must disable offensive laser mount row");
+                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(3), "Docking must keep defensive PDC mount row active");
+
+                cmds.Clear();
+                Assert.IsFalse(overlays.TriggerSpaceDoctrinePreset("silent_running"));
+                Assert.IsFalse(overlays.ClickSpaceNextHostileForTests());
+                Assert.IsFalse(overlays.ClickSpaceAlphaStrikeForTests());
+                Assert.AreEqual(0, cmds.Count);
+                Assert.IsTrue(overlays.TriggerSpaceDoctrinePreset("combat_ready"));
+                Assert.Greater(cmds.Count, 0);
+
+                // 3. Clearing docking restores offensive fire control, doctrine, mining laser, and tow controls
+                space.StopDockingSession();
+                overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
+                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceAlphaStrikeInteractable);
+                Assert.IsTrue(overlays.IsSpaceDecoupleInteractable);
+                Assert.IsTrue(overlays.IsSpaceDoctrineSilentInteractable);
+                Assert.IsTrue(overlays.IsSpaceTowInteractable);
+                Assert.IsTrue(overlays.IsOrbitalCollarPrimaryInteractable);
+                Assert.IsTrue(overlays.IsSpaceMountPrimaryInteractableForTests(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

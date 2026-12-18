@@ -2316,13 +2316,13 @@
             <button
               type="button"
               class="oc-cta"
-              class:ready={!spaceHullWrecked && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
-              aria-pressed={!spaceHullWrecked && orbitalCollar.matched}
-              disabled={spaceHullWrecked || ((spaceBurnDry || dockingActive) && !orbitalCollar.matched)}
+              class:ready={!spaceHullWrecked && !dockingActive && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+              aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
+              disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched)}
               data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
               title={spaceHullWrecked
                 ? "Hull wrecked — systems offline"
-                : dockingActive && !orbitalCollar.matched
+                : dockingActive
                   ? "6-DOF docking approach active — abort dock first"
                   : spaceBurnDry && !orbitalCollar.matched
                     ? "Out of propellant (0 m/s dV)"
@@ -2902,7 +2902,7 @@
                 >
               {/if}
               {#if app.tacsim.spaceFire.lock}
-                {#if !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
+                {#if !spaceHullWrecked && !lockedOrbitalNonThreat && orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
                   <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
                 {/if}
                 {#if !lockedOrbitalNonThreat}
@@ -2953,7 +2953,7 @@
                   title={spaceHullWrecked ? "Hull wrecked — sensors offline" : "+tac/scan"}
                   onclick={() => sendTacCmd("+tac/scan")}>Scan</button
                 >
-                {#if !spaceHullWrecked && !lockedOrbitalNonThreat && (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
+                {#if !spaceHullWrecked && !dockingActive && !lockedOrbitalNonThreat && (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
                   <button
                     type="button"
                     class="qbtn danger"
@@ -2969,23 +2969,25 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceHullWrecked || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat}
-                  data-blocked={spaceHullWrecked || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  disabled={spaceHullWrecked || dockingActive || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat}
+                  data-blocked={spaceHullWrecked || dockingActive || spaceBeamReadiness.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
                   title={spaceHullWrecked
                     ? "Hull wrecked — weapons offline"
-                    : lockedOrbitalNonThreat
-                      ? lockedOrbitalRole === "friendly"
-                        ? "Friendly target locked — beam fire blocked"
-                        : "Salvage derelict locked — beam fire blocked"
-                      : spaceBeamReadiness.isBlocked
-                        ? spaceBeamReadiness.offenseLasers === 0
-                          ? "All lasers on Defense mode (+tac/pdc offense)"
-                          : spaceBeamReadiness.badgeLabel === "Far"
-                            ? "Target past beam reach"
-                            : spaceBeamReadiness.badgeLabel === "Hot"
-                              ? "Offensive beam lasers too hot"
-                              : "Offensive beam lasers offline"
-                        : "Fire beam laser"}
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : lockedOrbitalNonThreat
+                        ? lockedOrbitalRole === "friendly"
+                          ? "Friendly target locked — beam fire blocked"
+                          : "Salvage derelict locked — beam fire blocked"
+                        : spaceBeamReadiness.isBlocked
+                          ? spaceBeamReadiness.offenseLasers === 0
+                            ? "All lasers on Defense mode (+tac/pdc offense)"
+                            : spaceBeamReadiness.badgeLabel === "Far"
+                              ? "Target past beam reach"
+                              : spaceBeamReadiness.badgeLabel === "Hot"
+                                ? "Offensive beam lasers too hot"
+                                : "Offensive beam lasers offline"
+                          : "Fire beam laser"}
                   onclick={() => {
                     const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
                     sendTacCmd(lockId ? `+tac/beam ${lockId}` : "+tac/beam");
@@ -3001,24 +3003,26 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat}
+                  disabled={spaceHullWrecked || dockingActive || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat}
                   data-dry={spaceSpinalInventory.isDry ? "true" : "false"}
-                  data-blocked={spaceHullWrecked || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                  data-blocked={spaceHullWrecked || dockingActive || spaceSpinalInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
                   title={spaceHullWrecked
                     ? "Hull wrecked — weapons offline"
-                    : lockedOrbitalNonThreat
-                      ? lockedOrbitalRole === "friendly"
-                        ? "Friendly target locked — railgun fire blocked"
-                        : "Salvage derelict locked — railgun fire blocked"
-                      : spaceSpinalInventory.isDry
-                        ? "Spinal railgun magazine is dry"
-                        : spaceSpinalInventory.isBlocked
-                          ? spaceSpinalInventory.statusSuffix === "Hot"
-                            ? "Spinal railgun too hot"
-                            : spaceSpinalInventory.statusSuffix === "Far"
-                              ? "Target past railgun reach"
-                              : "Spinal railgun offline"
-                          : "Fire spinal railgun"}
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : lockedOrbitalNonThreat
+                        ? lockedOrbitalRole === "friendly"
+                          ? "Friendly target locked — railgun fire blocked"
+                          : "Salvage derelict locked — railgun fire blocked"
+                        : spaceSpinalInventory.isDry
+                          ? "Spinal railgun magazine is dry"
+                          : spaceSpinalInventory.isBlocked
+                            ? spaceSpinalInventory.statusSuffix === "Hot"
+                              ? "Spinal railgun too hot"
+                              : spaceSpinalInventory.statusSuffix === "Far"
+                                ? "Target past railgun reach"
+                                : "Spinal railgun offline"
+                            : "Fire spinal railgun"}
                   onclick={() => {
                     const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
                     sendTacCmd(lockId ? `+tac/railgun ${lockId}` : "+tac/railgun");
@@ -3036,46 +3040,51 @@
                   {#each [1, 2, 4] as cnt (cnt)}
                     {@const salvoUnavailable =
                       spaceHullWrecked ||
+                      dockingActive ||
                       spaceTorpedoInventory.isDry ||
                       (spaceTorpedoInventory.totalRounds !== null &&
                         cnt > spaceTorpedoInventory.totalRounds)}
                     <button
                       type="button"
                       class="qbtn salvo-btn"
-                      class:active={!spaceHullWrecked && torpedoSalvoCount === cnt}
-                      aria-pressed={!spaceHullWrecked && torpedoSalvoCount === cnt}
+                      class:active={!spaceHullWrecked && !dockingActive && torpedoSalvoCount === cnt}
+                      aria-pressed={!spaceHullWrecked && !dockingActive && torpedoSalvoCount === cnt}
                       disabled={salvoUnavailable}
                       title={spaceHullWrecked
                         ? "Hull wrecked — weapons offline"
-                        : spaceTorpedoInventory.isDry
-                          ? "Torpedo magazines are dry"
-                          : salvoUnavailable
-                            ? `Only ${spaceTorpedoInventory.totalRounds} torpedoes remaining`
-                            : `Set torpedo salvo size to x${cnt}`}
+                        : dockingActive
+                          ? "6-DOF docking approach active — abort dock first"
+                          : spaceTorpedoInventory.isDry
+                            ? "Torpedo magazines are dry"
+                            : salvoUnavailable
+                              ? `Only ${spaceTorpedoInventory.totalRounds} torpedoes remaining`
+                              : `Set torpedo salvo size to x${cnt}`}
                       onclick={() => (torpedoSalvoCount = cnt as 1 | 2 | 4)}>x{cnt}</button
                     >
                   {/each}
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceHullWrecked || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat}
+                    disabled={spaceHullWrecked || dockingActive || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat}
                     data-dry={spaceTorpedoInventory.isDry ? "true" : "false"}
-                    data-blocked={spaceHullWrecked || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
+                    data-blocked={spaceHullWrecked || dockingActive || spaceTorpedoInventory.isBlocked || lockedOrbitalNonThreat ? "true" : "false"}
                     title={spaceHullWrecked
                       ? "Hull wrecked — weapons offline"
-                      : lockedOrbitalNonThreat
-                        ? lockedOrbitalRole === "friendly"
-                          ? "Friendly target locked — torpedo launch blocked"
-                          : "Salvage derelict locked — torpedo launch blocked"
-                        : spaceTorpedoInventory.isDry
-                          ? "Torpedo magazines are dry"
-                          : spaceTorpedoInventory.isBlocked
-                            ? spaceTorpedoInventory.statusSuffix === "Hot"
-                              ? "Torpedo tubes too hot"
-                              : spaceTorpedoInventory.statusSuffix === "Far"
-                                ? "Target past torpedo reach"
-                                : "Torpedo tubes offline"
-                            : `Launch x${torpedoSalvoCount} torpedo salvo`}
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : lockedOrbitalNonThreat
+                          ? lockedOrbitalRole === "friendly"
+                            ? "Friendly target locked — torpedo launch blocked"
+                            : "Salvage derelict locked — torpedo launch blocked"
+                          : spaceTorpedoInventory.isDry
+                            ? "Torpedo magazines are dry"
+                            : spaceTorpedoInventory.isBlocked
+                              ? spaceTorpedoInventory.statusSuffix === "Hot"
+                                ? "Torpedo tubes too hot"
+                                : spaceTorpedoInventory.statusSuffix === "Far"
+                                  ? "Target past torpedo reach"
+                                  : "Torpedo tubes offline"
+                              : `Launch x${torpedoSalvoCount} torpedo salvo`}
                     onclick={() =>
                       sendTacCmd(
                         buildTorpedoSalvoCommand(
@@ -3194,6 +3203,7 @@
                   )}
                   {@const canCycleNextOrbital = Boolean(
                     !spaceHullWrecked &&
+                      !dockingActive &&
                       nextOrbitalTarget &&
                       (nextOrbitalTarget.target.id !== curOrbitalId ||
                         orbitalHolotankSummary.contacts.filter((c) => !c.isRock || !spaceBurnDry).length > 1),
@@ -3206,9 +3216,11 @@
                     data-next-target={nextOrbitalTarget?.target.id ?? ""}
                     title={spaceHullWrecked
                       ? "Hull wrecked — sensors offline"
-                      : canCycleNextOrbital && nextOrbitalTarget
-                        ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
-                        : "No other orbital target to lock"}
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : canCycleNextOrbital && nextOrbitalTarget
+                          ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
+                          : "No other orbital target to lock"}
                     onclick={() => {
                       const next = pickNextOrbitalTarget(
                         app.picture.spaceHolotankData,
@@ -3226,8 +3238,12 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceHullWrecked}
-                    title={spaceHullWrecked ? "Hull wrecked — sensors offline" : "+tac/lock off"}
+                    disabled={spaceHullWrecked || dockingActive}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — sensors offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : "+tac/lock off"}
                     onclick={() => sendTacCmd("+tac/lock off")}
                     >Clear Lock</button
                   >
@@ -3312,10 +3328,14 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={!spaceHullWrecked && app.tacsim.spaceDecoupled}
-                  aria-pressed={!spaceHullWrecked && app.tacsim.spaceDecoupled}
-                  disabled={spaceHullWrecked}
-                  title={spaceHullWrecked ? "Hull wrecked — RCS offline" : "+helm/decouple"}
+                  class:active={!spaceHullWrecked && !dockingActive && app.tacsim.spaceDecoupled}
+                  aria-pressed={!spaceHullWrecked && !dockingActive && app.tacsim.spaceDecoupled}
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — RCS offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : "+helm/decouple"}
                   onclick={() => onCmd("+helm/decouple")}
                   >{app.tacsim.spaceDecoupled ? "Decoupled" : "Decouple"}</button
                 >
@@ -3340,12 +3360,14 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={!spaceHullWrecked && activeSpaceDoctrine === "silent_running"}
-                  aria-pressed={!spaceHullWrecked && activeSpaceDoctrine === "silent_running"}
-                  disabled={spaceHullWrecked}
+                  class:active={!spaceHullWrecked && !dockingActive && activeSpaceDoctrine === "silent_running"}
+                  aria-pressed={!spaceHullWrecked && !dockingActive && activeSpaceDoctrine === "silent_running"}
+                  disabled={spaceHullWrecked || dockingActive}
                   title={spaceHullWrecked
                     ? "Hull wrecked — systems offline"
-                    : "Ghost Emcon + Cut Thrust (0%)"}
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : "Ghost Emcon + Cut Thrust (0%)"}
                   onclick={() => {
                     for (const cmd of buildSpaceDoctrinePresetCommands("silent_running")) {
                       onCmd(cmd);
@@ -3357,7 +3379,12 @@
                 <select
                   class="bridge-select"
                   aria-label="free-flight autopilot destination"
-                  disabled={spaceHullWrecked}
+                  disabled={spaceHullWrecked || dockingActive}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : undefined}
                   bind:value={selectedAutopilotDest}
                 >
                   <option value="ceres">Ceres</option>
@@ -3802,7 +3829,7 @@
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
-                    {#if inPdc}
+                    {#if !spaceHullWrecked && inPdc}
                       <span class="ct-pdc" aria-label={`contact ${ct.id} inside pdc range`}>In PDC</span>
                     {/if}
                     {#if !ct.isRock && typeof ct.bearingDeg === "number"}
@@ -3854,8 +3881,10 @@
                   {@const isOffensiveFire = m.family !== "point_defence" && m.mode !== "defense"}
                   {@const isZeroMag = m.rounds !== null && m.rounds <= 0}
                   {@const mountNonThreatBlocked = isOffensiveFire && lockedOrbitalNonThreat}
+                  {@const mountDockingBlocked = isOffensiveFire && dockingActive}
                   {@const mountFireBlocked =
                     spaceHullWrecked ||
+                    mountDockingBlocked ||
                     m.state === "down" ||
                     m.state === "empty" ||
                     isZeroMag ||
@@ -3864,8 +3893,8 @@
                       (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"))}
                   <div
                     class="mount-chip"
-                    class:ready={!spaceHullWrecked && m.state === "ready" && !isZeroMag && m.mode !== "defense"}
-                    class:best={!spaceHullWrecked && bestReadyMountId !== null && m.id === bestReadyMountId}
+                    class:ready={!spaceHullWrecked && !mountDockingBlocked && m.state === "ready" && !isZeroMag && m.mode !== "defense"}
+                    class:best={!spaceHullWrecked && !dockingActive && bestReadyMountId !== null && m.id === bestReadyMountId}
                     class:warn={!spaceHullWrecked && !isZeroMag && (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach")}
                     class:down={spaceHullWrecked || m.state === "empty" || m.state === "down" || isZeroMag}
                   >
@@ -3879,27 +3908,29 @@
                       class="mount-fire-btn"
                       title={spaceHullWrecked
                         ? "Hull wrecked — weapons offline"
-                        : m.state === "down"
-                          ? `${m.id} is offline`
-                          : isZeroMag || m.state === "empty"
-                            ? `${m.id} magazine is empty`
-                            : mountNonThreatBlocked
-                              ? lockedOrbitalRole === "friendly"
-                                ? "Friendly target locked — offensive fire blocked"
-                                : "Salvage derelict locked — offensive fire blocked"
-                              : mountFireBlocked
-                                ? `${m.id}: ${formatMountStateLabel(m)}`
-                                : primaryCmd}
+                        : mountDockingBlocked
+                          ? "6-DOF docking approach active — abort dock first"
+                          : m.state === "down"
+                            ? `${m.id} is offline`
+                            : isZeroMag || m.state === "empty"
+                              ? `${m.id} magazine is empty`
+                              : mountNonThreatBlocked
+                                ? lockedOrbitalRole === "friendly"
+                                  ? "Friendly target locked — offensive fire blocked"
+                                  : "Salvage derelict locked — offensive fire blocked"
+                                : mountFireBlocked
+                                  ? `${m.id}: ${formatMountStateLabel(m)}`
+                                  : primaryCmd}
                       disabled={mountFireBlocked}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >
-                      {#if !spaceHullWrecked && bestReadyMountId !== null && m.id === bestReadyMountId}
+                      {#if !spaceHullWrecked && !dockingActive && bestReadyMountId !== null && m.id === bestReadyMountId}
                         <span class="m-best" aria-label="recommended best mount">Best</span>
                       {/if}
                       <span class="m-id">{m.id}</span>
                       <span class="m-meta">{formatMountMeta(m)}</span>
                       <span class="m-state">{formatMountStateLabel(m)}</span>
-                      {#if !spaceHullWrecked && effect && !mountNonThreatBlocked}
+                      {#if !spaceHullWrecked && effect && !mountNonThreatBlocked && !mountDockingBlocked}
                         <span class="m-effect">{effect}</span>
                       {/if}
                     </button>
