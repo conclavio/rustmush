@@ -1192,6 +1192,52 @@ export function formatClosureEtaBadge(
   return `T-${secs}s`;
 }
 
+function readHolotankRelation(rec: Record<string, unknown>): string {
+  if (typeof rec["relation"] === "string" && rec["relation"].trim().length > 0) {
+    return rec["relation"].trim().toLowerCase();
+  }
+  if (typeof rec["iff"] === "string" && rec["iff"].trim().length > 0) {
+    return rec["iff"].trim().toLowerCase();
+  }
+  return "";
+}
+
+function isFriendlyHolotankRecord(
+  rec: Record<string, unknown>,
+  rel = readHolotankRelation(rec),
+): boolean {
+  if (rec["hostile"] === true || rel === "hostile" || rel === "enemy") return false;
+  return (
+    rec["friendly"] === true ||
+    rel === "friend" ||
+    rel === "friendly" ||
+    rel === "ally" ||
+    rel === "own"
+  );
+}
+
+function isOutboundTorpedoRecord(
+  rec: Record<string, unknown>,
+  obsXKm: number,
+  obsYKm: number,
+  obsZKm: number,
+): boolean {
+  if (isFriendlyHolotankRecord(rec)) return true;
+  if (
+    typeof rec["target_x_km"] === "number" &&
+    typeof rec["target_y_km"] === "number" &&
+    Number.isFinite(rec["target_x_km"]) &&
+    Number.isFinite(rec["target_y_km"])
+  ) {
+    const tz =
+      typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
+        ? rec["target_z_km"]
+        : obsZKm;
+    return Math.hypot(rec["target_x_km"] - obsXKm, rec["target_y_km"] - obsYKm, tz - obsZKm) > 1.0;
+  }
+  return false;
+}
+
 /**
  * Extracts clickable orbital ship & rock contacts together with live torpedo count
  * from a `space.holotank` keyframe for the Space Combat Fire Control deck.
@@ -1294,13 +1340,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
         typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"])
           ? tp["target_z_km"]
           : obsZKm;
-      const isOutbound =
-        hasTarget &&
-        Math.hypot(
-          (tp["target_x_km"] as number) - obsXKm,
-          (tp["target_y_km"] as number) - obsYKm,
-          targetZ - obsZKm,
-        ) > 1.0;
+      const isOutbound = isOutboundTorpedoRecord(tp, obsXKm, obsYKm, obsZKm);
       if (isOutbound) {
         outboundTorpedoCount += 1;
         recordOutboundTti(tp["tti_s"]);
@@ -1464,8 +1504,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     if (!c || c["you"] === true) continue;
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
     if (c["torpedo"] === true || kind === "torpedo" || kind === "missile") {
-      const torpRel = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
-      if (c["friendly"] === true || torpRel === "friend" || torpRel === "own") {
+      if (isOutboundTorpedoRecord(c, obsXKm, obsYKm, obsZKm)) {
         outboundContacts += 1;
         recordOutboundTti(c["tti_s"]);
       } else {
@@ -1489,14 +1528,9 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const relation = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
+    const relation = readHolotankRelation(c);
     const isHostile = c["hostile"] === true || relation === "hostile" || relation === "enemy";
-    const isFriendly =
-      c["friendly"] === true ||
-      relation === "friend" ||
-      relation === "friendly" ||
-      relation === "ally" ||
-      relation === "own";
+    const isFriendly = isFriendlyHolotankRecord(c, relation);
     if (isHostile && !isDerelict) hostileCount += 1;
 
     const label =
@@ -3050,7 +3084,7 @@ export function computeOrbitalRadarPlot(
     const dz = (typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0) - obsZ;
     const [x, y] = project(dx, dy);
     const rawKind = typeof rec["kind"] === "string" ? rec["kind"].trim().toLowerCase() : "ship";
-    const rel = typeof rec["relation"] === "string" ? rec["relation"].trim().toLowerCase() : "neutral";
+    const rel = readHolotankRelation(rec) || "neutral";
     const label =
       typeof rec["label"] === "string" && rec["label"].trim().length > 0
         ? rec["label"].trim()
@@ -3058,12 +3092,12 @@ export function computeOrbitalRadarPlot(
           ? rec["name"].trim()
           : id;
     const isTorp = rec["torpedo"] === true || rawKind === "torpedo" || rawKind === "missile";
-    const isFriendly = rel === "friend" || rel === "friendly" || rel === "ally" || rel === "own";
-    const isHostile = rel === "hostile" || rel === "enemy";
+    const isHostile = rec["hostile"] === true || rel === "hostile" || rel === "enemy";
+    const isFriendly = isFriendlyHolotankRecord(rec, rel);
     const isRock = rawKind === "rock" || rawKind === "asteroid";
     const isDerelict = rawKind === "derelict";
     const kind: OrbitalRadarBlipKind = isTorp
-      ? isFriendly
+      ? isOutboundTorpedoRecord(rec, obsX, obsY, obsZ)
         ? "torpedo_out"
         : "torpedo_in"
       : isDerelict
@@ -3216,9 +3250,7 @@ export function computeOrbitalRadarPlot(
       Number.isFinite(tp["target_x_km"]) &&
       Number.isFinite(tp["target_y_km"]);
     const ttz = typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"]) ? tp["target_z_km"] : obsZ;
-    const isOutbound =
-      hasTgt &&
-      Math.hypot((tp["target_x_km"] as number) - obsX, (tp["target_y_km"] as number) - obsY, ttz - obsZ) > 1.0;
+    const isOutbound = isOutboundTorpedoRecord(tp, obsX, obsY, obsZ);
     const dx = tx - obsX;
     const dy = ty - obsY;
     const dz = tz - obsZ;

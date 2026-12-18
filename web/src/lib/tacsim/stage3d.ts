@@ -3782,7 +3782,21 @@ export class TacsimStage3D {
         z *= s;
       }
       y = Math.max(-0.45, Math.min(0.45, y));
-      const rel = typeof rec["relation"] === "string" ? rec["relation"] : "neutral";
+      const rel =
+        typeof rec["relation"] === "string" && rec["relation"].trim().length > 0
+          ? rec["relation"].trim()
+          : typeof rec["iff"] === "string" && rec["iff"].trim().length > 0
+            ? rec["iff"].trim()
+            : "neutral";
+      const relLow = rel.toLowerCase();
+      const isHostileRec = rec["hostile"] === true || relLow === "hostile" || relLow === "enemy";
+      const isFriendlyRec =
+        !isHostileRec &&
+        (rec["friendly"] === true ||
+          relLow === "friend" ||
+          relLow === "friendly" ||
+          relLow === "ally" ||
+          relLow === "own");
       const kind = typeof rec["kind"] === "string" ? rec["kind"].toLowerCase() : "ship";
       const cid =
         typeof rec["id"] === "string"
@@ -3804,21 +3818,30 @@ export class TacsimStage3D {
                 ? rec["id"].trim()
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
-        const relLow = rel.toLowerCase();
         const isNonThreat =
-          kind === "derelict" ||
-          kind === "asteroid" ||
-          kind === "rock" ||
-          relLow === "friend" ||
-          relLow === "friendly" ||
-          relLow === "ally" ||
-          relLow === "own";
+          kind === "derelict" || kind === "asteroid" || kind === "rock" || isFriendlyRec;
         if (!isNonThreat && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           lockedContactInPdc = true;
         }
       }
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
-        const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
+        const hasInlineTgt =
+          typeof rec["target_x_km"] === "number" &&
+          typeof rec["target_y_km"] === "number" &&
+          Number.isFinite(rec["target_x_km"]) &&
+          Number.isFinite(rec["target_y_km"]);
+        const inlineTtz =
+          typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
+            ? rec["target_z_km"]
+            : obsZ;
+        const isFriendlyTorp =
+          isFriendlyRec ||
+          (hasInlineTgt &&
+            Math.hypot(
+              (rec["target_x_km"] as number) - obsX,
+              (rec["target_y_km"] as number) - obsY,
+              inlineTtz - obsZ,
+            ) > 1.0);
         const torpHex = isFriendlyTorp ? 0x38bdf8 : 0xff6622;
         const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
         addDropStem(tMesh, 0.036, y, torpHex);
@@ -3832,12 +3855,7 @@ export class TacsimStage3D {
         }
         plottedTorpedoes += 1;
       } else {
-        const relLow = rel.toLowerCase();
-        const isFriendlyShip =
-          relLow === "friend" ||
-          relLow === "friendly" ||
-          relLow === "ally" ||
-          relLow === "own";
+        const isFriendlyShip = isFriendlyRec;
         const col =
           kind === "derelict"
             ? 0x34d399
@@ -3847,7 +3865,7 @@ export class TacsimStage3D {
                 ? 0x38bdf8
                 : isLocked
                   ? 0xff3344
-                  : relLow === "hostile"
+                  : isHostileRec
                     ? 0xff5544
                     : 0x55ccff;
         const blipR = isLocked ? 0.058 : 0.045;
@@ -3884,13 +3902,7 @@ export class TacsimStage3D {
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
           }
-          const leadRelLow = rel.toLowerCase();
-          const leadNonThreat =
-            kind === "derelict" ||
-            leadRelLow === "friend" ||
-            leadRelLow === "friendly" ||
-            leadRelLow === "ally" ||
-            leadRelLow === "own";
+          const leadNonThreat = kind === "derelict" || isFriendlyRec;
           if (
             isLocked &&
             !leadNonThreat &&
@@ -3998,7 +4010,7 @@ export class TacsimStage3D {
         }
         if (kind === "derelict") {
           plottedDerelicts += 1;
-        } else if (rel === "hostile" && kind !== "asteroid" && kind !== "rock") {
+        } else if (isHostileRec && kind !== "asteroid" && kind !== "rock") {
           plottedHostiles += 1;
         }
         plottedContacts += 1;
@@ -4031,9 +4043,18 @@ export class TacsimStage3D {
         typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
           ? rec["target_z_km"]
           : obsZ;
-      const tRel = typeof rec["relation"] === "string" ? rec["relation"].toLowerCase() : "";
+      const tRel =
+        typeof rec["relation"] === "string" && rec["relation"].trim().length > 0
+          ? rec["relation"].trim().toLowerCase()
+          : typeof rec["iff"] === "string" && rec["iff"].trim().length > 0
+            ? rec["iff"].trim().toLowerCase()
+            : "";
       const isFriendlyTorpRel =
-        tRel === "friend" || tRel === "friendly" || tRel === "own" || tRel === "ally";
+        rec["friendly"] === true ||
+        tRel === "friend" ||
+        tRel === "friendly" ||
+        tRel === "own" ||
+        tRel === "ally";
       const isOutboundTorp =
         isFriendlyTorpRel ||
         (hasTorpTarget &&

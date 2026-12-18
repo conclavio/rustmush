@@ -37118,5 +37118,50 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIH_Ground3DLockFriendlyPowerSteeringGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIH_Root");
+            try
+            {
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var emitted = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 217, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""starting"",
+                    ""wreck"": false, ""immobile"": false,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [22, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""range_m"": 120, ""reads_dead"": false },
+                        { ""designator"": ""R3"", ""cell"": [24, 22], ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""ally"", ""range_m"": 140, ""reads_dead"": false },
+                        { ""designator"": ""B1"", ""cell"": [30, 22], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""reads_dead"": false }
+                    ]
+                }"));
+                emitted.Clear();
+
+                // 1. Live steering helm is gated off while reactor is starting/offline
+                Assert.IsFalse(arena.CanSteerLiveArenaHelm, "Live Arena WASD helm must be blocked while reactor is starting");
+
+                // 2. 3D contact click-to-lock blocks relation:"own" and relation:"ally" even when friendly:false, while allowing hostile B1
+                Assert.IsFalse(arena.TryLock3DContactDesignator("R2"), "3D click-to-lock must reject relation:'own' ally");
+                Assert.IsFalse(arena.TryLock3DContactDesignator("R3"), "3D click-to-lock must reject relation:'ally' contact");
+                Assert.IsTrue(arena.TryLock3DContactDesignator("B1"), "3D click-to-lock must allow live hostile B1");
+                CollectionAssert.AreEqual(new[] { "lock B1" }, emitted);
+
+                // 3. Bringing reactor online re-enables live Arena steering helm
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 217, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": false, ""contacts"": []
+                }"));
+                Assert.IsTrue(arena.CanSteerLiveArenaHelm, "Live Arena WASD helm must re-enable when reactor is online");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
