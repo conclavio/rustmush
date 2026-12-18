@@ -32719,5 +32719,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGG_BridgeHolotankCombatTelemetryAndCollarPicketDryDvGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGGTestRoot");
+            try
+            {
+                // 1. 3D Bridge Holotank renders PDC envelope ring, intrusion alert, lock tether, inbound torp trajectories & live status banner
+                //    while preserving exact HoloTankContacts.childCount invariant!
+                var shipGo = new UnityEngine.GameObject("ShipGG");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<ShipInteriorController>();
+                ship.BuildInterior(null, "dray_p");
+
+                var liveHolo = JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 15,
+                    ""lock"": ""raider_gg"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gg"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_gg"", ""label"": ""Wreck"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -20, ""y_km"": 12, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 9 },
+                        { ""id"": ""t_out"", ""relation"": ""friendly"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }");
+                ship.PopulateHoloBlips(liveHolo);
+
+                var blipsRoot = shipGo.transform.Find("HoloTankPedestal")?.Find("HoloTankContacts");
+                Assert.IsNotNull(blipsRoot);
+                Assert.AreEqual(5, blipsRoot.childCount, "HoloTankContacts childCount invariant must stay exact (1 ownship + 2 contacts + 2 torpedoes)");
+                Assert.IsTrue(ship.HasHoloPdcEnvelopeRing, "Expected PDC envelope ring when pdc_range_km > 0");
+                Assert.IsTrue(ship.IsHoloPdcIntrusionAlert, "Expected PDC intrusion alert for hostile torpedo inside pdc_range_km");
+                Assert.IsTrue(ship.HasHoloLockTether, "Expected lock tether to locked contact");
+                Assert.AreEqual("Corsair", ship.HoloLockedContactLabel);
+                Assert.IsTrue(ship.IsHoloLockedContactInPdc, "Expected locked target inside PDC range");
+                Assert.AreEqual(1, ship.HoloInboundTorpedoCount);
+                Assert.AreEqual(9, ship.HoloMinInboundTorpedoTtiSeconds);
+                Assert.AreEqual(1, ship.HoloTorpedoTrajectoryCount);
+                StringAssert.Contains("HOLOTANK LIVE — 2 CONTACTS (1 HOSTILE)", ship.HoloStatusBannerText);
+                StringAssert.Contains("LOCK Corsair [IN PDC]", ship.HoloStatusBannerText);
+                StringAssert.Contains("1 INBOUND TORPS (T-9s)", ship.HoloStatusBannerText);
+
+                ship.PopulateHoloBlips(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [] }"));
+                Assert.IsFalse(ship.HasHoloPdcEnvelopeRing);
+                Assert.IsFalse(ship.HasHoloLockTether);
+                StringAssert.Contains("HOLOTANK STANDBY", ship.HoloStatusBannerText);
+
+                // 2. Orbital Mining Collar Match Velocity & Customs Picket RUN disable at 0 m/s dV while Extract Ore stays active
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 200, ""emcon"": ""combat"",
+                    ""mining"": { ""approaching_rock"": ""R1"" },
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_gg"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }] }
+                }"));
+                coord.Hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    Summary = "Customs picket orders heave to",
+                    PicketActive = true,
+                });
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
+                Assert.IsFalse(coord.Hud.Overlays.IsSpacePicketRunInteractable, "Picket RUN must disable at 0 m/s dV");
+
+                coord.Hud.Overlays.UpdateOrbitalTargetReadout("R1", null, string.Empty, "R1", null, 1200.0, 1.5);
+                Assert.IsTrue(coord.Hud.Overlays.IsOrbitalCollarVisible);
+                Assert.IsFalse(coord.Hud.Overlays.IsOrbitalCollarPrimaryInteractable, "Collar MATCH VELOCITY must disable at 0 m/s dV");
+                Assert.AreEqual("0 dV — MATCH", coord.Hud.Overlays.OrbitalCollarPrimaryLabel);
+
+                // Matched rock Extract Ore stays interactable even at 0 m/s dV
+                coord.Hud.Overlays.UpdateOrbitalTargetReadout("R1", null, "R1", string.Empty, null, 400.0, 0.2);
+                Assert.IsTrue(coord.Hud.Overlays.IsOrbitalCollarPrimaryInteractable, "Collar EXTRACT ORE must remain active at 0 m/s dV");
+                Assert.AreEqual("EXTRACT ORE", coord.Hud.Overlays.OrbitalCollarPrimaryLabel);
+
+                // Restoring propellant re-enables Picket RUN and Collar MATCH VELOCITY
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 180, ""thrust_permille"": 200, ""emcon"": ""combat"",
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_gg"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }] }
+                }"));
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketRunInteractable, "Picket RUN must re-enable when dV > 0");
+                coord.Hud.Overlays.UpdateOrbitalTargetReadout("R1", null, string.Empty, "R1", null, 1200.0, 1.5);
+                Assert.IsTrue(coord.Hud.Overlays.IsOrbitalCollarPrimaryInteractable, "Collar MATCH VELOCITY must re-enable when dV > 0");
+                Assert.AreEqual("MATCH VELOCITY", coord.Hud.Overlays.OrbitalCollarPrimaryLabel);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

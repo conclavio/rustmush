@@ -71,6 +71,8 @@ namespace TacSim.World
         private Transform _crewActorsContainer;
         private string _crewActorsCompartmentId;
         private Transform _holotankBlipsRoot;
+        private Transform _holotankTacticalOverlayRoot;
+        private TextMeshPro _holotankStatusText;
         private Transform _holoGridRoot;
         private Transform _holoSolarOrbitRingsRoot;
         private Transform _holoSweepArm;
@@ -117,6 +119,15 @@ namespace TacSim.World
         public bool HasHoloSweepArm => _holoSweepArm != null;
         public string QuestDestinationPortId { get; private set; } = string.Empty;
         public bool HasHoloQuestDestinationRing { get; private set; }
+        public string HoloStatusBannerText => _holotankStatusText != null ? _holotankStatusText.text : string.Empty;
+        public bool HasHoloPdcEnvelopeRing { get; private set; }
+        public bool IsHoloPdcIntrusionAlert { get; private set; }
+        public bool HasHoloLockTether { get; private set; }
+        public string HoloLockedContactLabel { get; private set; } = string.Empty;
+        public bool IsHoloLockedContactInPdc { get; private set; }
+        public int HoloInboundTorpedoCount { get; private set; }
+        public int HoloMinInboundTorpedoTtiSeconds { get; private set; } = -1;
+        public int HoloTorpedoTrajectoryCount { get; private set; }
 
         // Companionway stairwell openings in ship local X/Z so climbing between Passage (Y=0),
         // Bridge (Y=+3.4m), and Cargo Hold (Y=-3.6m) has full head & capsule clearance.
@@ -1227,6 +1238,27 @@ namespace TacSim.World
             _holotankBlipsRoot.localPosition = new Vector3(0f, 1.05f, 0f);
             _holotankBlipsRoot.localScale = Vector3.one;
 
+            _holotankTacticalOverlayRoot = new GameObject("HoloTankTacticalOverlays").transform;
+            _holotankTacticalOverlayRoot.SetParent(holoRoot.transform, false);
+            _holotankTacticalOverlayRoot.localPosition = new Vector3(0f, 1.05f, 0f);
+            _holotankTacticalOverlayRoot.localScale = Vector3.one;
+
+            var statusBbGo = new GameObject("HoloTankStatusBanner");
+            statusBbGo.transform.SetParent(holoRoot.transform, false);
+            statusBbGo.transform.localPosition = new Vector3(0f, 1.56f, 0f);
+            var statusBb = statusBbGo.AddComponent<WorldBillboard>();
+            var statusTxtGo = new GameObject("StatusText");
+            statusTxtGo.transform.SetParent(statusBbGo.transform, false);
+            _holotankStatusText = statusTxtGo.AddComponent<TextMeshPro>();
+            _holotankStatusText.richText = false;
+            _holotankStatusText.text = "HOLOTANK STANDBY — NO TELEMETRY";
+            _holotankStatusText.fontSize = 0.62f;
+            _holotankStatusText.color = new Color(0.55f, 0.88f, 1.0f, 0.92f);
+            _holotankStatusText.alignment = TextAlignmentOptions.Center;
+            _holotankStatusText.textWrappingMode = TextWrappingModes.NoWrap;
+            _holotankStatusText.rectTransform.sizeDelta = new Vector2(2.6f, 0.24f);
+            statusBb.NameplateText = _holotankStatusText;
+
             if (BridgeHoloCenter == null)
             {
                 BridgeHoloCenter = new GameObject("BridgeHoloCenterPivot").transform;
@@ -1392,7 +1424,10 @@ namespace TacSim.World
             if (_holotankBlipsRoot != null)
             {
                 _holoSpinDeg = (_holoSpinDeg + Time.deltaTime * 16f) % 360f;
-                _holotankBlipsRoot.localRotation = Quaternion.Euler(0f, _holoSpinDeg, 0f);
+                var holoRot = Quaternion.Euler(0f, _holoSpinDeg, 0f);
+                _holotankBlipsRoot.localRotation = holoRot;
+                if (_holotankTacticalOverlayRoot != null)
+                    _holotankTacticalOverlayRoot.localRotation = holoRot;
 
                 if (_holoTransitShipMarker != null)
                 {
@@ -2095,6 +2130,34 @@ namespace TacSim.World
             SetAlertLevel(ShipAlertLevel.Normal);
         }
 
+        private void ClearHoloTacticalOverlays()
+        {
+            if (_holotankTacticalOverlayRoot != null)
+            {
+                for (int i = _holotankTacticalOverlayRoot.childCount - 1; i >= 0; i--)
+                {
+                    var ch = _holotankTacticalOverlayRoot.GetChild(i).gameObject;
+                    if (Application.isPlaying) Destroy(ch);
+                    else DestroyImmediate(ch);
+                }
+            }
+            HasHoloPdcEnvelopeRing = false;
+            IsHoloPdcIntrusionAlert = false;
+            HasHoloLockTether = false;
+            HoloLockedContactLabel = string.Empty;
+            IsHoloLockedContactInPdc = false;
+            HoloInboundTorpedoCount = 0;
+            HoloMinInboundTorpedoTtiSeconds = -1;
+            HoloTorpedoTrajectoryCount = 0;
+        }
+
+        private void SetHoloStatusBanner(string text, Color color)
+        {
+            if (_holotankStatusText == null) return;
+            _holotankStatusText.text = text ?? string.Empty;
+            _holotankStatusText.color = color;
+        }
+
         private void RebuildHoloTankProjection()
         {
             if (_holotankBlipsRoot == null) return;
@@ -2106,6 +2169,7 @@ namespace TacSim.World
             }
             _holoClickNodes.Clear();
             ClearHoloSolarOrbitRings();
+            ClearHoloTacticalOverlays();
             HasHoloQuestDestinationRing = false;
             IsHoloShowingTransitArc = false;
             HasHoloFlipMidpointMarker = false;
@@ -2115,6 +2179,7 @@ namespace TacSim.World
             {
                 _holoShowingTacticalContacts = false;
                 RenderSolarSystemHoloIntoTank(_lastSolarChart);
+                SetHoloStatusBanner($"HOLOTANK SOLAR — {_lastSolarChart.Bodies.Count} BODIES", new Color(0.55f, 0.90f, 1.0f, 0.92f));
                 return;
             }
 
@@ -2123,8 +2188,11 @@ namespace TacSim.World
             Material selfMat = UrpMaterialFactory.GetHologramUnlit("BlipSelf", new Color(0.25f, 1.0f, 0.7f, 0.85f));
             Material friendlyMat = UrpMaterialFactory.GetHologramUnlit("BlipFriend", new Color(0.35f, 0.8f, 1.0f, 0.8f));
             Material hostileMat = UrpMaterialFactory.GetHologramUnlit("BlipHostile", new Color(1.0f, 0.35f, 0.3f, 0.9f));
+            Material lockedMat = UrpMaterialFactory.GetHologramUnlit("BlipLocked", new Color(1.0f, 0.20f, 0.28f, 0.98f));
+            Material derelictMat = UrpMaterialFactory.GetHologramUnlit("BlipDerelict", new Color(0.22f, 0.86f, 0.62f, 0.90f));
             Material rockMat = UrpMaterialFactory.GetHologramUnlit("BlipRock", new Color(1.0f, 0.78f, 0.3f, 0.85f));
-            Material torpMat = UrpMaterialFactory.GetHologramUnlit("BlipTorpedo", new Color(1.0f, 0.55f, 0.15f, 0.95f));
+            Material torpMat = UrpMaterialFactory.GetHologramUnlit("BlipTorpedo", new Color(1.0f, 0.45f, 0.12f, 0.95f));
+            Material friendlyTorpMat = UrpMaterialFactory.GetHologramUnlit("BlipTorpedoFriendly", new Color(0.24f, 0.78f, 1.0f, 0.95f));
             Material stemMat = UrpMaterialFactory.GetHologramUnlit("HoloStem", new Color(0.35f, 0.86f, 1.0f, 0.35f));
 
             // Center own-ship marker (always index 0)
@@ -2133,6 +2201,10 @@ namespace TacSim.World
             var contacts = holoFeed != null && holoFeed.IsObject ? holoFeed["contacts"].AsArray() : null;
             var torpedoes = holoFeed != null && holoFeed.IsObject ? holoFeed["torpedoes"].AsArray() : null;
             double rangeKm = holoFeed != null && holoFeed.IsObject ? Math.Max(1.0, holoFeed.Double("range_km", 1000.0)) : 1000.0;
+            double pdcRangeKm = holoFeed != null && holoFeed.IsObject ? Math.Max(0.0, holoFeed.Double("pdc_range_km", 0.0)) : 0.0;
+            string lockedIdRaw = holoFeed != null && holoFeed.IsObject
+                ? holoFeed.Str("lock", holoFeed.Str("locked_id", string.Empty)).Trim()
+                : string.Empty;
 
             const float MaxRadialM = 0.68f;
             const float MaxVertM = 0.38f;
@@ -2170,19 +2242,80 @@ namespace TacSim.World
             }
 
             bool renderedAny = false;
+            int plottedContacts = 0;
+            int plottedHostiles = 0;
+            int plottedInboundTorps = 0;
+            int plottedOutboundTorps = 0;
+            int minInboundTtiS = -1;
+            bool pdcIntrusion = false;
+            bool hasLockedBlip = false;
+            Vector3 lockedBlipPos = Vector3.zero;
+            string lockedLabel = string.Empty;
+            string lockedKind = string.Empty;
+            bool lockedInPdc = false;
+
             if (contacts != null && contacts.Count > 0)
             {
                 for (int i = 0; i < contacts.Count; i++)
                 {
                     var c = contacts[i];
                     if (!c.IsObject || c.Bool("you", false)) continue;
-                    Vector3 blipPos = MapToHoloDisc(c.Double("x_km", 0.0), c.Double("y_km", 0.0), c.Double("z_km", 0.0));
+                    double cx = c.Double("x_km", 0.0);
+                    double cy = c.Double("y_km", 0.0);
+                    double cz = c.Double("z_km", 0.0);
+                    double distKm = Math.Sqrt((cx - obsXKm) * (cx - obsXKm) + (cy - obsYKm) * (cy - obsYKm) + (cz - obsZKm) * (cz - obsZKm));
+                    Vector3 blipPos = MapToHoloDisc(cx, cy, cz);
                     string kind = c.Str("kind", "ship");
                     string rel = c.Str("relation", "neutral");
-                    bool isRock = kind == "asteroid" || kind == "rock";
+                    bool isRock = string.Equals(kind, "asteroid", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "rock", StringComparison.OrdinalIgnoreCase);
+                    bool isDerelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
+                    bool isInlineTorp = c.Bool("torpedo", false) || string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase) || string.Equals(kind, "missile", StringComparison.OrdinalIgnoreCase);
                     string cid = c.Str("designator", c.Str("id", string.Empty));
-                    Material m = isRock ? rockMat : (rel == "hostile" ? hostileMat : friendlyMat);
-                    CreateHoloSphere(_holotankBlipsRoot, blipPos, 0.08f, m, clickableId: cid, isSolar: false, isRock: isRock, stemMat: stemMat);
+                    string rawId = c.Str("id", cid);
+                    bool isLocked = !isInlineTorp && (c.Bool("locked", false) ||
+                        (!string.IsNullOrEmpty(lockedIdRaw) &&
+                         (string.Equals(cid, lockedIdRaw, StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(rawId, lockedIdRaw, StringComparison.OrdinalIgnoreCase))));
+
+                    if (isInlineTorp)
+                    {
+                        bool isFriendlyTorp = string.Equals(rel, "friend", StringComparison.OrdinalIgnoreCase) ||
+                                              string.Equals(rel, "friendly", StringComparison.OrdinalIgnoreCase) ||
+                                              string.Equals(rel, "own", StringComparison.OrdinalIgnoreCase) ||
+                                              string.Equals(rel, "ally", StringComparison.OrdinalIgnoreCase);
+                        CreateHoloSphere(_holotankBlipsRoot, blipPos, 0.055f, isFriendlyTorp ? friendlyTorpMat : torpMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
+                        if (isFriendlyTorp) plottedOutboundTorps++;
+                        else
+                        {
+                            plottedInboundTorps++;
+                            int tti = c.Int("tti_s", -1);
+                            if (tti >= 0 && (minInboundTtiS < 0 || tti < minInboundTtiS)) minInboundTtiS = tti;
+                            if (pdcRangeKm > 0.0 && distKm <= pdcRangeKm) pdcIntrusion = true;
+                        }
+                    }
+                    else
+                    {
+                        Material m = isDerelict
+                            ? derelictMat
+                            : (isRock
+                                ? rockMat
+                                : (isLocked
+                                    ? lockedMat
+                                    : (string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase) ? hostileMat : friendlyMat)));
+                        CreateHoloSphere(_holotankBlipsRoot, blipPos, isLocked ? 0.10f : 0.08f, m, clickableId: cid, isSolar: false, isRock: isRock, stemMat: stemMat);
+                        plottedContacts++;
+                        if (!isRock && !isDerelict && string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase))
+                            plottedHostiles++;
+                        if (isLocked && !hasLockedBlip)
+                        {
+                            hasLockedBlip = true;
+                            lockedBlipPos = blipPos;
+                            lockedKind = kind;
+                            string lbl = c.Str("label", c.Str("name", cid)).Trim();
+                            lockedLabel = !string.IsNullOrEmpty(lbl) ? lbl : rawId;
+                            lockedInPdc = pdcRangeKm > 0.0 && distKm <= pdcRangeKm;
+                        }
+                    }
                     renderedAny = true;
                 }
             }
@@ -2193,8 +2326,51 @@ namespace TacSim.World
                 {
                     var t = torpedoes[i];
                     if (!t.IsObject) continue;
-                    Vector3 blipPos = MapToHoloDisc(t.Double("x_km", 0.0), t.Double("y_km", 0.0), t.Double("z_km", 0.0));
-                    CreateHoloSphere(_holotankBlipsRoot, blipPos, 0.055f, torpMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
+                    double tx = t.Double("x_km", 0.0);
+                    double ty = t.Double("y_km", 0.0);
+                    double tz = t.Double("z_km", 0.0);
+                    double distKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
+                    Vector3 blipPos = MapToHoloDisc(tx, ty, tz);
+                    string rel = t.Str("relation", "hostile");
+                    bool isFriendlyTorp = string.Equals(rel, "friend", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(rel, "friendly", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(rel, "own", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(rel, "ally", StringComparison.OrdinalIgnoreCase);
+                    CreateHoloSphere(_holotankBlipsRoot, blipPos, 0.055f, isFriendlyTorp ? friendlyTorpMat : torpMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
+                    if (isFriendlyTorp)
+                    {
+                        plottedOutboundTorps++;
+                    }
+                    else
+                    {
+                        plottedInboundTorps++;
+                        int tti = t.Int("tti_s", -1);
+                        if (tti >= 0 && (minInboundTtiS < 0 || tti < minInboundTtiS))
+                            minInboundTtiS = tti;
+                        if (pdcRangeKm > 0.0 && distKm <= pdcRangeKm)
+                            pdcIntrusion = true;
+                        if (_holotankTacticalOverlayRoot != null)
+                        {
+                            Vector3 targetPos = t["target_x_km"] != null && t["target_y_km"] != null
+                                ? MapToHoloDisc(t.Double("target_x_km", obsXKm), t.Double("target_y_km", obsYKm), t.Double("target_z_km", obsZKm))
+                                : Vector3.zero;
+                            if (Vector3.Distance(blipPos, targetPos) > 0.015f)
+                            {
+                                var trajGo = new GameObject($"HoloTorpedoTrajectory_{i}");
+                                trajGo.transform.SetParent(_holotankTacticalOverlayRoot, false);
+                                var trajLr = trajGo.AddComponent<LineRenderer>();
+                                trajLr.useWorldSpace = false;
+                                trajLr.loop = false;
+                                trajLr.startWidth = 0.008f;
+                                trajLr.endWidth = 0.004f;
+                                trajLr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloTorpTraj", new Color(1.0f, 0.36f, 0.16f, 0.80f));
+                                trajLr.positionCount = 2;
+                                trajLr.SetPosition(0, blipPos);
+                                trajLr.SetPosition(1, targetPos);
+                                HoloTorpedoTrajectoryCount++;
+                            }
+                        }
+                    }
                     renderedAny = true;
                 }
             }
@@ -2212,6 +2388,7 @@ namespace TacSim.World
                     }
                     _holoClickNodes.Clear();
                     RenderSolarSystemHoloIntoTank(_lastSolarChart);
+                    SetHoloStatusBanner($"HOLOTANK SOLAR — {_lastSolarChart.Bodies.Count} BODIES", new Color(0.55f, 0.90f, 1.0f, 0.92f));
                 }
                 else if (_holoTransitUnderWay)
                 {
@@ -2223,17 +2400,95 @@ namespace TacSim.World
                     }
                     _holoClickNodes.Clear();
                     RenderCorridorTransitArcIntoTank();
+                    int pct = Mathf.RoundToInt(Mathf.Clamp01(_holoTransitProgress01) * 100f);
+                    string origLbl = string.IsNullOrEmpty(_holoTransitOrigin) ? "ORIGIN" : _holoTransitOrigin.ToUpperInvariant();
+                    string destLbl = string.IsNullOrEmpty(_holoTransitDest) ? "CORRIDOR" : _holoTransitDest.ToUpperInvariant();
+                    SetHoloStatusBanner($"HOLOTANK TRANSIT — {origLbl} → {destLbl} ({pct}%)", new Color(0.38f, 0.94f, 0.82f, 0.94f));
                 }
                 else
                 {
                     // Ambient Ceres / waypoint markers when docked before first sky.chart frame
                     CreateHoloSphere(_holotankBlipsRoot, new Vector3(0.42f, 0.12f, 0.28f), 0.14f, friendlyMat, clickableId: "ceres", isSolar: true, isRock: false, stemMat: stemMat);
                     CreateHoloSphere(_holotankBlipsRoot, new Vector3(-0.35f, -0.08f, 0.38f), 0.07f, rockMat, clickableId: null, isSolar: false, isRock: true, stemMat: stemMat);
+                    SetHoloStatusBanner("HOLOTANK STANDBY — NO TELEMETRY", new Color(0.55f, 0.88f, 1.0f, 0.85f));
                 }
             }
             else
             {
                 _holoShowingTacticalContacts = true;
+                if (pdcRangeKm > 0.0 && _holotankTacticalOverlayRoot != null)
+                {
+                    float pdcRadius = Mathf.Clamp((float)(pdcRangeKm / rangeKm) * MaxRadialM, 0.09f, MaxRadialM);
+                    var pdcGo = new GameObject("HoloPdcEnvelopeRing");
+                    pdcGo.transform.SetParent(_holotankTacticalOverlayRoot, false);
+                    var pdcLr = pdcGo.AddComponent<LineRenderer>();
+                    pdcLr.useWorldSpace = false;
+                    pdcLr.loop = true;
+                    pdcLr.startWidth = 0.011f;
+                    pdcLr.endWidth = 0.011f;
+                    pdcLr.sharedMaterial = pdcIntrusion
+                        ? UrpMaterialFactory.GetHologramUnlit("HoloPdcAlert", new Color(1.0f, 0.24f, 0.22f, 0.95f))
+                        : UrpMaterialFactory.GetHologramUnlit("HoloPdcNominal", new Color(0.22f, 0.78f, 0.98f, 0.72f));
+                    const int PdcSegs = 48;
+                    pdcLr.positionCount = PdcSegs;
+                    for (int ps = 0; ps < PdcSegs; ps++)
+                    {
+                        float ang = (ps / (float)PdcSegs) * Mathf.PI * 2f;
+                        pdcLr.SetPosition(ps, new Vector3(Mathf.Cos(ang) * pdcRadius, 0f, Mathf.Sin(ang) * pdcRadius));
+                    }
+                    HasHoloPdcEnvelopeRing = true;
+                    IsHoloPdcIntrusionAlert = pdcIntrusion;
+                }
+                if (hasLockedBlip && lockedBlipPos.magnitude > 0.01f && _holotankTacticalOverlayRoot != null)
+                {
+                    var tetherGo = new GameObject("HoloLockTether");
+                    tetherGo.transform.SetParent(_holotankTacticalOverlayRoot, false);
+                    var tetherLr = tetherGo.AddComponent<LineRenderer>();
+                    tetherLr.useWorldSpace = false;
+                    tetherLr.loop = false;
+                    tetherLr.startWidth = 0.010f;
+                    tetherLr.endWidth = 0.010f;
+                    bool isLockDerelict = string.Equals(lockedKind, "derelict", StringComparison.OrdinalIgnoreCase);
+                    bool isLockRock = string.Equals(lockedKind, "asteroid", StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(lockedKind, "rock", StringComparison.OrdinalIgnoreCase);
+                    tetherLr.sharedMaterial = isLockDerelict
+                        ? UrpMaterialFactory.GetHologramUnlit("HoloTetherDerelict", new Color(0.22f, 0.88f, 0.62f, 0.90f))
+                        : (isLockRock
+                            ? UrpMaterialFactory.GetHologramUnlit("HoloTetherRock", new Color(1.0f, 0.78f, 0.28f, 0.90f))
+                            : UrpMaterialFactory.GetHologramUnlit("HoloTetherHostile", new Color(1.0f, 0.26f, 0.34f, 0.92f)));
+                    tetherLr.positionCount = 2;
+                    tetherLr.SetPosition(0, Vector3.zero);
+                    tetherLr.SetPosition(1, lockedBlipPos);
+                    HasHoloLockTether = true;
+                    HoloLockedContactLabel = lockedLabel;
+                    IsHoloLockedContactInPdc = lockedInPdc;
+                }
+                HoloInboundTorpedoCount = plottedInboundTorps;
+                HoloMinInboundTorpedoTtiSeconds = minInboundTtiS;
+
+                var sb = new System.Text.StringBuilder();
+                sb.Append($"HOLOTANK LIVE — {plottedContacts} CONTACTS");
+                if (plottedHostiles > 0) sb.Append($" ({plottedHostiles} HOSTILE)");
+                if (!string.IsNullOrEmpty(lockedLabel))
+                {
+                    sb.Append($" · LOCK {lockedLabel}");
+                    if (lockedInPdc) sb.Append(" [IN PDC]");
+                }
+                if (plottedInboundTorps > 0)
+                {
+                    sb.Append($" · {plottedInboundTorps} INBOUND TORPS");
+                    if (minInboundTtiS >= 0) sb.Append($" (T-{minInboundTtiS}s)");
+                }
+                else if (plottedOutboundTorps > 0)
+                {
+                    sb.Append($" · {plottedOutboundTorps} OUTBOUND SALVO");
+                }
+                Color statusCol = (pdcIntrusion || plottedInboundTorps > 0)
+                    ? new Color(1.0f, 0.36f, 0.28f, 0.98f)
+                    : (plottedHostiles > 0
+                        ? new Color(1.0f, 0.78f, 0.32f, 0.96f)
+                        : new Color(0.45f, 0.96f, 0.86f, 0.95f));
+                SetHoloStatusBanner(sb.ToString(), statusCol);
             }
         }
 

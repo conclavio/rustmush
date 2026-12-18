@@ -10955,4 +10955,99 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave GG: orbital mining collar Match Velocity and Run Picket disable at 0 dV while Extract Ore and Submit Inspection remain enabled", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 774,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      thrust_permille: 300,
+      emcon: "combat",
+      mining: { approaching_rock: "A" },
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    app.tacsim.spaceCombatEvents = [
+      {
+        seq: 1,
+        kind: "picket",
+        tone: "warn",
+        tag: "Picket",
+        summary: "Customs picket orders heave to",
+        targetId: null,
+        picketActive: true,
+      },
+    ];
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
+      rocks: [{ id: "A", spectral: "M-type", range_m: 1400, rel_speed_mps: 2.0, x_km: 1.4, y_km: 0, z_km: 0 }],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    const collarBtn = document.querySelector(".orbital-collar-hud button.oc-cta") as HTMLButtonElement | null;
+    expect(collarBtn).not.toBeNull();
+    expect(collarBtn?.textContent?.trim()).toBe("Match Velocity");
+    expect(collarBtn?.disabled).toBe(true);
+    expect(collarBtn?.getAttribute("data-dry-dv")).toBe("true");
+
+    const runBtns = screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[];
+    const submitBtn = screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement;
+    expect(runBtns.length).toBeGreaterThanOrEqual(2);
+    for (const runBtn of runBtns) {
+      expect(runBtn.disabled).toBe(true);
+      expect(runBtn.getAttribute("data-dry-dv")).toBe("true");
+    }
+    expect(submitBtn.disabled).toBe(false);
+
+    // Matched rock switches CTA to Extract Ore which stays enabled even at 0 dV
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      thrust_permille: 0,
+      emcon: "combat",
+      mining: { matched_rock: "A" },
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    await tick();
+    const extractBtn = document.querySelector(".orbital-collar-hud button.oc-cta") as HTMLButtonElement | null;
+    expect(extractBtn?.textContent?.trim()).toBe("Extract Ore");
+    expect(extractBtn?.disabled).toBe(false);
+    deck.unmount();
+  });
 });
