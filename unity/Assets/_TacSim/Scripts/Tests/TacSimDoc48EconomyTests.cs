@@ -3212,5 +3212,67 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMJ_PersonalMarketPostPricingAssistantAndUndercutPresets()
+        {
+            var rootGo = new GameObject("WaveMJPersonalPostTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 501, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""vendor_name"": ""House"", ""available_qty"": 50, ""unit_price_minor"": 25000, ""price_text"": ""250.00cr"" },
+                        { ""id"": 502, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Buyer"", ""available_qty"": 30, ""unit_price_minor"": 21000, ""price_text"": ""210.00cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#980"", ""hull_name"": ""Market Maker"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.EconomyPanels.SetPersonalPostOpen(true);
+                Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
+
+                // 1. Overpriced draft (275cr vs 250cr best ask) flags Above best ask (+10%) and shows hold proceeds (~2750cr)
+                hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("metals", 275m, 7);
+                StringAssert.Contains("Best Ask 250.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Best Bid 210.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Above best ask (+10%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Hold 10t ~2750cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+
+                // 2. Undercut preset sets 247cr (-1% below 250cr), updates hint to Undercuts best ask, and emits +market/post metals price=24700 days=7
+                Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("undercut"));
+                Assert.AreEqual("247", hud.EconomyPanels.PersonalPostPriceTextForTests);
+                StringAssert.Contains("Undercuts best ask (-1%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Hold 10t ~2470cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
+                CollectionAssert.Contains(emitted, "+market/post metals price=24700 days=7");
+
+                // 3. Match Bid preset sets 210cr -> Instant fill range
+                Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("match_bid"));
+                Assert.AreEqual("210", hud.EconomyPanels.PersonalPostPriceTextForTests);
+                StringAssert.Contains("Instant fill range", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

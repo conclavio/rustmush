@@ -5866,4 +5866,76 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("Wave MJ: Personal Market Post Listing shows live book pricing assistant, hold lot quick-select, undercut/match presets, and submits +market/post", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 10_000,
+      cargoMaxKg: 100_000,
+      cargoL: 4_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Metals", qty: 10, unit: "t", massKg: 10_000 },
+      ],
+    });
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 501,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "House",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 25_000,
+        unitPriceText: "250.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.bids = [
+      {
+        listingId: 502,
+        side: "bid",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "Buyer",
+        venue: "ceres",
+        quantity: 30,
+        unit: "t",
+        unitPriceMinor: 21_000,
+        unitPriceText: "210.00cr",
+        funded: true,
+      },
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+
+    // 1. Click hold lot chip Metals (10t) -> fills target + auto-seeds undercut price 247cr
+    const assistant = screen.getByRole("status", { name: "personal listing pricing assistant" });
+    await fireEvent.click(within(assistant).getByRole("button", { name: "Metals (10t)" }));
+
+    expect(assistant.textContent).toContain("Best Ask 250.00 Cr");
+    expect(assistant.textContent).toContain("Best Bid 210.00 Cr");
+    expect(assistant.textContent).toContain("Undercuts best ask (-1%)");
+    expect(assistant.textContent).toContain("Hold 10t ≈ 2,470.00 Cr");
+
+    // 2. Click Post Ask -> submits +market/post metals price=24700 days=7
+    const postRow = screen.getByLabelText("post personal market listing");
+    await fireEvent.click(within(postRow).getByRole("button", { name: "Post Ask" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/post metals price=24700 days=7");
+
+    // 3. Click Match Bid (210cr) -> switches badge to Instant fill range
+    await fireEvent.click(within(assistant).getByRole("button", { name: "Match Bid (210cr)" }));
+    expect(assistant.textContent).toContain("Instant fill range (≤ best bid)");
+
+    r.unmount();
+  });
 });

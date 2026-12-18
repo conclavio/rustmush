@@ -161,6 +161,20 @@ namespace TacSim.UI
 
         private Text _historySparkText;
         private Transform _historyChartBarsRoot;
+        private GameObject _postAskPanel;
+        private InputField _postTargetInput;
+        private InputField _postPriceInput;
+        private InputField _postDaysInput;
+        private Text _postPricingHintText;
+        private Button _postUndercutBtn;
+        private Text _postUndercutBtnLbl;
+        private Button _postMatchAskBtn;
+        private Text _postMatchAskBtnLbl;
+        private Button _postMatchBidBtn;
+        private Text _postMatchBidBtnLbl;
+        private int _cachedPostUndercutCr;
+        private int _cachedPostMatchAskCr;
+        private int _cachedPostMatchBidCr;
         private Transform _debtCardsRoot;
         private GameObject _debtCardsPanel;
         private Text _historyOutputText;
@@ -232,7 +246,55 @@ namespace TacSim.UI
         public string JobsSynergySummarySnapshot { get; private set; } = string.Empty;
         public string FirstJobCardTextSnapshot { get; private set; } = string.Empty;
         public string JobsCardsSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsPersonalPostOpen => _postAskPanel != null && _postAskPanel.activeSelf;
+        public string PersonalPostPricingHintSnapshot => _postPricingHintText != null ? _postPricingHintText.text : string.Empty;
+        public string PersonalPostPriceTextForTests => _postPriceInput != null ? _postPriceInput.text : string.Empty;
         public bool IsHistoryQuestBannerVisible => _historyQuestBanner != null && _historyQuestBanner.activeSelf;
+
+        public void SetPersonalPostOpen(bool open)
+        {
+            if (_postAskPanel == null) return;
+            _postAskPanel.SetActive(open);
+            if (open)
+            {
+                if (_postTargetInput != null && string.IsNullOrWhiteSpace(_postTargetInput.text))
+                    _postTargetInput.text = !string.IsNullOrEmpty(SelectedHistoryGood) ? SelectedHistoryGood : "metals";
+                RefreshPersonalPostPricingAssistant();
+            }
+            UpdateHistoryVerticalLayout();
+        }
+
+        public void SetPersonalPostTargetAndPriceForTests(string target, decimal priceCr, int days = 7)
+        {
+            if (_postTargetInput != null) _postTargetInput.text = target ?? string.Empty;
+            if (_postPriceInput != null) _postPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
+            if (_postDaysInput != null) _postDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
+            RefreshPersonalPostPricingAssistant();
+        }
+
+        public bool ApplyPersonalPostPresetForTests(string preset)
+        {
+            int chosen = preset == "undercut" ? _cachedPostUndercutCr
+                : preset == "match_ask" ? _cachedPostMatchAskCr
+                : preset == "match_bid" ? _cachedPostMatchBidCr
+                : 0;
+            if (chosen <= 0 || _postPriceInput == null) return false;
+            _postPriceInput.text = chosen.ToString(CultureInfo.InvariantCulture);
+            RefreshPersonalPostPricingAssistant();
+            return true;
+        }
+
+        public bool TriggerPersonalPostSubmitForTests()
+        {
+            if (_postTargetInput == null || _postPriceInput == null) return false;
+            if (!decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal priceCr) || priceCr <= 0m)
+                return false;
+            int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
+            string cmd = TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, priceCr, days);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
         public string HistoryQuestBannerTextForTests => _historyQuestLabel != null ? _historyQuestLabel.text : string.Empty;
         public bool IsIndustryQuestBannerVisible => _industryQuestBanner != null && _industryQuestBanner.activeSelf;
         public string IndustryQuestBannerTextForTests => _industryQuestLabel != null ? _industryQuestLabel.text : string.Empty;
@@ -445,8 +507,7 @@ namespace TacSim.UI
                     _historyQuestLabel.text = $"[QUEST] 24-WEEK TREND: {lbl}{titleSuffix}{stepSuffix}";
                 }
             }
-            if (_historyViewportRect != null)
-                _historyViewportRect.offsetMax = new Vector2(0f, showHist ? -206f : -164f);
+            UpdateHistoryVerticalLayout();
             HighlightGoodButtons(FindHistoryGoodIndex(SelectedHistoryGood));
 
             bool showRefit = !string.IsNullOrEmpty(coopActionCommand) &&
@@ -604,7 +665,10 @@ namespace TacSim.UI
             (_haulFeeInput != null && _haulFeeInput.isFocused) ||
             (_workOrderIdInput != null && _workOrderIdInput.isFocused) ||
             (_bayHullInput != null && _bayHullInput.isFocused) ||
-            (_debtIdInput != null && _debtIdInput.isFocused);
+            (_debtIdInput != null && _debtIdInput.isFocused) ||
+            (_postTargetInput != null && _postTargetInput.isFocused) ||
+            (_postPriceInput != null && _postPriceInput.isFocused) ||
+            (_postDaysInput != null && _postDaysInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -702,6 +766,12 @@ namespace TacSim.UI
             if (_workOrderIdInput != null) _workOrderIdInput.text = "1";
             if (_bayHullInput != null) _bayHullInput.text = string.Empty;
             if (_debtIdInput != null) _debtIdInput.text = "1";
+            if (_postAskPanel != null) _postAskPanel.SetActive(false);
+            if (_postTargetInput != null) _postTargetInput.text = string.Empty;
+            if (_postPriceInput != null) _postPriceInput.text = "250";
+            if (_postDaysInput != null) _postDaysInput.text = "7";
+            if (_postPricingHintText != null) _postPricingHintText.text = string.Empty;
+            UpdateHistoryVerticalLayout();
             HighlightGoodButtons(0);
         }
 
@@ -719,6 +789,75 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
+        }
+
+        private void UpdateHistoryVerticalLayout()
+        {
+            float y = -162f;
+            if (_postAskPanel != null && _postAskPanel.activeSelf)
+            {
+                var rt = _postAskPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 66f), new Vector2(0f, y));
+                y -= 70f;
+            }
+            if (_historyQuestBanner != null && _historyQuestBanner.activeSelf)
+            {
+                var rt = _historyQuestBanner.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
+                y -= 42f;
+            }
+            if (_debtCardsPanel != null && _debtCardsPanel.activeSelf)
+            {
+                var rt = _debtCardsPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
+                y -= 100f;
+            }
+            if (_historyViewportRect != null)
+                _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
+        }
+
+        public void RefreshPersonalPostPricingAssistant()
+        {
+            _cachedPostUndercutCr = 0;
+            _cachedPostMatchAskCr = 0;
+            _cachedPostMatchBidCr = 0;
+            if (_postPricingHintText == null) return;
+
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            string target = _postTargetInput != null ? _postTargetInput.text : string.Empty;
+            decimal draftCr = 0m;
+            if (_postPriceInput != null)
+                decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out draftCr);
+
+            if (trade != null && trade.TryEvaluatePersonalPostPricing(target, draftCr, out var hint))
+            {
+                _cachedPostUndercutCr = hint.UndercutAskCr;
+                _cachedPostMatchAskCr = hint.MatchAskCr;
+                _cachedPostMatchBidCr = hint.MatchBidCr;
+
+                var sb = new StringBuilder(128);
+                sb.Append("BOOK:");
+                if (hint.BestAskMinor > 0) sb.Append($" Best Ask {hint.BestAskMinor / 100m:0.00}cr");
+                if (hint.BestBidMinor > 0) sb.Append($" · Best Bid {hint.BestBidMinor / 100m:0.00}cr");
+                if (!string.IsNullOrEmpty(hint.CompetitivenessText)) sb.Append($" · [{hint.CompetitivenessText}]");
+                if (hint.HoldQty > 0 && hint.EstHoldProceedsMinor > 0)
+                    sb.Append($" · Hold {hint.HoldQty}t ~{Math.Round(hint.EstHoldProceedsMinor / 100.0):0}cr");
+                _postPricingHintText.text = sb.ToString();
+            }
+            else
+            {
+                _postPricingHintText.text = "Enter a commodity or #hull ref to compare live book asks & bids.";
+            }
+
+            if (_postUndercutBtn != null) _postUndercutBtn.interactable = _cachedPostUndercutCr > 0;
+            if (_postUndercutBtnLbl != null)
+                _postUndercutBtnLbl.text = _cachedPostUndercutCr > 0 ? $"UNDERCUT ({_cachedPostUndercutCr}cr)" : "UNDERCUT ASK";
+            if (_postMatchAskBtn != null) _postMatchAskBtn.interactable = _cachedPostMatchAskCr > 0;
+            if (_postMatchAskBtnLbl != null)
+                _postMatchAskBtnLbl.text = _cachedPostMatchAskCr > 0 ? $"MATCH ASK ({_cachedPostMatchAskCr}cr)" : "MATCH ASK";
+            if (_postMatchBidBtn != null) _postMatchBidBtn.interactable = _cachedPostMatchBidCr > 0;
+            if (_postMatchBidBtnLbl != null)
+                _postMatchBidBtnLbl.text = _cachedPostMatchBidCr > 0 ? $"MATCH BID ({_cachedPostMatchBidCr}cr)" : "MATCH BID";
         }
 
         private void UpdateIndustryVerticalLayout()
@@ -1163,6 +1302,7 @@ namespace TacSim.UI
             });
             CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), () => _emitCommand?.Invoke($"+market/depth tacsim:{SelectedHistoryGood}"));
             CreateButton(actRow, "My Listings", new Color(0.20f, 0.34f, 0.44f), () => _emitCommand?.Invoke("+market/mine"));
+            CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Check Locker", new Color(0.18f, 0.42f, 0.36f), () => _emitCommand?.Invoke("+locker"));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
             CreateButton(actRow, "Debts", new Color(0.46f, 0.28f, 0.16f), () => _emitCommand?.Invoke("+debts"));
@@ -1200,6 +1340,35 @@ namespace TacSim.UI
             chartHlg.childForceExpandWidth = true;
             chartHlg.childForceExpandHeight = false;
             _historyChartBarsRoot = chartBox.transform;
+
+            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -228f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
+            var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
+            _postTargetInput = CreateMiniInput(postInputsRow, "Good/#Hull", string.Empty);
+            _postTargetInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
+            _postPriceInput = CreateMiniInput(postInputsRow, "Price cr", "250");
+            _postPriceInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
+            _postDaysInput = CreateMiniInput(postInputsRow, "Days", "7");
+            _postUndercutBtn = CreateButton(postInputsRow, "UNDERCUT ASK", new Color(0.14f, 0.50f, 0.36f), () => ApplyPersonalPostPresetForTests("undercut"));
+            _postUndercutBtnLbl = _postUndercutBtn.GetComponentInChildren<Text>();
+            _postMatchAskBtn = CreateButton(postInputsRow, "MATCH ASK", new Color(0.16f, 0.38f, 0.52f), () => ApplyPersonalPostPresetForTests("match_ask"));
+            _postMatchAskBtnLbl = _postMatchAskBtn.GetComponentInChildren<Text>();
+            _postMatchBidBtn = CreateButton(postInputsRow, "MATCH BID", new Color(0.46f, 0.34f, 0.14f), () => ApplyPersonalPostPresetForTests("match_bid"));
+            _postMatchBidBtnLbl = _postMatchBidBtn.GetComponentInChildren<Text>();
+            CreateConfirmButton(
+                postInputsRow,
+                "post_personal_ask",
+                "Post Ask",
+                "CONFIRM POST",
+                new Color(0.16f, 0.54f, 0.42f),
+                onFirstClickPreview: () =>
+                {
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
+                },
+                onConfirmed: () => TriggerPersonalPostSubmitForTests());
+            _postPricingHintText = CreateText(_postAskPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
+            SetRect(_postPricingHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
+            _postAskPanel.SetActive(false);
 
             _debtCardsPanel = BuildCardSection(HistoryTabBody.transform, "DebtCardsPanel", -258f, -162f, out _debtCardsRoot);
             _debtCardsPanel.SetActive(false);
@@ -1579,14 +1748,12 @@ namespace TacSim.UI
             if (_debtCardsRoot == null || _debtCardsPanel == null) return;
             if (totalItems == 0 && !settledEmpty)
             {
-                if (_historyViewportRect != null)
-                    _historyViewportRect.offsetMax = new Vector2(0f, IsHistoryQuestBannerVisible ? -206f : -164f);
+                UpdateHistoryVerticalLayout();
                 return;
             }
 
             _debtCardsPanel.SetActive(true);
-            if (_historyViewportRect != null)
-                _historyViewportRect.offsetMax = new Vector2(0f, -264f);
+            UpdateHistoryVerticalLayout();
 
             if (totalItems == 0 && settledEmpty)
             {

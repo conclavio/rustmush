@@ -4619,3 +4619,122 @@ export function resolveSurfaceReadingOreMarket(
     estFullHopperMinor: safeCap > 0 ? base.bestBidMinor * safeCap : 0,
   };
 }
+
+// ── Wave MJ: Personal Market Order Posting Pricing Assistant ─────────────────
+
+export interface PersonalPostPricingHint {
+  goodSlug: string;
+  bestAskMinor: number;
+  bestBidMinor: number;
+  undercutAskCr: number;
+  matchAskCr: number;
+  matchBidCr: number;
+  holdQty: number;
+  estHoldProceedsMinor: number;
+  competitivenessKind: "instant" | "competitive" | "matched" | "high" | "neutral";
+  competitivenessText: string | null;
+}
+
+/**
+ * Wave MJ: Evaluates a personal `+market/post` draft price against the local port book
+ * (falling back to current-port Daily Port Bulletin quotes), computing 1-click Undercut/Match
+ * presets, competitiveness status, and estimated hold proceeds.
+ */
+export function evaluatePersonalPostPricing(
+  targetRef: string | null | undefined,
+  draftPriceCr: number,
+  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): PersonalPostPricingHint | null {
+  if (!targetRef) return null;
+  const slug = canonicalCargoGoodSlug(targetRef);
+  if (!slug) return null;
+
+  let bestAskMinor = 0;
+  let bestBidMinor = 0;
+  for (const row of trade?.asks ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && (bestAskMinor === 0 || row.unitPriceMinor < bestAskMinor)) {
+      bestAskMinor = row.unitPriceMinor;
+    }
+  }
+  for (const row of trade?.bids ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && row.unitPriceMinor > bestBidMinor) {
+      bestBidMinor = row.unitPriceMinor;
+    }
+  }
+
+  if (bestAskMinor === 0 || bestBidMinor === 0) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    const curVen = (trade?.venueId ?? "").trim().toLowerCase();
+    for (const q of quotes ?? []) {
+      const isHere =
+        Boolean(q.isCurrentPort) ||
+        (curVen.length > 0 &&
+          ((q.portId ?? "").trim().toLowerCase() === curVen ||
+            (q.venue ?? "").trim().toLowerCase() === curVen));
+      if (!isHere) continue;
+      if (bestAskMinor === 0 && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+        bestAskMinor = q.bestAskMinor;
+      }
+      if (bestBidMinor === 0 && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        bestBidMinor = q.bestBidMinor;
+      }
+    }
+  }
+
+  let holdQty = 0;
+  for (const line of stowage?.cargoLines ?? []) {
+    if (!line || line.qty <= 0) continue;
+    const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (g === slug) holdQty += line.qty;
+  }
+
+  if (bestAskMinor === 0 && bestBidMinor === 0 && holdQty <= 0) return null;
+
+  const matchAskCr = bestAskMinor > 0 ? Math.max(1, Math.round(bestAskMinor / 100)) : 0;
+  let undercutAskCr = 0;
+  if (bestAskMinor > 0) {
+    const raw99 = Math.floor((bestAskMinor * 0.99) / 100);
+    undercutAskCr = Math.max(1, matchAskCr > 1 ? Math.min(matchAskCr - 1, raw99) : 1);
+  }
+  const matchBidCr = bestBidMinor > 0 ? Math.max(1, Math.round(bestBidMinor / 100)) : 0;
+
+  const draftMinor = Number.isFinite(draftPriceCr) && draftPriceCr > 0 ? Math.round(draftPriceCr * 100) : 0;
+  let competitivenessKind: PersonalPostPricingHint["competitivenessKind"] = "neutral";
+  let competitivenessText: string | null = null;
+  if (draftMinor > 0) {
+    if (bestBidMinor > 0 && draftMinor <= bestBidMinor) {
+      competitivenessKind = "instant";
+      competitivenessText = "Instant fill range (≤ best bid)";
+    } else if (bestAskMinor > 0 && draftMinor < bestAskMinor) {
+      const pct = Math.max(1, Math.round(((bestAskMinor - draftMinor) * 100) / bestAskMinor));
+      competitivenessKind = "competitive";
+      competitivenessText = `Undercuts best ask (-${pct}%)`;
+    } else if (bestAskMinor > 0 && draftMinor === bestAskMinor) {
+      competitivenessKind = "matched";
+      competitivenessText = "Matches best ask";
+    } else if (bestAskMinor > 0 && draftMinor > bestAskMinor) {
+      const pct = Math.max(1, Math.round(((draftMinor - bestAskMinor) * 100) / bestAskMinor));
+      competitivenessKind = "high";
+      competitivenessText = `Above best ask (+${pct}%)`;
+    }
+  }
+
+  return {
+    goodSlug: slug,
+    bestAskMinor,
+    bestBidMinor,
+    undercutAskCr,
+    matchAskCr,
+    matchBidCr,
+    holdQty,
+    estHoldProceedsMinor: holdQty > 0 && draftMinor > 0 ? draftMinor * holdQty : 0,
+    competitivenessKind,
+    competitivenessText,
+  };
+}

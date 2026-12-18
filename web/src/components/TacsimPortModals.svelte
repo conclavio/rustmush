@@ -95,6 +95,7 @@
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
+    evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
     evaluateSailingTripEconomics,
     evaluateWorksRecipeMargin,
@@ -1879,6 +1880,12 @@
                 </div>
               </div>
               {#if postListingOpen}
+                {@const postPricing = evaluatePersonalPostPricing(
+                  postTargetDraft,
+                  postPriceCrDraft,
+                  app.tacsim.trade,
+                  app.tacsim.trade.stowage,
+                )}
                 <div class="post-listing-row" aria-label="post personal market listing">
                   <input
                     type="text"
@@ -1923,6 +1930,86 @@
                     Post Ask
                   </button>
                 </div>
+                {#if app.tacsim.trade.stowage.cargoLines.length > 0 || postPricing}
+                  <div
+                    class="post-pricing-assistant"
+                    role="status"
+                    aria-label="personal listing pricing assistant"
+                  >
+                    {#if app.tacsim.trade.stowage.cargoLines.length > 0}
+                      <div class="ppa-row">
+                        <span class="muted">Hold Lots:</span>
+                        {#each app.tacsim.trade.stowage.cargoLines as holdLot (`ppa-${holdLot.good}`)}
+                          <button
+                            type="button"
+                            class="qchip"
+                            class:on={postTargetDraft.trim().toLowerCase() === holdLot.good.toLowerCase()}
+                            onclick={() => {
+                              postTargetDraft = holdLot.good;
+                              const hinted = evaluatePersonalPostPricing(
+                                holdLot.good,
+                                postPriceCrDraft,
+                                app.tacsim.trade,
+                                app.tacsim.trade.stowage,
+                              );
+                              if (hinted && hinted.undercutAskCr > 0) {
+                                postPriceCrDraft = hinted.undercutAskCr;
+                              }
+                            }}
+                          >
+                            {holdLot.label} ({holdLot.qty}{holdLot.unit})
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if postPricing}
+                      <div class="ppa-row">
+                        <span class="muted">
+                          Book:{#if postPricing.bestAskMinor > 0}{" "}Best Ask <strong>{formatMinorCredits(postPricing.bestAskMinor)}</strong>{/if}{#if postPricing.bestBidMinor > 0}{" "}· Best Bid <strong>{formatMinorCredits(postPricing.bestBidMinor)}</strong>{/if}
+                        </span>
+                        {#if postPricing.competitivenessText}
+                          <span class="ppa-pill {postPricing.competitivenessKind}">
+                            {postPricing.competitivenessText}
+                          </span>
+                        {/if}
+                        {#if postPricing.holdQty > 0 && postPricing.estHoldProceedsMinor > 0}
+                          <span class="muted">
+                            Hold {postPricing.holdQty}t ≈ <strong>{formatMinorCredits(postPricing.estHoldProceedsMinor)}</strong>
+                          </span>
+                        {/if}
+                      </div>
+                      <div class="ppa-row">
+                        {#if postPricing.undercutAskCr > 0}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => (postPriceCrDraft = postPricing.undercutAskCr)}
+                          >
+                            Undercut Ask ({postPricing.undercutAskCr}cr)
+                          </button>
+                        {/if}
+                        {#if postPricing.matchAskCr > 0}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => (postPriceCrDraft = postPricing.matchAskCr)}
+                          >
+                            Match Ask ({postPricing.matchAskCr}cr)
+                          </button>
+                        {/if}
+                        {#if postPricing.matchBidCr > 0}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => (postPriceCrDraft = postPricing.matchBidCr)}
+                          >
+                            Match Bid ({postPricing.matchBidCr}cr)
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
               {/if}
               {#if parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0}
                 <div class="action-cards">
@@ -9983,6 +10070,48 @@
     border-radius: 5px;
     background: rgba(12, 26, 42, 0.9);
     border: 1px solid rgba(71, 85, 105, 0.5);
+  }
+
+  .post-pricing-assistant {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    padding: 0.38rem 0.55rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    background: rgba(8, 22, 36, 0.92);
+    font-size: 0.74rem;
+  }
+
+  .ppa-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+  }
+
+  .ppa-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.08rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    color: #bae6fd;
+    background: rgba(14, 74, 110, 0.42);
+  }
+
+  .ppa-pill.competitive,
+  .ppa-pill.instant {
+    border-color: rgba(52, 211, 153, 0.55);
+    color: #6ee7b7;
+    background: rgba(6, 78, 59, 0.48);
+  }
+
+  .ppa-pill.high {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+    background: rgba(120, 53, 15, 0.48);
   }
 
   .post-num-field {

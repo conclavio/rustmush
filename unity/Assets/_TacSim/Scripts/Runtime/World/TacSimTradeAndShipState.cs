@@ -2534,6 +2534,132 @@ namespace TacSim.World
             };
         }
 
+        public struct PersonalPostPricingHint
+        {
+            public string GoodSlug;
+            public long BestAskMinor;
+            public long BestBidMinor;
+            public int UndercutAskCr;
+            public int MatchAskCr;
+            public int MatchBidCr;
+            public int HoldQty;
+            public long EstHoldProceedsMinor;
+            public string CompetitivenessKind;
+            public string CompetitivenessText;
+        }
+
+        /// <summary>
+        /// Wave MJ: Evaluates a personal `+market/post` draft price against the active local port
+        /// book (and current-port Daily Bulletin fallback), returning 1-click Undercut/Match price
+        /// presets, competitiveness status, and estimated hold proceeds for matching stowed cargo.
+        /// </summary>
+        public bool TryEvaluatePersonalPostPricing(string targetRef, decimal draftPriceCr, out PersonalPostPricingHint hint)
+        {
+            hint = default;
+            if (string.IsNullOrWhiteSpace(targetRef)) return false;
+            string slug = CanonicalCargoGoodSlug(targetRef);
+            if (string.IsNullOrEmpty(slug)) return false;
+
+            long bestAsk = 0L;
+            long bestBid = 0L;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.Quantity <= 0) continue;
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (!string.Equals(g, slug, StringComparison.Ordinal)) continue;
+                    if (!row.IsWantedBid && (bestAsk == 0L || price < bestAsk))
+                        bestAsk = price;
+                    else if (row.IsWantedBid && price > bestBid)
+                        bestBid = price;
+                }
+            }
+
+            if (bestAsk == 0L || bestBid == 0L)
+            {
+                var quotes = GetBulletinQuotesForGood(slug);
+                string curVen = (ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null) continue;
+                        bool isHere = q.IsCurrentPort ||
+                            (!string.IsNullOrEmpty(curVen) &&
+                             (string.Equals(q.PortId, curVen, StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(q.Venue, curVen, StringComparison.OrdinalIgnoreCase)));
+                        if (!isHere) continue;
+                        if (bestAsk == 0L && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
+                            bestAsk = q.BestAskMinor.Value;
+                        if (bestBid == 0L && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
+                            bestBid = q.BestBidMinor.Value;
+                    }
+                }
+            }
+
+            int holdQty = GetHoldQuantityForSlug(slug);
+            if (bestAsk == 0L && bestBid == 0L && holdQty <= 0) return false;
+
+            int matchAskCr = bestAsk > 0L ? Math.Max(1, (int)Math.Round(bestAsk / 100.0)) : 0;
+            int undercutAskCr = 0;
+            if (bestAsk > 0L)
+            {
+                int raw99 = (int)Math.Floor((bestAsk * 0.99) / 100.0);
+                undercutAskCr = Math.Max(1, matchAskCr > 1 ? Math.Min(matchAskCr - 1, raw99) : 1);
+            }
+            int matchBidCr = bestBid > 0L ? Math.Max(1, (int)Math.Round(bestBid / 100.0)) : 0;
+
+            long draftMinor = draftPriceCr > 0m ? (long)Math.Round(draftPriceCr * 100m, MidpointRounding.AwayFromZero) : 0L;
+            string compKind = "neutral";
+            string compText = string.Empty;
+            if (draftMinor > 0L)
+            {
+                if (bestBid > 0L && draftMinor <= bestBid)
+                {
+                    compKind = "instant";
+                    compText = "Instant fill range (<= best bid)";
+                }
+                else if (bestAsk > 0L && draftMinor < bestAsk)
+                {
+                    int pct = Math.Max(1, (int)Math.Round(((bestAsk - draftMinor) * 100.0) / bestAsk));
+                    compKind = "competitive";
+                    compText = $"Undercuts best ask (-{pct}%)";
+                }
+                else if (bestAsk > 0L && draftMinor == bestAsk)
+                {
+                    compKind = "matched";
+                    compText = "Matches best ask";
+                }
+                else if (bestAsk > 0L && draftMinor > bestAsk)
+                {
+                    int pct = Math.Max(1, (int)Math.Round(((draftMinor - bestAsk) * 100.0) / bestAsk));
+                    compKind = "high";
+                    compText = $"Above best ask (+{pct}%)";
+                }
+            }
+
+            hint = new PersonalPostPricingHint
+            {
+                GoodSlug = slug,
+                BestAskMinor = bestAsk,
+                BestBidMinor = bestBid,
+                UndercutAskCr = undercutAskCr,
+                MatchAskCr = matchAskCr,
+                MatchBidCr = matchBidCr,
+                HoldQty = holdQty,
+                EstHoldProceedsMinor = holdQty > 0 && draftMinor > 0L ? draftMinor * holdQty : 0L,
+                CompetitivenessKind = compKind,
+                CompetitivenessText = compText
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
