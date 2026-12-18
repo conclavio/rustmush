@@ -480,7 +480,7 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(band.ShortCode))
                                 distStr = $"{distStr} [{band.ShortCode}]";
                         }
-                        if (!b.IsRock && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm <= _space.PdcRangeKm)
+                        if (!_space.IsHullWrecked && !b.IsRock && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm <= _space.PdcRangeKm)
                             distStr = $"{distStr} [PDC]";
                         Color col = b.IsRock
                             ? new Color(1.0f, 0.80f, 0.30f)
@@ -669,7 +669,8 @@ namespace TacSim.UI
                                 : (isLocked
                                     ? new Color(1.0f, 0.30f, 0.22f)
                                     : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f))));
-                        string oddsTag = !isNonHostile && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isNeutral ? "NEUT" : (isUnknown ? "UNID" : "FOE")));
+                        bool arenaWeaponsUnavailable = st.IsWreck || _arena.IsPowerNotOnline;
+                        string oddsTag = !isNonHostile && !arenaWeaponsUnavailable && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isNeutral ? "NEUT" : (isUnknown ? "UNID" : "FOE")));
                         string aspectTag = !isNonHostile && !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
                             ? $" [{ct.Aspect.ToUpperInvariant()}]"
                             : string.Empty;

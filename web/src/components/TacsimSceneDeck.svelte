@@ -2411,15 +2411,15 @@
                 <span class="torp-alert-label"
                   >Incoming Torpedoes ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null}
                     {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}{#if combinedTorpedoThreat.nearestInboundKm !== null}
-                    {" "}· {combinedTorpedoThreat.nearestInboundKm.toFixed(1)} km{/if}{#if combinedTorpedoThreat.inPdcCount > 0}
-                    {" "}· In PDC Range ({combinedTorpedoThreat.inPdcCount}){/if}{#if combinedTorpedoThreat.pdcManualWarning}
-                    {" "}· PDC Manual!{/if}{#if combinedTorpedoThreat.offenseLasersIdleCount > 0}
+                    {" "}· {combinedTorpedoThreat.nearestInboundKm.toFixed(1)} km{/if}{#if !spaceHullWrecked && combinedTorpedoThreat.inPdcCount > 0}
+                    {" "}· In PDC Range ({combinedTorpedoThreat.inPdcCount}){/if}{#if !spaceHullWrecked && combinedTorpedoThreat.pdcManualWarning}
+                    {" "}· PDC Manual!{/if}{#if !spaceHullWrecked && combinedTorpedoThreat.offenseLasersIdleCount > 0}
                     {" "}· 0 Def Lasers ({combinedTorpedoThreat.offenseLasersIdleCount} Off){/if}</span
                 >
                 {#if (orbitalHolotankSummary.inboundTorpedoes?.length ?? 0) > 0}
                   <div class="torp-chip-list" aria-label="tracked incoming warheads">
                     {#each orbitalHolotankSummary.inboundTorpedoes ?? [] as tp (tp.id)}
-                      <span class="torp-chip" class:in-pdc={tp.inPdc}
+                      <span class="torp-chip" class:in-pdc={!spaceHullWrecked && tp.inPdc}
                         >Torp {tp.id}{#if tp.rangeKm !== null} · {tp.rangeKm} km{/if}{#if tp.ttiS !== null}
                           {" "}· T-{tp.ttiS}s{/if}</span
                       >

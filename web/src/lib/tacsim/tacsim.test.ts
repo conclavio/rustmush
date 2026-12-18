@@ -14475,4 +14475,74 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KL: wrecked ship incoming torpedo alert bar suppresses PDC range/manual/laser warnings and in-pdc chip glow", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 809,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#80",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "t_kl1", label: "Torp 1", kind: "torpedo", relation: "hostile", x_km: 8, y_km: 0, z_km: 0, tti_s: 12 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 200,
+      pdc_mode: "MAN",
+      fire: {
+        mounts: [{ id: "laser_kl", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const healthyAlert = screen.getByLabelText("incoming torpedo alert");
+    expect(healthyAlert.textContent).toContain("In PDC Range (1)");
+    expect(healthyAlert.textContent).toContain("PDC Manual!");
+    expect(healthyAlert.textContent).toContain("0 Def Lasers");
+    expect(healthyAlert.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(true);
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 200,
+      pdc_mode: "MAN",
+      fire: {
+        mounts: [{ id: "laser_kl", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    await tick();
+
+    const wreckedAlert = screen.getByLabelText("incoming torpedo alert");
+    expect(wreckedAlert.textContent).not.toContain("In PDC Range");
+    expect(wreckedAlert.textContent).not.toContain("PDC Manual!");
+    expect(wreckedAlert.textContent).not.toContain("0 Def Lasers");
+    expect(wreckedAlert.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(false);
+
+    deck.unmount();
+  });
 });

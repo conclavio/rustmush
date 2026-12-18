@@ -1734,10 +1734,10 @@
               <span class="dossier-clock" aria-label="locked target clock bearing"
                 >{formatClockPosition(lockedDossier.bearingDeg, frame.heading_deg)}</span
               >
-              {#if lockedDossier.hitPercent !== null}
+              {#if !frame.wreck && !powerNotOnline && !lockedDossier.readsDead && !lockedTargetNonHostile && lockedDossier.hitPercent !== null}
                 <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
               {/if}
-              {#if !frame.wreck && lockedDossier.bestWeaponId}
+              {#if !frame.wreck && !powerNotOnline && lockedDossier.bestWeaponId}
                 <span class="dossier-best"
                   >Best: {lockedDossier.bestWeaponId}
                   {lockedDossier.bestWeaponPercent != null ? `${lockedDossier.bestWeaponPercent}%` : ""}
@@ -1774,7 +1774,7 @@
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
             {/if}
-            {#if !frame.wreck && (lockedDossier.criticalVitals?.length ?? 0) > 0}
+            {#if !frame.wreck && !powerNotOnline && (lockedDossier.criticalVitals?.length ?? 0) > 0}
               <div class="dossier-vital-crit" aria-label="critical fatal section">
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
               </div>
@@ -1785,7 +1785,7 @@
                   <button
                     type="button"
                     class="wpn-odds-chip"
-                    class:ready={!frame.wreck && wo.ready}
+                    class:ready={!frame.wreck && !powerNotOnline && wo.ready}
                     class:dry={wo.outOfAmmo === true}
                     data-tone={wo.tone}
                     data-dry={wo.outOfAmmo ? "true" : undefined}
@@ -1808,18 +1808,20 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:overheat-risk={lockedDossier.bestWeaponWouldOverheat === true}
-                  data-ready={lockedDossier.bestWeaponReady === false ? "false" : "true"}
-                  data-overheat-risk={lockedDossier.bestWeaponWouldOverheat ? "true" : undefined}
-                  title={powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedDossier.bestWeaponReady === false
-                      ? `${lockedDossier.bestWeaponId} cycling${(lockedDossier.bestWeaponReadyInMs ?? 0) > 0 ? ` (${(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s)` : ""}`
-                      : lockedDossier.bestWeaponWouldOverheat
-                        ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
-                        : `FIRE ${lockedDossier.bestWeaponId}`}
+                  class:overheat-risk={!frame.wreck && !powerNotOnline && lockedDossier.bestWeaponWouldOverheat === true}
+                  data-ready={!frame.wreck && !powerNotOnline && lockedDossier.bestWeaponReady !== false ? "true" : "false"}
+                  data-overheat-risk={!frame.wreck && !powerNotOnline && lockedDossier.bestWeaponWouldOverheat ? "true" : undefined}
+                  title={frame.wreck
+                    ? "Vehicle destroyed"
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : lockedDossier.bestWeaponReady === false
+                        ? `${lockedDossier.bestWeaponId} cycling${(lockedDossier.bestWeaponReadyInMs ?? 0) > 0 ? ` (${(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s)` : ""}`
+                        : lockedDossier.bestWeaponWouldOverheat
+                          ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
+                          : `FIRE ${lockedDossier.bestWeaponId}`}
                   disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedTargetNonHostile || lockedDossier.bestWeaponReady === false}
                   onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
                   >Fire {lockedDossier.bestWeaponId}</button
@@ -1829,11 +1831,13 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  title={powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : groundVolleyPlan.safeCommands.join(" ; ")}
+                  title={frame.wreck
+                    ? "Vehicle destroyed"
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : groundVolleyPlan.safeCommands.join(" ; ")}
                   disabled={frame.wreck || powerNotOnline || lockedDossier.readsDead || lockedTargetNonHostile}
                   onclick={() => {
                     for (const cmd of groundVolleyPlan.safeCommands) {
@@ -1845,19 +1849,21 @@
               <button
                 type="button"
                 class="inline-btn"
-                title={powerNotOnline
-                  ? powerStarting
-                    ? "Reactor starting"
-                    : "Reactor offline — click Startup"
-                  : lockedTargetFriendly
-                    ? "Friendly target locked — fire blocked"
-                    : lockedTargetNeutral
-                      ? "Neutral target locked — fire blocked"
-                      : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
-                        ? weaponsReadiness.dry === weaponsReadiness.total
-                          ? "All weapons out of ammo"
-                          : "All weapons cycling"
-                        : "FIRE"}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — fire blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — fire blocked"
+                        : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
+                          ? weaponsReadiness.dry === weaponsReadiness.total
+                            ? "All weapons out of ammo"
+                            : "All weapons cycling"
+                          : "FIRE"}
                 disabled={frame.wreck ||
                   powerNotOnline ||
                   lockedDossier.readsDead ||
@@ -1878,7 +1884,15 @@
                 class="inline-btn"
                 class:active={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
                 aria-pressed={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
-                title={`HEADING ${lockedDossier.bearingDeg} QUIET`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedDossier.readsDead
+                      ? "Target destroyed"
+                      : `HEADING ${lockedDossier.bearingDeg} QUIET`}
                 disabled={steeringBlocked || lockedDossier.readsDead}
                 onclick={faceLockedTarget}>Face Target</button
               >
@@ -1887,11 +1901,19 @@
                 class="inline-btn"
                 class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
                 aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
-                title={lockedTargetFriendly
-                  ? "Friendly target locked — maneuver blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — maneuver blocked"
-                    : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — maneuver blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — maneuver blocked"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
                 disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
                 >Flank L</button
@@ -1901,11 +1923,19 @@
                 class="inline-btn"
                 class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
                 aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
-                title={lockedTargetFriendly
-                  ? "Friendly target locked — maneuver blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — maneuver blocked"
-                    : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — maneuver blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — maneuver blocked"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
                 disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
                 >Flank R</button
@@ -1915,11 +1945,19 @@
                 class="inline-btn"
                 class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
                 aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
-                title={lockedTargetFriendly
-                  ? "Friendly target locked — maneuver blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — maneuver blocked"
-                    : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — maneuver blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — maneuver blocked"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
                 disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
@@ -1927,11 +1965,21 @@
               <button
                 type="button"
                 class="inline-btn"
-                title={lockedTargetFriendly
-                  ? "Friendly target locked — maneuver blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — maneuver blocked"
-                    : "Turn 180° opposite target and accelerate to full speed"}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : frame.immobile
+                      ? "Drivetrain disabled"
+                      : lockedTargetFriendly
+                        ? "Friendly target locked — maneuver blocked"
+                        : lockedTargetNeutral
+                          ? "Neutral target locked — maneuver blocked"
+                          : lockedDossier.readsDead
+                            ? "Target destroyed"
+                            : "Turn 180° opposite target and accelerate to full speed"}
                 disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => {
                   for (const cmd of buildGroundEvadeBreakCommands(
@@ -1948,11 +1996,19 @@
                   class="inline-btn"
                   class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
                   aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
-                  title={lockedTargetFriendly
-                    ? "Friendly target locked — maneuver blocked"
-                    : lockedTargetNeutral
-                      ? "Neutral target locked — maneuver blocked"
-                      : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
+                  title={frame.wreck
+                    ? "Vehicle destroyed"
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : lockedTargetFriendly
+                        ? "Friendly target locked — maneuver blocked"
+                        : lockedTargetNeutral
+                          ? "Neutral target locked — maneuver blocked"
+                          : lockedDossier.readsDead
+                            ? "Target destroyed"
+                            : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
                   disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                   onclick={() =>
                     app.helm(
@@ -1966,15 +2022,17 @@
                   class="inline-btn"
                   class:active={!motionBlocked && !lockedDossier.readsDead && isInterceptingLockedTarget}
                   aria-pressed={!motionBlocked && !lockedDossier.readsDead && isInterceptingLockedTarget}
-                  title={powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : frame.immobile
-                      ? "Drivetrain disabled"
-                      : lockedDossier.readsDead
-                        ? "Target destroyed"
-                        : `DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
+                  title={frame.wreck
+                    ? "Vehicle destroyed"
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : frame.immobile
+                        ? "Drivetrain disabled"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
                   disabled={motionBlocked || lockedDossier.readsDead}
                   onclick={() => app.helm(`DRIVE ${lockedDossier.cell![0]},${lockedDossier.cell![1]}`)}
                   >Intercept</button

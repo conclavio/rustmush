@@ -2285,7 +2285,8 @@ namespace TacSim.Core
                 case TacSimActiveStage.ShipHelmSeated:
                 {
                     bool ownSpaceWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-                    float throttleFrac = (!ownSpaceWrecked && SpaceStage != null) ? Mathf.Clamp01(SpaceStage.ThrottlePermille / 1000f) : 0f;
+                    bool ownSpaceDocking = !ownSpaceWrecked && SpaceStage != null && SpaceStage.IsDockingActive;
+                    float throttleFrac = (!ownSpaceWrecked && !ownSpaceDocking && SpaceStage != null) ? Mathf.Clamp01(SpaceStage.ThrottlePermille / 1000f) : 0f;
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
@@ -2295,9 +2296,11 @@ namespace TacSim.Core
                         : string.Empty;
                     string orbSub = ownSpaceWrecked
                         ? "HULL WRECKED | SYSTEMS OFFLINE"
-                        : (hasVoyage
-                            ? TradeState.FormatCompactVoyageSubtitle()
-                            : $"EMCON {emcon}{vitalsTag}");
+                        : (ownSpaceDocking
+                            ? $"6-DOF DOCKING{vitalsTag}"
+                            : (hasVoyage
+                                ? TradeState.FormatCompactVoyageSubtitle()
+                                : $"EMCON {emcon}{vitalsTag}"));
                     int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
                     string liveEta = hasVoyage ? TradeState.FormatCompactVoyageEta(Time.unscaledTime) : string.Empty;
                     string orbFooter = ownSpaceWrecked
@@ -2320,12 +2323,12 @@ namespace TacSim.Core
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
                     string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : "HELM ACTIVE";
                     Hud.UnitFrames.UpdatePlayerFrame(
-                        ownSpaceWrecked ? "WRECK" : "ORB",
+                        ownSpaceWrecked ? "WRECK" : (ownSpaceDocking ? "DOCK" : "ORB"),
                         ownSpaceWrecked ? new Color(0.66f, 0.14f, 0.12f, 0.96f) : new Color(0.18f, 0.34f, 0.64f, 0.96f),
                         ownSpaceWrecked ? $"{orbBaseTitle} [WRECK]" : orbBaseTitle,
                         orbSub,
                         throttleFrac,
-                        ownSpaceWrecked ? "DRIVE OFFLINE" : $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%",
+                        ownSpaceWrecked ? "DRIVE OFFLINE" : (ownSpaceDocking ? "RCS DOCKING" : $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%"),
                         ownSpaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.92f, 0.48f, 0.16f, 0.95f),
                         tank / (float)tankCap,
                         $"REACTION {tank}/{tankCap} t",
