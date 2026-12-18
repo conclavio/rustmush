@@ -23,6 +23,7 @@
     projectSoundingPins,
     rigPrefill,
     siteCellOf,
+    summarizeRigFleetStatus,
     type GroundSiteFilter,
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
@@ -585,6 +586,16 @@
     block && site ? projectSoundingPins(block, site.grid.width, site.grid.height) : [],
   );
   const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
+  const orderedClaims = $derived.by(() =>
+    [...parsedClaims.claims].sort((a, b) => {
+      if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
+      return b.workedPct - a.workedPct;
+    }),
+  );
+  const firstRenewableClaim = $derived(orderedClaims.find((c) => c.canRenew) ?? null);
+  const rigFleetStatus = $derived(
+    summarizeRigFleetStatus(block?.rigs, q.selectedRig ?? block?.addressed ?? 1),
+  );
   const activeRegistrySiteSlug = $derived(
     block?.site
       ? block.site.toLowerCase().replace(/\s+/g, "_")
@@ -620,10 +631,48 @@
     {:else}
       <ul>
         {#each block.rigs as r (r.slot)}
-          <li>
-            <button type="button" class="rig" class:on={q.selectedRig === r.slot} onclick={() => pickRig(r.slot)}>
+          {@const status = rigFleetStatus.bySlot.get(r.slot)}
+          <li class="rig-item" class:rig-alert={Boolean(status?.needsAttention)}>
+            <button
+              type="button"
+              class="rig"
+              class:on={q.selectedRig === r.slot}
+              class:alert-low={Boolean(status?.isLowBattery)}
+              class:alert-full={Boolean(status?.isHopperFull && !status?.isLowBattery)}
+              onclick={() => pickRig(r.slot)}
+            >
               {r.line}
             </button>
+            {#if status}
+              <div class="rig-vitals-strip">
+                <span class="rig-pill" class:warn={status.isLowBattery}>Bat {status.chargePct}%</span>
+                {#if status.hopperCapT > 0}
+                  <span class="rig-pill" class:full={status.isHopperFull}>
+                    Hopper {status.hopperLoadedT}/{status.hopperCapT}t
+                  </span>
+                {/if}
+                {#if status.isHopperFull}
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    title={`Prefill ${rigPrefill(r.slot, "unload go")}`}
+                    onclick={() => prefill(rigPrefill(r.slot, "unload go"))}
+                  >
+                    Unload
+                  </button>
+                {/if}
+                {#if status.needsAttention}
+                  <button
+                    type="button"
+                    class="mini-pin-btn warn"
+                    title={`Prefill ${rigPrefill(r.slot, "recover go")}`}
+                    onclick={() => prefill(rigPrefill(r.slot, "recover go"))}
+                  >
+                    Recover
+                  </button>
+                {/if}
+              </div>
+            {/if}
             {#if r.run}<div class="sub">{r.run.text}</div>{/if}
             {#if r.queued}<div class="sub">{r.queued}</div>{/if}
             {#if r.plan}<div class="sub">{r.plan.text}</div>{/if}
@@ -950,6 +999,16 @@
           {#if surfacePipeline.lowBattery}
             <span class="sp-alert low-bat" role="alert">Low Battery ({surfacePipeline.chargePct}%) — Return to Pad</span>
           {/if}
+          {#each rigFleetStatus.inactiveAlerts as otherAlert (otherAlert.slot)}
+            <button
+              type="button"
+              class="sp-fleet-alert"
+              aria-label={`switch to rig ${otherAlert.slot} alert`}
+              onclick={() => pickRig(otherAlert.slot)}
+            >
+              Rig #{otherAlert.slot}: {otherAlert.alertText} — Switch
+            </button>
+          {/each}
           {#if bestSurfaceReading}
             <button
               type="button"
@@ -1239,6 +1298,16 @@
           >
             Registry
           </button>
+          {#if firstRenewableClaim}
+            <button
+              type="button"
+              class="mini-pin-btn mine"
+              title={`Prefill ${firstRenewableClaim.renewCommand}`}
+              onclick={() => prefill(firstRenewableClaim.renewCommand)}
+            >
+              Renew Ready (Blk {firstRenewableClaim.block})
+            </button>
+          {/if}
           {#if q.mode !== "ground" && block}
             <button type="button" class="mini-pin-btn mine" onclick={() => prefill("+claim/stake")}>
               Stake Block
@@ -1247,19 +1316,24 @@
         </div>
       </div>
 
-      {#if parsedClaims.claims.length > 0}
+      {#if orderedClaims.length > 0}
         <ul class="claims-list">
-          {#each parsedClaims.claims as c (`${c.site}:${c.block}`)}
-            <li class="claim-card">
+          {#each orderedClaims as c (`${c.site}:${c.block}`)}
+            <li class="claim-card" class:renew-ready={c.canRenew}>
               <div class="claim-top">
-                <strong>{c.site} · Block {c.block}</strong>
+                <strong>
+                  {c.site} · Block {c.block}
+                  {#if c.canRenew}<span class="claim-renew-pill">Renew Ready</span>{/if}
+                </strong>
                 <span class="muted">to {c.untilText}</span>
               </div>
               <div class="claim-meter">
                 <div class="claim-meter-fill" class:ready={c.canRenew} style={`width: ${c.workedPct}%`}></div>
               </div>
               <div class="claim-foot">
-                <span class="muted">Worked {c.workedT}/{c.floorT}t ({c.workedPct}%)</span>
+                <span class="muted">
+                  Worked {c.workedT}/{c.floorT}t ({c.workedPct}%){#if !c.canRenew && c.floorT > c.workedT}{" "}· need {c.floorT - c.workedT}t{/if}
+                </span>
                 <div class="reading-quick-btns">
                   <button
                     type="button"
@@ -1378,6 +1452,68 @@
   button.rig.on {
     border-color: var(--accent, #6b9fd4);
     font-weight: 600;
+  }
+  button.rig.alert-full {
+    border-color: rgba(250, 204, 21, 0.72);
+    background: rgba(113, 63, 18, 0.35);
+  }
+  button.rig.alert-low {
+    border-color: rgba(248, 113, 113, 0.78);
+    background: rgba(127, 29, 29, 0.42);
+  }
+  .rig-vitals-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.14rem 0 0.18rem 0.45rem;
+    font-size: 0.72rem;
+    font-family: var(--mono, monospace);
+  }
+  .rig-pill {
+    padding: 0.03rem 0.32rem;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    background: rgba(15, 23, 42, 0.65);
+    color: #cbd5e1;
+  }
+  .rig-pill.full {
+    color: #fde68a;
+    border-color: rgba(250, 204, 21, 0.65);
+    background: rgba(113, 63, 18, 0.55);
+    font-weight: 700;
+  }
+  .rig-pill.warn {
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.72);
+    background: rgba(127, 29, 29, 0.58);
+    font-weight: 700;
+  }
+  .sp-fleet-alert {
+    padding: 0.12rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(251, 146, 60, 0.75);
+    background: rgba(124, 45, 18, 0.68);
+    color: #ffedd5;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .claim-card.renew-ready {
+    border-color: rgba(52, 211, 153, 0.65);
+  }
+  .claim-renew-pill {
+    display: inline-block;
+    margin-left: 0.3rem;
+    padding: 0.03rem 0.32rem;
+    border-radius: 4px;
+    font-family: var(--mono, monospace);
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.62);
+    border: 1px solid rgba(52, 211, 153, 0.65);
   }
   .sub {
     padding-left: 1rem;

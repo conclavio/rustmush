@@ -1242,4 +1242,85 @@ describe("QuarryScreen's side pane", () => {
     expect(document.querySelectorAll(".side button.row").length).toBe(3);
     r.unmount();
   });
+
+  it("Wave MC: shows multi-rig fleet vitals, inactive-rig switch alert, per-rig unload/recover buttons, and claim renewal urgency CTA", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [
+      {
+        slot: 1,
+        mark: "#1",
+        cell: [2, 2],
+        charge_pct: 80,
+        hopper: "2 of 6 t",
+        act: null,
+        leg: null,
+        line: "1  #1  bat 80%  hopper 2 of 6 t",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+      {
+        slot: 2,
+        mark: "#2",
+        cell: [4, 4],
+        charge_pct: 18,
+        hopper: "6 of 6 t",
+        act: null,
+        leg: null,
+        line: "2  #2  bat 18%  hopper 6 of 6 t",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+    ];
+    const quarry = new QuarryStore();
+    quarry.mode = "site";
+    quarry.rig = 1;
+    quarry.applySite(rawSite, Date.now());
+
+    const focusComposer = vi.fn();
+    const refreshQuarry = vi.fn();
+    const app = {
+      quarry,
+      tacsim: {
+        miningClaimLines: [
+          "Your claims (2 of 2):\n  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+        ],
+      },
+      focusComposer,
+      refreshQuarry,
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+
+    // 1. Left rig fleet shows per-rig Battery & Hopper pills + 1-click Unload/Recover on full/low Rig 2
+    const rigsCol = document.querySelector(".rigs") as HTMLElement;
+    expect(rigsCol.textContent).toContain("Bat 80%");
+    expect(rigsCol.textContent).toContain("Hopper 2/6t");
+    expect(rigsCol.textContent).toContain("Bat 18%");
+    expect(rigsCol.textContent).toContain("Hopper 6/6t");
+    await fireEvent.click(within(rigsCol).getByRole("button", { name: "Unload" }));
+    expect(focusComposer).toHaveBeenCalledWith("+tv/2 unload go");
+    await fireEvent.click(within(rigsCol).getByRole("button", { name: "Recover" }));
+    expect(focusComposer).toHaveBeenCalledWith("+tv/2 recover go");
+
+    // 2. Inactive Rig 2 alert appears inside pipeline strip and 1-click switches selected rig to 2
+    const switchAlert = screen.getByRole("button", { name: "switch to rig 2 alert" });
+    expect(switchAlert.textContent).toContain("Rig #2: Hopper Full · Low Battery — Switch");
+    await fireEvent.click(switchAlert);
+    expect(quarry.rig).toBe(2);
+    expect(refreshQuarry).toHaveBeenCalled();
+
+    // 3. Claims portfolio sorts renewable Block C first with Renew Ready pill, shows need 25t on Block A, and offers 1-click Renew Ready CTA
+    const claims = screen.getByLabelText("mining claims portfolio");
+    const claimCards = claims.querySelectorAll("li.claim-card");
+    expect(claimCards[0]?.textContent).toContain("Ahuna Flank · Block C");
+    expect(claimCards[0]?.textContent).toContain("Renew Ready");
+    expect(claimCards[1]?.textContent).toContain("need 25t");
+
+    await fireEvent.click(within(claims).getByRole("button", { name: "Renew Ready (Blk C)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+    r.unmount();
+  });
 });

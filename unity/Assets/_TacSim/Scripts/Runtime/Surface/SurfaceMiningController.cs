@@ -25,10 +25,15 @@ namespace TacSim.Surface
         public string Line = string.Empty;
         public int ChargePct = 100;
         public string Hopper = string.Empty;
+        public int HopperLoadedTonnes;
+        public int HopperCapacityTonnes;
         public bool OnGround;
         public string RunText = string.Empty;
         public string PlanText = string.Empty;
         public string QueuedText = string.Empty;
+        public bool IsHopperFull => HopperCapacityTonnes > 0 && HopperLoadedTonnes >= HopperCapacityTonnes;
+        public bool IsLowBattery => ChargePct <= 25;
+        public bool NeedsAttention => IsHopperFull || IsLowBattery;
     }
 
     /// <summary>
@@ -1074,13 +1079,27 @@ namespace TacSim.Surface
                         var r = rigsArr[i];
                         if (!r.IsObject) continue;
                         int rSlot = r.Int("slot", i + 1);
+                        string hopperStr = r.Str("hopper", string.Empty);
+                        int hopLoaded = 0;
+                        int hopCap = 0;
+                        if (!string.IsNullOrEmpty(hopperStr))
+                        {
+                            var hm = HopperPairRegex.Match(hopperStr);
+                            if (hm.Success)
+                            {
+                                int.TryParse(hm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopLoaded);
+                                int.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopCap);
+                            }
+                        }
                         var summary = new SurfaceRigSummary
                         {
                             Slot = rSlot,
                             Mark = r.Str("mark", string.Empty),
                             Line = r.Str("line", string.Empty),
                             ChargePct = r.ContainsKey("charge_pct") && !r["charge_pct"].IsNull ? Mathf.Clamp(r.Int("charge_pct", 100), 0, 100) : 100,
-                            Hopper = r.Str("hopper", string.Empty),
+                            Hopper = hopperStr,
+                            HopperLoadedTonnes = Math.Max(0, hopLoaded),
+                            HopperCapacityTonnes = Math.Max(0, hopCap),
                             OnGround = r["cell"].IsArray && r["cell"].AsArray().Count >= 2,
                             RunText = r["run"].IsObject ? r["run"].Str("text", string.Empty).Trim() : string.Empty,
                             PlanText = r["plan"].IsObject ? r["plan"].Str("text", string.Empty).Trim() : string.Empty,

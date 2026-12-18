@@ -2667,5 +2667,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMC_MultiRigSurfaceFleetAlertsAndClaimRenewalUrgency()
+        {
+            var rootGo = new GameObject("WaveMCMultiRigClaimTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // 1. Multi-rig surface excursion: Rig 1 healthy (80%, 2/6t) selected, Rig 2 full + low battery (18%, 6/6t)
+                var surfaceGo = new GameObject("WaveMCSurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Ahuna Flank"", ""family"": ""carbon"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"", ""run"": { ""text"": ""Drilling C4 carbon_ore (2/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                // Rig switcher buttons display hopper + FULL/LOW tags, and inactive Rig 2 surfaces an alert + Rig 1 active run
+                Assert.AreEqual(1, hud.Overlays.InactiveRigAlertCountForTests);
+                StringAssert.Contains("RIG 1 (80% · 2/6t)", hud.Overlays.SurfaceRigButtonLabelsSnapshot);
+                StringAssert.Contains("RIG 2 (18% · 6/6t FULL/LOW)", hud.Overlays.SurfaceRigButtonLabelsSnapshot);
+                StringAssert.Contains("[RIG 2 ALERT: HOPPER FULL · LOW BATTERY]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("ACTIVE RUN:", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Drilling C4 carbon_ore (2/4)", hud.Overlays.SurfaceReadingsTextForTests);
+
+                // 2. Ground Chart claims portfolio sorts renewable claim first, marks [RENEW READY] + (need 25t), and exposes 1-click RENEW BLK C
+                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
+                Assert.AreEqual("RENEW BLK C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                StringAssert.Contains("[RENEW READY]", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("(need 25t)", hud.GroundChart.DossierTextSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
+                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
