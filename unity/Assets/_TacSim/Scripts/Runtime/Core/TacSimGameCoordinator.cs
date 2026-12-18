@@ -2293,7 +2293,8 @@ namespace TacSim.Core
                 }
                 case TacSimActiveStage.ShipHelmSeated:
                 {
-                    float throttleFrac = SpaceStage != null ? Mathf.Clamp01(SpaceStage.ThrottlePermille / 1000f) : 0f;
+                    bool ownSpaceWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
+                    float throttleFrac = (!ownSpaceWrecked && SpaceStage != null) ? Mathf.Clamp01(SpaceStage.ThrottlePermille / 1000f) : 0f;
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
@@ -2301,16 +2302,20 @@ namespace TacSim.Core
                     string vitalsTag = (!hasVoyage && SpaceStage != null && SpaceStage.HasHullVitals)
                         ? $" | HULL {SpaceStage.HullIntegrityPct}%{(SpaceStage.HasDeltaV ? $" · dV {SpaceStage.DeltaVMps}" : string.Empty)}"
                         : string.Empty;
-                    string orbSub = hasVoyage
-                        ? TradeState.FormatCompactVoyageSubtitle()
-                        : $"EMCON {emcon}{vitalsTag}";
+                    string orbSub = ownSpaceWrecked
+                        ? "HULL WRECKED | SYSTEMS OFFLINE"
+                        : (hasVoyage
+                            ? TradeState.FormatCompactVoyageSubtitle()
+                            : $"EMCON {emcon}{vitalsTag}");
                     int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
                     string liveEta = hasVoyage ? TradeState.FormatCompactVoyageEta(Time.unscaledTime) : string.Empty;
-                    string orbFooter = hasVoyage
-                        ? (contactsCount > 0
-                            ? $"{liveEta} | TGT:{contactsCount}"
-                            : liveEta)
-                        : $"CONTACTS: {contactsCount} | [M] CHART";
+                    string orbFooter = ownSpaceWrecked
+                        ? "HULL WRECKED | SENSORS OFFLINE"
+                        : (hasVoyage
+                            ? (contactsCount > 0
+                                ? $"{liveEta} | TGT:{contactsCount}"
+                                : liveEta)
+                            : $"CONTACTS: {contactsCount} | [M] CHART");
                     bool isOrbitalCam = CameraRig != null &&
                         (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
                     Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime, SpaceStage);
@@ -2322,14 +2327,15 @@ namespace TacSim.Core
                         hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     if (hasVoyage && SpaceStage != null)
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
+                    string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : "HELM ACTIVE";
                     Hud.UnitFrames.UpdatePlayerFrame(
-                        "ORB",
-                        new Color(0.18f, 0.34f, 0.64f, 0.96f),
-                        !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : "HELM ACTIVE",
+                        ownSpaceWrecked ? "WRECK" : "ORB",
+                        ownSpaceWrecked ? new Color(0.66f, 0.14f, 0.12f, 0.96f) : new Color(0.18f, 0.34f, 0.64f, 0.96f),
+                        ownSpaceWrecked ? $"{orbBaseTitle} [WRECK]" : orbBaseTitle,
                         orbSub,
                         throttleFrac,
-                        $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%",
-                        new Color(0.92f, 0.48f, 0.16f, 0.95f),
+                        ownSpaceWrecked ? "DRIVE OFFLINE" : $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%",
+                        ownSpaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.92f, 0.48f, 0.16f, 0.95f),
                         tank / (float)tankCap,
                         $"REACTION {tank}/{tankCap} t",
                         new Color(0.24f, 0.72f, 0.94f, 0.95f),
@@ -2341,12 +2347,16 @@ namespace TacSim.Core
                         var gates = dock.EvaluateGates();
                         bool closureDanger = dock.VzMmps > DockingClientSession.GateClosureMaxMmps;
                         string dockTitle = !string.IsNullOrEmpty(dock.TargetLabel) ? dock.TargetLabel : "DOCKING PORT";
-                        string dockSub = $"Z {dock.DzMm}mm · Clos {dock.VzMmps}mm/s{(closureDanger ? " · OVER-SPEED!" : string.Empty)}";
-                        string dockBar = gates.AllGreen ? "5/5 CAPTURE READY" : $"{gates.GreenCount}/5 GATES";
-                        Color dockBadgeCol = closureDanger
+                        string dockSub = ownSpaceWrecked
+                            ? $"Z {dock.DzMm}mm · RCS OFFLINE"
+                            : $"Z {dock.DzMm}mm · Clos {dock.VzMmps}mm/s{(closureDanger ? " · OVER-SPEED!" : string.Empty)}";
+                        string dockBar = ownSpaceWrecked
+                            ? "HULL WRECKED · RCS OFFLINE"
+                            : (gates.AllGreen ? "5/5 CAPTURE READY" : $"{gates.GreenCount}/5 GATES");
+                        Color dockBadgeCol = (ownSpaceWrecked || closureDanger)
                             ? new Color(0.76f, 0.20f, 0.18f, 0.96f)
                             : (gates.AllGreen ? new Color(0.14f, 0.56f, 0.36f, 0.96f) : new Color(0.16f, 0.44f, 0.64f, 0.96f));
-                        Color dockBarCol = closureDanger
+                        Color dockBarCol = (ownSpaceWrecked || closureDanger)
                             ? new Color(0.92f, 0.28f, 0.24f, 0.95f)
                             : (gates.AllGreen ? new Color(0.22f, 0.88f, 0.52f, 0.95f) : new Color(0.28f, 0.78f, 0.96f, 0.95f));
                         Hud.UnitFrames.SetTarget(
@@ -2354,7 +2364,7 @@ namespace TacSim.Core
                             dockBadgeCol,
                             dockTitle,
                             dockSub,
-                            gates.GreenCount / 5f,
+                            ownSpaceWrecked ? 0f : gates.GreenCount / 5f,
                             dockBar,
                             dockBarCol,
                             "BRAKE",
@@ -2363,18 +2373,18 @@ namespace TacSim.Core
                             () => SpaceStage.TriggerDockingDampenerToggle(),
                             "ABORT",
                             () => SpaceStage.TriggerDockingAbort(),
-                            action1Interactable: dock.VzMmps > 0,
-                            action2Interactable: true,
+                            action1Interactable: !ownSpaceWrecked && dock.VzMmps > 0,
+                            action2Interactable: !ownSpaceWrecked,
                             action3Interactable: true);
                     }
                     else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
-                        bool spaceWrecked = SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0;
+                        bool spaceWrecked = ownSpaceWrecked;
                         bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
                         bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
-                        bool inPdc = !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
+                        bool inPdc = !spaceWrecked && !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
                         string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
                         string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
                             ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
@@ -2394,12 +2404,16 @@ namespace TacSim.Core
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
                             : (lockedIsFriendly ? new Color(0.16f, 0.48f, 0.72f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f));
                         string tgtSubRole = lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : lk.Facet.ToUpperInvariant());
-                        string tgtBarTxt = lockedIsDerelict
-                            ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
-                            : (lockedIsFriendly ? "FRIENDLY SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})");
-                        Color tgtBarCol = lockedIsDerelict
-                            ? new Color(0.22f, 0.86f, 0.62f, 0.95f)
-                            : (lockedIsFriendly ? new Color(0.24f, 0.72f, 0.94f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f));
+                        string tgtBarTxt = spaceWrecked
+                            ? "HULL WRECKED"
+                            : (lockedIsDerelict
+                                ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
+                                : (lockedIsFriendly ? "FRIENDLY SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})"));
+                        Color tgtBarCol = spaceWrecked
+                            ? new Color(0.76f, 0.18f, 0.16f, 0.95f)
+                            : (lockedIsDerelict
+                                ? new Color(0.22f, 0.86f, 0.62f, 0.95f)
+                                : (lockedIsFriendly ? new Color(0.24f, 0.72f, 0.94f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f)));
                         string act1Label = lockedIsDerelict
                             ? (lockedIsTowed ? "RELEASE" : "TOW")
                             : (lockedIsFriendly ? "HAIL" : "BEAM");
@@ -2418,7 +2432,7 @@ namespace TacSim.Core
                             tgtCrestCol,
                             string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
                             $"{rangeKm:0.0} km | {tgtSubRole}{pdcPart}{closePart}",
-                            1.0f,
+                            spaceWrecked ? 0f : 1.0f,
                             tgtBarTxt,
                             tgtBarCol,
                             act1Label,
@@ -2434,16 +2448,16 @@ namespace TacSim.Core
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {
                         string rk = SpaceStage.SelectedRockId;
-                        bool spaceWrecked = SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0;
+                        bool spaceWrecked = ownSpaceWrecked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         Hud.UnitFrames.SetTarget(
                             "ROCK",
                             new Color(0.56f, 0.42f, 0.14f, 0.96f),
                             $"ASTEROID {rk}",
                             "Zero-G Ore Pocket",
-                            1f,
-                            "MINING TARGET",
-                            new Color(0.86f, 0.66f, 0.22f, 0.95f),
+                            spaceWrecked ? 0f : 1f,
+                            spaceWrecked ? "HULL WRECKED" : "MINING TARGET",
+                            spaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.86f, 0.66f, 0.22f, 0.95f),
                             "MATCH VEL",
                             () => ExecutePlayerCommand($"+helm/match {rk}"),
                             "LASER",

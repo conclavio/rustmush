@@ -152,10 +152,13 @@ namespace TacSim.UI
         private Image _dockClosureFill;
         private Text _dockStatusText;
         private Image _dockDampImg;
+        private Button _dockDampBtn;
         private Text _dockDampText;
         private Image _dockAssistImg;
+        private Button _dockAssistBtn;
         private Text _dockAssistText;
         private GameObject _dockBrakeGo;
+        private Button _dockBrakeBtn;
 
         private SpaceFlightController _space;
         private SurfaceMiningController _surface;
@@ -235,10 +238,13 @@ namespace TacSim.UI
         public bool DockingClosureDanger { get; private set; }
         public bool DockingCollarScrapeDanger { get; private set; }
         public bool IsDockingBrakeButtonVisible => _dockBrakeGo != null && _dockBrakeGo.activeSelf;
+        public bool IsDockingDampButtonInteractable => _dockDampBtn != null && _dockDampBtn.interactable;
+        public bool IsDockingAssistButtonInteractable => _dockAssistBtn != null && _dockAssistBtn.interactable;
+        public string DockingStatusTextSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool ClickDockingBrakeForTests()
         {
             if (_space == null || _space.ActiveDockingSession == null) return false;
-            _space.TriggerDockingBrakePulse();
+            if (!_space.TriggerDockingBrakePulse()) return false;
             OnDockBrakeClicked?.Invoke();
             return true;
         }
@@ -1759,11 +1765,11 @@ namespace TacSim.UI
 
             var dampGo = CreatePanel(_dockingReticleWidget.transform, "DockDampButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-218f, -64f), new Vector2(-78f, -42f), new Color(0.14f, 0.36f, 0.44f, 0.94f));
             _dockDampImg = dampGo.GetComponent<Image>();
-            var dampBtn = dampGo.AddComponent<Button>();
-            dampBtn.targetGraphic = _dockDampImg;
-            dampBtn.onClick.AddListener(() =>
+            _dockDampBtn = dampGo.AddComponent<Button>();
+            _dockDampBtn.targetGraphic = _dockDampImg;
+            _dockDampBtn.onClick.AddListener(() =>
             {
-                _space?.TriggerDockingDampenerToggle();
+                if (_space != null && !_space.TriggerDockingDampenerToggle()) return;
                 OnDockDampenersToggleClicked?.Invoke();
             });
             _dockDampText = CreateText(dampGo.transform, "DAMP: COUPLED [X]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.97f, 1f));
@@ -1771,11 +1777,11 @@ namespace TacSim.UI
 
             var assistGo = CreatePanel(_dockingReticleWidget.transform, "DockAssistButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-72f, -64f), new Vector2(68f, -42f), new Color(0.18f, 0.28f, 0.38f, 0.94f));
             _dockAssistImg = assistGo.GetComponent<Image>();
-            var assistBtn = assistGo.AddComponent<Button>();
-            assistBtn.targetGraphic = _dockAssistImg;
-            assistBtn.onClick.AddListener(() =>
+            _dockAssistBtn = assistGo.AddComponent<Button>();
+            _dockAssistBtn.targetGraphic = _dockAssistImg;
+            _dockAssistBtn.onClick.AddListener(() =>
             {
-                _space?.TriggerDockingAssistToggle();
+                if (_space != null && !_space.TriggerDockingAssistToggle()) return;
                 OnDockAssistToggleClicked?.Invoke();
             });
             _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF [G]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
@@ -1789,11 +1795,11 @@ namespace TacSim.UI
             SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _dockBrakeGo = CreatePanel(_dockingReticleWidget.transform, "DockBrakeButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-92f, -90f), new Vector2(92f, -68f), new Color(0.78f, 0.14f, 0.14f, 0.96f));
-            var brakeBtn = _dockBrakeGo.AddComponent<Button>();
-            brakeBtn.targetGraphic = _dockBrakeGo.GetComponent<Image>();
-            brakeBtn.onClick.AddListener(() =>
+            _dockBrakeBtn = _dockBrakeGo.AddComponent<Button>();
+            _dockBrakeBtn.targetGraphic = _dockBrakeGo.GetComponent<Image>();
+            _dockBrakeBtn.onClick.AddListener(() =>
             {
-                _space?.TriggerDockingBrakePulse();
+                if (_space != null && !_space.TriggerDockingBrakePulse()) return;
                 OnDockBrakeClicked?.Invoke();
             });
             var brakeTxt = CreateText(_dockBrakeGo.transform, "BRAKE RETRO [F]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.96f, 0.94f));
@@ -1807,7 +1813,8 @@ namespace TacSim.UI
         {
             if (session == null) return;
             var gates = session.EvaluateGates();
-            DockingReticleAllGreen = gates.AllGreen;
+            bool spaceWrecked = _space != null && _space.IsHullWrecked;
+            DockingReticleAllGreen = !spaceWrecked && gates.AllGreen;
 
             ComputeDockingReticleOffsets(
                 session.DxMm,
@@ -1840,55 +1847,75 @@ namespace TacSim.UI
             bool collarScrapeDanger = closureDanger && session.DzMm <= 1200;
             DockingClosureDanger = closureDanger;
             DockingCollarScrapeDanger = collarScrapeDanger;
-            if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != closureDanger)
-                _dockBrakeGo.SetActive(closureDanger);
+            bool showBrake = closureDanger && !spaceWrecked;
+            if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != showBrake)
+                _dockBrakeGo.SetActive(showBrake);
+            if (_dockBrakeBtn != null) _dockBrakeBtn.interactable = showBrake;
+            if (_dockDampBtn != null) _dockDampBtn.interactable = !spaceWrecked;
+            if (_dockAssistBtn != null) _dockAssistBtn.interactable = !spaceWrecked;
             if (_dockClosureFill != null)
             {
                 _dockClosureFill.rectTransform.anchorMax = new Vector2(1f, Mathf.Max(0.03f, closureNorm));
-                _dockClosureFill.color = closureDanger
+                _dockClosureFill.color = (spaceWrecked || closureDanger)
                     ? new Color(1.0f, 0.28f, 0.24f, 0.98f)
                     : (gates.ClosureOk ? green : amber);
             }
 
             if (_dockStatusText != null)
             {
-                string guidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
-                    gates.LateralOk,
-                    gates.AttitudeOk,
-                    gates.RollOk,
-                    gates.ClosureOk,
-                    gates.AllGreen,
-                    session.VzMmps,
-                    session.DzMm,
-                    includeEtaPrefix: false);
-                if (closureDanger)
-                    guidance = collarScrapeDanger
-                        ? $"OVER-SPEED! COLLAR SCRAPE RISK — {guidance}"
-                        : $"OVER-SPEED! {guidance}";
-                string etaPart = (session.DzMm > 0 && session.VzMmps > 20)
-                    ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
-                    : string.Empty;
-                string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
-                string readyPrefix = gates.AllGreen ? "CAPTURE READY  |  " : string.Empty;
-                _dockStatusText.text =
-                    $"{readyPrefix}GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s{etaPart}  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
-                _dockStatusText.color = closureDanger
-                    ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
-                    : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));
+                if (spaceWrecked)
+                {
+                    _dockStatusText.text = "HULL WRECKED  |  RCS OFFLINE — ABORT DOCK [BKSP]";
+                    _dockStatusText.color = new Color(1.0f, 0.36f, 0.32f, 0.98f);
+                }
+                else
+                {
+                    string guidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                        gates.LateralOk,
+                        gates.AttitudeOk,
+                        gates.RollOk,
+                        gates.ClosureOk,
+                        gates.AllGreen,
+                        session.VzMmps,
+                        session.DzMm,
+                        includeEtaPrefix: false);
+                    if (closureDanger)
+                        guidance = collarScrapeDanger
+                            ? $"OVER-SPEED! COLLAR SCRAPE RISK — {guidance}"
+                            : $"OVER-SPEED! {guidance}";
+                    string etaPart = (session.DzMm > 0 && session.VzMmps > 20)
+                        ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
+                        : string.Empty;
+                    string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
+                    string readyPrefix = gates.AllGreen ? "CAPTURE READY  |  " : string.Empty;
+                    _dockStatusText.text =
+                        $"{readyPrefix}GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s{etaPart}  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
+                    _dockStatusText.color = closureDanger
+                        ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
+                        : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));
+                }
             }
             if (_dockDampText != null)
-                _dockDampText.text = session.DampenersOn ? "DAMP: COUPLED [X]" : "DAMP: FREE [X]";
+                _dockDampText.text = spaceWrecked
+                    ? "RCS OFFLINE"
+                    : (session.DampenersOn ? "DAMP: COUPLED [X]" : "DAMP: FREE [X]");
             if (_dockDampImg != null)
-                _dockDampImg.color = session.DampenersOn
-                    ? new Color(0.14f, 0.38f, 0.46f, 0.94f)
-                    : new Color(0.52f, 0.32f, 0.10f, 0.94f);
-            bool assistOn = _space != null && _space.GuidanceAssistEnabled;
+                _dockDampImg.color = spaceWrecked
+                    ? new Color(0.22f, 0.14f, 0.16f, 0.72f)
+                    : (session.DampenersOn
+                        ? new Color(0.14f, 0.38f, 0.46f, 0.94f)
+                        : new Color(0.52f, 0.32f, 0.10f, 0.94f));
+            bool assistOn = !spaceWrecked && _space != null && _space.GuidanceAssistEnabled;
             if (_dockAssistText != null)
-                _dockAssistText.text = assistOn ? "ASSIST: ON [G]" : "ASSIST: OFF [G]";
+                _dockAssistText.text = spaceWrecked
+                    ? "ASSIST: OFFLINE"
+                    : (assistOn ? "ASSIST: ON [G]" : "ASSIST: OFF [G]");
             if (_dockAssistImg != null)
-                _dockAssistImg.color = assistOn
-                    ? new Color(0.14f, 0.46f, 0.28f, 0.94f)
-                    : new Color(0.18f, 0.28f, 0.38f, 0.94f);
+                _dockAssistImg.color = spaceWrecked
+                    ? new Color(0.22f, 0.14f, 0.16f, 0.72f)
+                    : (assistOn
+                        ? new Color(0.14f, 0.46f, 0.28f, 0.94f)
+                        : new Color(0.18f, 0.28f, 0.38f, 0.94f));
         }
 
         private void BuildSurfaceCompassStrip(Transform parent)

@@ -40479,5 +40479,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJV_SpaceUnitFramesDockingReticleAndTransitBarGuardWreckedHull()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJV_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var frames = coord.Hud.UnitFrames;
+                var brackets = coord.Hud.TacticalBrackets;
+                var hud = coord.Hud;
+                var trade = coord.TradeState;
+
+                // 1. Intact underway transit bar with locked derelict labels HULK (not LOCK) & keeps BRIDGE VIEW
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_jv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_jv"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""locked"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 500,
+                    ""fire"": { ""lock_id"": ""hulk_jv"", ""lock"": { ""id"": ""hulk_jv"", ""label"": ""Drifter"", ""range_m"": 5000, ""facet"": ""front"" } }
+                }"));
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: true, unscaledTimeS: 10f, space: space);
+                StringAssert.Contains("HULK: Drifter", hud.HelmPrimarySummarySnapshot);
+                StringAssert.DoesNotContain("LOCK: Drifter", hud.HelmPrimarySummarySnapshot);
+                Assert.AreEqual("BRIDGE VIEW", hud.HelmCameraToggleLabelSnapshot);
+
+                // 2. Wrecked hull underway with incoming torpedo & hostile lock:
+                //    Transit bar shows HULL WRECKED & keeps BRIDGE VIEW (never BATTLE STATIONS);
+                //    Player UnitFrame switches to WRECK / DRIVE OFFLINE; Lock Target UnitFrame suppresses [IN PDC] & shows HULL WRECKED
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jv"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_jv"", ""x_km"": 4, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -1, ""vy_kms"": 0, ""vz_kms"": 0, ""tti_s"": 6 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 800,
+                    ""fire"": { ""lock_id"": ""raider_jv"", ""lock"": { ""id"": ""raider_jv"", ""label"": ""Corsair"", ""range_m"": 5000, ""facet"": ""bow"" } }
+                }"));
+                Assert.IsTrue(space.IsHullWrecked);
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: true, unscaledTimeS: 12f, space: space);
+                StringAssert.Contains("HULL WRECKED", hud.HelmPrimarySummarySnapshot);
+                Assert.AreEqual("BRIDGE VIEW", hud.HelmCameraToggleLabelSnapshot, "Wrecked ship must not prompt BATTLE STATIONS");
+
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("WRECK", frames.PlayerCrestText);
+                StringAssert.Contains("[WRECK]", frames.PlayerTitleText);
+                Assert.AreEqual("HULL WRECKED | SYSTEMS OFFLINE", frames.PlayerSubtitleText);
+                Assert.AreEqual("DRIVE OFFLINE", frames.PlayerBar1Text);
+                Assert.AreEqual("HULL WRECKED | SENSORS OFFLINE", frames.PlayerFooterText);
+                StringAssert.DoesNotContain("[IN PDC]", frames.TargetSubtitleText);
+                Assert.AreEqual("HULL WRECKED", frames.TargetBarText);
+                Assert.IsFalse(frames.TargetAction1Interactable);
+                Assert.IsFalse(frames.TargetAction2Interactable);
+                Assert.IsFalse(frames.TargetAction3Interactable);
+
+                // 3. Wrecked ship during active 6-DOF docking: disables RCS buttons/hotkeys/inputs while keeping ABORT usable
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jv.unity"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 800, ""vz_mmps"": 950, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("HULL WRECKED · RCS OFFLINE", frames.TargetBarText);
+                Assert.IsFalse(frames.TargetAction1Interactable, "Dock BRAKE must disable when wrecked");
+                Assert.IsFalse(frames.TargetAction2Interactable, "Dock DAMP must disable when wrecked");
+                Assert.IsTrue(frames.TargetAction3Interactable, "Dock ABORT must stay enabled when wrecked");
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsFalse(brackets.DockingReticleAllGreen);
+                Assert.IsFalse(brackets.IsDockingBrakeButtonVisible);
+                Assert.IsFalse(brackets.IsDockingDampButtonInteractable);
+                Assert.IsFalse(brackets.IsDockingAssistButtonInteractable);
+                StringAssert.Contains("HULL WRECKED", brackets.DockingStatusTextSnapshot);
+
+                Assert.IsFalse(space.TriggerDockingBrakePulse());
+                Assert.IsFalse(space.TriggerDockingDampenerToggle());
+                Assert.IsFalse(space.TriggerDockingAssistToggle());
+                Assert.IsFalse(brackets.ClickDockingBrakeForTests());
+                var sanitized = space.SanitizePilotDockingInput(new DockingControlInput
+                {
+                    TransX = 1, TransY = -1, PitchTrim = 1, YawTrim = -1, RollTrim = 1, ClosurePulse = -1
+                });
+                Assert.AreEqual(0, sanitized.TransX);
+                Assert.AreEqual(0, sanitized.TransY);
+                Assert.AreEqual(0, sanitized.ClosurePulse);
+                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: false));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+                Assert.IsTrue(space.HasPendingDockingAbort);
+                space.StopDockingSession();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

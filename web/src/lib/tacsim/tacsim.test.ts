@@ -13823,4 +13823,66 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JV: wrecked ship hull in orbital cruise view surfaces Hull Wrecked alert and Bridge Visor button instead of Battle Stations", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 799,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_jv",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jv", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 15, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: "torp_jv", x_km: 6, y_km: 0, z_km: 0, vx_kms: -1, vy_kms: 0, vz_kms: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 6 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "raider_jv",
+        lock: { id: "raider_jv", label: "Corsair", range_m: 15_000, facet: "bow" },
+        mounts: [],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const alertEl = screen.getByLabelText("orbital transit combat alert");
+    expect(alertEl.textContent?.trim()).toBe("Hull Wrecked");
+    expect(alertEl.getAttribute("data-hull-wrecked")).toBe("true");
+    const switchBtn = screen.getByLabelText("switch to bridge combat visor") as HTMLButtonElement;
+    expect(switchBtn.textContent?.trim()).toBe("Bridge Visor");
+    await fireEvent.click(switchBtn);
+    await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(false);
+
+    deck.unmount();
+  });
 });

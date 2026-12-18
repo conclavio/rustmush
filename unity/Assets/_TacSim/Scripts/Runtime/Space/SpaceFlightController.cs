@@ -143,6 +143,7 @@ namespace TacSim.Space
         public Transform BowDockingCameraAnchor { get; private set; }
 
         public bool IsDockingActive => ActiveDockingSession != null;
+        public bool IsHullWrecked => HasHullVitals && HullIntegrityPct <= 0;
         public DockingClientSession ActiveDockingSession { get; private set; }
         public bool GuidanceAssistEnabled { get; set; }
         public bool KeyboardSuspended { get; set; }
@@ -3841,7 +3842,7 @@ namespace TacSim.Space
 
         public bool TriggerDockingBrakePulse()
         {
-            if (ActiveDockingSession == null) return false;
+            if (ActiveDockingSession == null || IsHullWrecked) return false;
             _pendingBrakePulseFrames = 12;
             if (!Application.isPlaying)
             {
@@ -3853,7 +3854,7 @@ namespace TacSim.Space
 
         public bool TriggerDockingDampenerToggle()
         {
-            if (ActiveDockingSession == null) return false;
+            if (ActiveDockingSession == null || IsHullWrecked) return false;
             _pendingDampenerToggle = true;
             if (!Application.isPlaying)
             {
@@ -3865,7 +3866,7 @@ namespace TacSim.Space
 
         public bool TriggerDockingAssistToggle()
         {
-            if (ActiveDockingSession == null) return false;
+            if (ActiveDockingSession == null || IsHullWrecked) return false;
             GuidanceAssistEnabled = !GuidanceAssistEnabled;
             return true;
         }
@@ -3882,12 +3883,12 @@ namespace TacSim.Space
             if (KeyboardSuspended || ActiveDockingSession == null)
                 return false;
             bool handled = false;
-            if (keyXDown)
+            if (keyXDown && !IsHullWrecked)
             {
                 _pendingDampenerToggle = true;
                 handled = true;
             }
-            if (keyGDown)
+            if (keyGDown && !IsHullWrecked)
             {
                 GuidanceAssistEnabled = !GuidanceAssistEnabled;
                 handled = true;
@@ -3929,6 +3930,8 @@ namespace TacSim.Space
 
         public DockingControlInput SanitizePilotDockingInput(DockingControlInput inp)
         {
+            if (IsHullWrecked)
+                return default;
             if (inp.ClosurePulse > 0 &&
                 ActiveDockingSession != null &&
                 ActiveDockingSession.VzMmps > DockingClientSession.GateClosureMaxMmps)

@@ -4016,7 +4016,23 @@
                   {voyageFlipPhase.label}
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
-                {#if combinedTorpedoThreat.count > 0 || app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                {#if spaceHullWrecked}
+                  <span
+                    class="ot-threat-badge critical"
+                    data-hull-wrecked="true"
+                    aria-label="orbital transit combat alert"
+                  >
+                    Hull Wrecked
+                  </span>
+                  <button
+                    type="button"
+                    class="ot-battle-btn"
+                    aria-label="switch to bridge combat visor"
+                    onclick={() => (app.tacsim.orbitalCruiseView = false)}
+                  >
+                    Bridge Visor
+                  </button>
+                {:else if combinedTorpedoThreat.count > 0 || app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                   {@const lockTitle =
                     app.tacsim.spaceFire.lock?.label ??
                     app.tacsim.spaceFire.lock?.id ??

@@ -1874,4 +1874,63 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave JV: wrecked ship hull disables 6-DOF docking RCS buttons and hotkeys while keeping Abort Dock usable", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      fire: { lock_id: "bay_jv", mounts: [] },
+    });
+    sp.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.jv.web",
+      target_label: "Ceres Bay 2",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 700,
+      vz_mmps: 300,
+      pitch_mdeg: 0,
+      yaw_mdeg: 0,
+      roll_mdeg: 0,
+      dampeners_on: true,
+    });
+    await tick();
+
+    expect(document.querySelector(".dock-danger-pill[data-hull-wrecked='true']")?.textContent).toContain("Hull Wrecked");
+    expect(document.querySelector(".dock-gate-count")?.getAttribute("data-capture-ready")).toBeNull();
+    for (const label of [
+      "Trans Up (W)",
+      "Trans Down (S)",
+      "Trans Left (A)",
+      "Trans Right (D)",
+      "Pitch Up (↑)",
+      "Pitch Down (↓)",
+      "Yaw Left (←)",
+      "Yaw Right (→)",
+      "Roll CCW (Q)",
+      "Roll CW (E)",
+      "Closure + (R)",
+      "Closure − (F)",
+      "Dampeners (X)",
+    ]) {
+      const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(btn.disabled, `${label} must disable when ship hull is wrecked`).toBe(true);
+    }
+    const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
+    expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
+
+    sp.helm.mockClear();
+    for (const key of ["w", "a", "s", "d", "q", "e", "r", "f", "x", "ArrowUp", "ArrowLeft"]) {
+      await fireEvent.keyDown(sp.frame, { key });
+    }
+    expect(sp.helm).not.toHaveBeenCalled();
+
+    const abortBtn = screen.getByRole("button", { name: "abort 6-DOF docking" }) as HTMLButtonElement;
+    expect(abortBtn.disabled).toBe(false);
+    await fireEvent.click(abortBtn);
+    expect(sp.helm).toHaveBeenCalledWith("+helm/dock abort");
+    sp.unmount();
+  });
 });
