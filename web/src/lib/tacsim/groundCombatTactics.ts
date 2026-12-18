@@ -356,7 +356,14 @@ export function isNeutralGroundContact(
   contact: Pick<CockpitContact, "relation"> | null | undefined,
 ): boolean {
   if (!contact) return false;
-  return (contact.relation ?? "").trim().toLowerCase() === "neutral";
+  const rel = (contact.relation ?? "").trim().toLowerCase();
+  return (
+    rel === "neutral" ||
+    rel === "civilian" ||
+    rel === "noncombatant" ||
+    rel === "non_combatant" ||
+    rel === "unaligned"
+  );
 }
 
 /**

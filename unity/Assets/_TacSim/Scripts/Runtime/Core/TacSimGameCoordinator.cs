@@ -2609,15 +2609,18 @@ namespace TacSim.Core
                             string staleInfo = string.Empty;
                             bool targetWrecked = false;
                             bool targetFriendly = false;
+                            bool targetNeutral = false;
                             if (ArenaStage.TryGetLockedContact(out var lockedCt) && lockedCt != null)
                             {
                                 targetWrecked = lockedCt.IsWreck;
                                 targetFriendly = !targetWrecked && TacSimGroundCombatTactics.IsFriendlyContact(lockedCt);
+                                targetNeutral = !targetWrecked && !targetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedCt);
                                 string asp = !string.IsNullOrEmpty(lockedCt.Aspect) ? lockedCt.Aspect.ToUpperInvariant() : "FRONT";
                                 aspectInfo = $" · {asp}";
                                 string hw = (lockedCt.HealthWord ?? string.Empty).Trim().ToLowerInvariant();
                                 if (lockedCt.IsWreck) healthBadge = " [WRECK]";
                                 else if (targetFriendly) healthBadge = " [ALLY]";
+                                else if (targetNeutral) healthBadge = " [NEUT]";
                                 else if (hw == "crippled" || hw == "critical") healthBadge = " [CRIT]";
                                 else if (hw == "scarred" || hw == "damaged") healthBadge = " [SCAR]";
                                 else if (!string.IsNullOrEmpty(lockedCt.ConditionBands))
@@ -2630,11 +2633,11 @@ namespace TacSim.Core
                                     bandMoveInfo += $" · {lockedCt.Band.ToUpperInvariant()}";
                                 if (lockedCt.Moving)
                                     bandMoveInfo += " · MOV";
-                                if (!lockedCt.IsWreck && !targetFriendly && lockedCt.AgeMs >= 10000)
+                                if (!lockedCt.IsWreck && !targetFriendly && !targetNeutral && lockedCt.AgeMs >= 10000)
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool canShowFireActions = canActOnTarget && !targetFriendly;
+                            bool canShowFireActions = canActOnTarget && !targetFriendly && !targetNeutral;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
                             int bestLoadedHitPct = -1;
@@ -2655,30 +2658,36 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && !arenaPowerNotOnline && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
-                            string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : "LOCK");
+                            bool canFireTarget = !targetFriendly && !targetNeutral && !arenaPowerNotOnline && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : (targetNeutral ? "NEUT" : "LOCK"));
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
                                 : (targetFriendly
                                     ? new Color(0.18f, 0.50f, 0.74f, 0.96f)
-                                    : new Color(0.76f, 0.20f, 0.18f, 0.96f));
-                            float targetBarFill = (targetWrecked || targetFriendly || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
+                                    : (targetNeutral
+                                        ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
+                                        : new Color(0.76f, 0.20f, 0.18f, 0.96f)));
+                            float targetBarFill = (targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
                             string targetBarTxt = targetWrecked
                                 ? "TARGET WRECKED"
                                 : (targetFriendly
                                     ? "FRIENDLY CONTACT"
-                                    : (arenaPowerOff
-                                        ? "REACTOR COLD"
-                                        : (arenaPowerStarting
-                                            ? "REACTOR STARTING"
-                                            : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"))));
+                                    : (targetNeutral
+                                        ? "NEUTRAL CONTACT"
+                                        : (arenaPowerOff
+                                            ? "REACTOR COLD"
+                                            : (arenaPowerStarting
+                                                ? "REACTOR STARTING"
+                                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%")))));
                             Color targetBarCol = targetWrecked
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
                                 : (targetFriendly
                                     ? new Color(0.28f, 0.72f, 0.96f, 0.95f)
-                                    : (arenaPowerNotOnline
-                                        ? new Color(0.86f, 0.58f, 0.16f, 0.95f)
-                                        : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f))));
+                                    : (targetNeutral
+                                        ? new Color(0.56f, 0.72f, 0.84f, 0.95f)
+                                        : (arenaPowerNotOnline
+                                            ? new Color(0.86f, 0.58f, 0.16f, 0.95f)
+                                            : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f)))));
                             Hud.UnitFrames.SetTarget(
                                 targetCrest,
                                 targetCrestCol,

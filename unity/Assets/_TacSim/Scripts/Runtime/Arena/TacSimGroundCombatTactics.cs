@@ -379,7 +379,8 @@ namespace TacSim.Arena
         public static bool IsNeutralContact(ArenaContactState c)
         {
             if (c == null) return false;
-            return string.Equals((c.Relation ?? string.Empty).Trim(), "neutral", StringComparison.OrdinalIgnoreCase);
+            string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+            return rel == "neutral" || rel == "civilian" || rel == "noncombatant" || rel == "non_combatant" || rel == "unaligned";
         }
 
         public static List<GroundCombatAlertItem> EvaluateGroundCombatAlerts(ArenaCockpitState s)
@@ -1397,7 +1398,7 @@ namespace TacSim.Arena
                 string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
                 if (IsFriendlyContact(c))
                     allies++;
-                else if (rel == "hostile" || (rel != "neutral" && rel != "unknown"))
+                else if (!IsNeutralContact(c) && (rel == "hostile" || rel != "unknown"))
                     hostiles++;
             }
             if (hostiles == 0) return string.Empty;

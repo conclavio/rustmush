@@ -5274,6 +5274,11 @@
             <span class="sub">
               State: <strong>{trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "idle"}</strong>
               · AI Fill: <strong>{trade.simulator?.aiFill ?? app.tacsim.ambient.simAiFill}</strong>
+              {#if simSlots.length > 0}
+                {@const redSlotCount = simSlots.filter((s) => s.team === "red").length}
+                {@const blueSlotCount = simSlots.filter((s) => s.team !== "red").length}
+                · <span aria-label="simulator roster tally"><strong>Red {redSlotCount} vs Blue {blueSlotCount}</strong></span>
+              {/if}
               {#if isShipSimBay}
                 · {relayDelayS > 0 ? `~${relayDelayS} IC s light delay (hull-isolated · async relay)` : "Docked (0 IC s local relay)"}
               {/if}
@@ -5435,6 +5440,7 @@
                   type="button"
                   class="qchip"
                   class:active={selectedSimTourScope === "all"}
+                  aria-pressed={selectedSimTourScope === "all"}
                   onclick={() => (selectedSimTourScope = "all")}
                 >
                   ALL HULLS
@@ -5443,6 +5449,7 @@
                   type="button"
                   class="qchip"
                   class:active={selectedSimTourScope === "this_hull"}
+                  aria-pressed={selectedSimTourScope === "this_hull"}
                   onclick={() => (selectedSimTourScope = "this_hull")}
                 >
                   THIS HULL
@@ -5451,6 +5458,7 @@
                   type="button"
                   class="qchip"
                   class:active={selectedSimTourScope === "my_best"}
+                  aria-pressed={selectedSimTourScope === "my_best"}
                   onclick={() => (selectedSimTourScope = "my_best")}
                 >
                   MY BEST
@@ -5577,6 +5585,7 @@
               type="button"
               class="qchip"
               class:active-sim-chip={selectedSimUnit === u.id}
+              aria-pressed={selectedSimUnit === u.id}
               onclick={() => {
                 selectedSimUnit = u.id;
                 onCmd(`SIM UNIT ${u.id}`);
@@ -5589,6 +5598,7 @@
               type="button"
               class="qchip"
               class:active-sim-chip={selectedSimMode === mode}
+              aria-pressed={selectedSimMode === mode}
               onclick={() => {
                 selectedSimMode = mode as "skirmish" | "hold";
                 onCmd(`SIM MODE ${mode}`);
@@ -5625,6 +5635,7 @@
               type="button"
               class="qchip"
               class:active-sim-chip={selectedSimAiClass === tier.tier}
+              aria-pressed={selectedSimAiClass === tier.tier}
               onclick={() => {
                 selectedSimAiClass = tier.tier;
                 onCmd(buildSimAiClassCommand(tier.tier));
@@ -5638,12 +5649,14 @@
             type="button"
             class="qchip"
             class:active-sim-chip={simMindTargetAiFill}
+            aria-pressed={simMindTargetAiFill}
             onclick={() => (simMindTargetAiFill = true)}>AI Fill</button
           >
           <button
             type="button"
             class="qchip"
             class:active-sim-chip={!simMindTargetAiFill}
+            aria-pressed={!simMindTargetAiFill}
             onclick={() => (simMindTargetAiFill = false)}>My Slot</button
           >
           {#each SIM_DOCTRINE_PROFILES as prof (prof)}
@@ -5651,6 +5664,7 @@
               type="button"
               class="qchip"
               class:active-sim-chip={selectedSimMindProfile === prof}
+              aria-pressed={selectedSimMindProfile === prof}
               onclick={() => {
                 selectedSimMindProfile = prof;
                 onCmd(buildSimMindProfileCommand(prof, simMindTargetAiFill));
