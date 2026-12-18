@@ -2879,9 +2879,9 @@ export function pickBestBallisticFlightMs(
   let bestAny: number | null = null;
   for (const m of mounts) {
     if (typeof m.flightMs !== "number" || !Number.isFinite(m.flightMs) || m.flightMs <= 0) continue;
+    if (m.state === "down" || m.state === "empty" || (m.rounds !== null && m.rounds <= 0)) continue;
     if (bestAny === null || m.flightMs < bestAny) bestAny = m.flightMs;
-    const ready = m.state === "ready" && (m.rounds === null || m.rounds > 0);
-    if (ready && (bestReady === null || m.flightMs < bestReady)) bestReady = m.flightMs;
+    if (m.state === "ready" && (bestReady === null || m.flightMs < bestReady)) bestReady = m.flightMs;
   }
   return bestReady ?? bestAny;
 }
@@ -3070,6 +3070,8 @@ export function computeOrbitalRadarPlot(
       }
       if (
         locked &&
+        kind !== "derelict" &&
+        kind !== "friendly" &&
         typeof leadFlightMs === "number" &&
         Number.isFinite(leadFlightMs) &&
         leadFlightMs > 0

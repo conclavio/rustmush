@@ -457,7 +457,7 @@
                     y={blip.y + 3}
                     class="mm-blip-lbl"
                     class:locked={blip.locked}
-                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag}{" "}[{lockedStrikeBandTag}]{/if}</text>
+                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag && blip.kind !== "derelict" && blip.kind !== "friendly"}{" "}[{lockedStrikeBandTag}]{/if}</text>
                 {/if}
               </g>
             {:else}

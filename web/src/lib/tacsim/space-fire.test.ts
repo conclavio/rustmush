@@ -2010,4 +2010,52 @@ describe("space-fire combat tactics", () => {
     expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, true)).toBeNull();
     expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, false)?.commands).toEqual(["+tac/beam hulk_hf"]);
   });
+
+  it("Wave HH: pickBestBallisticFlightMs excludes dry/down mounts and computeOrbitalRadarPlot suppresses leadPip on derelicts & friendlies", () => {
+    expect(
+      pickBestBallisticFlightMs([
+        { id: "rail_dry", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 0, roundsMax: 6, damage: 120, flightMs: 3000 },
+        { id: "rail_down", family: "spinal", state: "down", readyInMs: 0, mode: null, rounds: 6, roundsMax: 6, damage: 120, flightMs: 4000 },
+      ]),
+    ).toBeNull();
+
+    expect(
+      pickBestBallisticFlightMs([
+        { id: "rail_dry", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 0, roundsMax: 6, damage: 120, flightMs: 3000 },
+        { id: "tube_cyc", family: "tubes", state: "cycling", readyInMs: 2500, mode: null, rounds: 3, roundsMax: 4, damage: 90, flightMs: 8000 },
+      ]),
+    ).toBe(8000);
+
+    const derelictPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        lock: "hulk_hh",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "hulk_hh", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.4, vz_kms: 0 },
+        ],
+      },
+      "hulk_hh",
+      0,
+      1,
+      5000,
+    );
+    expect(derelictPlot?.leadPip).toBeNull();
+
+    const friendlyPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        lock: "escort_hh",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "escort_hh", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.4, vz_kms: 0 },
+        ],
+      },
+      "escort_hh",
+      0,
+      1,
+      5000,
+    );
+    expect(friendlyPlot?.leadPip).toBeNull();
+  });
 });

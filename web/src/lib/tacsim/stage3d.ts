@@ -3874,8 +3874,16 @@ export class TacsimStage3D {
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
           }
+          const leadRelLow = rel.toLowerCase();
+          const leadNonThreat =
+            kind === "derelict" ||
+            leadRelLow === "friend" ||
+            leadRelLow === "friendly" ||
+            leadRelLow === "ally" ||
+            leadRelLow === "own";
           if (
             isLocked &&
+            !leadNonThreat &&
             typeof leadFlightMs === "number" &&
             Number.isFinite(leadFlightMs) &&
             leadFlightMs > 0

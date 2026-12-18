@@ -328,4 +328,35 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).not.toContain("[0 dV]");
   });
+
+  it("Wave HH: Orbital Radar suppresses ballistic lead pip and strike band tag on locked derelict", async () => {
+    render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalLockId: "hulk_hh",
+        orbitalLockFacet: "rear",
+        orbitalLeadFlightMs: 5000,
+        orbitalHolotank: {
+          range_km: 100,
+          lock: "hulk_hh",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+            { id: "hulk_hh", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.4, vz_kms: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelector(".mm-lead-line")).toBeNull();
+    expect(document.querySelector(".mm-lead-pip")).toBeNull();
+    const lbl = document.querySelector(".mm-blip-lbl.locked")?.textContent ?? "";
+    expect(lbl).toContain("Drifter");
+    expect(lbl).not.toContain("[REAR]");
+  });
 });
