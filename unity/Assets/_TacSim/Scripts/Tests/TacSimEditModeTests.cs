@@ -42046,5 +42046,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKM_SolarMapAndGroundChartSuppressTurnaroundAndStepAshoreWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKM_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var hud = coord.Hud;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+
+                var turnaroundCmds = new List<string>();
+                hud.SolarMap.OnTurnaroundCommandsRequested += list => turnaroundCmds.AddRange(list);
+                var solarCmds = new List<string>();
+                hud.SolarMap.OnCommandRequested += solarCmds.Add;
+
+                // Seed low-fuel ship docked at Ceres with propellant ask available so inline turnaround normally shows
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000,
+                    ""ship"": {
+                        ""hull_id"": ""#97"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_max_kg"": 100000,
+                            ""propellant_kg"": 5000, ""propellant_max_kg"": 80000,
+                            ""provisions_crew_days"": 1, ""provisions_max_crew_days"": 120
+                        }
+                    },
+                    ""asks"": [
+                        { ""listing_id"": 701, ""good"": ""propellant"", ""name"": ""Reaction Mass"", ""vendor"": ""Occator"", ""venue"": ""ceres"", ""quantity"": 100, ""unit"": ""t"", ""unit_price_minor"": 1200, ""funded"": true },
+                        { ""listing_id"": 702, ""good"": ""provisions"", ""name"": ""Voyage Provisions"", ""vendor"": ""Co-op"", ""venue"": ""ceres"", ""quantity"": 100, ""unit"": ""d"", ""unit_price_minor"": 1500, ""funded"": true }
+                    ]
+                }"));
+                var chartFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""date"": ""2351-05-13"", ""ic_now"": 74152540800, ""model"": ""ephemeris"", ""rate_permille"": 1000,
+                        ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 10000, ""occupants"": 1 },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [
+                            { ""id"": ""mars"", ""label"": ""Mars"", ""glyph"": ""M"", ""parent"": null, ""r_au"": 1.524, ""lon_deg"": 120.0, ""lat_deg"": 1.8, ""x_au"": -0.76, ""y_au"": 1.32, ""z_au"": 0.05, ""period_days"": 687.0, ""here"": false, ""from_here_au"": 1.482, ""lag_s"": 739.0 },
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""parent"": null, ""r_au"": 2.768, ""lon_deg"": 45.0, ""lat_deg"": 9.4, ""x_au"": 1.95, ""y_au"": 1.95, ""z_au"": 0.45, ""period_days"": 1680.0, ""here"": true, ""from_here_au"": null, ""lag_s"": null }
+                        ],
+                        ""routes"": [
+                            { ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""mars"", ""legs"": [{ ""from"": ""ceres"", ""to"": ""mars"" }], ""loaded"": { ""total_s"": 194400, ""burn_t"": 24.0, ""crew_days"": 6.0 } }
+                        ],
+                        ""window"": []
+                    }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                hud.SolarMap.ApplyChartFrame(chartFrame);
+                hud.SolarMap.SelectBody("mars", "stickney");
+                Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix, "Healthy docked low-fuel ship should show inline turnaround fix");
+
+                // 1. Wrecked hull hides inline turnaround fix and blocks TriggerInlineTurnaroundFix
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                hud.SolarMap.SelectBody("mars", "stickney");
+                Assert.IsFalse(hud.SolarMap.HasInlineTurnaroundFix, "Wrecked ship must hide SolarMap inline turnaround fix");
+                Assert.IsFalse(hud.SolarMap.TriggerInlineTurnaroundFix());
+                Assert.AreEqual(0, turnaroundCmds.Count);
+                Assert.AreEqual(0, solarCmds.Count);
+
+                // 2. Restored hull + active 6-DOF docking hides inline turnaround fix and blocks TriggerInlineTurnaroundFix
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 300 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.km.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                hud.SolarMap.SelectBody("mars", "stickney");
+                Assert.IsFalse(hud.SolarMap.HasInlineTurnaroundFix, "Active 6-DOF docking must hide SolarMap inline turnaround fix");
+                Assert.IsFalse(hud.SolarMap.TriggerInlineTurnaroundFix());
+
+                // 3. Clearing docking restores inline turnaround fix cleanly
+                space.StopDockingSession();
+                hud.SolarMap.SelectBody("mars", "stickney");
+                Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

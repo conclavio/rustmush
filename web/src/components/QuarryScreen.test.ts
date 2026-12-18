@@ -818,4 +818,59 @@ describe("QuarryScreen's side pane", () => {
     for (const b of wayBtns) expect(b.disabled).toBe(true);
     r3.unmount();
   });
+
+  it("Wave KM: Ground Chart hides Step Ashore (Refuel) & Restock CTAs when ship is wrecked, docking, or under way", () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: { sites: Array<{ venue: string; site: string; passage: string | null; here?: boolean }> };
+    };
+    const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
+    if (ahuna) {
+      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      ahuna.here = false;
+    }
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+
+    const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
+      ({
+        quarry,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          ambient: { docked: !opts.underway, settledPad: false },
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          trade: {
+            venueId: "ceres",
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+            stowage: {
+              cargoKg: 0,
+              cargoMaxKg: 100_000,
+              propellantKg: 2_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: 0,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+        refreshQuarry: vi.fn(),
+      }) as unknown as GameApp;
+
+    // Healthy docked baseline shows Step Ashore (Refuel)
+    const r0 = render(QuarryScreen, { props: { app: makeQuarryApp({}) } });
+    expect(screen.queryByRole("button", { name: "Step Ashore (Refuel)" })).not.toBeNull();
+    r0.unmount();
+
+    // Wrecked, docking, and under way all hide Step Ashore (Refuel) / Restock Supplies
+    for (const opts of [{ hullPct: 0 }, { docking: true }, { underway: true }]) {
+      const r = render(QuarryScreen, { props: { app: makeQuarryApp(opts) } });
+      expect(screen.queryByRole("button", { name: "Step Ashore (Refuel)" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Restock Supplies" })).toBeNull();
+      r.unmount();
+    }
+  });
 });

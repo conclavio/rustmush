@@ -92,7 +92,13 @@
       Number.isFinite(app.tacsim.spaceFire.hullPct) &&
       app.tacsim.spaceFire.hullPct <= 0,
   );
-  const chartDockingActive = $derived(Boolean(app.picture?.spaceDockingData));
+  const chartDockingActive = $derived.by(() => {
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
     if (chartHullWrecked) {
@@ -357,6 +363,9 @@
     const storesOk = haveStoresD === null || needStoresD <= 0 || haveStoresD >= needStoresD;
     const turnaround =
       liveStowage &&
+      !chartHullWrecked &&
+      !chartDockingActive &&
+      !chartUnderWay &&
       !app.tacsim?.ambient?.settledPad &&
       (!fuelOk || !storesOk) &&
       (app.tacsim?.trade?.asks?.length ?? 0) > 0
@@ -459,7 +468,7 @@
               >
                 Turn In Now (?)
               </button>
-            {:else if app.tacsim?.isAboardShip}
+            {:else if app.tacsim?.isAboardShip && !chartHullWrecked && !chartDockingActive && !chartUnderWay}
               <button
                 type="button"
                 class="qarrived-btn"
@@ -502,7 +511,7 @@
                 <span class="muted" aria-label="surface pad no market note">
                   Surface pad (no market) — restock at {questDest?.portLabel ?? "station"}
                 </span>
-              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !chartHullWrecked && !chartDockingActive && !chartUnderWay}
                 <button
                   type="button"
                   class="qground-btn"

@@ -556,6 +556,7 @@ namespace TacSim.UI
         public void BindSpaceStage(SpaceFlightController space)
         {
             _spaceStage = space;
+            RefreshQuestMiningBanner();
             RefreshSiteRowsAndDossier();
         }
 
@@ -750,7 +751,9 @@ namespace TacSim.UI
                         int tankT = Mathf.Max(0, _tradeState.TankTonnes);
                         int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
                         QuestTradeNeed preRestock = default;
-                        if (_questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock))
+                        bool restockBlocked = (_spaceStage != null && (_spaceStage.IsHullWrecked || _spaceStage.IsDockingActive)) ||
+                            _tradeState.IsVoyageUnderWay;
+                        if (!restockBlocked && _questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock))
                         {
                             bool isAboardDocked = !string.IsNullOrEmpty(_tradeState.AboardDockedPortHint);
                             _questRestockCmd = isAboardDocked ? "+ship/leave" : "+market/list";
