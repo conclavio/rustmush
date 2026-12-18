@@ -20,8 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { onlyReaches } from "./reach";
 import ReplayScreen from "./ReplayScreen.svelte";
+import { COCKPIT_VIEW_CELLS } from "$lib/cockpit";
 import type { GameApp } from "$lib/game.svelte";
-import { WAITING_FOR_THE_REPLAY } from "$lib/replay";
+import { composeReplayWindow, frameAt, WAITING_FOR_THE_REPLAY } from "$lib/replay";
 import { ReplayStore } from "$lib/stores/replay.svelte";
 
 const read = (dir: string, name: string): Record<string, unknown> =>
@@ -550,5 +551,56 @@ describe("ReplayScreen mounted live", () => {
     const strip = screen.getByLabelText("replay keyboard shortcuts").textContent ?? "";
     expect(strip).toContain("1–6");
     expect(strip).toContain("Speed");
+  });
+
+  it("Wave GU: clicking shot/wreck rows focuses shooter/wrecked unit and clicking 2D overview map focuses unit dot", async () => {
+    const { replay } = await opened();
+    replay.seek(9000);
+    replay.focus = 0;
+    await tick();
+
+    // 1. Clicking a shot row by BA (roster index 2 in replay_doc.json? check by button text) seeks AND focuses shooter
+    const baShotBtn = screen.getByRole("button", { name: /0:08\s+BA at RA: miss/ });
+    await fireEvent.click(baShotBtn);
+    await tick();
+    expect(replay.cursorMs).toBe(8000);
+    expect(replay.doc?.roster[replay.focus]?.callsign).toBe("BA");
+
+    // 2. Clicking a wreck row for BB seeks AND focuses BB
+    replay.seek(9000);
+    await tick();
+    const bbWreckBtn = screen.getByRole("button", { name: /0:07\s+BB wrecked/ });
+    await fireEvent.click(bbWreckBtn);
+    await tick();
+    expect(replay.cursorMs).toBe(7000);
+    expect(replay.doc?.roster[replay.focus]?.callsign).toBe("BB");
+
+    // 3. Clicking directly on RA's marker on the 2D overview canvas focuses RA
+    const canvas = screen.getByLabelText("replay window") as HTMLCanvasElement;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: canvas.width,
+      height: canvas.height,
+      right: canvas.width,
+      bottom: canvas.height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const doc = replay.doc!;
+    const frame = replay.doc ? frameAt(doc, replay.cursorMs) : null;
+    expect(frame).not.toBeNull();
+    // Click near center of canvas where focused unit isn't RA? Better: compute exact RA marker coords via composeReplayWindow
+    const map = replay.map!;
+    const win = composeReplayWindow(map, doc, frame!, replay.focus, COCKPIT_VIEW_CELLS, COCKPIT_VIEW_CELLS);
+    const raMarker = win.markers.find((m) => m.designator === "RA");
+    expect(raMarker).toBeDefined();
+    const px = canvas.width / win.w;
+    const clickX = raMarker!.x * px + px / 2;
+    const clickY = (win.h - 1 - raMarker!.y) * px + px / 2;
+    await fireEvent.click(canvas, { clientX: clickX, clientY: clickY });
+    await tick();
+    expect(replay.doc?.roster[replay.focus]?.callsign).toBe("RA");
   });
 });

@@ -2001,6 +2001,26 @@ namespace TacSim.Arena
             OnReplayStateChanged?.Invoke();
         }
 
+        private static readonly float[] ReplaySpeedSteps = { 0.5f, 1f, 2f, 4f };
+
+        public void StepReplaySpeed(int delta)
+        {
+            if (!IsReplayModeActive) return;
+            int idx = 1;
+            float bestDiff = float.MaxValue;
+            for (int i = 0; i < ReplaySpeedSteps.Length; i++)
+            {
+                float d = Mathf.Abs(ReplayPlaybackSpeed - ReplaySpeedSteps[i]);
+                if (d < bestDiff)
+                {
+                    bestDiff = d;
+                    idx = i;
+                }
+            }
+            int next = Mathf.Clamp(idx + (delta < 0 ? -1 : 1), 0, ReplaySpeedSteps.Length - 1);
+            SetReplaySpeed(ReplaySpeedSteps[next]);
+        }
+
         public void StepReplayKeyframe(int delta)
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.Keyframes.Count == 0) return;
@@ -3447,7 +3467,7 @@ namespace TacSim.Arena
             }
         }
 
-        public bool HandleReplayTheaterHotkey(KeyCode key)
+        public bool HandleReplayTheaterHotkey(KeyCode key, bool shiftHeld = false)
         {
             if (KeyboardSuspended || !IsSpectatorTheaterActive) return false;
             switch (key)
@@ -3459,7 +3479,7 @@ namespace TacSim.Arena
                     OnCycleOpticsZoomRequested?.Invoke();
                     return true;
                 case KeyCode.Tab:
-                    CycleReplayFocusUnit(+1);
+                    CycleReplayFocusUnit(shiftHeld ? -1 : +1);
                     return true;
                 case KeyCode.Space:
                     if (!IsReplayModeActive) return false;
@@ -3467,11 +3487,24 @@ namespace TacSim.Arena
                     return true;
                 case KeyCode.LeftArrow:
                     if (!IsReplayModeActive) return false;
-                    StepReplayKeyframe(-1);
+                    if (shiftHeld) SeekReplayMs(ReplayCursorMs - 1000f);
+                    else StepReplayKeyframe(-1);
                     return true;
                 case KeyCode.RightArrow:
                     if (!IsReplayModeActive) return false;
-                    StepReplayKeyframe(+1);
+                    if (shiftHeld) SeekReplayMs(ReplayCursorMs + 1000f);
+                    else StepReplayKeyframe(+1);
+                    return true;
+                case KeyCode.Minus:
+                case KeyCode.KeypadMinus:
+                    if (!IsReplayModeActive) return false;
+                    StepReplaySpeed(-1);
+                    return true;
+                case KeyCode.Equals:
+                case KeyCode.Plus:
+                case KeyCode.KeypadPlus:
+                    if (!IsReplayModeActive) return false;
+                    StepReplaySpeed(+1);
                     return true;
                 case KeyCode.LeftBracket:
                     if (!IsReplayModeActive) return false;
@@ -3483,7 +3516,7 @@ namespace TacSim.Arena
                     return true;
                 case KeyCode.W:
                     if (!IsReplayModeActive) return false;
-                    return StepReplayToWreck(+1);
+                    return StepReplayToWreck(shiftHeld ? -1 : +1);
                 case KeyCode.R:
                     if (!IsReplayModeActive) return false;
                     RestartReplayFromStart();
@@ -3517,15 +3550,18 @@ namespace TacSim.Arena
         {
             if (!KeyboardSuspended)
             {
+                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 if (Input.GetKeyDown(KeyCode.V)) HandleReplayTheaterHotkey(KeyCode.V);
                 else if (Input.GetKeyDown(KeyCode.Q)) HandleReplayTheaterHotkey(KeyCode.Q);
-                else if (Input.GetKeyDown(KeyCode.Tab)) HandleReplayTheaterHotkey(KeyCode.Tab);
+                else if (Input.GetKeyDown(KeyCode.Tab)) HandleReplayTheaterHotkey(KeyCode.Tab, shift);
                 else if (Input.GetKeyDown(KeyCode.Space)) HandleReplayTheaterHotkey(KeyCode.Space);
-                else if (Input.GetKeyDown(KeyCode.LeftArrow)) HandleReplayTheaterHotkey(KeyCode.LeftArrow);
-                else if (Input.GetKeyDown(KeyCode.RightArrow)) HandleReplayTheaterHotkey(KeyCode.RightArrow);
+                else if (Input.GetKeyDown(KeyCode.LeftArrow)) HandleReplayTheaterHotkey(KeyCode.LeftArrow, shift);
+                else if (Input.GetKeyDown(KeyCode.RightArrow)) HandleReplayTheaterHotkey(KeyCode.RightArrow, shift);
+                else if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) HandleReplayTheaterHotkey(KeyCode.Minus);
+                else if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.Plus) || Input.GetKeyDown(KeyCode.KeypadPlus)) HandleReplayTheaterHotkey(KeyCode.Equals);
                 else if (Input.GetKeyDown(KeyCode.LeftBracket)) HandleReplayTheaterHotkey(KeyCode.LeftBracket);
                 else if (Input.GetKeyDown(KeyCode.RightBracket)) HandleReplayTheaterHotkey(KeyCode.RightBracket);
-                else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W);
+                else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W, shift);
                 else if (Input.GetKeyDown(KeyCode.R)) HandleReplayTheaterHotkey(KeyCode.R);
                 else if (Input.GetKeyDown(KeyCode.Alpha1)) HandleReplayTheaterHotkey(KeyCode.Alpha1);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) HandleReplayTheaterHotkey(KeyCode.Alpha2);

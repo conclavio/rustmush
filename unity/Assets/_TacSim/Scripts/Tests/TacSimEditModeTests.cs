@@ -33692,5 +33692,84 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGU_ReplayEventRowClickFocusesUnitAndShiftHotkeysStepSpeedWreckAndFineScrub()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGU_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var replayHud = coord.Hud.ReplayHud;
+
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 108, ""mode"": ""skirmish"", ""arena"": ""proving_ground"",
+                    ""cell_cm"": 1000, ""width"": 40, ""height"": 40, ""end_ms"": 20000,
+                    ""outcome"": ""red"", ""reason"": ""elimination"",
+                    ""roster"": [
+                        { ""callsign"": ""RA"", ""team"": ""red"" },
+                        { ""callsign"": ""BA"", ""team"": ""blue"" },
+                        { ""callsign"": ""BB"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [20, 10, 270], [25, 15, 270]]],
+                        [10000, [[12, 10, 90], [18, 10, 270], [22, 14, 270]]],
+                        [20000, [[14, 10, 90], [18, 10, 270], [22, 14, 270]]]
+                    ],
+                    ""shots"": [
+                        [6000, 1, 0, ""hit""],
+                        [14000, 0, 2, ""hit""]
+                    ],
+                    ""destroyed"": [
+                        [8000, 1],
+                        [16000, 2]
+                    ]
+                }"));
+                arena.SeekReplayMs(18000f);
+                arena.SelectReplayFocusUnit(0);
+                replayHud.RefreshView();
+
+                // 1. Top clickable event row is newest (16s BB WRECKED -> roster index 2): clicking seeks to 16000ms AND focuses BB!
+                Assert.AreEqual(4, replayHud.VisibleClickableEventRowCount);
+                Assert.IsTrue(replayHud.ClickEventFeedRowForTests(0));
+                Assert.AreEqual(16000f, arena.ReplayCursorMs, 0.5f);
+                Assert.AreEqual(2, arena.ReplayFocusUnitIndex, "Clicking wreck event row must focus the wrecked unit");
+
+                // Clicking the shot row (14s RA -> BB hit -> shooter index 0) seeks to 14000ms AND focuses RA!
+                Assert.IsTrue(replayHud.ClickEventFeedRowForTests(1));
+                Assert.AreEqual(14000f, arena.ReplayCursorMs, 0.5f);
+                Assert.AreEqual(0, arena.ReplayFocusUnitIndex, "Clicking shot event row must focus the shooter");
+
+                // 2. Shift+Tab steps focus backward (0 -> 2); Shift+W jumps to previous wreck (14000 -> 8000)
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Tab, shiftHeld: true));
+                Assert.AreEqual(2, arena.ReplayFocusUnitIndex);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.W, shiftHeld: true));
+                Assert.AreEqual(8000f, arena.ReplayCursorMs, 0.5f, "Shift+W must step to previous wreck timestamp");
+
+                // 3. Equals (+) / Minus (-) steps playback speed 1x -> 2x -> 1x -> 0.5x
+                Assert.AreEqual(1f, arena.ReplayPlaybackSpeed, 0.01f);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Equals));
+                Assert.AreEqual(2f, arena.ReplayPlaybackSpeed, 0.01f);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Minus));
+                Assert.AreEqual(1f, arena.ReplayPlaybackSpeed, 0.01f);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Minus));
+                Assert.AreEqual(0.5f, arena.ReplayPlaybackSpeed, 0.01f);
+
+                // 4. Shift+RightArrow / Shift+LeftArrow fine-scrubs +/- 1000ms
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.RightArrow, shiftHeld: true));
+                Assert.AreEqual(9000f, arena.ReplayCursorMs, 0.5f);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.LeftArrow, shiftHeld: true));
+                Assert.AreEqual(8000f, arena.ReplayCursorMs, 0.5f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

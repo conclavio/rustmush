@@ -1019,12 +1019,15 @@ export interface ReplayShotRow {
   text: string;
   outcome: ShotOutcome;
   isFocus: boolean;
+  shooterIndex: number;
+  targetIndex: number;
 }
 
 export interface ReplayWreckRow {
   tMs: number;
   text: string;
   isFocus: boolean;
+  rosterIndex: number;
 }
 
 /**
@@ -1050,6 +1053,8 @@ export function listReplayShotRows(
       text: `${clockText(s.t_ms)}  ${callsign(s.shooter)} at ${callsign(s.target)}: ${SHOT_WORDS.get(s.outcome) ?? "?"}`,
       outcome: s.outcome,
       isFocus: s.shooter === focusIndex || s.target === focusIndex,
+      shooterIndex: s.shooter,
+      targetIndex: s.target,
     }))
     .reverse();
 }
@@ -1070,6 +1075,7 @@ export function listReplayWreckRows(
       tMs: when,
       text: `${clockText(when)}  ${callsign(at)} wrecked`,
       isFocus: at === focusIndex,
+      rosterIndex: at,
     }))
     .reverse();
 }
