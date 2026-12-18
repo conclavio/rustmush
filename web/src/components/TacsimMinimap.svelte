@@ -33,6 +33,7 @@
     orbitalRadarActive = false,
     orbitalDryDv = false,
     orbitalDockingActive = false,
+    orbitalHullWrecked = false,
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -58,6 +59,7 @@
     orbitalRadarActive?: boolean;
     orbitalDryDv?: boolean;
     orbitalDockingActive?: boolean;
+    orbitalHullWrecked?: boolean;
     onCmd: (cmd: string) => void;
   } = $props();
 
@@ -220,7 +222,7 @@
                   ? " [Ally]"
                   : lockedBlipMeta.kind === "rock"
                     ? " [Rock]"
-                    : orbitalRadarPlot.lockedInPdc
+                    : !orbitalHullWrecked && orbitalRadarPlot.lockedInPdc
                       ? " [In PDC]"
                       : ""}
             <span
@@ -242,6 +244,8 @@
           >
         {/if}{#if orbitalRadarPlot.ownBurnG !== null}
           <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
+        {/if}{#if orbitalHullWrecked}
+          <span class="mm-wreck-alert">[Wreck]</span>
         {/if}{#if orbitalDryDv}
           <span class="mm-dv-alert">[0 dV]</span>
         {/if}{#if orbitalDockingActive}
@@ -363,7 +367,7 @@
               data-kind={orbitalRadarPlot.lockedBlip.kind}
             />
           {/if}
-          {#if orbitalRadarPlot.lockedBlip && orbitalRadarPlot.leadPip}
+          {#if !orbitalHullWrecked && orbitalRadarPlot.lockedBlip && orbitalRadarPlot.leadPip}
             <line
               x1={orbitalRadarPlot.lockedBlip.x}
               y1={orbitalRadarPlot.lockedBlip.y}
@@ -429,8 +433,8 @@
           <polygon
             points={orbitalRadarPlot.spinalConePoints}
             class="mm-spinal-cone"
-            class:on-bore={orbitalRadarPlot.spinalOnBore}
-            data-on-bore={orbitalRadarPlot.spinalOnBore ? "true" : "false"}
+            class:on-bore={!orbitalHullWrecked && orbitalRadarPlot.spinalOnBore}
+            data-on-bore={!orbitalHullWrecked && orbitalRadarPlot.spinalOnBore ? "true" : "false"}
           />
           <g transform={`translate(90, 90) rotate(${orbitalRadarPlot.shipYawDeg})`}>
             <polygon points="0,-7 4.5,5 0,2.5 -4.5,5" class="mm-self-chevron" />
@@ -438,12 +442,13 @@
           {#each orbitalRadarPlot.blips as blip (blip.id)}
             {#if blip.command}
               {@const rockDryBlocked = blip.kind === "rock" && orbitalDryDv}
-              {@const blipBlocked = orbitalDockingActive || rockDryBlocked}
+              {@const blipBlocked = orbitalHullWrecked || orbitalDockingActive || rockDryBlocked}
               <g
                 class="mm-radar-blip"
                 role="button"
                 tabindex={blipBlocked ? -1 : 0}
                 aria-disabled={blipBlocked ? "true" : undefined}
+                data-wrecked={orbitalHullWrecked ? "true" : undefined}
                 data-dry-dv={rockDryBlocked ? "true" : undefined}
                 aria-label={`${blip.kind === "rock" ? "Approach" : "Lock"} ${blip.label}`}
                 onclick={() => {
@@ -456,11 +461,13 @@
                   }
                 }}
               >
-                <title>{orbitalDockingActive
-                  ? "6-DOF docking approach active — abort dock first"
-                  : rockDryBlocked
-                    ? "Out of propellant (0 m/s dV)"
-                    : blip.command}</title>
+                <title>{orbitalHullWrecked
+                  ? "Hull wrecked — sensors offline"
+                  : orbitalDockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : rockDryBlocked
+                      ? "Out of propellant (0 m/s dV)"
+                      : blip.command}</title>
                 {#if blip.vxPx !== null && blip.vyPx !== null}
                   <line
                     x1={blip.x}
@@ -946,7 +953,8 @@
     color: #fef3c7;
   }
 
-  .mm-pdc-alert {
+  .mm-pdc-alert,
+  .mm-wreck-alert {
     color: #f87171;
     margin-left: 0.25rem;
     font-weight: 800;
@@ -964,6 +972,7 @@
     font-weight: 800;
   }
 
+  .mm-radar-blip[aria-disabled="true"],
   .mm-radar-blip[data-dry-dv="true"] {
     opacity: 0.42;
     cursor: not-allowed;

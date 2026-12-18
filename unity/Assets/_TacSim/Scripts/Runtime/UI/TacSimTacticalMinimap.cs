@@ -437,7 +437,8 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && _space.IsDockingActive)
+                bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+                if (spaceWrecked || (_space != null && _space.IsDockingActive))
                     return false;
                 bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 string bestId = null;
@@ -1236,6 +1237,7 @@ namespace TacSim.UI
             }
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
+            bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
             string liveLockId = ResolveEffectiveSpaceLockId(_space);
@@ -1253,7 +1255,7 @@ namespace TacSim.UI
             bool lockedIsDerelict = false;
             bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
             bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
-            bool lockedInPdc = !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
+            bool lockedInPdc = !spaceWrecked && !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
@@ -1278,7 +1280,7 @@ namespace TacSim.UI
                             lockedIsDerelict = false;
                             lockedInPdc = false;
                         }
-                        else if (!lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
+                        else if (!spaceWrecked && !lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
                         {
                             double distKm = Math.Sqrt(hb.OffsetXKm * hb.OffsetXKm + hb.OffsetYKm * hb.OffsetYKm + hb.OffsetZKm * hb.OffsetZKm);
                             if (distKm > 0.001 && distKm <= _space.PdcRangeKm)
@@ -1294,7 +1296,7 @@ namespace TacSim.UI
             LastSpaceMinimapHostileCount = hostileCount;
             if (_headerText != null)
             {
-                _headerText.color = (pdcAlert || spaceDryDv) ? RecoverHeaderColor : DefaultHeaderColor;
+                _headerText.color = (spaceWrecked || pdcAlert || spaceDryDv) ? RecoverHeaderColor : DefaultHeaderColor;
                 string foePart = hostileCount > 0
                     ? $" · {hostileCount} {(hostileCount == 1 ? "FOE" : "FOES")}"
                     : string.Empty;
@@ -1316,11 +1318,12 @@ namespace TacSim.UI
                 string burnPart = _space != null && _space.OwnBurnGLoad >= 0.05f
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
+                string wreckPart = spaceWrecked ? " [WRECK]" : string.Empty;
                 string dvPart = spaceDryDv ? " [0 dV]" : string.Empty;
                 string dockPart = (_space != null && _space.IsDockingActive) ? " [DOCKING]" : string.Empty;
                 string pdcPart = pdcAlert ? " [PDC ALERT]" : string.Empty;
                 _headerText.text =
-                    $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}{dvPart}{dockPart}{pdcPart}";
+                    $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}{wreckPart}{dvPart}{dockPart}{pdcPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1379,7 +1382,7 @@ namespace TacSim.UI
             // Spinal boresight ±6° nose aim cone (turns emerald when locked target sits on bore)
             var blips = _space?.RadarBlips;
             bool spinalOnBore = false;
-            if (blips != null)
+            if (!spaceWrecked && blips != null)
             {
                 for (int i = 0; i < blips.Count; i++)
                 {
@@ -1446,7 +1449,7 @@ namespace TacSim.UI
                     LastSpaceMinimapHasLockLine = true;
                     LastSpaceMinimapLockLineColor = lockAccentCol;
                     int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
-                    if (!b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
+                    if (!spaceWrecked && !b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
                         TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                             b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
                             b.RelVelXKmS, b.RelVelYKmS, 0.0,

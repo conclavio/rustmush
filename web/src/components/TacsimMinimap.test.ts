@@ -646,4 +646,54 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(deckDown.disabled).toBe(false);
     st.unmount();
   });
+
+  it("Wave JQ: wrecked ship hull tags Orbital Radar [Wreck], suppresses In PDC/on-bore/lead pip, and blocks blip clicks", async () => {
+    const onCmd = vi.fn();
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalYawDeg: 0,
+      orbitalLockId: "raider_jq",
+      orbitalLeadFlightMs: 5000,
+      orbitalHolotank: {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_jq",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "raider_jq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
+        ],
+      },
+      onCmd,
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalHullWrecked: true } });
+    await tick();
+
+    expect(document.querySelector(".mm-wreck-alert")?.textContent).toBe("[Wreck]");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
+    expect(document.querySelector(".mm-lead-pip")).toBeNull();
+
+    const blip = screen.getByRole("button", { name: "Lock Corsair" });
+    expect(blip.getAttribute("aria-disabled")).toBe("true");
+    expect(blip.getAttribute("data-wrecked")).toBe("true");
+    await fireEvent.click(blip);
+    await fireEvent.keyDown(blip, { key: "Enter" });
+    expect(onCmd).not.toHaveBeenCalled();
+
+    // Recovering hull restores [In PDC], spinal on-bore, lead pip, and blip clicks
+    await view.rerender({ ...baseProps, orbitalHullWrecked: false });
+    await tick();
+    expect(document.querySelector(".mm-wreck-alert")).toBeNull();
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("[In PDC]");
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("true");
+    expect(document.querySelector(".mm-lead-pip")).not.toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
+    expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_jq");
+  });
 });

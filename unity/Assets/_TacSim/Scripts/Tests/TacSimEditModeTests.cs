@@ -40067,5 +40067,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJQ_WreckedShipHullGuardsOrbitalRadarAnd3DSpaceBrackets()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJQ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var minimap = coord.Hud.Minimap;
+                var brackets = coord.Hud.TacticalBrackets;
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 100f);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_jq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0 }
+                    ]
+                }"));
+
+                // 1. Intact ship: spinal on-bore, lead pip, [IN PDC], clickable orbital blip, and interactive 3D bracket
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 90, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_jq"",
+                        ""lock"": { ""id"": ""raider_jq"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_jq"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 5000 }
+                        ]
+                    }
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.DoesNotContain("[WRECK]", minimap.HeaderText);
+                StringAssert.Contains("[IN PDC]", minimap.HeaderText);
+                Assert.IsTrue(minimap.LastSpaceMinimapSpinalOnBore);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasLeadPip);
+
+                var clickedBlips = new System.Collections.Generic.List<string>();
+                minimap.OnOrbitalBlipClicked += (id, _) => clickedBlips.Add(id);
+                var raiderUv = new UnityEngine.Vector2(0.5f, 0.5f + 0.10f * 0.46f);
+                Assert.IsTrue(minimap.HandleClickAtUv(raiderUv), "Intact ship must allow orbital radar blip click");
+                Assert.AreEqual(1, clickedBlips.Count);
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.Greater(brackets.ActiveBracketCount, 0);
+                Assert.IsTrue(brackets.IsActiveBracketInteractableForTests(0), "Intact ship 3D space bracket must be interactable");
+                StringAssert.Contains("[IN PDC]", brackets.GetActiveBracketSubSnapshot(0));
+
+                // 2. Wrecked ship (hull_pct: 0): tags [WRECK], suppresses [IN PDC]/on-bore/lead pip, blocks blip clicks & disables 3D brackets
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 0, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""raider_jq"",
+                        ""lock"": { ""id"": ""raider_jq"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_jq"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 5000 }
+                        ]
+                    }
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("[WRECK]", minimap.HeaderText);
+                StringAssert.DoesNotContain("[IN PDC]", minimap.HeaderText);
+                Assert.IsFalse(minimap.LastSpaceMinimapSpinalOnBore, "Wrecked ship must not illuminate spinal on-bore cone");
+                Assert.IsFalse(minimap.LastSpaceMinimapHasLeadPip, "Wrecked ship must not draw ballistic lead pip");
+
+                clickedBlips.Clear();
+                Assert.IsFalse(minimap.HandleClickAtUv(raiderUv), "Wrecked ship must block orbital radar blip clicks");
+                Assert.AreEqual(0, clickedBlips.Count);
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.Greater(brackets.ActiveBracketCount, 0);
+                Assert.IsFalse(brackets.IsActiveBracketInteractableForTests(0), "Wrecked ship must disable 3D space target brackets");
+                StringAssert.DoesNotContain("[IN PDC]", brackets.GetActiveBracketSubSnapshot(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
