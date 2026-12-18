@@ -44839,5 +44839,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLO_GroundReactorEmconStanceMotorAndSpaceMountDockGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLO_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                overlays.BindControllers(null, arena, space);
+                overlays.SetHelmSeatedVisible(true);
+
+                // 1. Ground Combat: cold/starting reactor disables EMCON button + Slot 4 Cold/Boot, clears active Ambush/Assault & Motor Hold, and disables Assault on cold/unarmed/dry
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 777, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""off"", ""wreck"": false, ""immobile"": false,
+                    ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""off"",
+                    ""motor"": { ""goal"": ""hold"", ""outcome"": null },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaEmconInteractable, "Cold reactor must disable EMCON button");
+                Assert.AreEqual("ECM: COLD", overlays.ArenaEmconLabelSnapshot);
+                Assert.AreEqual("Cold", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveHoldSnapshot, "Cold reactor must clear HOLDING active motor state");
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaStancePresetSnapshot, "Cold parked rig must not light up AMBUSH");
+                Assert.IsFalse(overlays.IsArenaStanceAssaultInteractable, "Cold reactor must disable ASSAULT");
+                Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"), "Cold reactor must block ASSAULT preset");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 777, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""starting"", ""wreck"": false, ""immobile"": false,
+                    ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""on"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaEmconInteractable, "Starting reactor must disable EMCON button");
+                Assert.AreEqual("ECM: BOOT", overlays.ArenaEmconLabelSnapshot);
+                Assert.AreEqual("Boot", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 777, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": true,
+                    ""speed_kph"": 0, ""weapons_free"": true, ""ecm"": ""on"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": null },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 }]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaEmconInteractable, "Online reactor re-enables EMCON button");
+                Assert.AreEqual("EMCON: ON", overlays.ArenaEmconLabelSnapshot);
+                Assert.AreEqual("Active", overlays.GetOverlaySlotStatusBadge("Ground Combat", 3));
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaDriveHoldSnapshot, "Immobile rig must clear DRIVING active state");
+                Assert.IsFalse(overlays.IsArenaStanceAssaultInteractable, "All-dry rig must disable ASSAULT");
+                Assert.AreEqual(string.Empty, overlays.ActiveArenaStancePresetSnapshot, "All-dry rig must not light up ASSAULT");
+                Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"));
+                arena.ResetSessionState();
+
+                // 2. Space Fire Card: active docking sets Space Helm weapon slots [3]-[5] to Dock (not Ready); hull wreck sets mount row text OFFLINE, hides cooldown track, and sets slots [3]-[5] to Down
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_lo"",
+                        ""lock"": { ""id"": ""raider_lo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 4500, ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 10, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("Ready", overlays.GetOverlaySlotStatusBadge("Space Helm", 2));
+                Assert.IsTrue(overlays.IsSpaceMountCooldownVisibleForTests(1), "Healthy cycling mount shows cooldown bar");
+                StringAssert.Contains("READY", overlays.GetSpaceMountRowText(0));
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lo.1"", ""target_label"": ""Ceres Bay 7"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 100 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("Dock", overlays.GetOverlaySlotStatusBadge("Space Helm", 2), "Active docking must mark offensive laser slot Dock");
+                Assert.AreEqual("Dock", overlays.GetOverlaySlotStatusBadge("Space Helm", 3), "Active docking must mark spinal slot Dock");
+                Assert.AreEqual("Dock", overlays.GetOverlaySlotStatusBadge("Space Helm", 4), "Active docking must mark torpedo slot Dock");
+                space.StopDockingSession();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_lo"",
+                        ""lock"": { ""id"": ""raider_lo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 4500, ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 10, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("OFFLINE", overlays.GetSpaceMountRowText(0), "Wrecked mount row must print OFFLINE");
+                StringAssert.DoesNotContain("READY", overlays.GetSpaceMountRowText(0));
+                Assert.IsFalse(overlays.IsSpaceMountCooldownVisibleForTests(1), "Wrecked mount must hide cycling cooldown bar");
+                Assert.AreEqual("Down", overlays.GetOverlaySlotStatusBadge("Space Helm", 2));
+                Assert.AreEqual("Down", overlays.GetOverlaySlotStatusBadge("Space Helm", 3));
+                Assert.AreEqual("Down", overlays.GetOverlaySlotStatusBadge("Space Helm", 4));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

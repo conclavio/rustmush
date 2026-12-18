@@ -895,6 +895,12 @@ namespace TacSim.UI
         public bool TriggerGroundStancePreset(string preset)
         {
             if (_arena?.State?.IsWreck == true) return false;
+            if (string.Equals(preset?.Trim(), "assault", StringComparison.OrdinalIgnoreCase) &&
+                _arena != null &&
+                (_arena.IsPowerNotOnline || !_arena.State.Armed || _arena.AreAllArenaWeaponsDry()))
+            {
+                return false;
+            }
             bool hasEcm = _arena?.State == null || !_arena.State.EcmExplicitlyAbsent;
             bool canMove = _arena?.State == null || (!_arena.State.Immobile && !_arena.IsPowerNotOnline);
             var cmds = TacSimGroundCombatTactics.BuildGroundStancePresetCommands(preset, hasEcm, canMove);
@@ -3376,7 +3382,7 @@ namespace TacSim.UI
             _spaceFireCard.SetActive(false);
         }
 
-        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m, bool isBestMount = false, bool suppressAtLockEffect = false)
+        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m, bool isBestMount = false, bool suppressAtLockEffect = false, bool hullWrecked = false)
         {
             if (m == null) return string.Empty;
             string famLabel = m.Family switch
@@ -3403,19 +3409,21 @@ namespace TacSim.UI
                 magOrMode = $" · {m.Rounds} LEFT";
             }
 
-            string stateWord = m.State == "down"
-                ? "<color=#AA6666>DOWN</color>"
-                : (m.State == "empty" || m.Rounds == 0
-                    ? "<color=#FF5555>EMPTY</color>"
-                    : m.State switch
-                    {
-                        "cycling" => $"<color=#FFCC55>CYCLING {m.ReadyInMs / 1000f:0.0}s</color>",
-                        "too_hot" => "<color=#FF7744>TOO HOT</color>",
-                        "past_reach" => "<color=#CCBB77>PAST REACH</color>",
-                        _ => m.Mode == "defense"
-                            ? "<color=#66CCFF>DEFENSE SCREEN</color>"
-                            : "<color=#55FF99>READY</color>"
-                    });
+            string stateWord = hullWrecked
+                ? "<color=#AA6666>OFFLINE</color>"
+                : (m.State == "down"
+                    ? "<color=#AA6666>DOWN</color>"
+                    : (m.State == "empty" || m.Rounds == 0
+                        ? "<color=#FF5555>EMPTY</color>"
+                        : m.State switch
+                        {
+                            "cycling" => $"<color=#FFCC55>CYCLING {m.ReadyInMs / 1000f:0.0}s</color>",
+                            "too_hot" => "<color=#FF7744>TOO HOT</color>",
+                            "past_reach" => "<color=#CCBB77>PAST REACH</color>",
+                            _ => m.Mode == "defense"
+                                ? "<color=#66CCFF>DEFENSE SCREEN</color>"
+                                : "<color=#55FF99>READY</color>"
+                        }));
 
             string atLock = string.Empty;
             if (!suppressAtLockEffect)
@@ -3537,9 +3545,24 @@ namespace TacSim.UI
                         bool isOff =
                             !string.Equals(dm.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
                             !string.Equals(dm.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                        if (slot.Label != null)
+                            slot.Label.text = FormatSpaceMountRowSummary(dm, false, suppressAtLockEffect: true, hullWrecked: dockWrecked);
                         if (slot.PrimaryButton != null && (dockWrecked || isOff))
                             slot.PrimaryButton.interactable = false;
+                        if (slot.ModeToggleButton != null && dockWrecked)
+                            slot.ModeToggleButton.interactable = false;
+                        if (slot.Background != null)
+                        {
+                            slot.Background.color = (dockWrecked || dm.State == "down" || dm.State == "empty" || dm.Rounds == 0)
+                                ? new Color(0.26f, 0.12f, 0.14f, 0.90f)
+                                : new Color(0.09f, 0.16f, 0.24f, 0.90f);
+                        }
+                        if (slot.CooldownTrack != null && dockWrecked)
+                            slot.CooldownTrack.SetActive(false);
                     }
+                    ApplySpaceMountToActionSlot(dockMounts, "laser", 2, dockWrecked, dockingActive: true);
+                    ApplySpaceMountToActionSlot(dockMounts, "spinal", 3, dockWrecked, dockingActive: true);
+                    ApplySpaceMountToActionSlot(dockMounts, "tubes", 4, dockWrecked, dockingActive: true);
                     if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf)
                     {
                         if (dockWrecked)
@@ -4198,9 +4221,9 @@ namespace TacSim.UI
                 _spaceLockHulkBg.color = (!hullWrecked && nearestHulkLocked) ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.42f, 0.36f);
             if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = !hullWrecked && hasManeuverTarget && hasBurnDv && !dockingActive;
             if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = !hullWrecked && hasManeuverTarget && hasBurnDv && !dockingActive;
-            if (_spaceDockBtn != null) _spaceDockBtn.interactable = !hullWrecked && (dockingActive || (hasManeuverTarget && hasBurnDv));
+            if (_spaceDockBtn != null) _spaceDockBtn.interactable = dockingActive || (!hullWrecked && hasManeuverTarget && hasBurnDv);
             if (_spaceDockLabel != null) _spaceDockLabel.text = dockingActive ? "ABORT DOCK" : "DOCK TGT";
-            if (_spaceDockBg != null) _spaceDockBg.color = (!hullWrecked && dockingActive) ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
+            if (_spaceDockBg != null) _spaceDockBg.color = dockingActive ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
             bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
             if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !hullWrecked && !string.IsNullOrEmpty(_spaceTowTarget);
@@ -4219,7 +4242,11 @@ namespace TacSim.UI
                 bool isOffensiveFire =
                     !string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
-                slot.Label.text = FormatSpaceMountRowSummary(m, isBest, suppressAtLockEffect: hullWrecked || (isOffensiveFire && (lockIsNonThreatForAlpha || dockingActive)));
+                slot.Label.text = FormatSpaceMountRowSummary(
+                    m,
+                    isBest,
+                    suppressAtLockEffect: hullWrecked || (isOffensiveFire && (lockIsNonThreatForAlpha || dockingActive)),
+                    hullWrecked: hullWrecked);
                 slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
                 slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
                 bool fireBlocked =
@@ -4238,11 +4265,11 @@ namespace TacSim.UI
                     if (showToggle && slot.ModeToggleLabel != null)
                         slot.ModeToggleLabel.text = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase) ? "TO OFF" : "TO DEF";
                 }
-                slot.Background.color = m.State == "down" || m.State == "empty" || m.Rounds == 0
+                slot.Background.color = (hullWrecked || m.State == "down" || m.State == "empty" || m.Rounds == 0)
                     ? new Color(0.26f, 0.12f, 0.14f, 0.90f)
                     : (isBest
                         ? new Color(0.14f, 0.28f, 0.16f, 0.94f)
-                        : (m.State == "ready" && m.Mode != "defense"
+                        : (!dockingActive && m.State == "ready" && m.Mode != "defense"
                             ? new Color(0.08f, 0.22f, 0.18f, 0.90f)
                             : new Color(0.09f, 0.16f, 0.24f, 0.90f)));
                 if (slot.MagBarTrack != null)
@@ -4265,7 +4292,7 @@ namespace TacSim.UI
                     int refMs = 0;
                     if (!string.IsNullOrEmpty(m.Id))
                     {
-                        if (m.Rounds != 0 && string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0)
+                        if (!hullWrecked && m.Rounds != 0 && string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0)
                         {
                             if (!_spaceMountMaxCooldownMs.TryGetValue(m.Id, out refMs) || m.ReadyInMs > refMs)
                             {
@@ -4278,8 +4305,8 @@ namespace TacSim.UI
                             _spaceMountMaxCooldownMs.Remove(m.Id);
                         }
                     }
-                    float cdFrac = TacSimSpaceCombatTactics.ComputeMountCooldownFraction(m, refMs);
-                    bool showCd = cdFrac >= 0f;
+                    float cdFrac = hullWrecked ? -1f : TacSimSpaceCombatTactics.ComputeMountCooldownFraction(m, refMs);
+                    bool showCd = !hullWrecked && cdFrac >= 0f;
                     slot.CooldownTrack.SetActive(showCd);
                     if (showCd && slot.CooldownFillRect != null)
                         slot.CooldownFillRect.anchorMax = new Vector2(Mathf.Clamp01(cdFrac), 1f);
@@ -4295,12 +4322,17 @@ namespace TacSim.UI
             }
 
             // Wave 203: Drive live readiness badges & cooldown fill sweeps on Space Helm `[3]`–`[5]` weapon slots
-            ApplySpaceMountToActionSlot(mounts, "laser", 2);
-            ApplySpaceMountToActionSlot(mounts, "spinal", 3);
-            ApplySpaceMountToActionSlot(mounts, "tubes", 4);
+            ApplySpaceMountToActionSlot(mounts, "laser", 2, hullWrecked, dockingActive);
+            ApplySpaceMountToActionSlot(mounts, "spinal", 3, hullWrecked, dockingActive);
+            ApplySpaceMountToActionSlot(mounts, "tubes", 4, hullWrecked, dockingActive);
         }
 
-        private void ApplySpaceMountToActionSlot(IReadOnlyList<SpaceMountTelemetry> mounts, string family, int slotIndex)
+        private void ApplySpaceMountToActionSlot(
+            IReadOnlyList<SpaceMountTelemetry> mounts,
+            string family,
+            int slotIndex,
+            bool hullWrecked = false,
+            bool dockingActive = false)
         {
             SpaceMountTelemetry match = null;
             int bestRank = -1;
@@ -4337,6 +4369,11 @@ namespace TacSim.UI
                 SetOverlaySlotStatus("Space Helm", slotIndex, string.Empty, 0f);
                 return;
             }
+            if (hullWrecked)
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Down", 1f, new Color(0.95f, 0.32f, 0.32f, 0.96f));
+                return;
+            }
             string st = (match.State ?? string.Empty).Trim().ToLowerInvariant();
             bool isDefenseLaser = isLaserFamily && string.Equals(match.Mode, "defense", StringComparison.OrdinalIgnoreCase);
             if (st == "down")
@@ -4350,6 +4387,10 @@ namespace TacSim.UI
             else if (isDefenseLaser)
             {
                 SetOverlaySlotStatus("Space Helm", slotIndex, "PDC", 0f, new Color(0.45f, 0.88f, 1f, 0.96f));
+            }
+            else if (dockingActive)
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Dock", 0f, new Color(0.58f, 0.72f, 0.84f, 0.90f));
             }
             else if (st == "ready")
             {
@@ -7186,11 +7227,19 @@ namespace TacSim.UI
             if (_arenaScanBtn != null)
                 _arenaScanBtn.interactable = !s.IsWreck;
             if (_emconBtn != null)
-                _emconBtn.interactable = !s.IsWreck && s.HasEcm;
+                _emconBtn.interactable = !s.IsWreck && !powerNotOnline && s.HasEcm;
             if (_emconBtnLabel != null)
-                _emconBtnLabel.text = !s.HasEcm ? "NO ECM" : (s.EmconSilent ? "EMCON: OFF" : "EMCON: ON");
+                _emconBtnLabel.text = s.IsWreck
+                    ? "ECM OFF"
+                    : (!s.HasEcm
+                        ? "NO ECM"
+                        : (powerOff
+                            ? "ECM: COLD"
+                            : (powerStarting
+                                ? "ECM: BOOT"
+                                : (s.EmconSilent ? "EMCON: OFF" : "EMCON: ON"))));
             if (_emconBtnBg != null)
-                _emconBtnBg.color = !s.HasEcm
+                _emconBtnBg.color = (s.IsWreck || !s.HasEcm || powerNotOnline)
                     ? new Color(0.16f, 0.18f, 0.24f)
                     : (s.EmconSilent ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.36f, 0.24f, 0.52f));
 
@@ -7247,7 +7296,7 @@ namespace TacSim.UI
             if (_mobHdgSBg != null) _mobHdgSBg.color = hdgS ? hdgActiveCol : hdgIdleCol;
             if (_mobHdgWBg != null) _mobHdgWBg.color = hdgW ? hdgActiveCol : hdgIdleCol;
 
-            bool motorLive = !s.IsWreck && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
+            bool motorLive = !s.IsWreck && !s.Immobile && !powerNotOnline && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
             bool driveHoldLive = motorLive && string.Equals(s.MotorGoal.Trim(), "hold", StringComparison.OrdinalIgnoreCase);
             bool driveNavLive = motorLive && !driveHoldLive;
             ActiveArenaDriveHoldSnapshot = driveHoldLive
@@ -7262,11 +7311,11 @@ namespace TacSim.UI
             if (_mobDriveOffLabel != null)
                 _mobDriveOffLabel.text = driveNavLive ? $"DRV OFF ({s.MotorGoal.Trim().ToUpperInvariant()})" : "DRIVE OFF";
 
-            bool ambushLive = !s.IsWreck && !s.WeaponsFree && Mathf.Abs(s.SpeedKph) < 1f && (!s.HasEcm || s.EmconSilent);
-            bool assaultLive = !s.IsWreck && !ambushLive && s.WeaponsFree && (!s.HasEcm || !s.EmconSilent);
+            bool ambushLive = !s.IsWreck && !powerNotOnline && !s.WeaponsFree && Mathf.Abs(s.SpeedKph) < 1f && (!s.HasEcm || s.EmconSilent);
+            bool assaultLive = !s.IsWreck && !powerNotOnline && !helmUnarmed && !helmAllDry && !ambushLive && s.WeaponsFree && (!s.HasEcm || !s.EmconSilent);
             ActiveArenaStancePresetSnapshot = ambushLive ? "AMBUSH" : (assaultLive ? "ASSAULT" : string.Empty);
             if (_mobAmbushBtn != null) _mobAmbushBtn.interactable = !s.IsWreck;
-            if (_mobAssaultBtn != null) _mobAssaultBtn.interactable = !s.IsWreck;
+            if (_mobAssaultBtn != null) _mobAssaultBtn.interactable = !s.IsWreck && !powerNotOnline && !helmUnarmed && !helmAllDry;
             if (_mobAmbushBg != null)
                 _mobAmbushBg.color = ambushLive ? new Color(0.16f, 0.50f, 0.68f) : new Color(0.16f, 0.26f, 0.42f);
             if (_mobAssaultBg != null)
@@ -7381,13 +7430,23 @@ namespace TacSim.UI
             SetOverlaySlotStatus(
                 "Ground Combat",
                 3,
-                s.IsWreck ? "Down" : (!s.HasEcm ? "No ECM" : (s.EmconSilent ? "Silent" : "Active")),
+                s.IsWreck
+                    ? "Down"
+                    : (!s.HasEcm
+                        ? "No ECM"
+                        : (powerOff
+                            ? "Cold"
+                            : (powerStarting
+                                ? "Boot"
+                                : (s.EmconSilent ? "Silent" : "Active")))),
                 0f,
                 s.IsWreck
                     ? new Color(0.86f, 0.42f, 0.36f, 0.92f)
                     : (!s.HasEcm
                         ? new Color(0.58f, 0.66f, 0.74f, 0.85f)
-                        : (s.EmconSilent ? new Color(0.48f, 0.92f, 1f, 0.96f) : new Color(0.75f, 0.86f, 0.95f, 0.85f))));
+                        : (powerNotOnline
+                            ? new Color(0.96f, 0.74f, 0.32f, 0.96f)
+                            : (s.EmconSilent ? new Color(0.48f, 0.92f, 1f, 0.96f) : new Color(0.75f, 0.86f, 0.95f, 0.85f)))));
             bool slot5Blocked = s.IsWreck || powerNotOnline || helmUnarmed || helmAllDry;
             string slot5Badge = s.IsWreck
                 ? "Down"

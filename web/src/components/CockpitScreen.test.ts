@@ -5319,5 +5319,94 @@ describe("interactive cockpit controls", () => {
 
     expect(screen.queryByRole("button", { name: "weapons free toggle" })).toBeNull();
   });
+
+  it("Wave LO: Ground Cockpit disables EMCON & Assault on cold/starting/dry rigs and clears stale Ambush/Motor active states", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = vi.mocked(app.helm);
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
+
+    // 1. Cold reactor with ECM on & parked speed_kph=0 + active motor hold: EMCON disabled & unpressed, Assault disabled, Ambush not active, Drive Hold not active
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      immobile: false,
+      speed_kph: 0,
+      ecm: "on",
+      weapons_free: false,
+      motor: { goal: "hold", outcome: null },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 8, rounds_max: 12 }],
+    });
+    await tick();
+
+    const emconBtn = screen.getByRole("button", { name: "EMCON" }) as HTMLButtonElement;
+    expect(emconBtn.disabled).toBe(true);
+    expect(emconBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(emconBtn.title).toContain("Reactor offline");
+
+    const ambushBtn = screen.getByRole("button", { name: "Ambush" }) as HTMLButtonElement;
+    const assaultBtn = screen.getByRole("button", { name: "Assault" }) as HTMLButtonElement;
+    expect(ambushBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(assaultBtn.disabled).toBe(true);
+    expect(assaultBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(assaultBtn.title).toContain("Reactor offline");
+
+    const driveHoldBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
+    expect(driveHoldBtn.getAttribute("aria-pressed")).toBe("false");
+
+    const bar = screen.getByLabelText("ground combat action bar");
+    const coldBarEmcon = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("ECM / EMCON"),
+    ) as HTMLButtonElement;
+    expect(coldBarEmcon.disabled).toBe(true);
+    expect(coldBarEmcon.textContent).toContain("Cold");
+
+    // 2. Starting reactor shows Boot badge on quick action and keeps EMCON & Assault disabled
+    cockpit.applyFrame({
+      ...raw,
+      power: "starting",
+      wreck: false,
+      immobile: false,
+      speed_kph: 0,
+      ecm: "on",
+      weapons_free: true,
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 8, rounds_max: 12 }],
+    });
+    await tick();
+
+    expect((screen.getByRole("button", { name: "EMCON" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Assault" }) as HTMLButtonElement).disabled).toBe(true);
+    const bootBarEmcon = Array.from(bar.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("ECM / EMCON"),
+    ) as HTMLButtonElement;
+    expect(bootBarEmcon.disabled).toBe(true);
+    expect(bootBarEmcon.textContent).toContain("Boot");
+
+    // 3. Online reactor with all-dry weapons & immobile chassis: EMCON re-enabled, Assault still disabled & unpressed, Drive Off not active
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      immobile: true,
+      speed_kph: 0,
+      ecm: "on",
+      weapons_free: true,
+      motor: { goal: "B", outcome: null },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+    });
+    await tick();
+
+    const onlineEmcon = screen.getByRole("button", { name: "EMCON" }) as HTMLButtonElement;
+    expect(onlineEmcon.disabled).toBe(false);
+    expect(onlineEmcon.getAttribute("aria-pressed")).toBe("true");
+    const dryAssault = screen.getByRole("button", { name: "Assault" }) as HTMLButtonElement;
+    expect(dryAssault.disabled).toBe(true);
+    expect(dryAssault.getAttribute("aria-pressed")).toBe("false");
+    expect(dryAssault.title).toBe("All weapons out of ammo");
+    helmMock.mockClear();
+    await fireEvent.click(dryAssault);
+    expect(helmMock).not.toHaveBeenCalled();
+  });
 });
 

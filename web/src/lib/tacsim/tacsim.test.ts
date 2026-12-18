@@ -15205,4 +15205,100 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LO: Bridge Visor mutes lock pill & contact In PDC on docking and hides weapon inventory badges, cooldown sweep & Ready mount state on wreck", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 834,
+      name: "Vesper — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#84",
+        hull_name: "Vesper",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_lo", label: "Corsair", relation: "hostile", kind: "ship", x_km: 10, y_km: 0, z_km: 0 },
+      ],
+    });
+    const fireFrame = {
+      pdc_mode: "AUTO",
+      lock_id: "raider_lo",
+      lock: { id: "raider_lo", label: "Corsair", range_m: 10000, facet: "front" },
+      mounts: [
+        { id: "beam_1", family: "laser", mode: "offense", state: "ready" },
+        { id: "rail_1", family: "spinal", state: "cycling", ready_in_ms: 4500, rounds: 6, rounds_max: 8 },
+        { id: "tube_1", family: "tubes", state: "ready", rounds: 10, rounds_max: 12 },
+        { id: "pdc_1", family: "point_defence", state: "ready", rounds: 240, rounds_max: 300 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 500,
+      fire: fireFrame,
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    // 1. Healthy undocked: lock pill active, contact In PDC visible, all 4 weapon badges visible, cooldown bar visible, mount state Ready
+    expect(deck.container.querySelector(".lock-pill")?.classList.contains("active")).toBe(true);
+    expect(screen.getByLabelText("contact raider_lo inside pdc range")).toBeTruthy();
+    expect(screen.getByLabelText("spinal railgun slugs")).toBeTruthy();
+    expect(screen.getByLabelText("torpedo magazine rounds")).toBeTruthy();
+    expect(screen.getByLabelText("dual-mode laser allocation")).toBeTruthy();
+    expect(screen.getByLabelText("point defense ammo")).toBeTruthy();
+    expect(deck.container.querySelector(".mount-cd-bar")).toBeTruthy();
+    expect(deck.container.querySelector(".m-state")?.textContent).toBe("Ready");
+
+    // 2. Active 6-DOF docking: mutes .lock-pill active glow and suppresses contact pill In PDC badge
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.lo.web",
+      target_label: "Ceres Bay 7",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 2000, vz_mmps: 100 },
+    });
+    await tick();
+
+    expect(deck.container.querySelector(".lock-pill")?.classList.contains("active")).toBe(false);
+    expect(screen.queryByLabelText("contact raider_lo inside pdc range")).toBeNull();
+
+    // 3. Hull wrecked: hides all 4 weapon inventory/split badges, hides mount cooldown sweep, and shows Offline on mount rows
+    app.picture.observeSpaceDocking({ active: false, closed: true });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      fire: fireFrame,
+    });
+    await tick();
+
+    expect(deck.container.querySelector(".lock-pill")?.classList.contains("active")).toBe(false);
+    expect(screen.queryByLabelText("spinal railgun slugs")).toBeNull();
+    expect(screen.queryByLabelText("torpedo magazine rounds")).toBeNull();
+    expect(screen.queryByLabelText("dual-mode laser allocation")).toBeNull();
+    expect(screen.queryByLabelText("point defense ammo")).toBeNull();
+    expect(deck.container.querySelector(".mount-cd-bar")).toBeNull();
+    const stateLabels = Array.from(deck.container.querySelectorAll(".m-state")).map((el) => el.textContent);
+    expect(stateLabels.every((t) => t === "Offline")).toBe(true);
+
+    deck.unmount();
+  });
 });
