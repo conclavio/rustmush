@@ -5014,5 +5014,99 @@ describe("interactive cockpit controls", () => {
     expect(wfSelect.disabled).toBe(true);
     expect(wfSlider.disabled).toBe(true);
   });
+
+  it("Wave LE: guards Ground Combat Action Bar Weapons Hold/Free and auto-fire arming when cold, unarmed, or all-dry", async () => {
+    const { cockpit, app } = await seated();
+    const helmMock = app.helm as ReturnType<typeof vi.fn>;
+    const raw = json("cockpit_frame.json") as {
+      weapons: Array<Record<string, unknown>>;
+    };
+    const baseWeapon = raw.weapons[0] ?? {};
+
+    const findGateBtn = () => {
+      const bar = screen.getByLabelText("ground combat action bar");
+      return Array.from(bar.querySelectorAll("button")).find((b) =>
+        /Weapons (Hold|Free)/i.test(b.textContent ?? ""),
+      ) as HTMLButtonElement | undefined;
+    };
+
+    // 1. Cold reactor disables Weapons Hold/Free in action bar AND disables arming new auto-fire rules
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      armed: true,
+      weapons_free: true,
+      rules: [],
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12 }],
+    });
+    await tick();
+
+    const gateCold = findGateBtn();
+    expect(gateCold).toBeTruthy();
+    expect(gateCold!.disabled).toBe(true);
+    expect(gateCold!.textContent).toContain("Cold");
+    const wfToggleCold = screen.getByLabelText("weapons free toggle") as HTMLButtonElement;
+    const wfSelectCold = screen.getByLabelText("weapons free weapon") as HTMLSelectElement;
+    const wfSliderCold = screen.getByLabelText("weapons free odds") as HTMLInputElement;
+    expect(wfToggleCold.disabled).toBe(true);
+    expect(wfToggleCold.title).toContain("Reactor offline");
+    expect(wfSelectCold.disabled).toBe(true);
+    expect(wfSliderCold.disabled).toBe(true);
+    helmMock.mockClear();
+    await fireEvent.click(wfToggleCold);
+    expect(helmMock).not.toHaveBeenCalled();
+
+    // 2. Unarmed hull disables Weapons Hold/Free in action bar with Unarmed badge
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: false,
+      weapons_free: false,
+      rules: [],
+      weapons: [],
+    });
+    await tick();
+
+    const gateUnarmed = findGateBtn();
+    expect(gateUnarmed).toBeTruthy();
+    expect(gateUnarmed!.disabled).toBe(true);
+    expect(gateUnarmed!.textContent).toContain("Unarmed");
+
+    // 3. All-dry armed hull disables Weapons Hold/Free in action bar with Dry badge
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      weapons_free: true,
+      rules: [],
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+    });
+    await tick();
+
+    const gateDry = findGateBtn();
+    expect(gateDry).toBeTruthy();
+    expect(gateDry!.disabled).toBe(true);
+    expect(gateDry!.textContent).toContain("Dry");
+
+    // 4. Online armed loaded hull restores Weapons Hold/Free & auto-fire arming
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      armed: true,
+      weapons_free: true,
+      rules: [],
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12 }],
+    });
+    await tick();
+
+    const gateLive = findGateBtn();
+    expect(gateLive).toBeTruthy();
+    expect(gateLive!.disabled).toBe(false);
+    expect((screen.getByLabelText("weapons free toggle") as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 

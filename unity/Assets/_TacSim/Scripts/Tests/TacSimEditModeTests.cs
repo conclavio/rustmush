@@ -43861,5 +43861,109 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLE_ArenaUnitFramesOpsDirectoryAndSceneIntelGuardUnarmedAllDryAndWreckedSpaceFacet()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLE_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var ops = coord.Hud.OpsDirectory;
+                var intel = coord.Hud.SceneIntelModal;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                // 1. Unarmed Arena hull: Player frame tags [UNARM], Target frame shows UNARMED HULL with no FIRE/VOLLEY (SCAN stays active),
+                //    OpsDirectory & SceneIntel tag [UNARMED] and omit stale 78% hit odds.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 295, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": false, ""weapons_free"": false,
+                    ""lock_designator"": ""B1"", ""lock_percent"": 78, ""lock_range_m"": 160,
+                    ""weapons"": [],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
+                    ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("[UNARM]", coord.Hud.UnitFrames.PlayerTitleText);
+                Assert.AreEqual("UNARMED HULL", coord.Hud.UnitFrames.TargetBarText);
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Unarmed hull must not enable FIRE");
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Unarmed hull must keep SCAN enabled");
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Unarmed hull must not enable VOLLEY");
+
+                ops.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                ops.SetOpen(true);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[UNARMED]", ops.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("78%", ops.OpsSummarySnapshot);
+
+                intel.BindArena(arena);
+                intel.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                intel.SetOpen(true);
+                intel.SelectTab(TacSim.UI.SceneIntelTab.SignalContacts);
+                StringAssert.Contains("[UNARMED]", intel.ContactsHeaderSnapshot);
+                StringAssert.DoesNotContain("78%", intel.GetContactRowSnapshotForTests(0));
+                StringAssert.DoesNotContain("78%", intel.ContactDetailSnapshot);
+
+                // 2. All-dry armed Arena hull: Player frame tags [DRY], OpsDirectory & SceneIntel tag [ALL DRY] and omit stale 78% hit odds.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 295, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""armed"": true, ""weapons_free"": false,
+                    ""lock_designator"": ""B1"", ""lock_percent"": 78, ""lock_range_m"": 160,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""hit_percent"": 78 }],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
+                    ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("[DRY]", coord.Hud.UnitFrames.PlayerTitleText);
+                Assert.AreEqual("NO AMMO", coord.Hud.UnitFrames.TargetBarText);
+
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[ALL DRY]", ops.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("78%", ops.OpsSummarySnapshot);
+
+                intel.SelectTab(TacSim.UI.SceneIntelTab.SignalContacts);
+                StringAssert.Contains("[ALL DRY]", intel.ContactsHeaderSnapshot);
+                StringAssert.DoesNotContain("78%", intel.GetContactRowSnapshotForTests(0));
+                StringAssert.DoesNotContain("78%", intel.ContactDetailSnapshot);
+
+                // 3. Space wrecked / docking suppresses strike facet (REAR) in Target Unit Frame & OpsDirectory Naval Intel (plus [IN PDC] on docking)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0,
+                    ""fire"": { ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 1200, ""facet"": ""rear"" } }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                StringAssert.DoesNotContain("REAR", coord.Hud.UnitFrames.TargetSubtitleText, "Wrecked space hull must omit strike facet on Target UnitFrame");
+                StringAssert.Contains("OFFLINE", coord.Hud.UnitFrames.TargetSubtitleText);
+
+                ops.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.DoesNotContain("REAR", ops.OpsSummarySnapshot, "Wrecked space hull must omit strike facet in OpsDirectory");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": { ""lock"": { ""id"": ""#404"", ""label"": ""Raider-4"", ""range_m"": 1200, ""facet"": ""rear"" } }
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.le.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.DoesNotContain("REAR", ops.OpsSummarySnapshot, "Active docking must omit strike facet in OpsDirectory");
+                StringAssert.DoesNotContain("[IN PDC]", ops.OpsSummarySnapshot, "Active docking must omit [IN PDC] in OpsDirectory");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

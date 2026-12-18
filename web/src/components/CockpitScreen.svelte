@@ -786,18 +786,42 @@
       {
         id: "combat.gate",
         label: weaponsFree ? "Weapons Hold" : "Weapons Free",
-        title: frame.wreck ? "Vehicle destroyed" : weaponsFree ? "fire hold" : "fire free",
+        title: frame.wreck
+          ? "Vehicle destroyed"
+          : powerNotOnline
+            ? powerStarting
+              ? "Reactor starting"
+              : "Reactor offline — startup required"
+            : unarmedHull
+              ? "No weapons mounted"
+              : allWeaponsDry
+                ? "All weapons out of ammo"
+                : weaponsFree
+                  ? "fire hold"
+                  : "fire free",
         tone: frame.wreck || frame.heat?.overheated ? "danger" : "warn",
-        disabled: frame.wreck,
+        disabled: frame.wreck || powerNotOnline || unarmedHull || allWeaponsDry,
         badge: frame.wreck
           ? "Offline"
-          : frame.heat?.overheated
-            ? "Hot"
-            : weaponsFree
-              ? "Free"
-              : "Hold",
-        cooldownFrac: frame.wreck ? 0 : heatFrac,
-        onTrigger: () => app.focusComposer(weaponsFree ? "fire hold" : "fire free"),
+          : powerNotOnline
+            ? powerStarting
+              ? "Boot"
+              : "Cold"
+            : unarmedHull
+              ? "Unarmed"
+              : allWeaponsDry
+                ? "Dry"
+                : frame.heat?.overheated
+                  ? "Hot"
+                  : weaponsFree
+                    ? "Free"
+                    : "Hold",
+        cooldownFrac: frame.wreck || powerNotOnline || unarmedHull || allWeaponsDry ? 0 : heatFrac,
+        onTrigger: () => {
+          if (!frame.wreck && !powerNotOnline && !unarmedHull && !allWeaponsDry) {
+            app.focusComposer(weaponsFree ? "fire hold" : "fire free");
+          }
+        },
       },
       {
         id: "combat.stop",
@@ -983,7 +1007,7 @@
   }
 
   function isFireRuleArmingBlocked(): boolean {
-    return !fireRuleArmed && (isAllWeaponsDry() || (frame !== null && frame.weapons.length === 0));
+    return !fireRuleArmed && (powerNotOnline || isAllWeaponsDry() || (frame !== null && frame.weapons.length === 0));
   }
 
   function onFireWeaponChange(ev: Event): void {
@@ -2829,7 +2853,8 @@
               aria-label="weapons free toggle"
               disabled={frame.wreck ||
                 (!fireRuleArmed &&
-                  (frame.weapons.length === 0 ||
+                  (powerNotOnline ||
+                    frame.weapons.length === 0 ||
                     (weaponsReadiness !== null &&
                       weaponsReadiness.total > 0 &&
                       weaponsReadiness.dry === weaponsReadiness.total)))}
@@ -2837,19 +2862,23 @@
                   ? "Vehicle destroyed"
                   : fireRuleArmed
                     ? `FIRE ${fireRuleWeapon} OFF`
-                    : frame.weapons.length === 0
-                      ? "No weapons mounted"
-                      : weaponsReadiness !== null &&
-                          weaponsReadiness.total > 0 &&
-                          weaponsReadiness.dry === weaponsReadiness.total
-                        ? "All weapons out of ammo"
-                        : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                    : powerNotOnline
+                      ? powerStarting
+                        ? "Reactor starting"
+                        : "Reactor offline — click Startup"
+                      : frame.weapons.length === 0
+                        ? "No weapons mounted"
+                        : weaponsReadiness !== null &&
+                            weaponsReadiness.total > 0 &&
+                            weaponsReadiness.dry === weaponsReadiness.total
+                          ? "All weapons out of ammo"
+                          : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
               class="wf-select"
               aria-label="weapons free weapon"
-              disabled={frame.wreck || (!fireRuleArmed && (frame.weapons.length === 0 || isAllWeaponsDry()))}
+              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || frame.weapons.length === 0 || isAllWeaponsDry()))}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -2862,7 +2891,7 @@
               type="range"
               class="wf-slider"
               aria-label="weapons free odds"
-              disabled={frame.wreck || (!fireRuleArmed && (frame.weapons.length === 0 || isAllWeaponsDry()))}
+              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || frame.weapons.length === 0 || isAllWeaponsDry()))}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
@@ -2879,14 +2908,18 @@
                   class="inline-btn"
                   class:active={!frame.wreck && effectiveFireRuleOdds === pct}
                   aria-pressed={!frame.wreck && effectiveFireRuleOdds === pct}
-                  disabled={frame.wreck || belowFloor || (!fireRuleArmed && isAllWeaponsDry())}
+                  disabled={frame.wreck || belowFloor || (!fireRuleArmed && (powerNotOnline || isAllWeaponsDry()))}
                   title={frame.wreck
                     ? "Vehicle destroyed"
                     : belowFloor
                       ? `Below match Compact floor (${compactOddsFloorPct}%)`
-                      : !fireRuleArmed && isAllWeaponsDry()
-                        ? "All weapons out of ammo"
-                        : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                      : !fireRuleArmed && powerNotOnline
+                        ? powerStarting
+                          ? "Reactor starting"
+                          : "Reactor offline — click Startup"
+                        : !fireRuleArmed && isAllWeaponsDry()
+                          ? "All weapons out of ammo"
+                          : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}

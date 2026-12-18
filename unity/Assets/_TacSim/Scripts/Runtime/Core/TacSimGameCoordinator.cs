@@ -2442,7 +2442,9 @@ namespace TacSim.Core
                         Color tgtCrestCol = lockedIsDerelict
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
                             : (lockedIsFriendly ? new Color(0.16f, 0.48f, 0.72f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f));
-                        string tgtSubRole = lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : lk.Facet.ToUpperInvariant());
+                        string tgtSubRole = spaceWrecked
+                            ? "OFFLINE"
+                            : (lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : lk.Facet.ToUpperInvariant()));
                         string tgtBarTxt = spaceWrecked
                             ? "HULL WRECKED"
                             : (lockedIsDerelict
@@ -2651,19 +2653,25 @@ namespace TacSim.Core
                         string clockTag = st.ArenaClockMs > 0 ? $"{TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)} | " : string.Empty;
                         string ecmTag = (!st.IsWreck && st.HasEcm) ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
                         string jamTag = (!st.IsWreck && st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
-                        string holdTag = (!st.IsWreck && !st.WeaponsFree) ? " | HOLD" : string.Empty;
-                        string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
                         bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                         bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
                         bool arenaPowerNotOnline = arenaPowerOff || arenaPowerStarting;
+                        bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
+                        bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
+                        string holdTag = (!st.IsWreck && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
+                        string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"
                             : (arenaPowerOff
                                 ? " [COLD]"
                                 : (arenaPowerStarting
                                     ? " [BOOT]"
-                                    : (st.Immobile ? " [IMMOB]" : string.Empty)));
+                                    : (st.Immobile
+                                        ? " [IMMOB]"
+                                        : (arenaUnarmed
+                                            ? " [UNARM]"
+                                            : (arenaAllDry ? " [DRY]" : string.Empty)))));
                         Hud.UnitFrames.UpdatePlayerFrame(
                             isRed ? "RED" : "BLUE",
                             isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
@@ -2715,7 +2723,7 @@ namespace TacSim.Core
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool canShowFireActions = canActOnTarget && !targetFriendly && !targetNeutral;
+                            bool canShowFireActions = canActOnTarget && !targetFriendly && !targetNeutral && !arenaUnarmed;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
                             int bestLoadedHitPct = -1;
@@ -2736,7 +2744,7 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && !targetNeutral && !arenaPowerNotOnline && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            bool canFireTarget = !targetFriendly && !targetNeutral && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
                             string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : (targetNeutral ? "NEUT" : "LOCK"));
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
@@ -2745,7 +2753,7 @@ namespace TacSim.Core
                                     : (targetNeutral
                                         ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
                                         : new Color(0.76f, 0.20f, 0.18f, 0.96f)));
-                            float targetBarFill = (st.IsWreck || targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
+                            float targetBarFill = (st.IsWreck || targetWrecked || targetFriendly || targetNeutral || arenaPowerNotOnline || arenaUnarmed || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
                             string targetBarTxt = st.IsWreck
                                 ? "HULL WRECKED"
                                 : (targetWrecked
@@ -2758,7 +2766,9 @@ namespace TacSim.Core
                                                 ? "REACTOR COLD"
                                                 : (arenaPowerStarting
                                                     ? "REACTOR STARTING"
-                                                    : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"))))));
+                                                    : (arenaUnarmed
+                                                        ? "UNARMED HULL"
+                                                        : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%")))))));
                             Color targetBarCol = (st.IsWreck || targetWrecked)
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
                                 : (targetFriendly
@@ -2767,7 +2777,9 @@ namespace TacSim.Core
                                         ? new Color(0.56f, 0.72f, 0.84f, 0.95f)
                                         : (arenaPowerNotOnline
                                             ? new Color(0.86f, 0.58f, 0.16f, 0.95f)
-                                            : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f)))));
+                                            : (arenaUnarmed
+                                                ? new Color(0.42f, 0.56f, 0.68f, 0.95f)
+                                                : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f))))));
                             Hud.UnitFrames.SetTarget(
                                 targetCrest,
                                 targetCrestCol,
