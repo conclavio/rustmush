@@ -558,6 +558,16 @@
       const idx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
       const idxStr = idx && idx.total > 1 ? ` (${idx.index}/${idx.total})` : "";
       const rangeStr = frame.lock_range_m != null ? ` · ${frame.lock_range_m}m` : "";
+      const unarmedFocus = frame.weapons.length === 0;
+      const allDryFocus =
+        frame.weapons.length > 0 &&
+        frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
+      if (unarmedFocus) {
+        return { text: `Lock: ${frame.lock_designator}${idxStr}${rangeStr} · Unarmed`, tone: "warn" };
+      }
+      if (allDryFocus) {
+        return { text: `Lock: ${frame.lock_designator}${idxStr}${rangeStr} · No Ammo`, tone: "warn" };
+      }
       const pctStr = frame.lock_percent != null ? ` · ${frame.lock_percent}%` : "";
       return { text: `Lock: ${frame.lock_designator}${idxStr}${rangeStr}${pctStr}`, tone: "danger" };
     }
@@ -623,11 +633,13 @@
         bestLoadedLockPct = w.percent;
       }
     }
-    const displayLockPct = allWeaponsDry
-      ? null
-      : hasDryWeapon && bestLoadedLockPct !== null
-        ? bestLoadedLockPct
-        : (frame.lock_percent ?? bestLoadedLockPct);
+    const unarmedHull = frame.weapons.length === 0;
+    const displayLockPct =
+      unarmedHull || allWeaponsDry || powerNotOnline
+        ? null
+        : hasDryWeapon && bestLoadedLockPct !== null
+          ? bestLoadedLockPct
+          : (frame.lock_percent ?? bestLoadedLockPct);
     const lockBadge = frame.lock_designator
       ? targetWrecked
         ? nextHostile
@@ -666,9 +678,11 @@
               ? "Friendly target locked — fire blocked"
               : lockedTargetNeutral
                 ? "Neutral target locked — fire blocked"
-                : "fire",
+                : unarmedHull
+                  ? "No weapons mounted"
+                  : "fire",
         tone: "danger",
-        disabled: frame.wreck || powerNotOnline || targetNonFireable || zeroReady,
+        disabled: frame.wreck || powerNotOnline || targetNonFireable || unarmedHull || zeroReady,
         badge: frame.wreck
           ? "Wreck"
           : powerNotOnline
@@ -681,9 +695,11 @@
                 ? "Ally"
                 : lockedTargetNeutral
                   ? "Neutral"
-                  : allWeaponsDry
-                    ? "Dry"
-                    : primaryBadge,
+                  : unarmedHull
+                    ? "Unarmed"
+                    : allWeaponsDry
+                      ? "Dry"
+                      : primaryBadge,
         cooldownFrac: frame.wreck ? 0 : primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
@@ -700,9 +716,11 @@
               ? "Friendly target locked — volley blocked"
               : lockedTargetNeutral
                 ? "Neutral target locked — volley blocked"
-                : "fire all",
+                : unarmedHull
+                  ? "No weapons mounted"
+                  : "fire all",
         tone: "danger",
-        disabled: frame.wreck || powerNotOnline || targetNonFireable || zeroReady,
+        disabled: frame.wreck || powerNotOnline || targetNonFireable || unarmedHull || zeroReady,
         badge: frame.wreck
           ? "Wreck"
           : powerNotOnline
@@ -715,11 +733,13 @@
                 ? "Ally"
                 : lockedTargetNeutral
                   ? "Neutral"
-                  : allWeaponsDry
-                    ? "Dry"
-                    : frame.weapons.length > 0
-                      ? `${readyCount}/${frame.weapons.length}`
-                      : undefined,
+                  : unarmedHull
+                    ? "Unarmed"
+                    : allWeaponsDry
+                      ? "Dry"
+                      : frame.weapons.length > 0
+                        ? `${readyCount}/${frame.weapons.length}`
+                        : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
@@ -962,14 +982,18 @@
     return weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.dry === weaponsReadiness.total;
   }
 
+  function isFireRuleArmingBlocked(): boolean {
+    return !fireRuleArmed && (isAllWeaponsDry() || (frame !== null && frame.weapons.length === 0));
+  }
+
   function onFireWeaponChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && isAllWeaponsDry())) return;
+    if (frame?.wreck || isFireRuleArmingBlocked()) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
     sendFireRule();
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && isAllWeaponsDry())) return;
+    if (frame?.wreck || isFireRuleArmingBlocked()) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(raw)) {
       fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
@@ -978,7 +1002,7 @@
   }
 
   function applyFireOddsPreset(pct: number): void {
-    if (frame?.wreck || pct < compactOddsFloorPct || (!fireRuleArmed && isAllWeaponsDry())) return;
+    if (frame?.wreck || pct < compactOddsFloorPct || isFireRuleArmingBlocked()) return;
     fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     sendFireRule();
   }
@@ -987,7 +1011,7 @@
    * rules (and no hold rule with them); with none shown (an arming still in
    * flight), the one disarm that reaches a rule not yet given a slot. */
   function toggleFireRule(): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || isFireRuleArmingBlocked()) return;
     if (fireRuleArmed) {
       fireRuleArmed = false;
       const slots = fireRuleSlots;
@@ -1859,15 +1883,18 @@
                       ? "Friendly target locked — fire blocked"
                       : lockedTargetNeutral
                         ? "Neutral target locked — fire blocked"
-                        : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
-                          ? weaponsReadiness.dry === weaponsReadiness.total
-                            ? "All weapons out of ammo"
-                            : "All weapons cycling"
-                          : "FIRE"}
+                        : frame.weapons.length === 0
+                          ? "No weapons mounted"
+                          : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
+                            ? weaponsReadiness.dry === weaponsReadiness.total
+                              ? "All weapons out of ammo"
+                              : "All weapons cycling"
+                            : "FIRE"}
                 disabled={frame.wreck ||
                   powerNotOnline ||
                   lockedDossier.readsDead ||
                   lockedTargetNonHostile ||
+                  frame.weapons.length === 0 ||
                   (weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0)}
                 onclick={() => app.helm("FIRE")}>Fire Locked</button
               >
@@ -2041,11 +2068,15 @@
               <button
                 type="button"
                 class="inline-btn"
-                title={lockedTargetFriendly
-                  ? "Friendly target locked — squad engage blocked"
-                  : lockedTargetNeutral
-                    ? "Neutral target locked — squad engage blocked"
-                    : `ORDER ALL ENGAGE ${lockedDossier.designator}`}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : lockedDossier.readsDead
+                    ? "Target destroyed"
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — squad engage blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — squad engage blocked"
+                        : `ORDER ALL ENGAGE ${lockedDossier.designator}`}
                 disabled={frame.wreck || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={squadEngageLocked}>Squad Engage</button
               >

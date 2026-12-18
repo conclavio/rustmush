@@ -1645,18 +1645,44 @@ namespace TacSim.Core
                 ? "AIRLK"
                 : (wi.kind == InteractableKind.BridgeHelmSeat ? "HELM" : "TERM");
             Color crestCol = new Color(0.22f, 0.44f, 0.62f, 0.96f);
+            string blockedReason = ResolveWorldInteractableBlockReason(wi);
+            bool useBlocked = !string.IsNullOrEmpty(blockedReason);
             Hud.UnitFrames.SetTarget(
                 crest,
-                crestCol,
+                useBlocked ? new Color(0.66f, 0.16f, 0.14f, 0.96f) : crestCol,
                 wi.promptTitle ?? "Target",
                 wi.promptSubtitle ?? string.Empty,
-                inRange ? 1.0f : rangeFrac,
-                inRange ? $"{distM:0.0}m — PRESS [E]" : $"{distM:0.0}m — WALK CLOSER",
-                new Color(0.86f, 0.68f, 0.24f, 0.95f),
+                useBlocked ? 0f : (inRange ? 1.0f : rangeFrac),
+                useBlocked ? blockedReason : (inRange ? $"{distM:0.0}m — PRESS [E]" : $"{distM:0.0}m — WALK CLOSER"),
+                useBlocked ? new Color(0.84f, 0.24f, 0.22f, 0.95f) : new Color(0.86f, 0.68f, 0.24f, 0.95f),
                 "[E] USE",
                 () => HandleWorldInteractable(wi),
                 "LOOK",
-                () => ExecutePlayerCommand("look"));
+                () => ExecutePlayerCommand("look"),
+                action1Interactable: !useBlocked,
+                action2Interactable: true);
+        }
+
+        private string ResolveWorldInteractableBlockReason(WorldInteractable wi)
+        {
+            if (wi == null) return string.Empty;
+            bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
+            bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
+            bool voyageActive = TradeState != null && TradeState.HasActiveVoyage;
+            if (wi.kind == InteractableKind.AirlockDisembark)
+            {
+                if (hullWrecked) return "HULL WRECKED — AIRLOCK LOCKED";
+                if (dockingActive) return "6-DOF DOCKING — AIRLOCK LOCKED";
+                if (voyageActive) return "UNDER WAY — AIRLOCK SEALED";
+            }
+            if (ActiveStage == TacSimActiveStage.ShipInteriorWalk &&
+                (wi.kind == InteractableKind.SimulatorPodBoard ||
+                 string.Equals(wi.commandOrKey, "ui:open_sim", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (hullWrecked) return "HULL WRECKED — SIM BAY OFFLINE";
+                if (dockingActive) return "6-DOF DOCKING — SIM BAY LOCKED";
+            }
+            return string.Empty;
         }
 
         private void HandleCycleOrbitalCamera()
@@ -2152,6 +2178,8 @@ namespace TacSim.Core
         }
 
         public void SyncMmorpgHudFramesForTests(TacSimActiveStage? overrideStage = null) => SyncMmorpgHudFramesAndMinimap(overrideStage);
+        public void SyncTargetFrameForInteractableForTests(WorldInteractable wi) => SyncTargetFrameForInteractable(wi);
+        public void TriggerWorldInteractableForTests(WorldInteractable wi) => HandleWorldInteractable(wi);
 
         private void SyncMmorpgHudFramesAndMinimap(TacSimActiveStage? overrideStage = null)
         {
@@ -2250,11 +2278,14 @@ namespace TacSim.Core
                 case TacSimActiveStage.ShipInteriorWalk:
                 {
                     bool aboard = stage == TacSimActiveStage.ShipInteriorWalk;
+                    bool shipWrecked = aboard && SpaceStage != null && SpaceStage.IsHullWrecked;
+                    bool shipDocking = aboard && !shipWrecked && SpaceStage != null && SpaceStage.IsDockingActive;
                     int holdMass = TradeState != null ? TradeState.HoldMassTonnes : 0;
                     int holdCap = TradeState != null ? Mathf.Max(1, TradeState.HoldMassLimitTonnes) : 100;
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
-                    string title = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : (aboard ? "ABOARD HULL" : "PILOT");
+                    string baseTitle = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : (aboard ? "ABOARD HULL" : "PILOT");
+                    string title = shipWrecked ? $"{baseTitle} [WRECK]" : baseTitle;
                     bool showVoyage = aboard && TradeState != null && TradeState.HasActiveVoyage;
                     if (aboard)
                     {
@@ -2264,17 +2295,27 @@ namespace TacSim.Core
                             TradeState?.VoyageDestination,
                             showVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     }
-                    string sub = showVoyage
-                        ? TradeState.FormatCompactVoyageSubtitle()
-                        : (aboard
-                            ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
-                            : (StationWorld?.Pack?.Name ?? "Ceres Freeport"));
+                    string sub = shipWrecked
+                        ? "HULL WRECKED | SYSTEMS OFFLINE"
+                        : (shipDocking
+                            ? "6-DOF DOCKING | DECK LOCKED"
+                            : (showVoyage
+                                ? TradeState.FormatCompactVoyageSubtitle()
+                                : (aboard
+                                    ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
+                                    : (StationWorld?.Pack?.Name ?? "Ceres Freeport"))));
                     string footer = showVoyage
                         ? TradeState.FormatCompactVoyageEta(Time.unscaledTime)
                         : $"CREDITS: {creditsStr}";
+                    string crestTag = aboard ? (shipWrecked ? "WRECK" : (shipDocking ? "DOCK" : "SHIP")) : "STN";
+                    Color crestColor = aboard
+                        ? (shipWrecked
+                            ? new Color(0.66f, 0.14f, 0.12f, 0.96f)
+                            : new Color(0.16f, 0.44f, 0.62f, 0.96f))
+                        : new Color(0.14f, 0.46f, 0.44f, 0.96f);
                     Hud.UnitFrames.UpdatePlayerFrame(
-                        aboard ? "SHIP" : "STN",
-                        aboard ? new Color(0.16f, 0.44f, 0.62f, 0.96f) : new Color(0.14f, 0.46f, 0.44f, 0.96f),
+                        crestTag,
+                        crestColor,
                         title,
                         sub,
                         holdMass / (float)holdCap,
@@ -3353,7 +3394,15 @@ namespace TacSim.Core
                     break;
 
                 case InteractableKind.AirlockDisembark:
-                    ExecutePlayerCommand("+ship/leave");
+                    {
+                        string blockReason = ResolveWorldInteractableBlockReason(wi);
+                        if (!string.IsNullOrEmpty(blockReason))
+                        {
+                            Hud?.FloatingCallouts?.ShowCallout(blockReason, new Color(1f, 0.36f, 0.28f, 1f), 1.6f);
+                            break;
+                        }
+                        ExecutePlayerCommand("+ship/leave");
+                    }
                     break;
 
                 case InteractableKind.BridgeHelmSeat:
@@ -3361,7 +3410,15 @@ namespace TacSim.Core
                     break;
 
                 case InteractableKind.SimulatorPodBoard:
-                    ExecutePlayerCommand("board");
+                    {
+                        string simBlockReason = ResolveWorldInteractableBlockReason(wi);
+                        if (!string.IsNullOrEmpty(simBlockReason))
+                        {
+                            Hud?.FloatingCallouts?.ShowCallout(simBlockReason, new Color(1f, 0.36f, 0.28f, 1f), 1.6f);
+                            break;
+                        }
+                        ExecutePlayerCommand("board");
+                    }
                     break;
 
                 case InteractableKind.VehicleBayRig:
@@ -3406,14 +3463,13 @@ namespace TacSim.Core
                                             ExecutePlayerCommand(finishCmd);
                                         }));
                                     }
-                                    if (!string.IsNullOrEmpty(retPortId))
+                                    bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
+                                    if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
                                         bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
                                     }
-                                    bool bayAshoreBlocked =
-                                        (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) ||
-                                        (TradeState != null && TradeState.IsVoyageUnderWay);
+                                    bool bayAshoreBlocked = bayPlanBlocked || (TradeState != null && TradeState.HasActiveVoyage);
                                     if (!bayAshoreBlocked && trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
                                     {
                                         bayActions.Add(("Step Ashore (+ship/leave)", () =>
@@ -3427,7 +3483,8 @@ namespace TacSim.Core
                                 else
                                 {
                                     bayActions.Add(("Recover Rig First (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
-                                    if (!string.IsNullOrEmpty(retPortId))
+                                    bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
+                                    if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
                                         bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
@@ -3461,8 +3518,16 @@ namespace TacSim.Core
                     break;
 
                 default:
-                    if (!string.IsNullOrEmpty(wi.commandOrKey))
-                        ExecutePlayerCommand(wi.commandOrKey);
+                    {
+                        string defBlockReason = ResolveWorldInteractableBlockReason(wi);
+                        if (!string.IsNullOrEmpty(defBlockReason))
+                        {
+                            Hud?.FloatingCallouts?.ShowCallout(defBlockReason, new Color(1f, 0.36f, 0.28f, 1f), 1.6f);
+                            break;
+                        }
+                        if (!string.IsNullOrEmpty(wi.commandOrKey))
+                            ExecutePlayerCommand(wi.commandOrKey);
+                    }
                     break;
             }
         }

@@ -42992,5 +42992,96 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKW_ShipInteriorUnitFrameAndAirlockSimInteractablesGuardWreckedDockingAndUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKW_Root");
+            var airlockGo = new UnityEngine.GameObject("WaveKW_Airlock");
+            var simGo = new UnityEngine.GameObject("WaveKW_SimPod");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var uf = coord.Hud.UnitFrames;
+
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                var airlockWi = airlockGo.AddComponent<WorldInteractable>();
+                airlockWi.kind = InteractableKind.AirlockDisembark;
+                airlockWi.promptTitle = "Ship Airlock";
+                airlockWi.promptSubtitle = "Cycle Ashore";
+
+                var simWi = simGo.AddComponent<WorldInteractable>();
+                simWi.kind = InteractableKind.SimulatorPodBoard;
+                simWi.promptTitle = "Eng Sim Bay";
+                simWi.promptSubtitle = "Combat Pod";
+
+                // 1. Healthy docked baseline: SHIP crest, airlock & sim interactables enabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
+                Assert.AreEqual("SHIP", uf.PlayerCrestText);
+
+                coord.SyncTargetFrameForInteractableForTests(airlockWi);
+                Assert.IsTrue(uf.TargetAction1Interactable, "Healthy docked airlock [E] USE should be enabled");
+                coord.SyncTargetFrameForInteractableForTests(simWi);
+                Assert.IsTrue(uf.TargetAction1Interactable, "Healthy ship sim pod [E] USE should be enabled");
+
+                // 2. Wrecked hull: WRECK crest, [WRECK] title, HULL WRECKED subtitle, airlock & sim disabled + callout refusal
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
+                Assert.AreEqual("WRECK", uf.PlayerCrestText);
+                StringAssert.Contains("[WRECK]", uf.PlayerTitleText);
+                StringAssert.Contains("HULL WRECKED", uf.PlayerSubtitleText);
+
+                coord.SyncTargetFrameForInteractableForTests(airlockWi);
+                Assert.IsFalse(uf.TargetAction1Interactable, "Wrecked hull must disable airlock [E] USE");
+                StringAssert.Contains("AIRLOCK LOCKED", uf.TargetBarText);
+                coord.TriggerWorldInteractableForTests(airlockWi);
+                StringAssert.Contains("AIRLOCK LOCKED", coord.Hud.FloatingCallouts.LastShownText);
+
+                coord.SyncTargetFrameForInteractableForTests(simWi);
+                Assert.IsFalse(uf.TargetAction1Interactable, "Wrecked hull must disable ship sim bay [E] USE");
+                StringAssert.Contains("SIM BAY OFFLINE", uf.TargetBarText);
+
+                // 3. Active 6-DOF docking: DOCK crest, 6-DOF DOCKING subtitle, airlock & sim disabled
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kw.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
+                Assert.AreEqual("DOCK", uf.PlayerCrestText);
+                StringAssert.Contains("6-DOF DOCKING", uf.PlayerSubtitleText);
+
+                coord.SyncTargetFrameForInteractableForTests(airlockWi);
+                Assert.IsFalse(uf.TargetAction1Interactable, "Active docking must disable airlock [E] USE");
+                StringAssert.Contains("6-DOF DOCKING", uf.TargetBarText);
+
+                coord.SyncTargetFrameForInteractableForTests(simWi);
+                Assert.IsFalse(uf.TargetAction1Interactable, "Active docking must disable ship sim bay [E] USE");
+
+                // 4. Voyage under way: airlock sealed & disabled, sim bay stays allowed
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""eta_real_seconds"": 600 } }
+                }"));
+                coord.SyncTargetFrameForInteractableForTests(airlockWi);
+                Assert.IsFalse(uf.TargetAction1Interactable, "Active voyage must seal airlock [E] USE");
+                StringAssert.Contains("AIRLOCK SEALED", uf.TargetBarText);
+                coord.SyncTargetFrameForInteractableForTests(simWi);
+                Assert.IsTrue(uf.TargetAction1Interactable, "Ship sim bay remains usable while under way");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(simGo);
+                UnityEngine.Object.DestroyImmediate(airlockGo);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

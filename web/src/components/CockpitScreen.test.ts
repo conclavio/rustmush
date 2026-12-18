@@ -4886,5 +4886,67 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
     expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
   });
+
+  it("Wave KW: unarmed hulls disable Fire Main, Fire All, and Fire Locked, show Unarmed/No Ammo focus cues, and surface Squad Engage destroyed tooltips", async () => {
+    const { cockpit } = mount();
+    const raw = json("cockpit_frame.json");
+    const baseWeapon = (raw.weapons as Record<string, unknown>[])[0]!;
+    cockpit.applyMap(json("arena_map.json"));
+
+    // 1. Unarmed hull locked onto a live hostile: Fire Main, Fire All, and Fire Locked disable with Unarmed / No weapons mounted
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      lock_designator: "BA",
+      lock_percent: 65,
+      lock_range_m: 450,
+      weapons: [],
+    });
+    await tick();
+
+    const toolbar = screen.getByLabelText("ground combat action bar");
+    expect(toolbar.textContent).toContain("Unarmed");
+    expect(toolbar.textContent).not.toContain("65%");
+    const slots = [...toolbar.querySelectorAll("button")];
+    const fireMain = slots.find((b) => b.textContent?.includes("Fire Main")) as HTMLButtonElement;
+    const fireAll = slots.find((b) => b.textContent?.includes("Fire All")) as HTMLButtonElement;
+    expect(fireMain.disabled).toBe(true);
+    expect(fireMain.title).toContain("No weapons mounted");
+    expect(fireAll.disabled).toBe(true);
+    expect(fireAll.title).toContain("No weapons mounted");
+
+    const fireLocked = screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement;
+    expect(fireLocked.disabled).toBe(true);
+    expect(fireLocked.title).toBe("No weapons mounted");
+
+    // 2. Armed hull with all weapons dry: action bar focus shows No Ammo instead of stale 65%
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      lock_designator: "BA",
+      lock_percent: 65,
+      lock_range_m: 450,
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+    });
+    await tick();
+
+    expect(toolbar.textContent).toContain("No Ammo");
+    expect(toolbar.textContent).not.toContain("65%");
+
+    // 3. Wrecked own hull gives Squad Engage a clear Vehicle destroyed tooltip
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: true,
+      lock_designator: "BA",
+    });
+    await tick();
+
+    const squadEngage = screen.getByRole("button", { name: "Squad Engage" }) as HTMLButtonElement;
+    expect(squadEngage.disabled).toBe(true);
+    expect(squadEngage.title).toBe("Vehicle destroyed");
+  });
 });
 
