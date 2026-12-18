@@ -75,12 +75,55 @@ namespace TacSim.UI
         public bool IsOrbitalCollarPrimaryInteractable => _orbitalCollarPrimaryBtn != null && _orbitalCollarPrimaryBtn.interactable;
         public bool IsOrbitalCollarDronesVisible => _orbitalCollarDronesBtn != null && _orbitalCollarDronesBtn.gameObject.activeSelf;
         public bool IsOrbitalCollarDronesInteractable => _orbitalCollarDronesBtn != null && _orbitalCollarDronesBtn.gameObject.activeSelf && _orbitalCollarDronesBtn.interactable;
+        public string SelectedOrbitalMineFamily => _selectedOrbitalMineFamily;
+        public string OrbitalMineFamilyOptionsSnapshot { get; private set; } = string.Empty;
+        public bool IsOrbitalCollarTargetBestVisible => _orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf;
+        public bool IsOrbitalCollarTargetBestInteractable => _orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf && _orbitalCollarTargetBestBtn.interactable;
+        public string OrbitalCollarTargetBestLabelSnapshot => _orbitalCollarTargetBestBtnLbl != null ? _orbitalCollarTargetBestBtnLbl.text : string.Empty;
+        public bool IsOrbitalCollarFullDronesVisible => _orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf;
+        public bool IsOrbitalCollarFullDronesInteractable => _orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf && _orbitalCollarFullDronesBtn.interactable;
+        public string OrbitalCollarFullDronesLabelSnapshot => _orbitalCollarFullDronesBtnLbl != null ? _orbitalCollarFullDronesBtnLbl.text : string.Empty;
         public bool TriggerOrbitalCollarDronesForTests()
         {
             if (!IsOrbitalCollarDronesInteractable) return false;
             if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return false;
-            OnCommandRequested?.Invoke("space:mine_drones");
+            string cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                ? "space:mine_drones"
+                : $"space:mine_drones:1:{_selectedOrbitalMineFamily}";
+            OnCommandRequested?.Invoke(cmd);
             return true;
+        }
+        public bool TriggerOrbitalCollarFullDronesForTests()
+        {
+            if (!IsOrbitalCollarFullDronesInteractable) return false;
+            if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return false;
+            string cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                ? "space:mine_drones_full"
+                : $"space:mine_drones:4:{_selectedOrbitalMineFamily}";
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool TriggerOrbitalCollarTargetBestForTests()
+        {
+            if (!IsOrbitalCollarTargetBestVisible || string.IsNullOrEmpty(_orbitalCollarBestFamilyToken)) return false;
+            SelectOrbitalMineFamily(
+                string.Equals(_selectedOrbitalMineFamily, _orbitalCollarBestFamilyToken, StringComparison.OrdinalIgnoreCase)
+                    ? string.Empty
+                    : _orbitalCollarBestFamilyToken);
+            return true;
+        }
+        public void SelectOrbitalMineFamily(string familyToken)
+        {
+            _selectedOrbitalMineFamily = (familyToken ?? string.Empty).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(_lastCollarActiveRock))
+            {
+                RefreshOrbitalCollarHud(
+                    _lastCollarActiveRock,
+                    _lastCollarMatchedRock,
+                    _lastCollarApproachingRock,
+                    _lastCollarExplicitRangeM,
+                    _lastCollarRelSpeedMps);
+            }
         }
         public string SpaceNextRockLabelForTests => _spaceNextRockBtnLbl != null ? _spaceNextRockBtnLbl.text : string.Empty;
         public string SpaceRockButtonsSnapshot { get; private set; } = string.Empty;
@@ -187,6 +230,18 @@ namespace TacSim.UI
         private Text _orbitalCollarPrimaryBtnLbl;
         private Button _orbitalCollarDronesBtn;
         private Text _orbitalCollarDronesBtnLbl;
+        private Button _orbitalCollarFullDronesBtn;
+        private Text _orbitalCollarFullDronesBtnLbl;
+        private Button _orbitalCollarTargetBestBtn;
+        private Image _orbitalCollarTargetBestBtnImg;
+        private Text _orbitalCollarTargetBestBtnLbl;
+        private string _selectedOrbitalMineFamily = string.Empty;
+        private string _orbitalCollarBestFamilyToken = string.Empty;
+        private string _lastCollarActiveRock = string.Empty;
+        private string _lastCollarMatchedRock = string.Empty;
+        private string _lastCollarApproachingRock = string.Empty;
+        private double _lastCollarExplicitRangeM = -1.0;
+        private double _lastCollarRelSpeedMps = -1.0;
         private RectTransform _orbitalCollarTrackRt;
         private string _orbitalCollarPrimaryCmd = string.Empty;
         private GameObject _orbitalOreReturnBar;
@@ -2693,8 +2748,21 @@ namespace TacSim.UI
                 _orbitalCollarBar.SetActive(false);
                 OrbitalCollarInEnvelope = false;
                 _orbitalCollarPrimaryCmd = string.Empty;
+                _selectedOrbitalMineFamily = string.Empty;
+                _orbitalCollarBestFamilyToken = string.Empty;
+                OrbitalMineFamilyOptionsSnapshot = string.Empty;
+                _lastCollarActiveRock = string.Empty;
                 return;
             }
+            if (!string.Equals(_lastCollarActiveRock, activeRock, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedOrbitalMineFamily = string.Empty;
+            }
+            _lastCollarActiveRock = activeRock;
+            _lastCollarMatchedRock = matchedRockId ?? string.Empty;
+            _lastCollarApproachingRock = approachingRockId ?? string.Empty;
+            _lastCollarExplicitRangeM = explicitRangeMeters;
+            _lastCollarRelSpeedMps = relSpeedMps;
 
             double rangeM = explicitRangeMeters;
             if (rangeM < 0.0 && _space != null && _space.RadarBlips != null)
@@ -2817,9 +2885,16 @@ namespace TacSim.UI
             }
 
             bool showCollarDrones = isMatched;
-            float textRightInset = showCollarDrones ? -276f : -188f;
             string spectralTxt = string.Empty;
             string upsideOrAlertTxt = string.Empty;
+            string targetFamilyTxt = string.Empty;
+            OrbitalMineFamilyOptionsSnapshot = string.Empty;
+            _orbitalCollarBestFamilyToken = string.Empty;
+            TacSimTradeAndShipState.SpectralOreFamilyOption selectedFamOpt = default;
+            bool hasSelectedFamOpt = false;
+            TacSimTradeAndShipState.SpectralOreFamilyOption topFamOpt = default;
+            bool hasMultiFamilyRock = false;
+
             if (_space != null && _space.TryGetOrbitalRockBlip(activeRock, out var activeRkBlip) &&
                 !string.IsNullOrEmpty(activeRkBlip.SpectralClass))
             {
@@ -2836,7 +2911,54 @@ namespace TacSim.UI
                 {
                     spectralTxt = $" [{activeRkBlip.SpectralClass}]";
                 }
+                if (_tradeState != null)
+                {
+                    var famOpts = _tradeState.GetSpectralOreFamilyOptions(activeRkBlip.SpectralClass);
+                    if (famOpts.Count > 0)
+                    {
+                        var fSb = new StringBuilder(96);
+                        for (int fi = 0; fi < famOpts.Count; fi++)
+                        {
+                            var fo = famOpts[fi];
+                            if (fi > 0) fSb.Append(" | ");
+                            fSb.Append($"{fo.OreLabel} ({fo.BestBidMinor / 100}cr/t)");
+                            if (fo.IsTopValue)
+                            {
+                                fSb.Append(" [BEST]");
+                                topFamOpt = fo;
+                                _orbitalCollarBestFamilyToken = fo.FamilyToken;
+                            }
+                            if (!string.IsNullOrEmpty(_selectedOrbitalMineFamily) &&
+                                string.Equals(fo.FamilyToken, _selectedOrbitalMineFamily, StringComparison.OrdinalIgnoreCase))
+                            {
+                                selectedFamOpt = fo;
+                                hasSelectedFamOpt = true;
+                            }
+                        }
+                        OrbitalMineFamilyOptionsSnapshot = fSb.ToString();
+                        hasMultiFamilyRock = famOpts.Count >= 2;
+                    }
+                }
             }
+            if (!hasSelectedFamOpt && !string.IsNullOrEmpty(_selectedOrbitalMineFamily))
+            {
+                _selectedOrbitalMineFamily = string.Empty;
+            }
+
+            if (hasSelectedFamOpt && isMatched)
+            {
+                _orbitalCollarPrimaryCmd = $"space:mine_laser:{selectedFamOpt.FamilyToken}";
+                if (!hullWrecked && !dockingActive && !holdFull)
+                    btnLabel = $"EXTRACT {selectedFamOpt.OreLabel.ToUpperInvariant()}";
+                targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BestBidMinor / 100}cr/t)";
+            }
+
+            bool showCollarTargetBest = isMatched && hasMultiFamilyRock && !string.IsNullOrEmpty(_orbitalCollarBestFamilyToken);
+            bool showCollarFullDrones = isMatched;
+            float textRightInset = showCollarTargetBest
+                ? -488f
+                : (showCollarDrones ? -356f : -188f);
+
             if (holdFull && (isMatched || isLaserActive))
             {
                 upsideOrAlertTxt = " · [HOLD FULL — RETURN TO PORT]";
@@ -2844,7 +2966,7 @@ namespace TacSim.UI
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{upsideOrAlertTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{targetFamilyTxt}{upsideOrAlertTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {
@@ -2856,6 +2978,32 @@ namespace TacSim.UI
                 _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull;
                 if (_orbitalCollarDronesBtnLbl != null)
                     _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones})" : "DRONES";
+            }
+            if (_orbitalCollarFullDronesBtn != null)
+            {
+                _orbitalCollarFullDronesBtn.gameObject.SetActive(showCollarFullDrones);
+                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull;
+                if (_orbitalCollarFullDronesBtnLbl != null)
+                    _orbitalCollarFullDronesBtnLbl.text = "4x DRONES";
+            }
+            if (_orbitalCollarTargetBestBtn != null)
+            {
+                _orbitalCollarTargetBestBtn.gameObject.SetActive(showCollarTargetBest);
+                _orbitalCollarTargetBestBtn.interactable = !hullWrecked && !dockingActive;
+                bool isBestSelected = showCollarTargetBest &&
+                    string.Equals(_selectedOrbitalMineFamily, _orbitalCollarBestFamilyToken, StringComparison.OrdinalIgnoreCase);
+                if (_orbitalCollarTargetBestBtnLbl != null && showCollarTargetBest)
+                {
+                    _orbitalCollarTargetBestBtnLbl.text = isBestSelected
+                        ? $"TARGET: {topFamOpt.OreLabel.ToUpperInvariant()} ★"
+                        : $"TARGET {topFamOpt.OreLabel.ToUpperInvariant()}";
+                }
+                if (_orbitalCollarTargetBestBtnImg != null)
+                {
+                    _orbitalCollarTargetBestBtnImg.color = isBestSelected
+                        ? new Color(0.14f, 0.56f, 0.36f)
+                        : new Color(0.58f, 0.44f, 0.10f);
+                }
             }
             // Highlight the next step in the Zero-G Mining Row pipeline
             if (_spaceMatchVelBtn != null)
@@ -3051,15 +3199,32 @@ namespace TacSim.UI
             TacSimUiTheme.ApplyBarFillChrome(_orbitalCollarFillImg, new Color(0.32f, 0.95f, 0.72f, 0.96f));
             SetRect(_orbitalCollarFillImg.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
 
+            _orbitalCollarTargetBestBtn = CreateBtn(
+                _orbitalCollarBar.transform,
+                "TARGET ORE",
+                new Color(0.58f, 0.44f, 0.10f),
+                () => TriggerOrbitalCollarTargetBestForTests());
+            _orbitalCollarTargetBestBtnImg = _orbitalCollarTargetBestBtn.GetComponent<Image>();
+            _orbitalCollarTargetBestBtnLbl = _orbitalCollarTargetBestBtn.GetComponentInChildren<Text>();
+            if (_orbitalCollarTargetBestBtnLbl != null) _orbitalCollarTargetBestBtnLbl.fontSize = 9;
+            SetRect(_orbitalCollarTargetBestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-482f, 3f), new Vector2(-356f, -3f));
+            _orbitalCollarTargetBestBtn.gameObject.SetActive(false);
+
+            _orbitalCollarFullDronesBtn = CreateBtn(
+                _orbitalCollarBar.transform,
+                "4x DRONES",
+                new Color(0.52f, 0.38f, 0.10f),
+                () => TriggerOrbitalCollarFullDronesForTests());
+            _orbitalCollarFullDronesBtnLbl = _orbitalCollarFullDronesBtn.GetComponentInChildren<Text>();
+            if (_orbitalCollarFullDronesBtnLbl != null) _orbitalCollarFullDronesBtnLbl.fontSize = 10;
+            SetRect(_orbitalCollarFullDronesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-350f, 3f), new Vector2(-276f, -3f));
+            _orbitalCollarFullDronesBtn.gameObject.SetActive(false);
+
             _orbitalCollarDronesBtn = CreateBtn(
                 _orbitalCollarBar.transform,
                 "DRONES",
                 new Color(0.46f, 0.36f, 0.12f),
-                () =>
-                {
-                    if (_space == null || (!_space.IsHullWrecked && !_space.IsDockingActive))
-                        OnCommandRequested?.Invoke("space:mine_drones");
-                });
+                () => TriggerOrbitalCollarDronesForTests());
             _orbitalCollarDronesBtnLbl = _orbitalCollarDronesBtn.GetComponentInChildren<Text>();
             if (_orbitalCollarDronesBtnLbl != null) _orbitalCollarDronesBtnLbl.fontSize = 10;
             SetRect(_orbitalCollarDronesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-270f, 3f), new Vector2(-186f, -3f));
@@ -4481,7 +4646,8 @@ namespace TacSim.UI
                                 ? "DOCKING — MATCH"
                                 : (hasBurnDv ? "MATCH VELOCITY" : "0 dV — MATCH"));
                 }
-                else if (string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal))
+                else if (string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal) ||
+                         (_orbitalCollarPrimaryCmd != null && _orbitalCollarPrimaryCmd.StartsWith("space:mine_laser:", StringComparison.Ordinal)))
                 {
                     bool holdFullEarly = _tradeState != null && _tradeState.HoldMassLimitTonnes > 0 && _tradeState.HoldMassTonnes >= _tradeState.HoldMassLimitTonnes;
                     _orbitalCollarPrimaryBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullEarly;
@@ -4501,6 +4667,13 @@ namespace TacSim.UI
                 bool holdFullDrones = _tradeState != null && _tradeState.HoldMassLimitTonnes > 0 && _tradeState.HoldMassTonnes >= _tradeState.HoldMassLimitTonnes;
                 _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones;
             }
+            if (_orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf)
+            {
+                bool holdFullDrones = _tradeState != null && _tradeState.HoldMassLimitTonnes > 0 && _tradeState.HoldMassTonnes >= _tradeState.HoldMassLimitTonnes;
+                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones;
+            }
+            if (_orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf)
+                _orbitalCollarTargetBestBtn.interactable = !hullWrecked && !dockingActiveEarly;
 
             string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
             bool battleReadyLive = !hullWrecked && emconNorm == "combat" && string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);

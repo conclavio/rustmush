@@ -40,6 +40,7 @@
     buildLaserModeToggleCommand,
     buildMineContestCommand,
     buildMineDronesCommand,
+    buildMineLaserCommand,
     buildMineStakeCommand,
     buildMountPrimaryCommand,
     buildProgradeSlewCommand,
@@ -111,6 +112,7 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
+    getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
@@ -1897,6 +1899,40 @@
       ? resolveSpectralOreMarket(orbitalCollar.spectral, app.tacsim.trade)
       : null,
   );
+  let selectedMineFamily = $state<string>("");
+  $effect(() => {
+    void orbitalCollar?.rockId;
+    selectedMineFamily = "";
+  });
+  const orbitalCollarFamilyOptions = $derived(
+    orbitalCollar?.spectral
+      ? getSpectralOreFamilyOptions(orbitalCollar.spectral, app.tacsim.trade)
+      : [],
+  );
+  const activeMineFamilyOption = $derived(
+    selectedMineFamily
+      ? (orbitalCollarFamilyOptions.find((o) => o.familyToken === selectedMineFamily) ?? null)
+      : null,
+  );
+  const orbitalCollarResolvedPrimaryCmd = $derived.by(() => {
+    if (!orbitalCollar) return "";
+    if (!orbitalCollar.matched || !activeMineFamilyOption) {
+      return orbitalCollar.primaryActionCmd;
+    }
+    return orbitalCollar.laserActive
+      ? buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption.familyToken)
+      : buildMineLaserCommand(orbitalCollar.rockId, activeMineFamilyOption.familyToken);
+  });
+  const orbitalCollarResolvedPrimaryLabel = $derived.by(() => {
+    if (!orbitalCollar) return "";
+    if (!spaceHullWrecked && !dockingActive && Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) {
+      return "Hold Full — Return";
+    }
+    if (orbitalCollar.matched && activeMineFamilyOption && !orbitalCollar.laserActive) {
+      return `Extract ${activeMineFamilyOption.oreLabel}`;
+    }
+    return orbitalCollar.primaryActionLabel;
+  });
   const orbitalClusterRocks = $derived(
     extractOrbitalClusterRocks(app.tacsim.spaceFire, app.picture?.spaceHolotankData).map((rk) => ({
       ...rk,
@@ -2515,6 +2551,31 @@
                   Hold Full — Return to Port
                 </span>
               {/if}
+              {#if orbitalCollar.matched && orbitalCollarFamilyOptions.length >= 2}
+                <div class="oc-family-group" role="group" aria-label="orbital ore target family">
+                  {#each orbitalCollarFamilyOptions as fOpt (fOpt.familyToken)}
+                    {@const isActiveFam = selectedMineFamily
+                      ? selectedMineFamily === fOpt.familyToken
+                      : fOpt.isPrimaryDefault}
+                    <button
+                      type="button"
+                      class="oc-fam-chip"
+                      class:active={isActiveFam}
+                      class:top={fOpt.isTopValue}
+                      aria-pressed={isActiveFam}
+                      disabled={spaceHullWrecked || dockingActive}
+                      title={`Target ${fOpt.oreLabel} (${Math.floor(fOpt.bestBidMinor / 100)}cr/t @ ${fOpt.bestPortLabel})`}
+                      onclick={() => {
+                        if (!spaceHullWrecked && !dockingActive) {
+                          selectedMineFamily = fOpt.familyToken;
+                        }
+                      }}
+                    >
+                      {fOpt.oreLabel} ({Math.floor(fOpt.bestBidMinor / 100)}cr/t){#if fOpt.isTopValue}{" "}★{/if}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
             </div>
             <div class="oc-bar-wrap" aria-label="collar envelope progress">
               <div class="oc-bar-fill" style="width: {orbitalCollar.progressPct}%"></div>
@@ -2535,7 +2596,7 @@
                       ? "Cargo hold is full — plan return to port before extracting more ore"
                       : spaceBurnDry && !orbitalCollar.matched
                         ? "Out of propellant (0 m/s dV)"
-                        : orbitalCollar.primaryActionCmd}
+                        : orbitalCollarResolvedPrimaryCmd}
                 data-collar-state={orbitalCollar.matched
                   ? "matched"
                   : orbitalCollar.inEnvelope
@@ -2543,13 +2604,11 @@
                     : "approach"}
                 onclick={() => {
                   if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched)) {
-                    sendTacCmd(orbitalCollar.primaryActionCmd);
+                    sendTacCmd(orbitalCollarResolvedPrimaryCmd);
                   }
                 }}
               >
-                {!spaceHullWrecked && !dockingActive && Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
-                  ? "Hold Full — Return"
-                  : orbitalCollar.primaryActionLabel}
+                {orbitalCollarResolvedPrimaryLabel}
               </button>
               {#if orbitalCollar.matched && !orbitalCollar.laserActive}
                 <button
@@ -2562,14 +2621,35 @@
                       ? "6-DOF docking approach active — abort dock first"
                       : orbitalHoldTelemetry?.isFull
                         ? "Cargo hold is full — return to port before launching collector drones"
-                        : buildMineDronesCommand(orbitalCollar.rockId, 1)}
+                        : buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
                     if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull) {
-                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1));
+                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken));
                     }
                   }}
                 >
                   Launch Drones
+                </button>
+              {/if}
+              {#if orbitalCollar.matched}
+                <button
+                  type="button"
+                  class="qbtn oc-drones-full"
+                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull)}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — mining systems offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : orbitalHoldTelemetry?.isFull
+                        ? "Cargo hold is full — return to port before launching collector drones"
+                        : buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken)}
+                  onclick={() => {
+                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull) {
+                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken));
+                    }
+                  }}
+                >
+                  4x Drones
                 </button>
               {/if}
               <button
@@ -2618,10 +2698,10 @@
                   ? "Hull wrecked — comms offline"
                   : dockingActive
                     ? "6-DOF docking approach active — abort dock first"
-                    : buildMineStakeCommand(orbitalCollar.rockId)}
+                    : buildMineStakeCommand(orbitalCollar.rockId, activeMineFamilyOption?.familyToken)}
                 onclick={() => {
                   if (!spaceHullWrecked && !dockingActive) {
-                    sendTacCmd(buildMineStakeCommand(orbitalCollar.rockId));
+                    sendTacCmd(buildMineStakeCommand(orbitalCollar.rockId, activeMineFamilyOption?.familyToken));
                   }
                 }}
               >
@@ -6954,6 +7034,47 @@
     border-color: rgb(251 146 60 / 82%);
     color: #ffedd5;
     font-weight: 800;
+  }
+
+  .oc-family-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-left: 0.2rem;
+  }
+
+  .oc-fam-chip {
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid rgb(56 189 248 / 48%);
+    background: rgb(15 36 56 / 90%);
+    color: #cbd5e1;
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .oc-fam-chip.top {
+    border-color: rgb(250 204 21 / 62%);
+    color: #fef08a;
+  }
+
+  .oc-fam-chip.active {
+    border-color: rgb(52 211 153 / 85%);
+    background: rgb(12 72 50 / 92%);
+    color: #ecfdf5;
+  }
+
+  .oc-fam-chip:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .qbtn.oc-drones-full {
+    border-color: rgb(250 204 21 / 62%);
+    background: rgb(104 72 14 / 88%);
+    color: #fef9c3;
   }
 
   .cr-top-tag {

@@ -5400,3 +5400,72 @@ export function computeBestRoundTripBulletinLoops(
   });
   return loops;
 }
+
+// ── Wave MQ: Space Asteroid Mining Ore-Family Target Options ─────────────────
+
+export interface SpectralOreFamilyOption {
+  familyToken: string;
+  oreSlug: string;
+  oreLabel: string;
+  bestBidMinor: number;
+  bestPortLabel: string;
+  isLiveBulletin: boolean;
+  isPrimaryDefault: boolean;
+  isTopValue: boolean;
+}
+
+/**
+ * Wave MQ: Returns all legal server ore-family targets for an asteroid rock's spectral class
+ * (`M-TYPE` -> `metals`, `strategic_elements`; `C-TYPE` -> `volatiles`, `carbon_feedstock`;
+ * `S-TYPE` -> `metals`), priced against live Daily Port Bulletins.
+ */
+export function getSpectralOreFamilyOptions(
+  spectralCode: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+): SpectralOreFamilyOption[] {
+  const s = (spectralCode ?? "").trim().toUpperCase();
+  if (!s) return [];
+
+  let defs: Array<{ familyToken: string; washKey: string; isPrimaryDefault: boolean }>;
+  if (s.startsWith("M")) {
+    defs = [
+      { familyToken: "metals", washKey: "metals", isPrimaryDefault: true },
+      { familyToken: "strategic_elements", washKey: "strategic", isPrimaryDefault: false },
+    ];
+  } else if (s.startsWith("C")) {
+    defs = [
+      { familyToken: "volatiles", washKey: "volatiles", isPrimaryDefault: true },
+      { familyToken: "carbon_feedstock", washKey: "carbon", isPrimaryDefault: false },
+    ];
+  } else if (s.startsWith("S")) {
+    defs = [{ familyToken: "metals", washKey: "metals", isPrimaryDefault: true }];
+  } else {
+    return [];
+  }
+
+  const out: SpectralOreFamilyOption[] = [];
+  let maxBid = -1;
+  let maxIdx = -1;
+  for (const d of defs) {
+    const q = resolveWashFamilyOreMarket(d.washKey, trade, null);
+    if (!q) continue;
+    out.push({
+      familyToken: d.familyToken,
+      oreSlug: q.oreSlug,
+      oreLabel: q.oreLabel,
+      bestBidMinor: q.bestBidMinor,
+      bestPortLabel: q.bestPortLabel,
+      isLiveBulletin: q.isLiveBulletin,
+      isPrimaryDefault: d.isPrimaryDefault,
+      isTopValue: false,
+    });
+    if (q.bestBidMinor > maxBid) {
+      maxBid = q.bestBidMinor;
+      maxIdx = out.length - 1;
+    }
+  }
+  if (maxIdx >= 0 && out[maxIdx]) {
+    out[maxIdx]!.isTopValue = true;
+  }
+  return out;
+}
