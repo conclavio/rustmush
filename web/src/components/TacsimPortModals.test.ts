@@ -5310,4 +5310,122 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("Wave LX: inventory portfolio valuation banner, 1-click plot best sell port, and search/sorting", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 18_000,
+      cargoMaxKg: 100_000,
+      cargoL: 11_000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 20,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.stowage.cargoLines = [
+      {
+        good: "structural_alloys",
+        label: "Alloy Stock",
+        category: "alloys",
+        qty: 2,
+        unit: "t",
+        massKg: 2000,
+        volumeL: 600,
+        avgCostMinor: 48_000,
+        avgCostText: "480.00cr",
+        totalCostMinor: 96_000,
+        costSource: "purchased",
+      },
+      {
+        good: "metals",
+        label: "Metal Concentrate",
+        category: "metals",
+        qty: 10,
+        unit: "t",
+        massKg: 10_000,
+        volumeL: 4000,
+        avgCostMinor: 20_000,
+        avgCostText: "200.00cr",
+        totalCostMinor: 200_000,
+        costSource: "purchased",
+      },
+      {
+        good: "carbon_ore",
+        label: "Carbon Ore",
+        category: "ore",
+        stowage: "stow.ore",
+        qty: 6,
+        unit: "t",
+        massKg: 6000,
+        volumeL: 7200,
+        avgCostMinor: 0,
+        avgCostText: "0.00cr",
+        totalCostMinor: 0,
+        costSource: "mined",
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 22,
+      publishedIcSecs: 1_900_800,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 28_000, bestBidText: "280.00cr", bidQty: 1000, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        carbon_ore: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 9_000, bestBidText: "90.00cr", bidQty: 500, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 5_000, bestBidText: "50.00cr", bidQty: 500, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+        ],
+        structural_alloys: [
+          { venue: "luna", portId: "luna", portName: "Aitken Highport", bestBidMinor: 50_000, bestBidText: "500.00cr", bidQty: 100, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Portfolio valuation banner aggregates cost basis, best market value, net P/L, and best single sell port
+    const portfolio = screen.getByLabelText("cargo portfolio valuation");
+    expect(portfolio.textContent).toContain("2,960.00 Cr");
+    expect(portfolio.textContent).toContain("4,340.00 Cr");
+    expect(portfolio.textContent).toContain("Est. Net +1,380.00 Cr");
+    expect(portfolio.textContent).toContain("Stickney Yards");
+
+    // 2. Sorting switches order: Value puts Metal Concentrate first; Name puts Alloy Stock first
+    const sortGroup = screen.getByRole("group", { name: "inventory sort order" });
+    await fireEvent.click(within(sortGroup).getByRole("button", { name: "Value" }));
+    const listPane = screen.getByLabelText("stowed inventory list");
+    expect(listPane.querySelectorAll("button.inv-card")[0]?.textContent).toContain("Metal Concentrate");
+
+    await fireEvent.click(within(sortGroup).getByRole("button", { name: "Name" }));
+    expect(listPane.querySelectorAll("button.inv-card")[0]?.textContent).toContain("Alloy Stock");
+
+    // 3. Instant search isolates Carbon Ore (preserving distinct aria-label)
+    const searchInput = screen.getByLabelText("filter inventory items") as HTMLInputElement;
+    await fireEvent.input(searchInput, { target: { value: "carbon" } });
+    expect(listPane.querySelectorAll("button.inv-card").length).toBe(1);
+    expect(listPane.textContent).toContain("Carbon Ore");
+    await fireEvent.click(screen.getByRole("button", { name: "clear inventory filter" }));
+
+    // 4. Clicking Plot -> Stickney Yards switches to Sailing modal and emits +ship/plan stickney
+    const plotBtn = within(portfolio).getByRole("button", { name: /Plot → Stickney Yards/i });
+    await fireEvent.click(plotBtn);
+    expect(app.tacsim.selectedDestination).toBe("stickney");
+    expect(app.tacsim.activeModal).toBe("sailing");
+    expect(onCmd).toHaveBeenCalledWith("+ship/plan stickney");
+    r.unmount();
+
+    // 5. Wrecked hull disables Plot Best Port CTA
+    app.tacsim.activeModal = "inventory";
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const rWreck = render(TacsimPortModals, { props: { app, onCmd } });
+    const portfolioWreck = screen.getByLabelText("cargo portfolio valuation");
+    expect((within(portfolioWreck).getByRole("button", { name: "Hull Wrecked" }) as HTMLButtonElement).disabled).toBe(true);
+    rWreck.unmount();
+  });
 });

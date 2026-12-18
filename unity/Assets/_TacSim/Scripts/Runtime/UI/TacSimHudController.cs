@@ -195,6 +195,7 @@ namespace TacSim.UI
                        (KeybindHelp != null && KeybindHelp.IsAnyInputFocused) ||
                        (SocialModal != null && SocialModal.IsAnyInputFocused) ||
                        (SceneIntelModal != null && SceneIntelModal.IsAnyInputFocused) ||
+                       (InventoryModal != null && InventoryModal.IsAnyInputFocused) ||
                        (EconomyPanels != null && EconomyPanels.IsAnyInputFocused) ||
                        (DisplayOptions != null && DisplayOptions.IsAnyInputFocused) ||
                        (BugReportModal != null && BugReportModal.IsAnyInputFocused) ||
