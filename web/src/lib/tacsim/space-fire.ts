@@ -1924,11 +1924,14 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
+  const isSalvageTowLine =
+    low.startsWith("[salvage]") || low.includes("tow line") || low.includes("collar clamp");
   if (
-    low.includes("disabled derelict") ||
-    low.includes("hull disabled") ||
-    low.includes("torpedo impact") ||
-    low.includes("slug impact")
+    !isSalvageTowLine &&
+    (low.includes("disabled derelict") ||
+      low.includes("hull disabled") ||
+      low.includes("torpedo impact") ||
+      low.includes("slug impact"))
   ) {
     return {
       seq,

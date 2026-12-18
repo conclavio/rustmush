@@ -542,7 +542,8 @@ export class TacsimWebAudio {
   }
 
   /** Trigger procedural combat feedback audio for a parsed `tacsim.space` naval combat event. */
-  playForSpaceCombatEvent(kind: string): ProceduralSfxKind | null {
+  playForSpaceCombatEvent(kind: string, summary?: string): ProceduralSfxKind | null {
+    const sumLow = (summary ?? "").toLowerCase();
     switch (kind) {
       case "beam":
         this.playLaserPulse();
@@ -554,12 +555,28 @@ export class TacsimWebAudio {
         this.playTorpedoLaunch();
         return "torpedo_launch";
       case "pdc":
+        if (
+          sumLow.includes("auto-intercept enabled") ||
+          sumLow.includes("auto-intercept disabled") ||
+          sumLow.includes("mode set")
+        ) {
+          this.playUiChime();
+          return "ui_chime";
+        }
         this.playHitConfirmTick();
         return "hit_confirm_tick";
       case "lock":
+        if (sumLow.includes("cleared")) {
+          this.playUiChime();
+          return "ui_chime";
+        }
         this.playTargetLockTone();
         return "target_lock_tone";
       case "impact":
+        if (sumLow.length > 0 && !/\b(disabled|derelict|destroyed|hulk)\b/.test(sumLow)) {
+          this.playHitConfirmTick();
+          return "hit_confirm_tick";
+        }
         this.playKillConfirmChord();
         return "kill_confirm_chord";
       case "warning":
