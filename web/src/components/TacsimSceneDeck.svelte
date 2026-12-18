@@ -2454,12 +2454,21 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
+                    class:active={!spaceHullWrecked && !dockingActive && app.tacsim.spaceFire.thrustPermille === 0}
                     disabled={spaceHullWrecked ||
+                      dockingActive ||
                       (app.tacsim.spaceFire.thrustPermille !== null &&
                         app.tacsim.spaceFire.thrustPermille <= 0)}
-                    title={spaceHullWrecked ? "Hull wrecked — drive offline" : "+helm/thrust 0"}
-                    onclick={() => onCmd("+helm/thrust 0")}>Heave To (0%)</button
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : "+helm/thrust 0"}
+                    onclick={() => {
+                      if (!spaceHullWrecked && !dockingActive) {
+                        onCmd("+helm/thrust 0");
+                      }
+                    }}>Heave To (0%)</button
                   >
                   <button
                     type="button"
@@ -2701,7 +2710,7 @@
                       <div class="sv-fill heat" style="width: {spaceVitals.heatPct}%"></div>
                     </div>
                   </div>
-                  {#if !spaceHullWrecked && spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
+                  {#if !spaceHullWrecked && !dockingActive && spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
                     <button
                       type="button"
                       class="qbtn danger"
@@ -2729,13 +2738,19 @@
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || burnCutIdle}
+                    disabled={spaceHullWrecked || dockingActive || burnCutIdle}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
-                      : burnCutIdle
-                        ? "Throttle already at 0%"
-                        : "+helm/thrust 0"}
-                    onclick={() => onCmd("+helm/thrust 0")}>Cut Burn</button
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : burnCutIdle
+                          ? "Throttle already at 0%"
+                          : "+helm/thrust 0"}
+                    onclick={() => {
+                      if (!spaceHullWrecked && !dockingActive) {
+                        onCmd("+helm/thrust 0");
+                      }
+                    }}>Cut Burn</button
                   >
                 {/if}
                 {#if spaceVitals && spaceVitals.pdcMode !== null}
@@ -2895,8 +2910,7 @@
                         app.tacsim.spaceFire.thrustPermille <= 0}
                       {@const alertDockBlocked =
                         dockingActive &&
-                        alert.actionCommand.startsWith("+helm/") &&
-                        alert.actionCommand !== "+helm/thrust 0"}
+                        alert.actionCommand.startsWith("+helm/")}
                       <button
                         type="button"
                         class="qbtn"
@@ -2908,7 +2922,11 @@
                             : alertCutIdle
                               ? "Throttle already at 0%"
                               : alert.actionCommand}
-                        onclick={() => onCmd(alert.actionCommand!)}>{alert.actionLabel}</button
+                        onclick={() => {
+                          if (!spaceHullWrecked && !alertDockBlocked) {
+                            onCmd(alert.actionCommand!);
+                          }
+                        }}>{alert.actionLabel}</button
                       >
                     {/if}
                   </div>

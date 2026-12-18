@@ -3661,8 +3661,14 @@ namespace TacSim.Arena
                     OnCycleOpticsZoomRequested?.Invoke();
                     return true;
                 case KeyCode.Tab:
+                {
+                    int unitCount = ActiveReplayDoc != null
+                        ? ActiveReplayDoc.Roster.Count
+                        : (ActiveObserverPicture != null ? ActiveObserverPicture.Units.Count : 0);
+                    if (unitCount <= 1) return false;
                     CycleReplayFocusUnit(shiftHeld ? -1 : +1);
                     return true;
+                }
                 case KeyCode.Space:
                     if (!hasTimeline) return false;
                     ToggleReplayPlaying();
@@ -3690,12 +3696,10 @@ namespace TacSim.Arena
                     return true;
                 case KeyCode.LeftBracket:
                     if (!hasTimeline) return false;
-                    StepReplayToEvent(-1);
-                    return true;
+                    return StepReplayToEvent(-1);
                 case KeyCode.RightBracket:
                     if (!hasTimeline) return false;
-                    StepReplayToEvent(+1);
-                    return true;
+                    return StepReplayToEvent(+1);
                 case KeyCode.W:
                     if (!hasTimeline) return false;
                     return StepReplayToWreck(shiftHeld ? -1 : +1);

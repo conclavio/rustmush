@@ -145,6 +145,7 @@ namespace TacSim.UI
         public ReplayEventFilter ActiveEventFilter => _eventFilter;
         public string EventFilterButtonSnapshot => _eventFilterBtnLabel != null ? _eventFilterBtnLabel.text : string.Empty;
         public bool IsEventFilterButtonVisible => _eventFilterBtn != null && _eventFilterBtn.gameObject.activeSelf;
+        public bool IsEventFilterInteractable => _eventFilterBtn != null && _eventFilterBtn.gameObject.activeSelf && _eventFilterBtn.interactable;
         public string ReplayEventFeedEmptyTextSnapshot =>
             _eventFeedText != null && _eventFeedText.gameObject.activeSelf ? (_eventFeedText.text ?? string.Empty) : string.Empty;
         public void CycleEventFilter()
@@ -775,7 +776,12 @@ namespace TacSim.UI
             if (_playPauseBtn != null) _playPauseBtn.interactable = hasDuration;
             if (_speedBtn != null) _speedBtn.interactable = hasDuration;
             if (_copyAarBtn != null) _copyAarBtn.interactable = !isLive && doc != null;
-            if (_eventFilterBtn != null) _eventFilterBtn.gameObject.SetActive(!isLive && doc != null);
+            if (_eventFilterBtn != null)
+            {
+                _eventFilterBtn.gameObject.SetActive(!isLive && doc != null);
+                _eventFilterBtn.interactable = !isLive && doc != null &&
+                    (doc.Shots.Count > 0 || doc.Destroyed.Count > 0 || _eventFilter != ReplayEventFilter.All);
+            }
             if (_copyAarLabel != null)
                 _copyAarLabel.text = _copiedAarUntil > 0f && Time.unscaledTime < _copiedAarUntil ? "COPIED" : "COPY AAR";
 
