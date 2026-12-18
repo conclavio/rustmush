@@ -15615,4 +15615,138 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LW: orbital mining collar ETA, hold free/full telemetry, direct drone/ping/stake actions, and next-rock cycling", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 901,
+      name: "Belt Jack — Bridge",
+      desc: "Seated at the helm.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#301",
+        hull_name: "Belt Jack",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#301",
+        hull_name: "Belt Jack",
+        docked: false,
+        stowage: {
+          cargo_kg: 60_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 24_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 30_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metals", qty: 60 }],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      rocks: [
+        { id: "A", range_m: 5000, rel_speed_mps: 30 },
+        { id: "D", range_m: 7000, rel_speed_mps: 12 },
+        { id: "B", range_m: 12000, rel_speed_mps: 8 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 320,
+      mining: { approaching_rock: "A", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Approaching rock A displays ETA (1m 40s), Hold free (40/100t), Ping Rocks, Next Rock: D, Stake Claim
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("ETA 1m 40s");
+    expect(collar.textContent).toContain("Hold: 40/100t free");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Ping Rocks" }));
+    expect(onCmd).toHaveBeenCalledWith("+mine/ping");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Next Rock: D" }));
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach D");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Stake Claim" }));
+    expect(onCmd).toHaveBeenCalledWith("+mine/stake A");
+
+    // 2. Matched rock A with 2 active drones surfaces Drones: 2 and Launch Drones button
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 0,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+    await tick();
+    onCmd.mockClear();
+
+    const matchedCollar = screen.getByLabelText("orbital mining collar reticle");
+    expect(matchedCollar.textContent).toContain("Drones: 2");
+    const launchDronesBtn = within(matchedCollar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement;
+    expect(launchDronesBtn.disabled).toBe(false);
+    await fireEvent.click(launchDronesBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/drones A 1");
+
+    // 0 dV disables Next Rock: D while keeping Launch Drones & Stake Claim enabled
+    const nextRockDry = within(matchedCollar).getByRole("button", { name: "Next Rock: D" }) as HTMLButtonElement;
+    expect(nextRockDry.disabled).toBe(true);
+
+    // 3. Full cargo hold displays Hold Full (100/100t)
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#301",
+        hull_name: "Belt Jack",
+        docked: false,
+        stowage: {
+          cargo_kg: 100_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 40_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 30_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metals", qty: 100 }],
+        },
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Hold Full (100/100t)");
+
+    // 4. Wrecked hull disables Launch Drones, Ping Rocks, Next Rock, Stake Claim, and Contest Claim
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 320,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+    await tick();
+    const wreckedCollar = screen.getByLabelText("orbital mining collar reticle");
+    for (const label of ["Launch Drones", "Ping Rocks", "Next Rock: D", "Stake Claim", "Contest Claim"]) {
+      expect((within(wreckedCollar).getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    deck.unmount();
+  });
 });

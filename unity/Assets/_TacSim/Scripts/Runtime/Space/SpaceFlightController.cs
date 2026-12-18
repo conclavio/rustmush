@@ -678,6 +678,73 @@ namespace TacSim.Space
             !string.IsNullOrWhiteSpace(rockId) &&
             string.Equals(AuthoritativeMatchedRockId, rockId.Trim(), StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Wave LW: Collects all detected asteroid rocks from live radar blips, sorts by range ascending
+        /// then rock ID, and returns the next rock after <paramref name="currentRockId"/> (wrapping around).
+        /// </summary>
+        public bool TryGetNextOrbitalRockId(
+            string currentRockId,
+            out string nextRockId,
+            out double nextRangeKm,
+            out int totalRockCount)
+        {
+            nextRockId = string.Empty;
+            nextRangeKm = 0.0;
+            totalRockCount = 0;
+            if (RadarBlips == null || RadarBlips.Count == 0)
+                return false;
+
+            var rocks = new List<(string id, double rangeKm)>(RadarBlips.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < RadarBlips.Count; i++)
+            {
+                var b = RadarBlips[i];
+                if (!b.IsRock || string.IsNullOrWhiteSpace(b.Id)) continue;
+                string cleanId = b.Id.Trim().ToUpperInvariant();
+                if (!seen.Add(cleanId)) continue;
+                rocks.Add((cleanId, Math.Max(0.0, b.RangeKm)));
+            }
+            totalRockCount = rocks.Count;
+            if (totalRockCount == 0)
+                return false;
+
+            rocks.Sort((a, b) =>
+            {
+                int cmp = a.rangeKm.CompareTo(b.rangeKm);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.id, b.id);
+            });
+
+            string cur = string.IsNullOrWhiteSpace(currentRockId) ? string.Empty : currentRockId.Trim().ToUpperInvariant();
+            if (string.IsNullOrEmpty(cur))
+            {
+                nextRockId = rocks[0].id;
+                nextRangeKm = rocks[0].rangeKm;
+                return true;
+            }
+            if (totalRockCount == 1)
+            {
+                if (string.Equals(rocks[0].id, cur, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                nextRockId = rocks[0].id;
+                nextRangeKm = rocks[0].rangeKm;
+                return true;
+            }
+
+            int idx = -1;
+            for (int i = 0; i < rocks.Count; i++)
+            {
+                if (string.Equals(rocks[i].id, cur, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            int nextIdx = idx >= 0 ? (idx + 1) % rocks.Count : 0;
+            nextRockId = rocks[nextIdx].id;
+            nextRangeKm = rocks[nextIdx].rangeKm;
+            return true;
+        }
+
         public bool TryGetTargetPosition(string id, out Vector3 worldPos)
         {
             if (ResolveContactKey(id, out string key) && _namedOrbitalTargets.TryGetValue(key, out var tr) && tr != null)
