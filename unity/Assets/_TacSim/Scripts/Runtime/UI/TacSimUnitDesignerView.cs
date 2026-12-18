@@ -31,6 +31,7 @@ namespace TacSim.UI
 
         public GameObject Root => _root;
         public UnitShipModel CurrentModel => _model;
+        public DuelSimulationResult LastDuelResult { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -203,6 +204,9 @@ namespace TacSim.UI
                 sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
+            LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(_model, _model.IsShip ? "corvette" : "line_tank", 1000.0, "front");
+            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s" : "n/a";
+            sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalEffectiveDps:0.##} eff DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
             UnitSectionInfo sel = null;
