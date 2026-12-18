@@ -2388,6 +2388,14 @@ namespace TacSim.UI
                             dmgTag = " · CRIT";
                         else if (string.Equals(locked.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase))
                             dmgTag = " · SCAR";
+                        else if (!string.IsNullOrEmpty(locked.ConditionBands))
+                        {
+                            string lowBands = locked.ConditionBands.ToLowerInvariant();
+                            if (lowBands.IndexOf('r') >= 0 || lowBands.IndexOf('d') >= 0)
+                                dmgTag = " · CRIT";
+                            else if (lowBands.IndexOf('y') >= 0)
+                                dmgTag = " · SCAR";
+                        }
                     }
                     string movTag = locked != null && locked.Moving ? " · MOV" : string.Empty;
                     string elevTag = string.Empty;
@@ -2405,6 +2413,7 @@ namespace TacSim.UI
                     string staleScanTag = staleScan ? $" · SCAN {locked.ConditionAgeMs / 1000}s!" : string.Empty;
 
                     bool allWeaponsDry = false;
+                    int bestLoadedHitPct = -1;
                     if (st.Weapons != null && st.Weapons.Count > 0)
                     {
                         allWeaponsDry = true;
@@ -2414,17 +2423,19 @@ namespace TacSim.UI
                             if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
                             {
                                 allWeaponsDry = false;
-                                break;
+                                if (wm.HitPercent > bestLoadedHitPct)
+                                    bestLoadedHitPct = wm.HitPercent;
                             }
                         }
                     }
-                    string hitOrAmmoTag = allWeaponsDry ? "NO AMMO" : $"HIT {st.LockHitPercent}%";
+                    int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
+                    string hitOrAmmoTag = allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%";
                     _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · {hitOrAmmoTag}{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
                     _opticsRangefinderLabel.color = allWeaponsDry
                         ? new Color(1.0f, 0.36f, 0.26f)
                         : (obstructed || stalePlot || staleScan
                             ? new Color(1.0f, 0.74f, 0.24f)
-                            : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f)));
+                            : (displayHitPct >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f)));
                     }
                 }
                 else

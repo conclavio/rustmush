@@ -91,7 +91,10 @@ vi.mock("$lib/pixel/local", async (importOriginal) => {
  * swings on from 45, and a stop where nothing turned is `HEADING 45`. */
 const HEADING = 45;
 
-function mount(cockpit: CockpitFrame | null = null): {
+function mount(
+  cockpit: CockpitFrame | null = null,
+  extraProps: { targetTerrainCover?: string | null } = {},
+): {
   picture: PictureStore;
   helm: ReturnType<typeof vi.fn>;
   prefill: ReturnType<typeof vi.fn>;
@@ -113,7 +116,7 @@ function mount(cockpit: CockpitFrame | null = null): {
     "chart",
   ]);
   const { unmount } = render(PictureView, {
-    props: { app, headingDeg: HEADING, frame: cockpit, prefill },
+    props: { app, headingDeg: HEADING, frame: cockpit, prefill, ...extraProps },
   });
   return { picture, helm, prefill, frame: screen.getByRole("application"), unmount };
 }
@@ -1325,6 +1328,30 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     const hudNear = screen.getByLabelText("6-DOF docking alignment telemetry");
     expect(hudNear.textContent).toContain("Over-speed! Brake (F) · Collar Scrape");
     expect(hudNear.querySelector("[data-scrape-danger='true']")).not.toBeNull();
+
+    mounted.unmount();
+  });
+
+  it("Wave HM: blocks scan hotkey n, target cover pill, and dry unarmed auto-fire F on locked wreck / empty ammo", async () => {
+    const raw = fixtureFrame({ rules: [] });
+    raw.lock_designator = "BA";
+    raw.contacts = raw.contacts.map((c) => (c.designator === "BA" ? { ...c, reads_dead: true } : c));
+    raw.weapons = raw.weapons.map((w) => ({ ...w, rounds: 0, rounds_max: 20, ready: false }));
+    const mounted = mount(raw, { targetTerrainCover: "Woods" });
+    await tick();
+
+    // Locked wreck suppresses Tgt Woods pill and blocks n scan hotkey
+    expect(screen.queryByLabelText("visor target terrain cover")).toBeNull();
+    mounted.helm.mockClear();
+    await fireEvent.keyDown(mounted.frame, { key: "n" });
+    expect(mounted.helm).not.toHaveBeenCalled();
+
+    // All-dry unarmed battery disables header auto-fire toggle button and blocks F hotkey
+    const wfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
+    expect(wfBtn.disabled).toBe(true);
+    expect(wfBtn.title).toBe("All weapons out of ammo");
+    await fireEvent.keyDown(mounted.frame, { key: "F", shiftKey: true });
+    expect(mounted.helm).not.toHaveBeenCalled();
 
     mounted.unmount();
   });

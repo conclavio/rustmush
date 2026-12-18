@@ -1060,7 +1060,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
-                    if (wrecked) return false;
+                    if (wrecked || lockedTargetWrecked) return false;
                     ExecuteCockpitAction("scan");
                     return true;
                 case KeyCode.M:
@@ -3686,8 +3686,7 @@ namespace TacSim.Arena
                         if (hn.StartsWith("ArenaContact_", StringComparison.OrdinalIgnoreCase))
                         {
                             string desig = hn.Substring("ArenaContact_".Length);
-                            if (MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
-                                ExecuteCockpitAction($"lock {safeDesig}");
+                            TryLock3DContactDesignator(desig);
                             return;
                         }
                         if (State != null && State.Immobile)
@@ -3710,6 +3709,28 @@ namespace TacSim.Arena
                     }
                 }
             }
+        }
+
+        public bool TryLock3DContactDesignator(string designator)
+        {
+            if (State != null && State.IsWreck) return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(designator, out string safeDesig))
+                return false;
+            if (State?.Contacts != null)
+            {
+                for (int i = 0; i < State.Contacts.Count; i++)
+                {
+                    var ct = State.Contacts[i];
+                    if (ct != null && string.Equals(ct.Designator, safeDesig, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (ct.IsWreck || ct.Friendly)
+                            return false;
+                        break;
+                    }
+                }
+            }
+            ExecuteCockpitAction($"lock {safeDesig}");
+            return true;
         }
 
         private void StepLiveClientInterpolationAndHelm(float dt)
