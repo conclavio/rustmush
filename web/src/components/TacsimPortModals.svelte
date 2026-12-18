@@ -68,6 +68,7 @@
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
     buildSimQuickPresetCommands,
+    computeSimAiFillOptions,
     resolveSimChassisDossier,
     SIM_AI_CLASS_TIERS,
     SIM_DOCTRINE_PROFILES,
@@ -5598,6 +5599,8 @@
         </div>
         {@const chassisSpec = resolveSimChassisDossier(selectedSimUnit)}
         {@const simMaxAi = isShipSimBay ? Math.max(1, trade.simulator?.maxAiPerSide ?? 3) : 6}
+        {@const simAiFillOptions = computeSimAiFillOptions(simMaxAi)}
+        {@const activeSimAiFill = trade.simulator?.aiFill ?? app.tacsim.ambient.simAiFill ?? 0}
         <div class="sim-chassis-dossier" role="status" aria-label="simulator chassis dossier">
           <strong class="sim-chassis-title">{chassisSpec.title}</strong>
           <span class="sim-chassis-stat">Armor: {chassisSpec.armorSummary}</span>
@@ -5607,10 +5610,12 @@
         </div>
         <div class="act-row" role="group" aria-label="simulator ai fill and core class">
           <span class="muted">AI Fill:</span>
-          {#each [1, 2, 4, 6].filter((n) => n <= simMaxAi) as aiN (aiN)}
+          {#each simAiFillOptions as aiN (aiN)}
             <button
               type="button"
               class="qchip"
+              class:active-sim-chip={activeSimAiFill === aiN}
+              aria-pressed={activeSimAiFill === aiN}
               onclick={() => onCmd(`sim ai ${aiN}`)}>{aiN}v{aiN}</button
             >
           {/each}
@@ -5664,6 +5669,11 @@
         <div class="act-row" role="group" aria-label="simulator quick presets and lifecycle">
           <span class="muted">Quick Presets:</span>
           {#each SIM_QUICK_PRESETS as preset (preset.id)}
+            {@const effectiveAi = Math.min(preset.aiCount, simMaxAi)}
+            {@const presetLabel =
+              effectiveAi < preset.aiCount
+                ? `${effectiveAi}v${effectiveAi} ${preset.mode === "hold" ? "Hold" : "Skirmish"}`
+                : preset.label}
             <button
               type="button"
               class="qchip"
@@ -5676,7 +5686,7 @@
                 );
                 onCmd(aiCmd);
                 onCmd(modeCmd);
-              }}>{preset.label}</button
+              }}>{presetLabel}</button
             >
           {/each}
           <span class="muted">Match:</span>
@@ -5686,6 +5696,24 @@
           <button type="button" class="qchip" onclick={() => onCmd("sim leave")}>Leave Slot</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim concede")}>Concede</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim abort")}>Abort</button>
+        </div>
+        <div class="act-row" role="group" aria-label="recent match replays">
+          <span class="muted">Recent Replays:</span>
+          {#if (app.tacsim.recentSimReplays?.length ?? 0) > 0}
+            {#each app.tacsim.recentSimReplays ?? [] as rep (rep.matchId)}
+              <button
+                type="button"
+                class="qchip"
+                title={`sim replay ${rep.matchId}`}
+                onclick={() => {
+                  app.tacsim.closeModal();
+                  onCmd(`sim replay ${rep.matchId}`);
+                }}>Replay #{rep.matchId} ({rep.badge})</button
+              >
+            {/each}
+          {:else}
+            <span class="muted">Click History to load clickable 3D Replay Theater buttons.</span>
+          {/if}
         </div>
 
       {:else if modal === "rig"}
