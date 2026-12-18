@@ -1546,9 +1546,10 @@ namespace TacSim.UI
             return true;
         }
         public string FaceThreatButtonLabelSnapshot => _faceThreatBtnLabel != null ? _faceThreatBtnLabel.text : string.Empty;
+        public bool IsFaceThreatInteractable => _faceThreatBtn != null && _faceThreatBtn.interactable;
         public bool ClickFaceClosestThreatForTests()
         {
-            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck || IsArenaPowerNotOnline(_arena.State)) return false;
             var threat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(_arena.State.Contacts, _arena.State.HeadingDeg);
             if (!threat.Found) return false;
             OnArenaCockpitVerbRequested?.Invoke($"HEADING {threat.BearingDeg} QUIET");
@@ -6010,7 +6011,7 @@ namespace TacSim.UI
 
             _faceThreatBtn = CreateBtn(tacCard.transform, "FACE FOE", new Color(0.42f, 0.30f, 0.12f), () =>
             {
-                if (_boundFaceThreatBearing >= 0 && _arena != null && _arena.State != null && !_arena.State.IsWreck)
+                if (_boundFaceThreatBearing >= 0 && _arena != null && _arena.State != null && !_arena.State.IsWreck && !IsArenaPowerNotOnline(_arena.State))
                     OnArenaCockpitVerbRequested?.Invoke($"HEADING {_boundFaceThreatBearing} QUIET");
             });
             SetRect(_faceThreatBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(1f, 1f), new Vector2(2f, -28f), new Vector2(-8f, -4f));
@@ -6854,7 +6855,11 @@ namespace TacSim.UI
             if (_fireBtnLabel != null)
             {
                 string lockTxt;
-                if (powerOff)
+                if (s.IsWreck)
+                {
+                    lockTxt = "VEHICLE WRECKED";
+                }
+                else if (powerOff)
                 {
                     lockTxt = "REACTOR COLD [Z]";
                 }
@@ -6951,10 +6956,10 @@ namespace TacSim.UI
             if (_mobHalfBg != null) _mobHalfBg.color = halfActive ? new Color(0.18f, 0.50f, 0.68f) : new Color(0.16f, 0.30f, 0.42f);
             if (_mobMaxBg != null) _mobMaxBg.color = maxActive ? new Color(0.18f, 0.64f, 0.48f) : new Color(0.16f, 0.42f, 0.36f);
 
-            bool hdgN = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 0f)) <= 15f;
-            bool hdgE = !s.IsWreck && !hdgN && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 90f)) <= 15f;
-            bool hdgS = !s.IsWreck && !hdgN && !hdgE && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 180f)) <= 15f;
-            bool hdgW = !s.IsWreck && !hdgN && !hdgE && !hdgS && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 270f)) <= 15f;
+            bool hdgN = canSteerChassis && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 0f)) <= 15f;
+            bool hdgE = canSteerChassis && !hdgN && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 90f)) <= 15f;
+            bool hdgS = canSteerChassis && !hdgN && !hdgE && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 180f)) <= 15f;
+            bool hdgW = canSteerChassis && !hdgN && !hdgE && !hdgS && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, 270f)) <= 15f;
             ActiveArenaHeadingPresetSnapshot = hdgN ? "N" : (hdgE ? "E" : (hdgS ? "S" : (hdgW ? "W" : string.Empty)));
             Color hdgActiveCol = new Color(0.18f, 0.50f, 0.68f);
             Color hdgIdleCol = new Color(0.14f, 0.24f, 0.36f);
@@ -7020,7 +7025,12 @@ namespace TacSim.UI
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
             string slot1Badge;
             Color slot1Color;
-            if (powerOff)
+            if (s.IsWreck)
+            {
+                slot1Badge = "Wreck";
+                slot1Color = new Color(0.86f, 0.42f, 0.36f, 0.92f);
+            }
+            else if (powerOff)
             {
                 slot1Badge = "Cold";
                 slot1Color = new Color(0.96f, 0.72f, 0.30f, 0.96f);
@@ -7087,15 +7097,17 @@ namespace TacSim.UI
             SetOverlaySlotStatus(
                 "Ground Combat",
                 3,
-                s.EmconSilent ? "Silent" : "Active",
+                s.IsWreck ? "Down" : (s.EmconSilent ? "Silent" : "Active"),
                 0f,
-                s.EmconSilent ? new Color(0.48f, 0.92f, 1f, 0.96f) : new Color(0.75f, 0.86f, 0.95f, 0.85f));
+                s.IsWreck
+                    ? new Color(0.86f, 0.42f, 0.36f, 0.92f)
+                    : (s.EmconSilent ? new Color(0.48f, 0.92f, 1f, 0.96f) : new Color(0.75f, 0.86f, 0.95f, 0.85f)));
             SetOverlaySlotStatus(
                 "Ground Combat",
                 4,
-                s.WeaponsFree ? "Free" : "Hold",
-                heatFrac,
-                heatFrac > 0.75f ? new Color(1f, 0.38f, 0.32f, 0.96f) : new Color(0.48f, 0.98f, 0.70f, 0.95f));
+                s.IsWreck ? "Down" : (s.WeaponsFree ? "Free" : "Hold"),
+                s.IsWreck ? 0f : heatFrac,
+                s.IsWreck || heatFrac > 0.75f ? new Color(1f, 0.38f, 0.32f, 0.96f) : new Color(0.48f, 0.98f, 0.70f, 0.95f));
 
             RebuildKeySpotButtonsIfChanged();
             SyncKeySpotButtonsState(s);
@@ -7119,14 +7131,14 @@ namespace TacSim.UI
         public string ArenaAlertNextTargetSnapshot => _boundAlertNextTargetDesig;
         public bool ClickArenaAlertNextTargetForTests()
         {
-            if (!IsArenaAlertNextTargetVisible || string.IsNullOrEmpty(_boundAlertNextTargetDesig))
+            if (_arena?.State?.IsWreck == true || !IsArenaAlertNextTargetVisible || string.IsNullOrEmpty(_boundAlertNextTargetDesig))
                 return false;
             OnArenaCockpitVerbRequested?.Invoke($"lock {_boundAlertNextTargetDesig}");
             return true;
         }
         public bool ClickArenaAlertRescanForTests()
         {
-            if (_arenaCriticalAlertBar == null || !_arenaCriticalAlertBar.activeSelf || _arenaAlertRescanBtn == null || !_arenaAlertRescanBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundAlertRescanDesig))
+            if (_arena?.State?.IsWreck == true || _arenaCriticalAlertBar == null || !_arenaCriticalAlertBar.activeSelf || _arenaAlertRescanBtn == null || !_arenaAlertRescanBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundAlertRescanDesig))
                 return false;
             OnArenaCockpitVerbRequested?.Invoke($"scan {_boundAlertRescanDesig}");
             return true;
@@ -7185,17 +7197,28 @@ namespace TacSim.UI
                 _arenaVentBtn.interactable = anyVent && !s.IsWreck && (s.WeaponsFree || Mathf.Abs(s.SpeedKph) >= 1f);
             }
             if (_arenaAlertStartupBtn != null)
-                _arenaAlertStartupBtn.gameObject.SetActive(anyStartup);
+            {
+                _arenaAlertStartupBtn.gameObject.SetActive(anyStartup && !s.IsWreck);
+                _arenaAlertStartupBtn.interactable = anyStartup && !s.IsWreck;
+            }
             if (_arenaWeaponsFreeBtn != null)
-                _arenaWeaponsFreeBtn.gameObject.SetActive(anyWeaponsFree && !anyStartup);
+            {
+                _arenaWeaponsFreeBtn.gameObject.SetActive(anyWeaponsFree && !anyStartup && !s.IsWreck);
+                _arenaWeaponsFreeBtn.interactable = anyWeaponsFree && !anyStartup && !s.IsWreck;
+            }
             _boundAlertRescanDesig = rescanDesig;
             if (_arenaAlertRescanBtn != null)
-                _arenaAlertRescanBtn.gameObject.SetActive(!string.IsNullOrEmpty(rescanDesig) && !anyStartup && !anyWeaponsFree);
+            {
+                bool showRescan = !string.IsNullOrEmpty(rescanDesig) && !anyStartup && !anyWeaponsFree && !s.IsWreck;
+                _arenaAlertRescanBtn.gameObject.SetActive(showRescan);
+                _arenaAlertRescanBtn.interactable = showRescan;
+            }
             _boundAlertNextTargetDesig = nextTargetDesig;
             if (_arenaAlertNextTargetBtn != null)
             {
-                bool showNext = !string.IsNullOrEmpty(nextTargetDesig) && !anyStartup && !anyWeaponsFree && string.IsNullOrEmpty(rescanDesig);
+                bool showNext = !string.IsNullOrEmpty(nextTargetDesig) && !anyStartup && !anyWeaponsFree && string.IsNullOrEmpty(rescanDesig) && !s.IsWreck;
                 _arenaAlertNextTargetBtn.gameObject.SetActive(showNext);
+                _arenaAlertNextTargetBtn.interactable = showNext;
                 if (showNext && _arenaAlertNextTargetLabel != null)
                     _arenaAlertNextTargetLabel.text = $"NEXT {nextTargetDesig.ToUpperInvariant()}";
             }
@@ -7488,7 +7511,10 @@ namespace TacSim.UI
 
         private void HandleMindProfileClick(int index)
         {
-            if (_arena == null || index < 0 || index >= _mindProfilePool.Count) return;
+            if (_arena == null || _arena.State?.IsWreck == true || index < 0 || index >= _mindProfilePool.Count) return;
+            var mind = _arena.State?.Mind;
+            if (mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase) || (mind.NextSwitchMs.HasValue && mind.NextSwitchMs.Value > 0L)))
+                return;
             string prof = _mindProfilePool[index].BoundProfileName;
             if (!string.IsNullOrEmpty(prof))
                 _arena.SwitchMindProfile(prof);
@@ -7496,7 +7522,8 @@ namespace TacSim.UI
 
         private void HandleMindPostureClick(string postureWord)
         {
-            _arena?.SetHullPosture(postureWord);
+            if (_arena == null || _arena.State?.IsWreck == true) return;
+            _arena.SetHullPosture(postureWord);
         }
 
         private void UpdateMindStrip(ArenaCockpitState s)
@@ -7695,7 +7722,8 @@ namespace TacSim.UI
 
         private void HandleScanLockedTargetClick()
         {
-            if (_arena == null || _arena.State == null) return;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
+            if (_arena.TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck) return;
             string desig = _arena.State.LockedDesignator;
             if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
                 return;
@@ -7719,7 +7747,7 @@ namespace TacSim.UI
 
         private void HandleNextHostileFromTargetCardClick()
         {
-            if (_arena == null) return;
+            if (_arena == null || _arena.State?.IsWreck == true) return;
             if (!_arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int total) ||
                 total <= 0 ||
                 string.Equals(nextDesig, _arena.State?.LockedDesignator, StringComparison.OrdinalIgnoreCase) ||
@@ -7814,7 +7842,9 @@ namespace TacSim.UI
             }
             else
             {
-                sb.Append("<color=#88A8C0>NO HULL SCAN — CLICK SCAN TARGET</color>\n");
+                sb.Append(s.IsWreck
+                    ? "<color=#88A8C0>NO HULL SCAN — SENSORS OFFLINE</color>\n"
+                    : "<color=#88A8C0>NO HULL SCAN — CLICK SCAN TARGET</color>\n");
             }
 
             if (ct.FatalSections != null && ct.FatalSections.Count > 0)
@@ -7906,7 +7936,9 @@ namespace TacSim.UI
                 _targetFireBestBtn.interactable = canFireBest;
             if (_targetFireBestLabel != null)
             {
-                if (ct.IsWreck)
+                if (s.IsWreck)
+                    _targetFireBestLabel.text = "WRECKED";
+                else if (ct.IsWreck)
                     _targetFireBestLabel.text = "WRECK";
                 else if (targetIsFriendly)
                     _targetFireBestLabel.text = "ALLY";
@@ -8217,7 +8249,7 @@ namespace TacSim.UI
                 var w = s.Weapons[i];
                 var slot = _weaponSlotPool[i];
                 var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated);
-                bool isBestSlot = hasLiveLock && bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
+                bool isBestSlot = !s.IsWreck && hasLiveLock && bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                 string wKey = w.Id ?? $"W{i + 1}";
                 slot.BoundWeaponId = w.Id ?? string.Empty;
                 string shortName = wKey.ToUpperInvariant();
@@ -8588,7 +8620,7 @@ namespace TacSim.UI
             var closestFoe = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(s.Contacts, s.HeadingDeg);
             _boundFaceThreatBearing = closestFoe.Found ? closestFoe.BearingDeg : -1;
             if (_faceThreatBtn != null)
-                _faceThreatBtn.interactable = closestFoe.Found && !s.IsWreck;
+                _faceThreatBtn.interactable = closestFoe.Found && !s.IsWreck && !IsArenaPowerNotOnline(s);
             if (_faceThreatBtnLabel != null)
                 _faceThreatBtnLabel.text = closestFoe.Found ? $"FACE {closestFoe.Designator}" : "FACE FOE";
 

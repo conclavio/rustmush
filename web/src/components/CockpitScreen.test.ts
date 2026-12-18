@@ -4554,5 +4554,97 @@ describe("interactive cockpit controls", () => {
     }
     expect(rects[0]?.querySelector("title")?.textContent).toContain("wrecked");
   });
+
+  it("Wave JS: wrecked own hull updates action bar badges/active states and mind switch cooldown disables profile switch", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+
+    // 1. Mind profile switch cooldown (next_switch_ms > 0) disables alternate profile buttons without rendering the numeric timer
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      mind: {
+        name: "Standard Doctrine",
+        profiles: ["Line", "Hunter"],
+        active: 0,
+        class: "II",
+        core: "II",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: 35000,
+        off: false,
+      },
+    });
+    await tick();
+    const hunterBtn = screen.getByRole("button", { name: "Hunter" }) as HTMLButtonElement;
+    expect(hunterBtn.disabled).toBe(true);
+    expect(hunterBtn.title).toContain("cooling down");
+    expect(document.body.textContent).not.toContain("35000");
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      mind: {
+        name: "Standard Doctrine",
+        profiles: ["Line", "Hunter"],
+        active: 0,
+        class: "II",
+        core: "II",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: null,
+        off: false,
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Hunter" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Wrecked own hull badges action bar slots Wreck/Offline and clears active/pressed state on posture, EMCON, rules, and Best weapon badge
+    cockpit.applyFrame({
+      ...raw,
+      wreck: true,
+      power: "on",
+      ecm: "on",
+      weapons_free: true,
+      posture: "guard",
+      motor: { goal: "B", outcome: null },
+      mind: {
+        name: "Standard Doctrine",
+        profiles: ["Line", "Hunter"],
+        active: 0,
+        class: "II",
+        core: "II",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: null,
+        off: false,
+      },
+    });
+    await tick();
+
+    const bar = screen.getByLabelText("ground combat action bar");
+    const slots = [...bar.querySelectorAll("button")] as HTMLButtonElement[];
+    const fireMain = slots.find((b) => b.textContent?.includes("Fire Main"))!;
+    const fireAll = slots.find((b) => b.textContent?.includes("Fire All"))!;
+    const emconSlot = slots.find((b) => b.textContent?.includes("ECM / EMCON"))!;
+    const gateSlot = slots.find((b) => b.textContent?.includes("Weapons Hold"))!;
+    expect(fireMain.disabled).toBe(true);
+    expect(fireMain.textContent).toContain("Wreck");
+    expect(fireAll.disabled).toBe(true);
+    expect(fireAll.textContent).toContain("Wreck");
+    expect(emconSlot.textContent).toContain("Offline");
+    expect(gateSlot.textContent).toContain("Offline");
+
+    const guardBtn = screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement;
+    expect(guardBtn.disabled).toBe(true);
+    expect(guardBtn.getAttribute("aria-pressed")).toBe("false");
+    const emconBtn = screen.getByRole("button", { name: "EMCON" }) as HTMLButtonElement;
+    expect(emconBtn.disabled).toBe(true);
+    expect(emconBtn.getAttribute("aria-pressed")).toBe("false");
+    const driveOffBtn = screen.getByRole("button", { name: "Drive Off" }) as HTMLButtonElement;
+    expect(driveOffBtn.disabled).toBe(true);
+    expect(driveOffBtn.getAttribute("aria-pressed")).toBe("false");
+    const wfToggle = screen.getByLabelText("weapons free toggle") as HTMLButtonElement;
+    expect(wfToggle.disabled).toBe(true);
+    expect(wfToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".best-wpn-pill")).toBeNull();
+  });
 });
 
