@@ -35590,5 +35590,72 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHR_ReplayTheaterZeroDurationHomeEndTeamFilterAndTopGunParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHRTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                arena.KeyboardSuspended = false;
+                var replayHud = coord.Hud.ReplayHud;
+                replayHud.BindArena(arena);
+
+                // 1. Standard replay: Shift+R/0 hotkeys pause and jump bounds; Top Gun disables once focused
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 178, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [5000, 0, 1, ""hit""] ],
+                    ""destroyed"": [ [6000, 1] ]
+                }"));
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R, shiftHeld: true));
+                Assert.IsFalse(arena.ReplayPlaying, "Shift+R hotkey must pause playback");
+                Assert.AreEqual(30000f, arena.ReplayCursorMs, 0.5f);
+
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha0));
+                Assert.IsFalse(arena.ReplayPlaying, "0 hotkey must pause playback");
+                Assert.AreEqual(0f, arena.ReplayCursorMs, 0.5f);
+
+                arena.SeekReplayMs(30000f);
+                arena.SelectReplayFocusUnit(1);
+                replayHud.RefreshView();
+                Assert.IsTrue(replayHud.IsReplayTopGunInteractable, "Top Gun must be interactable when focused on another unit");
+                Assert.IsTrue(replayHud.ClickFocusTopGunForTests());
+                Assert.IsFalse(replayHud.IsReplayTopGunInteractable, "Top Gun must disable once already following the MVP");
+
+                // 2. Zero-duration single-side replay: disables Play/Pause, Speed, Fwd, End, speed hotkeys, and empty Blue team filter
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 179, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90]]] ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                arena.ToggleReplayPlaying();
+                Assert.IsFalse(arena.ReplayPlaying, "Zero-duration replay must not enter playing state");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Equals), "Speed hotkey must no-op on zero-duration replay");
+                replayHud.RefreshView();
+                Assert.IsFalse(replayHud.IsReplayPlayPauseInteractable, "Play/Pause must disable on zero-duration replay");
+                Assert.IsFalse(replayHud.IsReplaySpeedInteractable, "Speed must disable on zero-duration replay");
+                Assert.IsFalse(replayHud.IsReplayJumpEndInteractable, "End must disable on zero-duration replay");
+                Assert.IsFalse(replayHud.IsReplayFwd10Interactable, "+10s must disable on zero-duration replay");
+                Assert.IsTrue(replayHud.IsReplayTeamFilterInteractableForTests(1), "Red filter with 1 unit must be interactable");
+                Assert.IsFalse(replayHud.IsReplayTeamFilterInteractableForTests(2), "Blue filter with 0 units must disable");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

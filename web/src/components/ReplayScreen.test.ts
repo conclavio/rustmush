@@ -655,4 +655,51 @@ describe("ReplayScreen mounted live", () => {
     await tick();
     expect(screen.getByLabelText("shots").textContent).toContain("No shots for focused unit yet.");
   });
+
+  it("Wave HR: disables transport on zero-duration tape, disables empty team filter, disables followed Top Gun, and disables default 100% zoom reset", async () => {
+    const { replay } = await opened();
+
+    // 1. Iso 2.5D zoom reset disables at default 100% and enables once zoomed
+    await fireEvent.click(screen.getByRole("button", { name: "tactical" }));
+    await tick();
+    const resetZoomBtn = screen.getByRole("button", { name: "reset zoom" }) as HTMLButtonElement;
+    expect(resetZoomBtn.disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "zoom in" }));
+    await tick();
+    expect(resetZoomBtn.disabled).toBe(false);
+    await fireEvent.click(resetZoomBtn);
+    await tick();
+    expect(resetZoomBtn.disabled).toBe(true);
+
+    // 2. Top Gun disables once already focused on the MVP
+    replay.seek(replay.doc!.end_ms);
+    replay.focus = 1;
+    await tick();
+    const topGunBtn = screen.getByRole("button", { name: "focus top gun unit" }) as HTMLButtonElement;
+    expect(topGunBtn.disabled).toBe(false);
+    await fireEvent.click(topGunBtn);
+    await tick();
+    expect(topGunBtn.disabled).toBe(true);
+
+    // 3. Zero-duration single-side replay disables play, speed, scrubber, and empty Blue team filter
+    const rawDoc = read("replay", "replay.json");
+    replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 0,
+      roster: [{ callsign: "RA", team: "red" }],
+      keyframes: [[0, [[10, 10, 90]]]],
+      shots: [],
+      destroyed: [],
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "play" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "playback speed" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("arena time") as HTMLInputElement).disabled).toBe(true);
+    await fireEvent.keyDown(window, { key: " " });
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect((screen.getByRole("button", { name: "Filter red units" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Filter blue units" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

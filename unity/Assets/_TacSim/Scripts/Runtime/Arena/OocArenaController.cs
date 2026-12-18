@@ -1991,6 +1991,15 @@ namespace TacSim.Arena
         public void ToggleReplayPlaying()
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null) return;
+            if (ActiveReplayDoc.EndMs <= 0)
+            {
+                if (ReplayPlaying)
+                {
+                    ReplayPlaying = false;
+                    OnReplayStateChanged?.Invoke();
+                }
+                return;
+            }
             if (!ReplayPlaying && ReplayCursorMs >= ActiveReplayDoc.EndMs - 5f && ActiveReplayDoc.EndMs > 0)
                 ReplayCursorMs = 0f;
             ReplayPlaying = !ReplayPlaying;
@@ -3499,13 +3508,13 @@ namespace TacSim.Arena
                     return true;
                 case KeyCode.Minus:
                 case KeyCode.KeypadMinus:
-                    if (!IsReplayModeActive) return false;
+                    if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0) return false;
                     StepReplaySpeed(-1);
                     return true;
                 case KeyCode.Equals:
                 case KeyCode.Plus:
                 case KeyCode.KeypadPlus:
-                    if (!IsReplayModeActive) return false;
+                    if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0) return false;
                     StepReplaySpeed(+1);
                     return true;
                 case KeyCode.LeftBracket:
