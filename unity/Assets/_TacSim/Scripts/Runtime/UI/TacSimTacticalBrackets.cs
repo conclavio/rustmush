@@ -2420,11 +2420,11 @@ namespace TacSim.UI
                         string jCol = st.ReceiverReachPercent < 50 ? "#FF6655" : "#FFCC55";
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={jCol}><b>JAM {st.ReceiverReachPercent}%</b></color>";
                     }
-                    else if (st.HasEcm && !st.EmconSilent)
+                    else if (!powerCold && !powerStarting && st.HasEcm && !st.EmconSilent)
                     {
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
                     }
-                    else if (st.HasEcm && st.EmconSilent)
+                    else if (!powerCold && !powerStarting && st.HasEcm && st.EmconSilent)
                     {
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#94A3B8><b>ECM OFF</b></color>";
                     }
@@ -2479,7 +2479,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(st.MotorGoal))
                     {
                         string goalUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.MotorGoal.Trim().ToUpperInvariant());
-                        if (string.IsNullOrEmpty(st.MotorOutcome))
+                        if (string.IsNullOrEmpty(st.MotorOutcome) && !st.Immobile && !powerCold && !powerStarting)
                         {
                             _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#38BDF8><b>DRIVE: {goalUp}</b></color>";
                         }

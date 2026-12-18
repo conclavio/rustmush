@@ -6911,7 +6911,7 @@ namespace TacSim.UI
             var armorAdv = s.IsWreck ? default : TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
             string floorTag = s.OddsFloorPercent > 0 ? $"   <color=#FFCC55><b>FLOOR {s.OddsFloorPercent}%</b></color>" : string.Empty;
-            string scopeEcmTag = $"   {TacSimGroundCombatTactics.FormatScopeAndEcmBadgeRich(s.Scope, s.HasEcm, s.EmconSilent)}";
+            string scopeEcmTag = $"   {TacSimGroundCombatTactics.FormatScopeAndEcmBadgeRich(s.Scope, !s.IsWreck && !hudPowerNotOnline && s.HasEcm, s.EmconSilent)}";
             string rcvrTag = string.Empty;
             if (s.HasReceiver)
             {
@@ -6972,7 +6972,9 @@ namespace TacSim.UI
             string mindTag = !string.IsNullOrEmpty(mindBadge) ? $"   {mindBadge}" : string.Empty;
             string balanceBadge = TacSimGroundCombatTactics.FormatGroundForceBalanceRich(s.Contacts, s.IsWreck);
             string balanceTag = !string.IsNullOrEmpty(balanceBadge) ? $"   {balanceBadge}" : string.Empty;
-            string motorBadge = TacSimGroundCombatTactics.FormatGroundMotorStatusRich(s.MotorGoal, s.MotorOutcome, s.Posture);
+            string motorBadge = s.IsWreck
+                ? string.Empty
+                : TacSimGroundCombatTactics.FormatGroundMotorStatusRich(s.MotorGoal, s.MotorOutcome, s.Posture);
             string motorTag = !string.IsNullOrEmpty(motorBadge) ? $"   {motorBadge}" : string.Empty;
             string impactBadge = TacSimGroundCombatTactics.FormatIncomingHullImpactRich(s.RecentNotices);
             string impactTag = !string.IsNullOrEmpty(impactBadge) ? $"   {impactBadge}" : string.Empty;

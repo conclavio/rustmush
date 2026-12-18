@@ -5229,5 +5229,95 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("thermal telemetry").textContent).toContain("+25 volley");
     expect(screen.getByLabelText("weapon readiness summary").textContent).toContain("1/1 ready");
   });
+
+  it("Wave LK: throttle gauge, scope ECM, motor/posture pills, and weapons-free rule controls guard wreck, cold/starting reactor, and unarmed hulls", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as {
+      weapons: Array<Record<string, unknown>>;
+    };
+    const baseWeapon = raw.weapons[0] ?? {};
+
+    // 1. Cold reactor with ECM on & nonzero speed: throttle shows Reactor Offline, scope drops ECM Jamming
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      armed: true,
+      immobile: false,
+      speed_kph: 30,
+      scope: "hostile",
+      ecm: "on",
+      motor: { goal: "B", outcome: null, goal_cell: [12, 12] },
+      posture: "guard",
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 10, rounds_max: 12 }],
+    });
+    await tick();
+
+    expect(screen.getByLabelText("ground throttle gauge").textContent).toContain("Reactor Offline");
+    expect(screen.getByLabelText("ground throttle gauge").getAttribute("data-gear")).toBe("immobile");
+    expect(screen.getByLabelText("sensor scope and ecm posture").textContent).toBe("Scope: Hostile");
+
+    // 2. Starting reactor: throttle shows Reactor Starting and scope omits ECM Jamming
+    cockpit.applyFrame({
+      ...raw,
+      power: "starting",
+      wreck: false,
+      armed: true,
+      speed_kph: 30,
+      scope: "hostile",
+      ecm: "on",
+    });
+    await tick();
+
+    expect(screen.getByLabelText("ground throttle gauge").textContent).toContain("Reactor Starting");
+    expect(screen.getByLabelText("sensor scope and ecm posture").textContent).toBe("Scope: Hostile");
+
+    // 3. Wrecked hull: throttle shows Wrecked, scope omits ECM Jamming, motor & posture pills hidden
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: true,
+      armed: true,
+      speed_kph: 30,
+      scope: "hostile",
+      ecm: "on",
+      motor: { goal: "B", outcome: null, goal_cell: [12, 12] },
+      posture: "guard",
+    });
+    await tick();
+
+    expect(screen.getByLabelText("ground throttle gauge").textContent).toContain("Wrecked");
+    expect(screen.getByLabelText("sensor scope and ecm posture").textContent).toBe("Scope: Hostile");
+    expect(screen.queryByLabelText("ground autopilot motor status")).toBeNull();
+    expect(screen.queryByLabelText("ground hull posture")).toBeNull();
+
+    // 4. All-dry hull disables weapons-free toggle, select, odds slider, and odds presets with contextual tooltip; unarmed hull omits weapons-free deck
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: false,
+      rules: [],
+      weapons: [{ ...baseWeapon, id: "cannon", ready: false, rounds: 0, rounds_max: 12 }],
+    });
+    await tick();
+
+    const wfToggle = screen.getByRole("button", { name: "weapons free toggle" }) as HTMLButtonElement;
+    expect(wfToggle.disabled).toBe(true);
+    expect(wfToggle.title).toBe("All weapons out of ammo");
+    expect((screen.getByLabelText("weapons free weapon") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("weapons free odds") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "60%" }) as HTMLButtonElement).disabled).toBe(true);
+
+    const { weapons: _omitWeapons, ...unarmedRaw } = raw as Record<string, unknown>;
+    cockpit.applyFrame({
+      ...unarmedRaw,
+      power: "online",
+      wreck: false,
+      rules: [],
+    });
+    await tick();
+
+    expect(screen.queryByRole("button", { name: "weapons free toggle" })).toBeNull();
+  });
 });
 
