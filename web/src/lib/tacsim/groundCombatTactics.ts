@@ -440,12 +440,40 @@ export function computeSpeedPresets(maxKph: number, reverseKph: number): SpeedPr
 }
 
 /**
+ * Resolves the target map spot letter for `ORDER <squad|ALL> ADVANCE <spot>`,
+ * preferring the match's active objective letter before falling back to the
+ * first authored map spot.
+ */
+export function resolveSquadAdvanceSpot(
+  objectiveLetter: string | null | undefined,
+  spots?: readonly { letter: string }[] | null,
+): string | null {
+  const obj = typeof objectiveLetter === "string" ? objectiveLetter.trim() : "";
+  if (obj.length > 0) {
+    if (spots && spots.length > 0) {
+      const matched = spots.find((s) => s.letter.trim().toLowerCase() === obj.toLowerCase());
+      if (matched && matched.letter.trim().length > 0) {
+        return matched.letter.trim();
+      }
+    }
+    return obj;
+  }
+  if (spots && spots.length > 0) {
+    for (const s of spots) {
+      const trimmed = typeof s.letter === "string" ? s.letter.trim() : "";
+      if (trimmed.length > 0) return trimmed;
+    }
+  }
+  return null;
+}
+
+/**
  * Formats an authoritative `ORDER` command using detachment prefill when present,
  * falling back to `ORDER ALL `.
  */
 export function formatSquadOrderCommand(
   allOrderPrefill: string | null | undefined,
-  objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
+  objective: "ENGAGE" | "ADVANCE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
   arg?: string | number | null,
 ): string {
   const prefix =

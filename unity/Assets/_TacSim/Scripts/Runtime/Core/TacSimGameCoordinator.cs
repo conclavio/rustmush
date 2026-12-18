@@ -1866,6 +1866,8 @@ namespace TacSim.Core
             int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
+                if (SpaceStage.IsDockingActive)
+                    return;
                 if (SpaceStage.TryCycleNextRadarContact(out string id, out bool isRock, dir))
                 {
                     if (MushProtocol.TryValidateSafeCommandToken(id, out string safeId))
