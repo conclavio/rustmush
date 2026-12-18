@@ -43638,5 +43638,113 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLC_SailingPlanModalGuardsPreviewQueueDepartArrivalAshoreResupplyAndDepartingVoyage()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLC_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var hud = coord.Hud;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var solar = hud.SolarMap;
+                var quests = hud.QuestJournal;
+
+                var sent = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += sent.Add;
+
+                solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [{ ""id"": ""ceres"", ""label"": ""Ceres"", ""radius_au"": 2.77, ""angle_deg"": 0, ""here"": true },
+                                     { ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": false }],
+                        ""routes"": [{ ""to"": ""Stickney Yards"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 12, ""crew_days"": 3 } }]
+                    }
+                }")));
+                trade.SelectedDestinationPort = "stickney";
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] } }
+                }"));
+                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_first_cargo_run"",
+                        ""title"": ""First Cargo Run"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_ice"", ""title"": ""Deliver Water Ice to Stickney Yards"",
+                            ""instructions"": ""Sail to Stickney (+ship/plan stickney)."", ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Healthy docked at Ceres: Preview Route, Queue Depart, and Step Ashore (Refuel) all enabled/visible
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.IsTrue(hud.IsSailingPlanInteractable);
+                Assert.IsTrue(hud.IsSailingQueueDepartInteractable);
+                Assert.IsTrue(hud.IsSailingQuickTopUpVisible);
+
+                // 2. Wrecked hull: disables Preview Route, Undock, Queue Depart; hides Step Ashore (Refuel) & ExchangeJump; blocks corridor commands
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.IsFalse(hud.IsSailingPlanInteractable, "Wrecked hull must disable Preview Route");
+                Assert.AreEqual("Hull Wrecked", hud.SailingPlanLabelSnapshot);
+                Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Wrecked hull must disable + Queue Depart");
+                Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Wrecked hull must hide Step Ashore (Refuel)");
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "Wrecked hull must hide quest STEP ASHORE jump");
+                StringAssert.DoesNotContain("+ship/leave", hud.SailingOutputSnapshot);
+                StringAssert.DoesNotContain("+ship/leave", hud.SailingQuestBannerText);
+                sent.Clear();
+                hud.TriggerSailingPlanForTests();
+                hud.TriggerSailingUndockForTests();
+                hud.TriggerSailingQueueDepartForTests();
+                Assert.IsFalse(hud.TriggerSailingQuickTopUpForTests());
+                Assert.AreEqual(0, sent.Count, "Wrecked hull must block plan/undock/depart/step-ashore");
+
+                // 3. Active docking also blocks Preview Route, Queue Depart, and aboard [QUEST ARRIVED] at Stickney
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lc.1"", ""target_label"": ""Stickney Cradle"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 5000, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [{ ""good"": ""water_ice"", ""qty"": 5 }] } }
+                }"));
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.IsFalse(hud.IsSailingPlanInteractable, "Active docking must disable Preview Route");
+                Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Active docking must disable + Queue Depart");
+                StringAssert.DoesNotContain("[QUEST ARRIVED]", hud.SailingQuestBannerText, "Active docking must suppress aboard [QUEST ARRIVED]");
+
+                // 4. Departing voyage (status='departing') blocks Undock, Queue Depart, and Step Ashore while keeping Preview Route
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.IsTrue(hud.IsSailingPlanInteractable, "Healthy departing ship may still preview route");
+                Assert.IsFalse(hud.IsSailingUndockInteractable, "Departing voyage must disable Clear & Undock");
+                Assert.IsFalse(hud.IsSailingQueueDepartInteractable, "Departing voyage must disable + Queue Depart");
+                Assert.IsFalse(hud.IsSailingQuickTopUpVisible, "Departing voyage must hide Step Ashore (Refuel)");
+                sent.Clear();
+                hud.TriggerSailingQueueDepartForTests();
+                Assert.AreEqual(0, sent.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

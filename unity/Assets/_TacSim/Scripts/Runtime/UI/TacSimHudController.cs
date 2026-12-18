@@ -745,8 +745,12 @@ namespace TacSim.UI
         private RectTransform _sailingOutputViewportRect;
         private Button _sailingViaToggleBtn;
         private Text _sailingViaToggleLbl;
+        private Button _sailingPlanBtn;
+        private Text _sailingPlanBtnLbl;
         private Button _sailingUndockBtn;
         private Text _sailingUndockBtnLbl;
+        private Button _sailingDepartBtn;
+        private Text _sailingDepartBtnLbl;
         private Button _sailingQuickTopUpBtn;
         private Text _sailingQuickTopUpLbl;
         private bool _sailingQuickTopUpIsStepAshore;
@@ -799,8 +803,13 @@ namespace TacSim.UI
         public void ToggleSailingViaModeForTests() => ToggleSailingViaKirkwood();
         public void TriggerSailingPlanForTests() => InvokeSailingCorridorCommand("+ship/plan");
         public void TriggerSailingUndockForTests() => InvokeSailingCorridorCommand("+ship/undock");
+        public void TriggerSailingQueueDepartForTests() => InvokeSailingCorridorCommand("+ship/order depart");
+        public bool IsSailingPlanInteractable => _sailingPlanBtn != null && _sailingPlanBtn.interactable;
+        public string SailingPlanLabelSnapshot => _sailingPlanBtnLbl != null ? _sailingPlanBtnLbl.text : string.Empty;
         public bool IsSailingUndockInteractable => _sailingUndockBtn != null && _sailingUndockBtn.interactable;
         public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
+        public bool IsSailingQueueDepartInteractable => _sailingDepartBtn != null && _sailingDepartBtn.interactable;
+        public string SailingQueueDepartLabelSnapshot => _sailingDepartBtnLbl != null ? _sailingDepartBtnLbl.text : string.Empty;
         public Color SailingUndockColorSnapshot =>
             _sailingUndockBtn != null && _sailingUndockBtn.GetComponent<Image>() != null
                 ? _sailingUndockBtn.GetComponent<Image>().color
@@ -2488,8 +2497,9 @@ namespace TacSim.UI
             var r1Hlg = row1.AddComponent<HorizontalLayoutGroup>();
             r1Hlg.spacing = 8f; r1Hlg.childControlWidth = true; r1Hlg.childControlHeight = true; r1Hlg.childForceExpandWidth = true;
 
-            CreateButton(row1.transform, "Preview Route", new Color(0.14f, 0.42f, 0.54f), () =>
+            _sailingPlanBtn = CreateButton(row1.transform, "Preview Route", new Color(0.14f, 0.42f, 0.54f), () =>
                 InvokeSailingCorridorCommand("+ship/plan"));
+            _sailingPlanBtnLbl = _sailingPlanBtn.GetComponentInChildren<Text>();
             _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
                 InvokeSailingCorridorCommand("+ship/undock"));
             _sailingUndockBtnLbl = _sailingUndockBtn.GetComponentInChildren<Text>();
@@ -2517,8 +2527,9 @@ namespace TacSim.UI
                 OnCommandSubmitted?.Invoke("+ship/order sell volatiles all"));
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all"));
-            CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
+            _sailingDepartBtn = CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
                 InvokeSailingCorridorCommand("+ship/order depart"));
+            _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
             CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
                 OnCommandSubmitted?.Invoke("+ship/orders"));
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
@@ -6026,7 +6037,7 @@ namespace TacSim.UI
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
         }
 
-        private bool IsSailingUndockBlocked(out string blockedLabel)
+        private bool IsSailingPlanBlocked(out string blockedLabel)
         {
             if (_boundSpaceStage != null && _boundSpaceStage.IsHullWrecked)
             {
@@ -6038,7 +6049,15 @@ namespace TacSim.UI
                 blockedLabel = "Docking Active";
                 return true;
             }
-            if (_boundTradeState != null && _boundTradeState.IsVoyageUnderWay)
+            blockedLabel = string.Empty;
+            return false;
+        }
+
+        private bool IsSailingUndockBlocked(out string blockedLabel)
+        {
+            if (IsSailingPlanBlocked(out blockedLabel))
+                return true;
+            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
             {
                 blockedLabel = "Under Way";
                 return true;
@@ -6268,6 +6287,7 @@ namespace TacSim.UI
                     if (qIdx >= 0)
                         SelectDestinationPort(qIdx, CorridorDestinations[qIdx].code);
                 }
+                RefreshSailingQuestGuidance();
                 RefreshSailingOutputBox();
             }
             if (tab == TradeTerminalTab.Exchange)
@@ -6378,7 +6398,12 @@ namespace TacSim.UI
 
         private void InvokeSailingCorridorCommand(string verb)
         {
-            if (string.Equals(verb, "+ship/undock", StringComparison.OrdinalIgnoreCase) && IsSailingUndockBlocked(out _))
+            if ((string.Equals(verb, "+ship/undock", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(verb, "+ship/order depart", StringComparison.OrdinalIgnoreCase)) &&
+                IsSailingUndockBlocked(out _))
+                return;
+            if (string.Equals(verb, "+ship/plan", StringComparison.OrdinalIgnoreCase) &&
+                IsSailingPlanBlocked(out _))
                 return;
             string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
                 ? _boundTradeState.SelectedDestinationPort
@@ -6512,6 +6537,7 @@ namespace TacSim.UI
             }
             if (_sailingExchangeJumpIsStepAshore)
             {
+                if (IsSailingUndockBlocked(out _)) return;
                 if (_tradePanel != null) _tradePanel.SetActive(false);
                 OnCommandSubmitted?.Invoke("+ship/leave");
                 return;
@@ -6524,6 +6550,7 @@ namespace TacSim.UI
             switch (_sailingActionMode)
             {
                 case SailingQuestActionMode.StepAshore:
+                    if (IsSailingUndockBlocked(out _)) return false;
                     if (_tradePanel != null) _tradePanel.SetActive(false);
                     OnCommandSubmitted?.Invoke("+ship/leave");
                     return true;
@@ -6666,6 +6693,8 @@ namespace TacSim.UI
                     : _activePortHint);
             int curPortIdx = CorridorDestinationIndex(curPort);
             bool isAboardDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+            string aboardAshoreBlockedLabel = string.Empty;
+            bool aboardAshoreBlocked = isAboardDocked && IsSailingUndockBlocked(out aboardAshoreBlockedLabel);
             var tracked = QuestJournal?.GetTrackedActiveQuest();
             bool miningPending = QuestJournal != null &&
                 QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMine) && !qMine.MineDone;
@@ -6674,7 +6703,7 @@ namespace TacSim.UI
                 QuestJournal.TryGetQuestHoldReadinessSummary(tracked, out holdSummary, out _);
             bool needsRigRecovery = hasHoldSummary && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
             bool oreHoldReady = hasHoldSummary && holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
-            bool arrivedAtDest = hasDest && curPortIdx >= 0 && curPortIdx == HighlightedQuestPortIndex && !miningPending && !needsRigRecovery;
+            bool arrivedAtDest = hasDest && curPortIdx >= 0 && curPortIdx == HighlightedQuestPortIndex && !miningPending && !needsRigRecovery && !aboardAshoreBlocked;
 
             _sailingActionMode = SailingQuestActionMode.SelectPort;
             _sailingTurnInCmd = string.Empty;
@@ -6690,7 +6719,7 @@ namespace TacSim.UI
                 !preflight.CargoNeedsBuy &&
                 preflight.PropellantOk &&
                 preflight.ProvisionsOk;
-            bool showExchangeJump = preflightBlocked && (!isSurfacePad || (!preflight.CargoOk && !preflight.CargoNeedsBuy));
+            bool showExchangeJump = preflightBlocked && (!isSurfacePad || (!preflight.CargoOk && !preflight.CargoNeedsBuy)) && !(isAboardDocked && !missingMinedOreOnly && aboardAshoreBlocked);
             _sailingExchangeJumpIsRecoverRig = showExchangeJump && missingMinedOreOnly;
             _sailingExchangeJumpIsStepAshore = showExchangeJump && !missingMinedOreOnly && isAboardDocked;
             if (_sailingExchangeJumpBtn != null)
@@ -6809,11 +6838,18 @@ namespace TacSim.UI
                         }
                         else if (isAboardDocked)
                         {
-                            restockSuffix = hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName)
-                                ? $"  |  Step ashore (+ship/leave) -> {originRestock.RoomName}"
-                                : (!preflight.CargoOk
-                                    ? $"  |  Step ashore (+ship/leave) -> buy {preflight.CargoLabel}"
-                                    : "  |  Step ashore (+ship/leave) to restock");
+                            if (aboardAshoreBlocked)
+                            {
+                                restockSuffix = $"  |  {aboardAshoreBlockedLabel} — restock unavailable";
+                            }
+                            else
+                            {
+                                restockSuffix = hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName)
+                                    ? $"  |  Step ashore (+ship/leave) -> {originRestock.RoomName}"
+                                    : (!preflight.CargoOk
+                                        ? $"  |  Step ashore (+ship/leave) -> buy {preflight.CargoLabel}"
+                                        : "  |  Step ashore (+ship/leave) to restock");
+                            }
                         }
                         else if (hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName))
                         {
@@ -7106,6 +7142,7 @@ namespace TacSim.UI
         {
             if (_sailingQuickTopUpIsStepAshore)
             {
+                if (IsSailingUndockBlocked(out _)) return false;
                 if (_tradePanel != null) _tradePanel.SetActive(false);
                 OnCommandSubmitted?.Invoke("+ship/leave");
                 return true;
@@ -8518,7 +8555,16 @@ namespace TacSim.UI
 
             // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
             bool sailingLowSupplies = sailingLowFuel || sailingLowStores;
+            bool sailingPlanBlocked = IsSailingPlanBlocked(out string sailingPlanBlockedLabel);
             bool sailingUndockBlocked = IsSailingUndockBlocked(out string sailingUndockBlockedLabel);
+            if (_sailingPlanBtn != null)
+                _sailingPlanBtn.interactable = !sailingPlanBlocked;
+            if (_sailingPlanBtnLbl != null)
+                _sailingPlanBtnLbl.text = sailingPlanBlocked ? sailingPlanBlockedLabel : "Preview Route";
+            if (_sailingDepartBtn != null)
+                _sailingDepartBtn.interactable = !sailingUndockBlocked;
+            if (_sailingDepartBtnLbl != null)
+                _sailingDepartBtnLbl.text = sailingUndockBlocked ? sailingUndockBlockedLabel : "+ Queue Depart";
             if (_sailingUndockBtn != null)
             {
                 _sailingUndockBtn.interactable = !sailingUndockBlocked;
@@ -8551,11 +8597,19 @@ namespace TacSim.UI
                 bool isAboardDocked = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
                 if (isAboardDocked)
                 {
-                    _sailingQuickTopUpIsStepAshore = true;
-                    showQuickTopUp = true;
-                    if (_sailingQuickTopUpLbl != null)
-                        _sailingQuickTopUpLbl.text = "Step Ashore (Refuel)";
-                    sb.AppendLine("<color=#FFAA44><b>Resupply:</b></color> Step ashore (+ship/leave) to top up supplies before undocking.");
+                    if (!sailingUndockBlocked)
+                    {
+                        _sailingQuickTopUpIsStepAshore = true;
+                        showQuickTopUp = true;
+                        if (_sailingQuickTopUpLbl != null)
+                            _sailingQuickTopUpLbl.text = "Step Ashore (Refuel)";
+                        sb.AppendLine("<color=#FFAA44><b>Resupply:</b></color> Step ashore (+ship/leave) to top up supplies before undocking.");
+                    }
+                    else
+                    {
+                        sb.AppendFormat("<color=#FF7766><b>Resupply:</b></color> {0} — restock unavailable.\n",
+                            MushProtocol.EscapeUnityRichText(sailingUndockBlockedLabel));
+                    }
                 }
                 else if (_boundTradeState.TryComputeRouteSupplyTopUps(sailingNeedFuel, sailingNeedStores, destCode, out var sailTopUp))
                 {

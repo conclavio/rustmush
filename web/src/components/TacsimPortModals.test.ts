@@ -5003,4 +5003,90 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Step Ashore/i })).toBeNull();
     rSailDock.unmount();
   });
+
+  it("Wave LC: Sailing Plan disables File Sailing Plan & Queue Depart Leg, suppresses aboard [QUEST ARRIVED], and Rig Bay hides Return +ship/plan & restock hints on wreck/docking/departing", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2]!,
+          title: "Metals Down the Corridor",
+          next_step: "Sell metals at Stickney",
+          checkpoints: [{ id: "deliver", title: "Deliver metals to Stickney", checked: false, live_ready: false }],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    const onCmd = vi.fn();
+
+    // 1. Sailing Plan while aboard at destination port with wrecked hull: disables File Sailing Plan, suppresses [QUEST ARRIVED], disables Queue Leg on depart
+    const wreckSailApp = makeApp(quests, "sailing", {
+      cargoKg: 5000,
+      cargoMaxKg: 100_000,
+      cargoL: 2000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    wreckSailApp.tacsim.isAboardShip = true;
+    wreckSailApp.tacsim.trade.venueId = "stickney";
+    wreckSailApp.tacsim.ambient.port = "stickney";
+    (wreckSailApp.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+
+    const rWreckSail = render(TacsimPortModals, { props: { app: wreckSailApp, onCmd } });
+    const planBtn = screen.getByRole("button", { name: /File Sailing Plan/i }) as HTMLButtonElement;
+    expect(planBtn.disabled).toBe(true);
+    expect(planBtn.title).toContain("Hull wrecked");
+    expect(document.body.textContent).not.toContain("[QUEST ARRIVED]");
+    // Switch leg builder to Depart -> Queue Leg must be disabled
+    await fireEvent.click(screen.getByRole("button", { name: "Depart" }));
+    const queueLegBtn = screen.getByRole("button", { name: "Queue Leg" }) as HTMLButtonElement;
+    expect(queueLegBtn.disabled).toBe(true);
+    rWreckSail.unmount();
+
+    // 2. Rig Bay modal on settled pad shows Return → ... when healthy, and hides it when hull is wrecked
+    const emptyQuests = new QuestsStore();
+    const rigHealthyApp = makeApp(emptyQuests, "rig", {
+      cargoKg: 2000,
+      cargoMaxKg: 100_000,
+      cargoL: 2000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "carbon_ore", label: "Carbon Ore", qty: 2, unit: "t", massKg: 2000 }],
+    });
+    rigHealthyApp.tacsim.isAboardShip = true;
+    rigHealthyApp.tacsim.ambient.settledPad = true;
+    (rigHealthyApp.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 90 };
+
+    const rRigHealthy = render(TacsimPortModals, { props: { app: rigHealthyApp, onCmd } });
+    expect(screen.getByRole("button", { name: /Return →/i })).toBeTruthy();
+    rRigHealthy.unmount();
+
+    const rigWreckApp = makeApp(emptyQuests, "rig", {
+      cargoKg: 2000,
+      cargoMaxKg: 100_000,
+      cargoL: 2000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "carbon_ore", label: "Carbon Ore", qty: 2, unit: "t", massKg: 2000 }],
+    });
+    rigWreckApp.tacsim.isAboardShip = true;
+    rigWreckApp.tacsim.ambient.settledPad = true;
+    (rigWreckApp.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+
+    const rRigWreck = render(TacsimPortModals, { props: { app: rigWreckApp, onCmd } });
+    expect(screen.queryByRole("button", { name: /Return →/i })).toBeNull();
+    rRigWreck.unmount();
+  });
 });
