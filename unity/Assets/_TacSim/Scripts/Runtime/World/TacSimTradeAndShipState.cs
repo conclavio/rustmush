@@ -1449,6 +1449,92 @@ namespace TacSim.World
             return summary;
         }
 
+        public struct WashFamilyOreMarketQuote
+        {
+            public string OreSlug;
+            public string OreLabel;
+            public long BestBidMinor;
+            public string BestPortLabel;
+            public bool IsLiveBulletin;
+            public int FreeHoldTonnes;
+            public long EstFullHoldMinor;
+        }
+
+        /// <summary>
+        /// Wave LY: Resolves the best public market bid (preferring live Daily Port Bulletins, falling
+        /// back to corridor reference bids) and estimated full-hold payout for a planetary Ground Chart
+        /// mineral wash family (<c>carbon</c>, <c>metals</c>, <c>volatiles</c>, <c>strategic</c>).
+        /// </summary>
+        public bool TryResolveWashFamilyOreMarket(string family, out WashFamilyOreMarketQuote quote)
+        {
+            quote = default;
+            if (string.IsNullOrWhiteSpace(family)) return false;
+            string fam = family.Trim().ToLowerInvariant();
+            string oreSlug;
+            string oreLabel;
+            long fallbackBidMinor;
+            string fallbackPort;
+            switch (fam)
+            {
+                case "carbon":
+                case "carbon_ore":
+                    oreSlug = "carbon_ore";
+                    oreLabel = "Carbon Ore";
+                    fallbackBidMinor = 6000;
+                    fallbackPort = "Stickney Yards";
+                    break;
+                case "metals":
+                case "metal":
+                case "metal_ore":
+                    oreSlug = "metal_ore";
+                    oreLabel = "Metal Ore";
+                    fallbackBidMinor = 7000;
+                    fallbackPort = "Ceres Freeport";
+                    break;
+                case "volatiles":
+                case "ice":
+                case "ice_ore":
+                    oreSlug = "ice_ore";
+                    oreLabel = "Ice Ore";
+                    fallbackBidMinor = 3500;
+                    fallbackPort = "Ceres Freeport";
+                    break;
+                case "strategic":
+                case "strategic_ore":
+                    oreSlug = "strategic_ore";
+                    oreLabel = "Strategic Ore";
+                    fallbackBidMinor = 70000;
+                    fallbackPort = "Stickney Yards";
+                    break;
+                default:
+                    return false;
+            }
+
+            long bestBidMinor = fallbackBidMinor;
+            string bestPort = fallbackPort;
+            bool isLive = false;
+            if (TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false) &&
+                bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
+            {
+                bestBidMinor = bQuote.BestBidMinor.Value;
+                bestPort = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : fallbackPort;
+                isLive = true;
+            }
+
+            int freeHold = HoldMassLimitTonnes > 0 ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes) : 0;
+            quote = new WashFamilyOreMarketQuote
+            {
+                OreSlug = oreSlug,
+                OreLabel = oreLabel,
+                BestBidMinor = bestBidMinor,
+                BestPortLabel = bestPort,
+                IsLiveBulletin = isLive,
+                FreeHoldTonnes = freeHold,
+                EstFullHoldMinor = freeHold > 0 ? bestBidMinor * freeHold : 0
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

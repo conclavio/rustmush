@@ -12,6 +12,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import {
     classifySoundingYieldGrade,
+    filterGroundSites,
     glyphColour,
     groundPoint,
     groundPrintRows,
@@ -22,9 +23,14 @@
     projectSoundingPins,
     rigPrefill,
     siteCellOf,
+    type GroundSiteFilter,
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
-  import { estimateBestDestinationCargoPayout } from "$lib/tacsim/trade";
+  import {
+    estimateBestDestinationCargoPayout,
+    formatMinorCredits,
+    resolveWashFamilyOreMarket,
+  } from "$lib/tacsim/trade";
   import { expandRows } from "$lib/stores/map.svelte";
   import {
     GUIDED_TOUR_KEYS,
@@ -367,6 +373,19 @@
     return [...direct, ...recommended, ...rest];
   });
 
+  let groundSiteFilter = $state<GroundSiteFilter>("all");
+  const filteredGroundSites = $derived(
+    filterGroundSites(orderedGroundSites, groundSiteFilter),
+  );
+  const washFamilyOreMarket = $derived.by(() => {
+    if (q.mode !== "ground" || !groundBlock) return null;
+    return resolveWashFamilyOreMarket(
+      groundBlock.family_word || groundBlock.family || q.family,
+      app.tacsim?.trade,
+      liveStowage,
+    );
+  });
+
   const groundShipPreflight = $derived.by(() => {
     if (q.mode !== "ground" || !groundBlock || !liveStowage) return null;
     const targetSite =
@@ -381,7 +400,9 @@
     const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
     const needFuelT = Math.max(1, telemetry?.burnTonnes ?? 1);
+    const roundTripFuelT = needFuelT * 2;
     const lowFuel = haveFuelT < needFuelT;
+    const roundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
     const lowStores = haveStoresD < 1;
     const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
     const aboardDocked = Boolean(
@@ -396,8 +417,11 @@
       cargoT,
       cargoMaxT,
       needFuelT,
+      roundTripFuelT,
       needFuelAdd: Math.max(0, needFuelT - haveFuelT),
+      roundTripFuelAdd: Math.max(0, roundTripFuelT - haveFuelT),
       lowFuel,
+      roundTripShort,
       lowStores,
       ready: !lowFuel && !lowStores,
       settledPad,
@@ -787,7 +811,7 @@
                   {#if !groundShipPreflight.ready}
                     {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
                   {:else}
-                    burn {groundShipPreflight.needFuelT}t{#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}
+                    burn {groundShipPreflight.needFuelT}t{#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Round-Trip Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t to return)</span>{:else}{" "}· Round-Trip OK ({groundShipPreflight.roundTripFuelT}t){/if}
                   {/if}
                 </span>
               {/if}
@@ -824,6 +848,19 @@
                 </button>
               {/if}
             </div>
+          </div>
+        {/if}
+        {#if washFamilyOreMarket}
+          <div class="wash-market-bar" role="status" aria-label="wash family ore market">
+            <span class="wm-tag">{washFamilyOreMarket.oreLabel}</span>
+            <span>
+              Best bid: <strong>{formatMinorCredits(washFamilyOreMarket.bestBidMinor)}/t</strong> at <strong>{washFamilyOreMarket.bestPortLabel}</strong> ({washFamilyOreMarket.isLiveBulletin ? "daily" : "ref"})
+            </span>
+            {#if washFamilyOreMarket.freeHoldTonnes > 0 && washFamilyOreMarket.estFullHoldMinor > 0}
+              <span class="wm-hold">
+                · Free Hold ({washFamilyOreMarket.freeHoldTonnes}t) ≈ <strong>{formatMinorCredits(washFamilyOreMarket.estFullHoldMinor)}</strong>
+              </span>
+            {/if}
           </div>
         {/if}
         <h2>{ground.grid.title}</h2>
@@ -1053,10 +1090,41 @@
 
   <div class="side">
     {#if q.mode === "ground"}
-      <h3>sites</h3>
+      <div class="sites-head-row">
+        <h3>
+          sites{#if groundSiteFilter !== "all" && groundBlock}{" "}({filteredGroundSites.length}/{orderedGroundSites.length}){/if}
+        </h3>
+        {#if groundBlock}
+          <div class="site-filter-chips" role="group" aria-label="ground site filters">
+            {#each [
+              { id: "all" as const, label: "All" },
+              { id: "open" as const, label: "Open" },
+              { id: "rich" as const, label: "Rich" },
+            ] as opt (opt.id)}
+              <button
+                type="button"
+                class="mini-pin-btn"
+                class:mine={groundSiteFilter === opt.id}
+                aria-pressed={groundSiteFilter === opt.id}
+                onclick={() => (groundSiteFilter = opt.id)}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
       {#if groundBlock}
+        {#if filteredGroundSites.length === 0 && orderedGroundSites.length > 0}
+          <p class="muted">
+            No sites match this filter.
+            <button type="button" class="mini-pin-btn" onclick={() => (groundSiteFilter = "all")}>
+              Show All
+            </button>
+          </p>
+        {:else}
         <ul>
-          {#each orderedGroundSites as s (s.letter)}
+          {#each filteredGroundSites as s (s.letter)}
             {@const isQuestSite = isHighlightedQuestSite(s)}
             {@const siteTel = parseGroundPassage(s.passage)}
             {@const siteLowFuel = Boolean(
@@ -1101,6 +1169,7 @@
             </li>
           {/each}
         </ul>
+        {/if}
         <pre class="lines">{groundBlock.lines.join("\n")}</pre>
       {/if}
     {:else if block}
@@ -1715,6 +1784,46 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
+  }
+  .wash-market-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.6rem;
+    margin: 0 0 0.4rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    background: rgba(8, 22, 34, 0.9);
+    font-size: 0.76rem;
+    color: #dbeafe;
+  }
+  .wm-tag {
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 0.06rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(146, 64, 14, 0.78);
+    color: #fef3c7;
+  }
+  .wm-hold {
+    color: #86efac;
+  }
+  .rt-warn {
+    color: #fbbf24;
+    font-weight: 700;
+  }
+  .sites-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .site-filter-chips {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
   }
 
   /* Wave M: Sounding Pins, Yield Pills, and Mining Claims Portfolio */

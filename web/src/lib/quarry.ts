@@ -771,3 +771,23 @@ export function pickBestSurfaceReading(
     buttonLabel,
   };
 }
+
+// ── Wave LY: Ground Chart Site Filtering (`All` / `Open` / `Rich`) ───────────
+
+export type GroundSiteFilter = "all" | "open" | "rich";
+
+export function filterGroundSites<T extends Pick<GroundSite, "tenure" | "here" | "best" | "best_line">>(
+  sites: readonly T[],
+  filter: GroundSiteFilter,
+): T[] {
+  if (filter === "all") return [...sites];
+  return sites.filter((s) => {
+    if (filter === "open") {
+      if (s.here) return true;
+      const tenure = (s.tenure ?? "").toLowerCase();
+      return tenure.includes("open") || tenure.includes("commons") || tenure.includes("unclaimed");
+    }
+    const grade = classifySoundingYieldGrade(s.best || s.best_line);
+    return grade.grade === "rich";
+  });
+}
