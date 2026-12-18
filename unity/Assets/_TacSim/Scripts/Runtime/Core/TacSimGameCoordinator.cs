@@ -2372,7 +2372,7 @@ namespace TacSim.Core
                         ownSpaceWrecked ? new Color(0.66f, 0.14f, 0.12f, 0.96f) : new Color(0.18f, 0.34f, 0.64f, 0.96f),
                         ownSpaceWrecked ? $"{orbBaseTitle} [WRECK]" : orbBaseTitle,
                         orbSub,
-                        throttleFrac,
+                        ownSpaceWrecked ? 0f : throttleFrac,
                         ownSpaceWrecked ? "DRIVE OFFLINE" : (ownSpaceDocking ? "RCS DOCKING" : $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%"),
                         ownSpaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.92f, 0.48f, 0.16f, 0.95f),
                         tank / (float)tankCap,
@@ -2408,7 +2408,7 @@ namespace TacSim.Core
                             dockBarCol,
                             "BRAKE",
                             () => SpaceStage.TriggerDockingBrakePulse(),
-                            dock.DampenersOn ? "DAMP ON" : "DAMP OFF",
+                            ownSpaceWrecked ? "RCS OFF" : (dock.DampenersOn ? "DAMP ON" : "DAMP OFF"),
                             () => SpaceStage.TriggerDockingDampenerToggle(),
                             "ABORT",
                             () => SpaceStage.TriggerDockingAbort(),
@@ -2651,15 +2651,15 @@ namespace TacSim.Core
                             ? $" | {ArenaStage.CurrentTerrainIntel.CoverLabel}"
                             : string.Empty;
                         string clockTag = st.ArenaClockMs > 0 ? $"{TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)} | " : string.Empty;
-                        string ecmTag = (!st.IsWreck && st.HasEcm) ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
-                        string jamTag = (!st.IsWreck && st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
                         bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                         bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
                         bool arenaPowerNotOnline = arenaPowerOff || arenaPowerStarting;
+                        string ecmTag = (!st.IsWreck && !arenaPowerNotOnline && st.HasEcm) ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
+                        string jamTag = (!st.IsWreck && st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
                         bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
                         bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
-                        string holdTag = (!st.IsWreck && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
+                        string holdTag = (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
                         string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"

@@ -1653,7 +1653,11 @@
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
   const spaceBurnEndurance = $derived(
-    evaluateSpaceBurnEndurance(app.picture?.spaceHolotankData, spaceVitals?.deltaVMps),
+    evaluateSpaceBurnEndurance(
+      app.picture?.spaceHolotankData,
+      spaceVitals?.deltaVMps,
+      spaceHullWrecked,
+    ),
   );
   const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
@@ -2734,7 +2738,13 @@
                         : "Enable automatic point defense (+tac/pdc auto)"}
                     onclick={() =>
                       sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto")}
-                    >PDC {spaceVitals.pdcMode === "AUTO" ? "Auto" : "Manual"}</button
+                    >PDC {spaceVitals.pdcMode === "AUTO"
+                      ? "Auto"
+                      : spaceVitals.pdcMode === "OFF"
+                        ? "Off"
+                        : spaceVitals.pdcMode === "OFFENSE"
+                          ? "Offense"
+                          : "Manual"}</button
                   >
                 {/if}
                 {#if orbitalHolotankSummary.pdcRangeKm !== null}

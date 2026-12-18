@@ -60,6 +60,8 @@ export interface SpaceCanopyBody {
   radiusKm: number;
 }
 
+export type SpacePdcMode = "AUTO" | "MAN" | "OFF" | "OFFENSE";
+
 export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
@@ -71,7 +73,7 @@ export interface SpaceFireSnapshot {
   hullPct: number | null;
   heatPermille: number | null;
   deltaVMps: number | null;
-  pdcMode: "AUTO" | "MAN" | null;
+  pdcMode: SpacePdcMode | null;
   yawDeg: number | null;
   pitchDeg: number | null;
   rollDeg: number | null;
@@ -96,7 +98,7 @@ export interface SpaceShipVitals {
   heatTone: "nominal" | "warm" | "critical";
   deltaVMps: number | null;
   lowDeltaV: boolean;
-  pdcMode: "AUTO" | "MAN" | null;
+  pdcMode: SpacePdcMode | null;
 }
 
 export interface SpaceCombatAlertItem {
@@ -323,8 +325,16 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       : null;
   const rawPdc =
     typeof root["pdc_mode"] === "string" ? root["pdc_mode"].trim().toUpperCase() : "";
-  const pdcMode: "AUTO" | "MAN" | null =
-    rawPdc === "AUTO" ? "AUTO" : rawPdc === "MAN" || rawPdc === "MANUAL" ? "MAN" : null;
+  const pdcMode: SpacePdcMode | null =
+    rawPdc === "AUTO"
+      ? "AUTO"
+      : rawPdc === "MAN" || rawPdc === "MANUAL"
+        ? "MAN"
+        : rawPdc === "OFF"
+          ? "OFF"
+          : rawPdc === "OFFENSE" || rawPdc === "OFFENCE"
+            ? "OFFENSE"
+            : null;
   const yawDeg =
     typeof root["yaw_deg"] === "number" && Number.isFinite(root["yaw_deg"])
       ? ((Math.round(root["yaw_deg"]) % 360) + 360) % 360
@@ -2364,7 +2374,7 @@ export function summarizeCombinedTorpedoThreat(
     | "minOutboundTorpedoTtiS"
   >,
   cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
-  pdcMode?: "AUTO" | "MAN" | null,
+  pdcMode?: SpacePdcMode | null,
   mounts?: readonly SpaceMountRow[] | null,
 ): CombinedTorpedoThreat {
   let cockpitCount = 0;
@@ -2430,7 +2440,7 @@ export function summarizeCombinedTorpedoThreat(
     inPdcCount,
     nearestInboundKm,
     imminent: count > 0 && ((minTtiS !== null && minTtiS <= 10) || inPdcCount > 0),
-    pdcManualWarning: count > 0 && pdcMode === "MAN",
+    pdcManualWarning: count > 0 && (pdcMode === "MAN" || pdcMode === "OFF" || pdcMode === "OFFENSE"),
     offenseLasersIdleCount,
     outboundCount,
     minOutboundTtiS,
@@ -3518,12 +3528,17 @@ export function evaluateSpaceCenterReticle(
     };
   }
   if (torpThreat.inPdcCount > 0) {
+    const pdcNorm = (snap.pdcMode ?? "").trim().toUpperCase();
     const pdcStr =
-      snap.pdcMode === "MAN"
+      pdcNorm === "MAN" || pdcNorm === "MANUAL"
         ? " · PDC Manual!"
-        : snap.pdcMode === "AUTO"
-          ? " · PDC Auto"
-          : "";
+        : pdcNorm === "OFF"
+          ? " · PDC Off!"
+          : pdcNorm === "OFFENSE"
+            ? " · PDC Offense!"
+            : pdcNorm === "AUTO"
+              ? " · PDC Auto"
+              : "";
     const distStr =
       typeof torpThreat.nearestInboundKm === "number" &&
       Number.isFinite(torpThreat.nearestInboundKm) &&
@@ -3762,7 +3777,12 @@ export interface SpaceBurnEndurance {
 export function evaluateSpaceBurnEndurance(
   holotankData: unknown,
   deltaVMps: number | null | undefined,
+  hullWrecked = false,
 ): SpaceBurnEndurance | null {
+  if (hullWrecked) return null;
+  if (typeof deltaVMps === "number" && Number.isFinite(deltaVMps) && deltaVMps <= 0) {
+    return null;
+  }
   const root = asObj(holotankData);
   if (!root) return null;
   const contactsArr = Array.isArray(root["contacts"]) ? root["contacts"] : [];

@@ -713,6 +713,7 @@ namespace TacSim.UI
                 var b = blips[i];
                 if (string.IsNullOrEmpty(b.Id)) continue;
                 bool blipLocked = !b.IsTorpedo &&
+                    !spaceWrecked &&
                     (hasLiveLockId
                         ? string.Equals(b.Id, liveLockId, StringComparison.OrdinalIgnoreCase)
                         : b.IsLocked);
@@ -1183,15 +1184,17 @@ namespace TacSim.UI
                     string pwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
                     bool powerCold = pwrLow == "off" || pwrLow == "offline";
                     bool powerStarting = pwrLow == "starting";
+                    bool showHoldFireHdr = !st.WeaponsFree && !powerCold && !powerStarting &&
+                        !(_arena != null && (_arena.IsUnarmedHull || _arena.AreAllArenaWeaponsDry()));
                     bool receiverJammed = st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100;
-                    if (powerCold || powerStarting || st.Overheated || !st.WeaponsFree || receiverJammed)
+                    if (powerCold || powerStarting || st.Overheated || showHoldFireHdr || receiverJammed)
                     {
                         var hdrSb = new System.Text.StringBuilder(64);
                         hdrSb.Append($"HULL {hullPct}%");
                         if (powerCold) hdrSb.Append("  |  REACTOR COLD");
                         else if (powerStarting) hdrSb.Append("  |  STARTING");
                         if (st.Overheated) hdrSb.Append("  |  OVERHEAT");
-                        if (!st.WeaponsFree) hdrSb.Append("  |  HOLD FIRE");
+                        if (showHoldFireHdr) hdrSb.Append("  |  HOLD FIRE");
                         if (receiverJammed) hdrSb.Append($"  |  JAMMED {st.ReceiverReachPercent}%");
                         _arenaArmorHeaderTxt.text = hdrSb.ToString();
                         bool crit = hullPct < 35 || st.Overheated || (receiverJammed && st.ReceiverReachPercent <= 50);
@@ -1382,7 +1385,8 @@ namespace TacSim.UI
             }
 
             // 2. Project active Drive Waypoint cyan world bracket (edge-clamped so pilot can always steer toward destination)
-            if (_arena.TryGetDriveWaypointWorldPos(out Vector3 wpWorldPos, out string wpLabel) && used < MaxBrackets)
+            if (!st.IsWreck && !st.Immobile && !arenaPwrCold && !arenaPwrStarting &&
+                _arena.TryGetDriveWaypointWorldPos(out Vector3 wpWorldPos, out string wpLabel) && used < MaxBrackets)
             {
                 Vector3 wsp = ProjectToScreen(cam, wpWorldPos);
                 ComputeCanvasPositionFromScreenPoint(wsp, sw, sh, canvasSize, 52f, out Vector2 wpPos, out _, out bool wpClamped);
@@ -1472,7 +1476,8 @@ namespace TacSim.UI
                 IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
                     ? st.ScanTables[ct.ConditionTable]
                     : null;
-                string vitalPart = !st.IsWreck && !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
+                string vitalPart = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaUnarmed && !arenaAllWeaponsDry &&
+                    !isNonHostile && !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
                     ? " · VITAL!"
                     : string.Empty;
                 string movePart = ct.Moving ? " · MOV" : string.Empty;
