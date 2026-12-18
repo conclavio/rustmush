@@ -1933,6 +1933,33 @@ export function estimateDestinationCargoPayout(
   };
 }
 
+const MAJOR_PAYOUT_PORTS = ["ceres", "stickney", "luna", "deimos", "titan"] as const;
+
+export interface BestDestinationCargoPayout {
+  portId: string;
+  payout: DestinationCargoPayout;
+}
+
+/**
+ * Wave LV: Evaluates stowed commercial & mined cargo across all 5 major corridor ports
+ * (preferring live Daily Port Bulletin bids) and returns the highest-grossing port.
+ */
+export function estimateBestDestinationCargoPayout(
+  stowage: StowageSnapshot | null | undefined,
+  marketBulletins?: MarketBulletinSnapshot | null,
+): BestDestinationCargoPayout | null {
+  if (!stowage) return null;
+  let best: BestDestinationCargoPayout | null = null;
+  for (const portId of MAJOR_PAYOUT_PORTS) {
+    const payout = estimateDestinationCargoPayout(portId, stowage, marketBulletins);
+    if (!payout) continue;
+    if (!best || payout.estGrossMinor > best.payout.estGrossMinor) {
+      best = { portId, payout };
+    }
+  }
+  return best;
+}
+
 export interface DockedTurnaroundItem {
   slug: "propellant" | "provisions";
   haveQty: number;

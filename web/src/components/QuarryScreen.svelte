@@ -17,12 +17,14 @@
     groundPrintRows,
     icNow,
     parseGroundPassage,
+    pickBestSurfaceReading,
     placedRows,
     projectSoundingPins,
     rigPrefill,
     siteCellOf,
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
+  import { estimateBestDestinationCargoPayout } from "$lib/tacsim/trade";
   import { expandRows } from "$lib/stores/map.svelte";
   import {
     GUIDED_TOUR_KEYS,
@@ -81,6 +83,8 @@
     const hopperT = parsedHopper.loaded;
     const hopperCapT = parsedHopper.cap;
     const chargePct = activeRig?.charge_pct ?? 100;
+    const hopperFull = hopperCapT > 0 && hopperT >= hopperCapT;
+    const lowBattery = chargePct <= 25;
 
     let scanDone: boolean;
     let soundDone: boolean;
@@ -114,7 +118,10 @@
         verb: "recover go",
         done: recoverDone,
         active: nextIdx === 3,
-        urgent: nextIdx === 3 && (hopperT > 0 || questMiningHoldState === "recover"),
+        urgent:
+          hopperFull ||
+          lowBattery ||
+          (nextIdx === 3 && (hopperT > 0 || questMiningHoldState === "recover")),
       },
     ];
     return {
@@ -122,9 +129,21 @@
       hopperT,
       hopperCapT,
       chargePct,
+      hopperFull,
+      lowBattery,
       nextIdx,
       stages,
     };
+  });
+
+  const bestSurfaceReading = $derived.by(() => {
+    if (q.mode === "ground" || !block || block.readings.length === 0) return null;
+    return pickBestSurfaceReading(block.readings, (r) => isQuestReadingMatch(r, block.family));
+  });
+
+  const sandboxBestPayout = $derived.by(() => {
+    if (questMining || q.mode === "ground" || !block) return null;
+    return estimateBestDestinationCargoPayout(liveStowage, app.tacsim?.trade?.marketBulletins);
   });
 
   function matchesQuestOre(text: string | null | undefined): boolean {
@@ -459,13 +478,16 @@
         id: "rig.unload",
         label: "Unload Hopper",
         title: rigPrefill(rig, "unload"),
+        tone: surfacePipeline?.hopperFull ? "warn" : "default",
+        badge: surfacePipeline?.hopperFull ? "Full" : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "unload")),
       },
       {
         id: "rig.recover",
         label: "Ramp Recover",
         title: rigPrefill(rig, "recover go"),
-        tone: questMiningHoldState === "recover" ? "recover" : "default",
+        tone: questMiningHoldState === "recover" || surfacePipeline?.lowBattery ? "recover" : "default",
+        badge: surfacePipeline?.lowBattery ? "Low Bat" : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "recover go")),
       },
       canReturn && retDest
@@ -885,6 +907,64 @@
           <span class="sp-telemetry">
             Rig {surfacePipeline.rigSlot} · Hopper {surfacePipeline.hopperT}{#if surfacePipeline.hopperCapT > 0}/{surfacePipeline.hopperCapT}{/if}t · Battery {surfacePipeline.chargePct}%
           </span>
+          {#if surfacePipeline.hopperFull}
+            <span class="sp-alert full" role="alert">Hopper Full — Unload/Recover</span>
+          {/if}
+          {#if surfacePipeline.lowBattery}
+            <span class="sp-alert low-bat" role="alert">Low Battery ({surfacePipeline.chargePct}%) — Return to Pad</span>
+          {/if}
+          {#if bestSurfaceReading}
+            <button
+              type="button"
+              class="sp-drive-btn"
+              class:quest={bestSurfaceReading.isQuest}
+              class:rich={!bestSurfaceReading.isQuest && bestSurfaceReading.grade.grade === "rich"}
+              aria-label="drive to nearest ore pocket"
+              title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`)}`}
+              onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`))}
+            >
+              {bestSurfaceReading.buttonLabel}
+            </button>
+          {/if}
+        </div>
+      {/if}
+      {#if !questMining && surfacePipeline && (sandboxBestPayout || surfacePipeline.hopperT > 0)}
+        <div class="sandbox-payout-strip" role="status" aria-label="sandbox prospector cargo return">
+          <div class="sps-copy">
+            {#if sandboxBestPayout}
+              <span class="sps-cargo">
+                Stowed Cargo: <strong>{sandboxBestPayout.payout.itemSummary}</strong> · Est. ~{Math.round(sandboxBestPayout.payout.estGrossMinor / 100)}cr at <strong>{sandboxBestPayout.payout.destLabel}</strong>
+              </span>
+            {/if}
+            {#if surfacePipeline.hopperT > 0}
+              <span class="sps-hopper-warn">
+                Rig Hopper: {surfacePipeline.hopperT}t — recover rig before undocking
+              </span>
+            {/if}
+          </div>
+          <div class="sps-btns">
+            {#if surfacePipeline.hopperT > 0}
+              <button
+                type="button"
+                class="gsb-btn warn"
+                onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "recover go"))}
+              >
+                Recover Rig
+              </button>
+            {:else if sandboxBestPayout}
+              <button
+                type="button"
+                class="gsb-btn"
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${sandboxBestPayout.portId}`}
+                onclick={() => {
+                  if (!quarryPlanBlock) prefill(`+ship/plan ${sandboxBestPayout.portId}`);
+                }}
+              >
+                {quarryPlanBlock ? quarryPlanBlock.label : `Return: ${sandboxBestPayout.payout.destLabel}`}
+              </button>
+            {/if}
+          </div>
         </div>
       {/if}
       <h2>{site.grid.title}</h2>
@@ -1567,6 +1647,74 @@
     font-family: var(--mono, monospace);
     font-size: 0.73rem;
     color: #7dd3fc;
+  }
+  .sp-alert {
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+  }
+  .sp-alert.full {
+    background: rgba(146, 64, 14, 0.78);
+    border: 1px solid rgba(251, 191, 36, 0.85);
+    color: #fef3c7;
+  }
+  .sp-alert.low-bat {
+    background: rgba(153, 27, 27, 0.82);
+    border: 1px solid rgba(248, 113, 113, 0.85);
+    color: #fee2e2;
+  }
+  .sp-drive-btn {
+    border-radius: 4px;
+    padding: 0.16rem 0.55rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    background: rgba(14, 62, 88, 0.82);
+    color: #e0f2fe;
+  }
+  .sp-drive-btn.rich {
+    border-color: rgba(52, 211, 153, 0.8);
+    background: rgba(12, 82, 56, 0.82);
+    color: #d1fae5;
+  }
+  .sp-drive-btn.quest {
+    border-color: rgba(251, 191, 36, 0.88);
+    background: rgba(146, 64, 14, 0.78);
+    color: #fef3c7;
+  }
+  .sandbox-payout-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.34rem 0.6rem;
+    margin: 0 0 0.45rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    background: rgba(8, 28, 26, 0.9);
+    font-size: 0.76rem;
+  }
+  .sps-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .sps-cargo {
+    color: #a7f3d0;
+  }
+  .sps-hopper-warn {
+    color: #fcd34d;
+    font-weight: 700;
+  }
+  .sps-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
   }
 
   /* Wave M: Sounding Pins, Yield Pills, and Mining Claims Portfolio */
