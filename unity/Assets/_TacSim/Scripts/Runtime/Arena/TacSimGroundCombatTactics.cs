@@ -368,12 +368,22 @@ namespace TacSim.Arena
             return $"{prefix} Standard profile Line";
         }
 
+        public static bool IsFriendlyContact(ArenaContactState c)
+        {
+            if (c == null) return false;
+            if (c.Friendly) return true;
+            string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+            return rel == "friend" || rel == "friendly" || rel == "own";
+        }
+
         public static List<GroundCombatAlertItem> EvaluateGroundCombatAlerts(ArenaCockpitState s)
         {
             var alerts = new List<GroundCombatAlertItem>(5);
             if (s == null || s.IsWreck) return alerts;
 
-            if (string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase))
+            bool powerCold = string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase);
+            if (powerCold)
             {
                 alerts.Add(new GroundCombatAlertItem
                 {
@@ -458,6 +468,7 @@ namespace TacSim.Arena
                 }
             }
             bool lockedIsWreck = lockedContact != null && lockedContact.IsWreck;
+            bool lockedIsFriendly = IsFriendlyContact(lockedContact);
             bool allWeaponsDry = s.Weapons != null && s.Weapons.Count > 0;
             if (allWeaponsDry)
             {
@@ -472,10 +483,11 @@ namespace TacSim.Arena
                 }
             }
 
-            if (!string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase) &&
+            if (!powerCold &&
                 !s.WeaponsFree &&
                 !string.IsNullOrEmpty(s.LockedDesignator) &&
                 !lockedIsWreck &&
+                !lockedIsFriendly &&
                 !allWeaponsDry &&
                 !s.Overheated &&
                 ((s.Weapons != null && s.Weapons.Count > 0) || (s.Rules != null && s.Rules.Count > 0)))
@@ -500,7 +512,7 @@ namespace TacSim.Arena
                     for (int ci = 0; ci < s.Contacts.Count; ci++)
                     {
                         var ct = s.Contacts[ci];
-                        if (ct == null || ct.Friendly || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (ct == null || IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                         if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
                         if (ct.RangeM < bestNextRange)
                         {
@@ -518,7 +530,7 @@ namespace TacSim.Arena
                     NextTargetDesignator = nextLiveDesig
                 });
             }
-            else if (lockedContact != null && !lockedContact.Friendly)
+            else if (lockedContact != null && !lockedIsFriendly)
             {
                 int ageS = lockedContact.AgeMs / 1000;
                 if (ageS >= 10)
@@ -785,6 +797,19 @@ namespace TacSim.Arena
             var empty = new GroundVolleyPlanResult { SafeCommands = Array.Empty<string>(), ButtonLabel = "VOLLEY" };
             if (s == null || s.IsWreck || s.Weapons == null || s.Weapons.Count == 0)
                 return empty;
+            if (!string.IsNullOrEmpty(s.LockedDesignator) && s.Contacts != null)
+            {
+                for (int ci = 0; ci < s.Contacts.Count; ci++)
+                {
+                    var ct = s.Contacts[ci];
+                    if (ct != null && string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (ct.IsWreck || IsFriendlyContact(ct))
+                            return empty;
+                        break;
+                    }
+                }
+            }
 
             var eligible = new List<(string id, int hitPct, int heat)>(s.Weapons.Count);
             for (int i = 0; i < s.Weapons.Count; i++)

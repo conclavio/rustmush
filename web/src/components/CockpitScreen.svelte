@@ -101,6 +101,7 @@
     formatSquadOrderCommand,
     formatWeaponArmedSpec,
     formatWeaponCycleCountdown,
+    isFriendlyGroundContact,
     pickBestHostileContact,
     summarizeCombatEvents,
     summarizeCatchupReport,
@@ -158,6 +159,14 @@
    * frame's own `unit_type`, never a lookup into another store. */
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
+  const lockedTargetFriendly = $derived.by((): boolean => {
+    if (!frame?.lock_designator) return false;
+    const locked =
+      frame.contacts.find(
+        (c) => c.designator.toLowerCase() === frame.lock_designator!.toLowerCase(),
+      ) ?? null;
+    return isFriendlyGroundContact(locked);
+  });
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const ownArmorAdvisory = $derived(evaluateOwnArmorAdvisory(frame?.sections));
   const closestThreat = $derived(
@@ -475,7 +484,7 @@
   }
 
   function squadEngageLocked(): void {
-    if (!lockedDossier || frame?.wreck || lockedDossier.readsDead) return;
+    if (!lockedDossier || frame?.wreck || lockedDossier.readsDead || lockedTargetFriendly) return;
     const prefix = frame?.detachment?.all_order_prefill || "ORDER ALL ";
     app.helm(`${prefix}ENGAGE ${lockedDossier.designator}`);
   }
@@ -487,6 +496,9 @@
     if (frame.lock_designator) {
       if (lockedDossier?.readsDead) {
         return { text: `Lock: ${frame.lock_designator} [Wreck] · [Tab] Next`, tone: "warn" };
+      }
+      if (lockedTargetFriendly) {
+        return { text: `Lock: ${frame.lock_designator} [Friendly] · [Tab] Next`, tone: "warn" };
       }
       const idx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
       const idxStr = idx && idx.total > 1 ? ` (${idx.index}/${idx.total})` : "";
@@ -534,6 +546,7 @@
     const hostiles = listLiveHostileContacts(frame.contacts);
     const lockIdx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
     const targetWrecked = lockedDossier?.readsDead === true;
+    const targetNonFireable = targetWrecked || lockedTargetFriendly;
     const candNextHostile =
       frame.lock_designator && hostiles.length > 0
         ? pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1)
@@ -565,13 +578,17 @@
         ? nextHostile
           ? `Next ${nextHostile.designator}`
           : "Wreck"
-        : lockIdx && lockIdx.total > 1
-          ? displayLockPct != null
-            ? `${lockIdx.index}/${lockIdx.total} · ${displayLockPct}%`
-            : `${lockIdx.index}/${lockIdx.total}`
-          : displayLockPct != null
-            ? `${displayLockPct}%`
-            : "Locked"
+        : lockedTargetFriendly
+          ? nextHostile
+            ? `Next ${nextHostile.designator}`
+            : "Ally"
+          : lockIdx && lockIdx.total > 1
+            ? displayLockPct != null
+              ? `${lockIdx.index}/${lockIdx.total} · ${displayLockPct}%`
+              : `${lockIdx.index}/${lockIdx.total}`
+            : displayLockPct != null
+              ? `${displayLockPct}%`
+              : "Locked"
       : hostiles.length > 0
         ? `${hostiles.length} Hostiles`
         : undefined;
@@ -580,26 +597,28 @@
       {
         id: "combat.fire",
         label: "Fire Main",
-        title: "fire",
+        title: lockedTargetFriendly ? "Friendly target locked — fire blocked" : "fire",
         tone: "danger",
-        disabled: frame.wreck || targetWrecked || zeroReady,
-        badge: targetWrecked ? "Wreck" : allWeaponsDry ? "Dry" : primaryBadge,
+        disabled: frame.wreck || targetNonFireable || zeroReady,
+        badge: targetWrecked ? "Wreck" : lockedTargetFriendly ? "Ally" : allWeaponsDry ? "Dry" : primaryBadge,
         cooldownFrac: primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
       {
         id: "combat.volley",
         label: "Fire All",
-        title: "fire all",
+        title: lockedTargetFriendly ? "Friendly target locked — volley blocked" : "fire all",
         tone: "danger",
-        disabled: frame.wreck || targetWrecked || zeroReady,
+        disabled: frame.wreck || targetNonFireable || zeroReady,
         badge: targetWrecked
           ? "Wreck"
-          : allWeaponsDry
-            ? "Dry"
-            : frame.weapons.length > 0
-              ? `${readyCount}/${frame.weapons.length}`
-              : undefined,
+          : lockedTargetFriendly
+            ? "Ally"
+            : allWeaponsDry
+              ? "Dry"
+              : frame.weapons.length > 0
+                ? `${readyCount}/${frame.weapons.length}`
+                : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
@@ -1545,7 +1564,7 @@
                 Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
               </div>
             {/if}
-            {#if !lockedDossier.readsDead && lockedWeaponOdds.length > 0}
+            {#if !lockedDossier.readsDead && !lockedTargetFriendly && lockedWeaponOdds.length > 0}
               <div class="dossier-weapon-odds" aria-label="locked target weapon odds">
                 {#each lockedWeaponOdds as wo (wo.id)}
                   <button
@@ -1597,13 +1616,16 @@
               <button
                 type="button"
                 class="inline-btn"
-                title={weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
-                  ? weaponsReadiness.dry === weaponsReadiness.total
-                    ? "All weapons out of ammo"
-                    : "All weapons cycling"
-                  : "FIRE"}
+                title={lockedTargetFriendly
+                  ? "Friendly target locked — fire blocked"
+                  : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
+                    ? weaponsReadiness.dry === weaponsReadiness.total
+                      ? "All weapons out of ammo"
+                      : "All weapons cycling"
+                    : "FIRE"}
                 disabled={frame.wreck ||
                   lockedDossier.readsDead ||
+                  lockedTargetFriendly ||
                   (weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0)}
                 onclick={() => app.helm("FIRE")}>Fire Locked</button
               >
@@ -1697,8 +1719,10 @@
               <button
                 type="button"
                 class="inline-btn"
-                title={`ORDER ALL ENGAGE ${lockedDossier.designator}`}
-                disabled={frame.wreck || lockedDossier.readsDead}
+                title={lockedTargetFriendly
+                  ? "Friendly target locked — squad engage blocked"
+                  : `ORDER ALL ENGAGE ${lockedDossier.designator}`}
+                disabled={frame.wreck || lockedDossier.readsDead || lockedTargetFriendly}
                 onclick={squadEngageLocked}>Squad Engage</button
               >
               {#if frame}
@@ -2454,14 +2478,17 @@
               data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
               disabled={frame.wreck ||
                 lockedDossier?.readsDead === true ||
+                lockedTargetFriendly ||
                 (weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.ready === 0)}
-              title={thermalTelemetry?.volleyWouldOverheat
-                ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
-                : weaponsReadiness && weaponsReadiness.total > 0
-                  ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
-                  : "FIRE ALL"}
+              title={lockedTargetFriendly
+                ? "Friendly target locked — volley blocked"
+                : thermalTelemetry?.volleyWouldOverheat
+                  ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
+                  : weaponsReadiness && weaponsReadiness.total > 0
+                    ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
+                    : "FIRE ALL"}
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
             {#if weaponsReadiness}
@@ -2511,7 +2538,7 @@
                 class:ready={weapon.ready && !fit.outOfAmmo}
                 class:cycling={!weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
-                disabled={frame.wreck || fit.outOfAmmo || lockedDossier?.readsDead === true}
+                disabled={frame.wreck || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetFriendly}
                 data-ready={weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
@@ -2521,7 +2548,9 @@
                   ? `${weapon.id} out of ammo`
                   : lockedDossier?.readsDead
                     ? "Locked target is wrecked"
-                    : `FIRE ${weapon.id}`}
+                    : lockedTargetFriendly
+                      ? "Friendly target locked — fire blocked"
+                      : `FIRE ${weapon.id}`}
                 onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
               {#if isBestWeapon}
