@@ -1573,8 +1573,8 @@ namespace TacSim.UI
                     string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" · LOCK {st.LockedDesignator}" : string.Empty;
                     string statusTag = st.IsWreck
                         ? " [WRECK]"
-                        : $"{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
-                    if (st.IsWreck || st.Overheated)
+                        : $"{(st.Immobile ? " [IMMOB]" : string.Empty)}{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
+                    if (st.IsWreck || st.Overheated || st.Immobile)
                         _headerText.color = RecoverHeaderColor;
                     _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
                 }

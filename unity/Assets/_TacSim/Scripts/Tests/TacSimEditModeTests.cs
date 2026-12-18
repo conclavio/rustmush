@@ -33197,5 +33197,51 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGN_ArenaKeySpotDriveAndMinimapImmobileGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGNTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arenaVerbs = new List<string>();
+                coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
+
+                coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""red"",
+                    ""wreck"": false, ""immobile"": false, ""heading_deg"": 90, ""speed_kph"": 24, ""max_speed_kph"": 60,
+                    ""motor"": { ""goal"": ""A"", ""outcome"": null }
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                Assert.GreaterOrEqual(coord.Hud.Overlays.KeySpotDriveButtonCount, 1, "Expected key spot DRIVE buttons");
+                Assert.IsTrue(coord.Hud.Overlays.GetKeySpotDriveInteractableForTests(0));
+                Assert.IsTrue(coord.Hud.Overlays.GetKeySpotDriveActiveForTests(0), "Spot A button must reflect active motor goal A");
+                Assert.IsTrue(coord.Hud.Overlays.IsArenaDriveHoldInteractable);
+
+                // Mobility-killed (immobile: true): KeySpot DRIVE & DRIVE HOLD disable, minimap header surfaces [IMMOB]
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""red"",
+                    ""wreck"": false, ""immobile"": true, ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60,
+                    ""motor"": { ""goal"": ""A"", ""outcome"": null }
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(coord.Hud.Overlays.GetKeySpotDriveInteractableForTests(0), "KeySpot DRIVE button must disable when immobile");
+                Assert.IsFalse(coord.Hud.Overlays.GetKeySpotDriveActiveForTests(0));
+                Assert.IsFalse(coord.Hud.Overlays.IsArenaDriveHoldInteractable, "DRIVE HOLD must disable when immobile");
+                arenaVerbs.Clear();
+                Assert.IsFalse(coord.Hud.Overlays.ClickKeySpotDriveForTests(0));
+                Assert.AreEqual(0, arenaVerbs.Count);
+
+                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("[IMMOB]", coord.Hud.Minimap.HeaderText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
