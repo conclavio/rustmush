@@ -808,9 +808,88 @@ namespace TacSim.UI
                 string dig = !string.IsNullOrEmpty(f.Digest) && f.Digest.Length >= 12
                     ? f.Digest.Substring(0, 12) + "..."
                     : "(unsigned)";
-                sb.AppendLine($"- crates/tacsim/content/{f.RepoPath} [{status}] digest={dig}");
+                sb.AppendLine($"- {TacSimContentPrCoordinator.FullRepoPath(f.RepoPath)} [{status}] digest={dig}");
             }
             return sb.ToString().TrimEnd();
+        }
+
+        public string ExportSnapshotJson()
+        {
+            var root = JsonNode.NewObject();
+            root["schema"] = JsonNode.FromLong(1);
+            root["kind"] = JsonNode.FromString("rustmush_content_workspace_snapshot");
+            var arr = JsonNode.NewArray();
+            var files = GetAllFiles();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                var item = JsonNode.NewObject();
+                item["id"] = JsonNode.FromString(f.Id);
+                item["repoPath"] = JsonNode.FromString(f.RepoPath);
+                item["baselinePrettyJson"] = JsonNode.FromString(f.BaselinePrettyJson ?? string.Empty);
+                item["currentDoc"] = f.CurrentDoc != null ? f.CurrentDoc.Clone() : JsonNode.NewObject();
+                item["checked"] = JsonNode.FromBool(f.IsChecked);
+                item["digest"] = JsonNode.FromString(f.Digest ?? string.Empty);
+                item["cascade"] = JsonNode.FromBool(f.IsCascade);
+                arr.Add(item);
+            }
+            root["files"] = arr;
+            return root.ToPrettyJson();
+        }
+
+        public bool ImportSnapshotJson(string rawJson, out int restoredCount, out string error)
+        {
+            restoredCount = 0;
+            error = string.Empty;
+            if (string.IsNullOrWhiteSpace(rawJson))
+            {
+                error = "Empty workspace snapshot.";
+                return false;
+            }
+            JsonNode parsed;
+            try
+            {
+                parsed = JsonNode.Parse(rawJson);
+            }
+            catch (Exception ex)
+            {
+                error = "Invalid workspace snapshot JSON: " + ex.Message;
+                return false;
+            }
+            if (parsed == null || !parsed.IsObject || parsed.Int("schema", 0) != 1 || !parsed["files"].IsArray)
+            {
+                error = "Workspace snapshot must have schema 1 and a files array.";
+                return false;
+            }
+            var arr = parsed["files"].AsArray();
+            if (arr.Count > 32)
+            {
+                error = "Workspace snapshot exceeds maximum 32 staged files.";
+                return false;
+            }
+            var next = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var f = arr[i];
+                if (!f.IsObject) continue;
+                string id = f.Str("id", string.Empty);
+                string repoPath = f.Str("repoPath", string.Empty);
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(repoPath)) continue;
+                next[id] = new StagedContentFile
+                {
+                    Id = id,
+                    RepoPath = repoPath,
+                    BaselinePrettyJson = f.Str("baselinePrettyJson", string.Empty),
+                    CurrentDoc = f["currentDoc"].IsObject ? f["currentDoc"].Clone() : JsonNode.NewObject(),
+                    IsChecked = f.Bool("checked", false),
+                    Digest = f.Str("digest", string.Empty),
+                    IsCascade = f.Bool("cascade", false),
+                };
+            }
+            _files.Clear();
+            foreach (var kv in next) _files[kv.Key] = kv.Value;
+            restoredCount = _files.Count;
+            return true;
         }
     }
 

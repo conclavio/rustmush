@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { findEntityReferences, searchCatalog } from "./global-search";
+import { emptyCatalog } from "./store";
+import { ContentWorkspace } from "./workspace-pr";
+
+function sampleCatalog() {
+  const cat = emptyCatalog();
+  cat.stations = [
+    {
+      pack_id: "neighborhood.ceres_freeport",
+      repo_path: "atlas/neighborhood.ceres_freeport.json",
+      version: 4,
+      latched_version: 4,
+      floors: [{ structure: "s1", index: 0, name: "Berth Deck", z_offset_m: 0, height_m: 4 }],
+      items: [{ id: "item.exchange_kiosk", name: "Exchange Kiosk", room: "room.c01_berth_gallery" }],
+      rooms: [
+        {
+          id: "room.c01_berth_gallery",
+          name: "Berth Gallery",
+          zone: "docks",
+          floor: 0,
+          tags: ["berth"],
+          details: ["gantry"],
+        },
+      ],
+    },
+  ];
+  cat.ports = [
+    {
+      id: "ceres_port",
+      venue: "Ceres Freeport",
+      location: "ceres_freeport",
+      area: "neighborhood.ceres_freeport",
+      rooms: { berth: "neighborhood.ceres_freeport.room.c01_berth_gallery" },
+      orgs: ["occator"],
+      vendors: ["occator"],
+    },
+  ];
+  cat.npcs = [
+    {
+      pack_id: "tacsim.cast.ceres_freeport",
+      entry_id: "npc.oduya",
+      name: "Harbormaster Oduya",
+      room_pack: "neighborhood.ceres_freeport",
+      room: "room.c01_berth_gallery",
+      tier: "major",
+      role: "station",
+      interfaces: ["help"],
+      command_refs: ["+ship"],
+      tags: ["port_ceres"],
+      quest_count: 1,
+      code_bound: true,
+      code_bindings: ["crates/tacsim/src/port/relationships.rs"],
+      latched: true,
+    },
+  ];
+  cat.units = [
+    {
+      pack_id: "tacsim.pack.line_tank",
+      repo_path: "units/line_tank.json",
+      unit_id: "tacsim.unit.line_tank",
+      label: "Line Tank",
+      class: "armour",
+      is_ship: false,
+      total_armor: 2320,
+      total_internals: 670,
+      section_count: 5,
+      weapon_count: 2,
+      interior_room_count: 0,
+      dry_mass_t: 45,
+    },
+  ];
+  cat.looks = [
+    {
+      id: "crates/mush-pixel/looks/tracked_tank.json",
+      repo_path: "crates/mush-pixel/looks/tracked_tank.json",
+      label: "Tracked Tank",
+      short: "TK",
+      model: "mc.st.tank_lvl2",
+      size_cm: [700, 250],
+      units: ["tacsim.unit.line_tank"],
+      has_doll: true,
+      doll_view: "top",
+      doll_size: [24, 16],
+      has_sprites: false,
+    },
+  ];
+  return cat;
+}
+
+describe("global-search & workspace snapshots", () => {
+  it("ranks cross-pack search hits across rooms, NPCs, units, looks, and ports", () => {
+    const cat = sampleCatalog();
+    const berthHits = searchCatalog(cat, "berth");
+    expect(berthHits.some((h) => h.kind === "room" && h.entityId === "room.c01_berth_gallery")).toBe(true);
+
+    const npcHits = searchCatalog(cat, "oduya", "npc");
+    expect(npcHits.length).toBe(1);
+    expect(npcHits[0]?.badge).toBe("Code-Bound");
+  });
+
+  it("traces reverse references and code-bound warnings for rooms and units", () => {
+    const cat = sampleCatalog();
+    const roomImpact = findEntityReferences("room.c01_berth_gallery", cat);
+    expect(roomImpact.safeToRename).toBe(false);
+    expect(roomImpact.references.some((r) => r.sourceKind === "Port Room Binding")).toBe(true);
+    expect(roomImpact.references.some((r) => r.sourceKind === "NPC")).toBe(true);
+    expect(roomImpact.references.some((r) => r.sourceKind === "Storefront Item")).toBe(true);
+    expect(roomImpact.codeBoundWarnings.length).toBeGreaterThan(0);
+
+    const unitImpact = findEntityReferences("tacsim.unit.line_tank", cat);
+    expect(unitImpact.references.some((r) => r.sourceKind === "Unit Look")).toBe(true);
+
+    const safeImpact = findEntityReferences("room.unused_closet", cat);
+    expect(safeImpact.safeToRename).toBe(true);
+  });
+
+  it("exports and restores portable multi-file workspace snapshots cleanly", () => {
+    const ws1 = new ContentWorkspace();
+    ws1.stageEdit("tacsim.pack.line_tank", "units/line_tank.json", { a: 1 }, { a: 2 }, 1);
+    ws1.stageEdit("crates/mush-pixel/looks/tracked_tank.json", "crates/mush-pixel/looks/tracked_tank.json", null, { label: "Tank" }, null);
+
+    const snap = ws1.exportSnapshotJson();
+    const ws2 = new ContentWorkspace();
+    const res = ws2.importSnapshotJson(snap);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.count).toBe(2);
+    expect(ws2.get("tacsim.pack.line_tank")?.currentDoc).toEqual({ a: 2 });
+
+    const bad = ws2.importSnapshotJson("{invalid");
+    expect(bad.ok).toBe(false);
+  });
+});

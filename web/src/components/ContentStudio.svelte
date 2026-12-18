@@ -18,6 +18,7 @@
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
   import StudioWizardModal from "./StudioWizardModal.svelte";
+  import GlobalSearchModal from "./GlobalSearchModal.svelte";
   import type { WizardResult } from "$lib/content/studio-wizards";
   import { cloneDocumentWithNewSlug } from "$lib/content/pack-cloner";
   import {
@@ -70,9 +71,53 @@
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
   let showWizard = $state<boolean>(false);
+  let showGlobalSearch = $state<boolean>(false);
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
+
+  const WORKSPACE_STORAGE_KEY = "rustmush.content_studio.workspace_snapshot.v1";
+
+  function handleWindowKeydown(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      showGlobalSearch = !showGlobalSearch;
+    }
+  }
+
+  function exportWorkspaceSnapshot(): void {
+    const snap = workspace.exportSnapshotJson();
+    try {
+      globalThis.localStorage?.setItem(WORKSPACE_STORAGE_KEY, snap);
+    } catch {
+      // ignore storage quota failures
+    }
+    downloadFile("content-studio-workspace.snapshot.json", snap);
+    statusMessage = `Saved portable snapshot for ${workspace.size} staged file(s).`;
+  }
+
+  function restoreWorkspaceSnapshot(rawJson?: string): void {
+    let payload = rawJson;
+    if (!payload) {
+      try {
+        payload = globalThis.localStorage?.getItem(WORKSPACE_STORAGE_KEY) ?? "";
+      } catch {
+        payload = "";
+      }
+    }
+    if (!payload) {
+      errorMessage = "No saved browser workspace snapshot found.";
+      return;
+    }
+    const res = workspace.importSnapshotJson(payload);
+    if (!res.ok) {
+      errorMessage = res.error;
+      return;
+    }
+    syncWorkspaceSnapshot();
+    statusMessage = `Restored ${res.count} staged file(s) from workspace snapshot.`;
+    errorMessage = "";
+  }
 
   function submitCloneActive(): void {
     if (!documentJson || !selectedPackId) return;
@@ -208,6 +253,15 @@
 
   function syncWorkspaceSnapshot(): void {
     stagedFiles = workspace.list();
+    try {
+      if (workspace.size > 0) {
+        globalThis.localStorage?.setItem(WORKSPACE_STORAGE_KEY, workspace.exportSnapshotJson());
+      } else {
+        globalThis.localStorage?.removeItem(WORKSPACE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors in restricted environments
+    }
   }
 
   function stageCompanionEdit(packId: string, path: string, nextDoc: JsonValue): void {
@@ -416,6 +470,8 @@
   }
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 <div class="content-studio">
   <div class="studio-header">
     <div class="pill-bar" role="tablist" aria-label="Content Studio families">
@@ -526,6 +582,9 @@
       {/if}
 
       <div class="actions">
+        <button type="button" onclick={() => (showGlobalSearch = !showGlobalSearch)}>
+          {showGlobalSearch ? "Close Search" : "Global Search (Ctrl+K)"}
+        </button>
         <button type="button" onclick={() => (showWizard = !showWizard)}>
           {showWizard ? "Close Wizard" : "New Content Wizard"}
         </button>
@@ -580,6 +639,17 @@
     {/if}
   </div>
 
+  {#if showGlobalSearch}
+    <GlobalSearchModal
+      {catalog}
+      onJump={(tab, packId, label) => {
+        subTab = tab;
+        void loadPack(packId);
+        statusMessage = `Opened ${label} (${packId}) from Global Search.`;
+      }}
+      onClose={() => (showGlobalSearch = false)}
+    />
+  {/if}
   {#if showWizard}
     <StudioWizardModal
       onGenerate={handleWizardGenerate}
@@ -688,6 +758,8 @@
             workspace.setPreserveHistorical(id, preserve);
             syncWorkspaceSnapshot();
           }}
+          onExportSnapshot={exportWorkspaceSnapshot}
+          onImportSnapshot={(raw) => restoreWorkspaceSnapshot(raw)}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />

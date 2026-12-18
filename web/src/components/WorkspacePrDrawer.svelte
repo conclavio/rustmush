@@ -28,6 +28,8 @@
     onSelectFile,
     onRevertFile,
     onToggleHistorical,
+    onExportSnapshot,
+    onImportSnapshot,
     onStatus,
     onError,
   }: {
@@ -37,6 +39,8 @@
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
+    onExportSnapshot?: () => void;
+    onImportSnapshot?: (rawJson?: string) => void;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -209,6 +213,16 @@
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
         Copy PR Commands
       </button>
+      {#if onExportSnapshot}
+        <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
+          Save Snapshot
+        </button>
+      {/if}
+      {#if onImportSnapshot}
+        <button type="button" onclick={() => onImportSnapshot()}>
+          Restore Snapshot
+        </button>
+      {/if}
     </div>
   </div>
 

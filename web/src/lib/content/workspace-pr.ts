@@ -316,6 +316,72 @@ export class ContentWorkspace {
       })
       .join("\n");
   }
+
+  get size(): number {
+    return this.#files.size;
+  }
+
+  /** Export the entire staged multi-file workspace as a portable JSON snapshot. */
+  exportSnapshotJson(): string {
+    return `${JSON.stringify(
+      {
+        schema: 1,
+        kind: "rustmush_content_workspace_snapshot",
+        saved_at: new Date().toISOString(),
+        files: this.list(),
+      },
+      null,
+      2,
+    )}\n`;
+  }
+
+  /** Restore a staged multi-file workspace from a portable JSON snapshot. */
+  importSnapshotJson(rawJson: string): { ok: true; count: number } | { ok: false; error: string } {
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        parsed.schema !== 1 ||
+        !Array.isArray(parsed.files)
+      ) {
+        return { ok: false, error: "Invalid workspace snapshot format (expected schema 1 files array)." };
+      }
+      if (parsed.files.length > 32) {
+        return { ok: false, error: "Workspace snapshot exceeds maximum 32 staged files." };
+      }
+      const next = new Map<string, StagedWorkspaceFile>();
+      for (const raw of parsed.files) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const f = raw as Record<string, unknown>;
+        if (typeof f.id !== "string" || !f.id.trim() || typeof f.repoPath !== "string" || !f.repoPath.trim()) {
+          continue;
+        }
+        next.set(f.id, {
+          id: f.id,
+          repoPath: f.repoPath,
+          baselineDoc: (f.baselineDoc as JsonValue | null) ?? null,
+          currentDoc: (f.currentDoc as JsonValue) ?? {},
+          checked: Boolean(f.checked),
+          digest: typeof f.digest === "string" ? f.digest : null,
+          refusals: Array.isArray(f.refusals)
+            ? f.refusals.filter((r): r is string => typeof r === "string")
+            : [],
+          cascade: Boolean(f.cascade),
+          latchedVersion: typeof f.latchedVersion === "number" ? f.latchedVersion : null,
+          preserveHistorical: Boolean(f.preserveHistorical),
+        });
+      }
+      this.#files.clear();
+      for (const [k, v] of next.entries()) this.#files.set(k, v);
+      return { ok: true, count: this.#files.size };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to parse workspace snapshot JSON.",
+      };
+    }
+  }
 }
 
 export function buildOfflinePrBundle(
