@@ -736,12 +736,21 @@ export function pickBestReadySpaceMountId(
   return best?.id ?? null;
 }
 
-export function formatHeldLockSummary(snap: SpaceFireSnapshot): string {
+export function formatHeldLockSummary(
+  snap: SpaceFireSnapshot,
+  lockedContactRole: "derelict" | "friendly" | null = null,
+): string {
   if (snap.lock) {
     const dist =
       snap.lock.rangeM >= 1000
         ? `${(snap.lock.rangeM / 1000).toFixed(1)} km`
         : `${snap.lock.rangeM} m`;
+    if (lockedContactRole === "derelict") {
+      return `Lock: ${snap.lock.label} (${snap.lock.id}) · ${dist} · Salvage Hulk`;
+    }
+    if (lockedContactRole === "friendly") {
+      return `Lock: ${snap.lock.label} (${snap.lock.id}) · ${dist} · Friendly`;
+    }
     const band =
       snap.lock.facet.charAt(0).toUpperCase() + snap.lock.facet.slice(1);
     return `Lock: ${snap.lock.label} (${snap.lock.id}) · ${dist} · Strike Band: ${band}`;
@@ -2560,12 +2569,14 @@ export interface SpaceEngagementSolution {
  */
 export function evaluateSpaceEngagementSolution(
   snap: SpaceFireSnapshot,
+  lockedIsNonThreat = false,
 ): SpaceEngagementSolution | null {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   if (!lockId || snap.mounts.length === 0) return null;
 
   const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, 1);
   if (alpha.readyOffensiveCount > 0) {
+    if (lockedIsNonThreat) return null;
     if (alpha.totalDamage > 0) {
       return {
         kind: "weapons_hot",
@@ -2619,37 +2630,45 @@ export function evaluateSpaceEngagementSolution(
   }
 
   if (offensiveCapableCount === 0) {
-    return { kind: "no_weapons", label: "No Offensive Mounts" };
+    return lockedIsNonThreat ? null : { kind: "no_weapons", label: "No Offensive Mounts" };
   }
   if (hasDefenseLaser) {
-    return {
-      kind: "defense_only",
-      label: "Lasers on Defense Screen",
-      actionLabel: "Switch Offense",
-      actionCommand: "+tac/pdc offense",
-    };
+    return lockedIsNonThreat
+      ? null
+      : {
+          kind: "defense_only",
+          label: "Lasers on Defense Screen",
+          actionLabel: "Switch Offense",
+          actionCommand: "+tac/pdc offense",
+        };
   }
   if (minCycleMs !== null) {
-    return {
-      kind: "cycling",
-      label: `Cycling · Ready in ${(minCycleMs / 1000).toFixed(1)}s`,
-    };
+    return lockedIsNonThreat
+      ? null
+      : {
+          kind: "cycling",
+          label: `Cycling · Ready in ${(minCycleMs / 1000).toFixed(1)}s`,
+        };
   }
   if (hasTooHot) {
-    return {
-      kind: "thermal_hold",
-      label: "Thermal Hold · Cool Mounts",
-      actionLabel: "Cut Thrust",
-      actionCommand: "+helm/thrust 0",
-    };
+    return lockedIsNonThreat
+      ? null
+      : {
+          kind: "thermal_hold",
+          label: "Thermal Hold · Cool Mounts",
+          actionLabel: "Cut Thrust",
+          actionCommand: "+helm/thrust 0",
+        };
   }
   if (hasPastReach) {
-    return {
-      kind: "past_reach",
-      label: "Past Reach · Close Range",
-      actionLabel: "Close Intercept",
-      actionCommand: "+helm/guidance intercept",
-    };
+    return lockedIsNonThreat
+      ? null
+      : {
+          kind: "past_reach",
+          label: "Past Reach · Close Range",
+          actionLabel: "Close Intercept",
+          actionCommand: "+helm/guidance intercept",
+        };
   }
   if (hasEmpty) {
     return { kind: "ordnance_dry", label: "Ordnance Dry" };
@@ -2657,7 +2676,7 @@ export function evaluateSpaceEngagementSolution(
   if (hasDown) {
     return { kind: "mounts_offline", label: "Mounts Offline" };
   }
-  return { kind: "no_weapons", label: "No Mounts Ready" };
+  return lockedIsNonThreat ? null : { kind: "no_weapons", label: "No Mounts Ready" };
 }
 
 export interface SpaceForceTally {

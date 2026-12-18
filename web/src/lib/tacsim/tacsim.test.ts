@@ -11998,4 +11998,69 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HL: Space Bridge suppresses firing solution, spinal alignment, contact facet tag, and Best mount crown on non-threat lock", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 787,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "hulk_hl",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hl", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 0, y_km: 8, z_km: 0, bearing_deg: 0, pitch_deg: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 200,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_hl",
+        lock: { id: "hulk_hl", label: "Drifter", range_m: 8000, facet: "rear" },
+        mounts: [
+          { id: "laser_hl", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Lock pill shows Salvage Hulk instead of Strike Band: Rear
+    expect(document.querySelector(".lock-pill")?.textContent).toContain("Salvage Hulk");
+    expect(document.querySelector(".lock-pill")?.textContent).not.toContain("Strike Band:");
+    // Suppresses offensive firing solution, spinal alignment, contact facet tag, and Best mount badge
+    expect(screen.queryByLabelText("space weapon firing solution")).toBeNull();
+    expect(screen.queryByLabelText("spinal target alignment")).toBeNull();
+    expect(screen.queryByLabelText("locked contact exposed hull band")).toBeNull();
+    expect(screen.queryByLabelText("recommended best mount")).toBeNull();
+
+    deck.unmount();
+  });
 });

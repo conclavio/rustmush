@@ -974,7 +974,8 @@ namespace TacSim.Space
         public static SpaceEngagementSolutionResult EvaluateSpaceEngagementSolution(
             IReadOnlyList<SpaceMountTelemetry> mounts,
             bool hasLock,
-            string lockId = null)
+            string lockId = null,
+            bool lockedIsNonThreat = false)
         {
             var res = new SpaceEngagementSolutionResult { Kind = string.Empty, RichBadge = string.Empty };
             if (!hasLock || mounts == null || mounts.Count == 0) return res;
@@ -982,6 +983,7 @@ namespace TacSim.Space
             var alpha = EvaluateSpaceAlphaStrike(mounts, lockId, 1);
             if (alpha.ReadyOffensiveCount > 0)
             {
+                if (lockedIsNonThreat) return res;
                 string detail = alpha.TotalDamage > 0
                     ? $"{alpha.ReadyOffensiveCount} RDY · {alpha.TotalDamage} DMG"
                     : (alpha.MinFlightMs > 0 ? $"{alpha.ReadyOffensiveCount} RDY · {alpha.MinFlightMs / 1000f:0.0}s TOF" : $"{alpha.ReadyOffensiveCount} RDY");
@@ -1034,21 +1036,21 @@ namespace TacSim.Space
             }
 
             if (offensiveCapable == 0)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO OFFENSIVE MOUNTS</color>" };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO OFFENSIVE MOUNTS</color>" };
             if (hasDefenseLaser)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "defense_only", RichBadge = "<color=#FFCC55><b>LASERS ON DEFENSE</b></color>", NeedsOffenseSwitch = true };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "defense_only", RichBadge = "<color=#FFCC55><b>LASERS ON DEFENSE</b></color>", NeedsOffenseSwitch = true };
             if (minCycleMs < int.MaxValue)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "cycling", RichBadge = $"<color=#77DDFF>CYCLING {minCycleMs / 1000f:0.0}s</color>" };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "cycling", RichBadge = $"<color=#77DDFF>CYCLING {minCycleMs / 1000f:0.0}s</color>" };
             if (hasTooHot)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
             if (hasPastReach)
-                return new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
             if (hasEmpty)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "ordnance_dry", RichBadge = "<color=#FF7766><b>ORDNANCE DRY</b></color>" };
             if (hasDown)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "mounts_offline", RichBadge = "<color=#FF5544><b>MOUNTS OFFLINE</b></color>" };
 
-            return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
+            return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
         }
 
         public struct SpaceForceTallyResult

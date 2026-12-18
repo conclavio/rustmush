@@ -20,6 +20,7 @@ import {
   computeOrbitalRadarPlot,
   computeProgradeAngleDeg,
   decodeSpaceFireFeed,
+  emptySpaceFireSnapshot,
   evaluateDockingTelemetry,
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
@@ -38,6 +39,7 @@ import {
   formatSpaceEngagementReport,
   formatSpaceMiningTelemetryBadge,
   formatContactBurnBadge,
+  formatHeldLockSummary,
   formatMountAtLockEffect,
   formatMountMeta,
   formatMountStateLabel,
@@ -2073,5 +2075,23 @@ describe("space-fire combat tactics", () => {
     expect(filterOrbitalContacts(summary.contacts, "hostile").map((c) => c.id)).toEqual(["raider_hj"]);
     expect(sortOrbitalContacts(summary.contacts, "threat").map((c) => c.id)).toEqual(["raider_hj", "hulk_hj"]);
     expect(pickNearestHostileOrbitalContact(summary.contacts)?.id).toBe("raider_hj");
+  });
+
+  it("Wave HL: formatHeldLockSummary labels Salvage Hulk/Friendly and evaluateSpaceEngagementSolution suppresses non-threat locks", () => {
+    const snap = emptySpaceFireSnapshot();
+    snap.lockId = "hulk_hl";
+    snap.lock = { id: "hulk_hl", label: "Drifter", rangeM: 8000, facet: "rear" };
+    snap.mounts = [
+      { id: "laser_hl", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 85, flightMs: null },
+    ];
+    expect(formatHeldLockSummary(snap, "derelict")).toBe("Lock: Drifter (hulk_hl) · 8.0 km · Salvage Hulk");
+    expect(formatHeldLockSummary(snap, "friendly")).toBe("Lock: Drifter (hulk_hl) · 8.0 km · Friendly");
+    expect(formatHeldLockSummary(snap, null)).toBe("Lock: Drifter (hulk_hl) · 8.0 km · Strike Band: Rear");
+    expect(evaluateSpaceEngagementSolution(snap, false)?.kind).toBe("weapons_hot");
+    expect(evaluateSpaceEngagementSolution(snap, true)).toBeNull();
+    snap.mounts = [
+      { id: "tube_dry", family: "tubes", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 4, damage: 90, flightMs: 6000 },
+    ];
+    expect(evaluateSpaceEngagementSolution(snap, true)?.kind).toBe("ordnance_dry");
   });
 });
