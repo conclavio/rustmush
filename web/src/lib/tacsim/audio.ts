@@ -517,10 +517,23 @@ export class TacsimWebAudio {
         this.playHitConfirmTick();
         return "hit_confirm_tick";
       case "struck":
+      case "struck_spent":
       case "section_lost":
         this.playArmorImpactThud();
         return "armor_impact_thud";
+      case "locked":
+        this.playTargetLockTone();
+        return "target_lock_tone";
+      case "emcon_on":
+        this.playRadarPing();
+        return "radar_ping";
+      case "emcon_off":
+      case "drive_arrived":
+        this.playUiChime();
+        return "ui_chime";
       case "destroyed":
+      case "disabled":
+      case "receiver_degraded":
         this.playRedAlertKlaxon();
         return "red_alert_klaxon";
       default:
@@ -564,22 +577,45 @@ export class TacsimWebAudio {
   }
 
   /** Trigger diegetic weapon/sensor SFX matching an outbound helm/tactical line. */
-  playForCommand(cmd: string): void {
+  playForCommand(cmd: string): ProceduralSfxKind | null {
     const low = cmd.trim().toLowerCase();
+    if (
+      low.includes(" when ") ||
+      low === "fire hold" ||
+      low === "fire free" ||
+      low === "+tac/lock off" ||
+      low === "lock off" ||
+      low === "emcon off" ||
+      low === "mind" ||
+      low.startsWith("mind ") ||
+      low.startsWith("+tac/pdc")
+    ) {
+      this.playUiChime();
+      return "ui_chime";
+    }
     if (low.startsWith("+tac/beam")) {
       this.playLaserPulse();
+      return "laser_pulse";
     } else if (low.startsWith("+tac/railgun")) {
       this.playRailgunCrack();
+      return "railgun_crack";
     } else if (low.startsWith("+tac/torp")) {
       this.playTorpedoLaunch();
-    } else if (low.startsWith("+tac/scan") || low === "scan") {
+      return "torpedo_launch";
+    } else if (
+      low.startsWith("+tac/scan") ||
+      low === "scan" ||
+      low.startsWith("scan ") ||
+      low === "emcon" ||
+      low.startsWith("emcon ")
+    ) {
       this.playRadarPing();
-    } else if (low.startsWith("+tac/lock") || low.startsWith("lock ")) {
+      return "radar_ping";
+    } else if (low.startsWith("+tac/lock ") || low.startsWith("lock ")) {
       this.playTargetLockTone();
-    } else if (low.startsWith("+tac/pdc")) {
-      this.playUiChime();
-    } else if (low.startsWith("fire ")) {
-      const target = low.slice(5).trim();
+      return "target_lock_tone";
+    } else if (low === "fire" || low.startsWith("fire ")) {
+      const target = low.length > 5 ? low.slice(5).trim() : "";
       if (
         target === "1" ||
         target.includes("laser") ||
@@ -587,6 +623,7 @@ export class TacsimWebAudio {
         target.includes("pulse")
       ) {
         this.playLaserPulse();
+        return "laser_pulse";
       } else if (
         target.includes("missile") ||
         target.includes("torp") ||
@@ -596,10 +633,13 @@ export class TacsimWebAudio {
         target.includes("lrm")
       ) {
         this.playTorpedoLaunch();
+        return "torpedo_launch";
       } else {
         this.playRailgunCrack();
+        return "railgun_crack";
       }
     }
+    return null;
   }
 
   #ensureContext(): WebAudioContextLike | null {

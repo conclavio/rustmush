@@ -566,4 +566,31 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
       g.AudioContext = origCtx;
     }
   });
+
+  it("Wave II: playForCommand and playForGroundCombatNotice route safety toggles, standing rules, bare fire, and notices cleanly", () => {
+    const audio = new TacsimWebAudio();
+
+    // Safety switches, standing rules, lock clear, EMCON off, mind commands -> ui_chime (never railgun/lock!)
+    expect(audio.playForCommand("fire hold")).toBe("ui_chime");
+    expect(audio.playForCommand("fire free")).toBe("ui_chime");
+    expect(audio.playForCommand("FIRE ALL WHEN odds >= 60")).toBe("ui_chime");
+    expect(audio.playForCommand("LOCK nearest WHEN nolock")).toBe("ui_chime");
+    expect(audio.playForCommand("+tac/lock off")).toBe("ui_chime");
+    expect(audio.playForCommand("emcon off")).toBe("ui_chime");
+    expect(audio.playForCommand("mind rule 1 off")).toBe("ui_chime");
+
+    // Bare fire, target locks, and EMCON on route to accurate combat cues
+    expect(audio.playForCommand("fire")).toBe("railgun_crack");
+    expect(audio.playForCommand("+tac/lock raider_1")).toBe("target_lock_tone");
+    expect(audio.playForCommand("emcon on")).toBe("radar_ping");
+
+    // Expanded ground combat notice audio parity with Unity
+    expect(audio.playForGroundCombatNotice("struck_spent")).toBe("armor_impact_thud");
+    expect(audio.playForGroundCombatNotice("locked")).toBe("target_lock_tone");
+    expect(audio.playForGroundCombatNotice("emcon_on")).toBe("radar_ping");
+    expect(audio.playForGroundCombatNotice("emcon_off")).toBe("ui_chime");
+    expect(audio.playForGroundCombatNotice("drive_arrived")).toBe("ui_chime");
+    expect(audio.playForGroundCombatNotice("disabled")).toBe("red_alert_klaxon");
+    expect(audio.playForGroundCombatNotice("receiver_degraded")).toBe("red_alert_klaxon");
+  });
 });
