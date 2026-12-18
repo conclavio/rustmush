@@ -13,6 +13,8 @@ export type ComponentDocShape =
   | "tool_def"
   | "workshop_tariff"
   | "cab_templates"
+  | "mind_script"
+  | "mind_manifest"
   | "unknown";
 
 export interface WeaponBandPreview {
@@ -168,6 +170,12 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
   }
   if (root.templates && typeof root.templates === "object" && !Array.isArray(root.templates)) {
     return "cab_templates";
+  }
+  if (root.kind === "mind_script" && typeof root.source === "string") {
+    return "mind_script";
+  }
+  if (typeof root.name === "string" && typeof root.ops_ceiling === "number") {
+    return "mind_manifest";
   }
   return "unknown";
 }

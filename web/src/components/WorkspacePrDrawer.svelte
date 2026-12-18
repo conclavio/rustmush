@@ -15,6 +15,11 @@
     fullRepoPath,
     submitContentPr,
   } from "$lib/content/workspace-pr";
+  import {
+    buildPrMarkdownSummary,
+    computeSemanticDiff,
+    type SemanticDiffReport,
+  } from "$lib/content/semantic-diff";
 
   let {
     stagedFiles,
@@ -70,6 +75,15 @@
         )
       : null,
   );
+
+  const activeSemantic = $derived<SemanticDiffReport | null>(
+    activeFile ? computeSemanticDiff(activeFile.baselineDoc, activeFile.currentDoc, 40) : null,
+  );
+
+  function autoFillPrSummary(): void {
+    prBody = buildPrMarkdownSummary(stagedFiles);
+    localNotice = "Populated PR description with semantic change summary.";
+  }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
 
@@ -253,6 +267,20 @@
     </div>
 
     <div class="diff-pane">
+      {#if activeSemantic && activeSemantic.changes.length > 0}
+        <div class="semantic-box" aria-label="Semantic JSON changes">
+          <div class="semantic-head">
+            <strong>
+              Semantic Changes (+{activeSemantic.addedCount} / ~{activeSemantic.changedCount} / -{activeSemantic.removedCount})
+            </strong>
+          </div>
+          <ul class="semantic-list">
+            {#each activeSemantic.changes.slice(0, 12) as ch, idx (idx)}
+              <li class="sem-row {ch.kind}">{ch.summary}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       <h4>
         Unified Diff
         {#if activeDiff}
@@ -297,10 +325,20 @@
       <span>PR Title</span>
       <input type="text" bind:value={prTitle} />
     </label>
-    <label class="field">
-      <span>PR Description</span>
-      <textarea rows="2" bind:value={prBody}></textarea>
-    </label>
+    <div class="field">
+      <div class="pr-desc-head">
+        <label for="ws-pr-desc">PR Description</label>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          disabled={stagedFiles.length === 0}
+          onclick={autoFillPrSummary}
+        >
+          Auto-Fill Semantic Summary
+        </button>
+      </div>
+      <textarea id="ws-pr-desc" rows="3" bind:value={prBody}></textarea>
+    </div>
     <div class="ws-actions">
       <button
         type="button"
@@ -552,5 +590,49 @@
   .muted {
     color: #94a3b8;
     font-size: 11px;
+  }
+  .semantic-box {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 5px;
+    padding: 6px 8px;
+    margin-bottom: 6px;
+  }
+  .semantic-head {
+    font-size: 11.5px;
+    color: #7dd3fc;
+    margin-bottom: 4px;
+  }
+  .semantic-list {
+    margin: 0;
+    padding-left: 16px;
+    max-height: 110px;
+    overflow-y: auto;
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .sem-row.added {
+    color: #6ee7b7;
+  }
+  .sem-row.removed {
+    color: #fda4af;
+  }
+  .sem-row.changed {
+    color: #fde68a;
+  }
+  .pr-desc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mini-auto-btn {
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #bae6fd;
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    cursor: pointer;
   }
 </style>
