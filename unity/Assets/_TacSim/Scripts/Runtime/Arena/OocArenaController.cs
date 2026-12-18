@@ -550,7 +550,7 @@ namespace TacSim.Arena
             for (int i = 0; i < State.Contacts.Count; i++)
             {
                 var ct = State.Contacts[i];
-                if (ct == null || TacSimGroundCombatTactics.IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
+                if (ct == null || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
                     continue;
                 totalHostiles++;
                 if (!string.IsNullOrEmpty(locked) &&
@@ -580,7 +580,7 @@ namespace TacSim.Arena
             for (int i = 0; i < State.Contacts.Count; i++)
             {
                 var ct = State.Contacts[i];
-                if (ct == null || TacSimGroundCombatTactics.IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
+                if (ct == null || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
                     continue;
                 if (!string.IsNullOrEmpty(locked) &&
                     string.Equals(ct.Designator, locked, StringComparison.OrdinalIgnoreCase))

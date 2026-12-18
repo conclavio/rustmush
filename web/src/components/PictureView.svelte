@@ -396,7 +396,7 @@
       : null,
   );
   const lockedSpaceContactIsNonThreat = $derived.by(() => {
-    if (spaceMode === null || !app.picture.spaceHolotankData) return false;
+    if (spaceMode === null) return false;
     const rawHolo =
       typeof app.picture.spaceHolotankData === "object" &&
       app.picture.spaceHolotankData !== null &&
@@ -413,10 +413,25 @@
       .trim()
       .toLowerCase();
     if (!lockId) return false;
-    const holoSummary = extractOrbitalHolotankSummary(app.picture.spaceHolotankData);
-    const matched = holoSummary.contacts.find((c) => c.id.trim().toLowerCase() === lockId);
-    if (!matched) return false;
-    return matched.isDerelict === true || matched.isRock || matched.isFriendly;
+    if (app.picture.spaceHolotankData) {
+      const holoSummary = extractOrbitalHolotankSummary(app.picture.spaceHolotankData);
+      const matched = holoSummary.contacts.find((c) => c.id.trim().toLowerCase() === lockId);
+      if (matched) {
+        return matched.isDerelict === true || matched.isRock || matched.isFriendly;
+      }
+    }
+    const cockpitMatch = spaceFireSnap?.cockpitContacts?.find(
+      (c) => c.id.trim().toLowerCase() === lockId,
+    );
+    if (!cockpitMatch) return false;
+    const rel = cockpitMatch.relation.trim().toLowerCase();
+    return (
+      cockpitMatch.kind === "derelict" ||
+      rel === "friend" ||
+      rel === "friendly" ||
+      rel === "ally" ||
+      rel === "own"
+    );
   });
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
   /** The zoom of the camera that is up, permille: the store's, so each
@@ -1021,7 +1036,12 @@
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || ev.isComposing) return;
-    if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
+    if (
+      typeof document !== "undefined" &&
+      document.querySelector('[role="dialog"], .tac-backdrop') !== null
+    ) {
+      return;
+    }
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);

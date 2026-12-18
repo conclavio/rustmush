@@ -1346,7 +1346,7 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _keySpotDriveButtons.Count || _arena?.State == null) return false;
             var s = _arena.State;
-            return !s.IsWreck && !s.Immobile &&
+            return !s.IsWreck && !s.Immobile && !IsArenaPowerNotOnline(s) &&
                    !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome) &&
                    string.Equals(s.MotorGoal.Trim(), _keySpotDriveButtons[index].Letter, StringComparison.OrdinalIgnoreCase);
         }
@@ -6697,9 +6697,9 @@ namespace TacSim.UI
             if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = !s.IsWreck;
 
             TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
-            bool revActive = !s.Immobile && !s.IsWreck && Mathf.Abs(s.SpeedKph - revP) <= 2f;
-            bool halfActive = !s.Immobile && !s.IsWreck && !revActive && Mathf.Abs(s.SpeedKph - halfP) <= 2f;
-            bool maxActive = !s.Immobile && !s.IsWreck && !revActive && !halfActive && Mathf.Abs(s.SpeedKph - maxP) <= 2f;
+            bool revActive = !s.Immobile && !s.IsWreck && !powerNotOnline && Mathf.Abs(s.SpeedKph - revP) <= 2f;
+            bool halfActive = !s.Immobile && !s.IsWreck && !powerNotOnline && !revActive && Mathf.Abs(s.SpeedKph - halfP) <= 2f;
+            bool maxActive = !s.Immobile && !s.IsWreck && !powerNotOnline && !revActive && !halfActive && Mathf.Abs(s.SpeedKph - maxP) <= 2f;
             ActiveArenaSpeedPresetSnapshot = revActive ? "REV" : (halfActive ? "HALF" : (maxActive ? "MAX" : string.Empty));
             if (_mobRevBg != null) _mobRevBg.color = revActive ? new Color(0.62f, 0.38f, 0.20f) : new Color(0.32f, 0.22f, 0.18f);
             if (_mobHalfBg != null) _mobHalfBg.color = halfActive ? new Color(0.18f, 0.50f, 0.68f) : new Color(0.16f, 0.30f, 0.42f);

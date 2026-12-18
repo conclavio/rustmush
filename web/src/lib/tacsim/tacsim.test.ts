@@ -12854,4 +12854,88 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave IW: Space Bridge Fire Beam/Railgun/Torpedo and Attach Tow honor cockpitContacts derelict/friendly fallback without holotank", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 796,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#79",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 250,
+      emcon: "combat",
+      contacts: [
+        { id: "ally_iw", label: "Wingman", kind: "ship", relation: "ally", locked: true },
+      ],
+      fire: {
+        lock_id: "ally_iw",
+        lock: { id: "ally_iw", label: "Wingman", range_m: 11000, facet: "front" },
+        mounts: [
+          { id: "laser_iw", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_iw", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
+          { id: "torp_iw", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Friendly locked via cockpitContacts fallback (no holotank) disables Beam, Railgun, Torpedo, and Attach Tow
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Disabled hostile derelict via cockpitContacts fallback keeps offensive weapons disabled but enables Attach Tow
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 250,
+      emcon: "combat",
+      contacts: [
+        { id: "hulk_iw", label: "Crippled Raider", kind: "ship", relation: "hostile", disabled: true, locked: true },
+      ],
+      fire: {
+        lock_id: "hulk_iw",
+        lock: { id: "hulk_iw", label: "Crippled Raider", range_m: 9000, facet: "front" },
+        mounts: [
+          { id: "laser_iw", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_iw", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
+          { id: "torp_iw", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
+    const towBtn = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
+    expect(towBtn.disabled).toBe(false);
+    await fireEvent.click(towBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iw");
+
+    deck.unmount();
+  });
 });

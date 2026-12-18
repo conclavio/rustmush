@@ -376,6 +376,12 @@ namespace TacSim.Arena
             return rel == "friend" || rel == "friendly" || rel == "own" || rel == "ally";
         }
 
+        public static bool IsNeutralContact(ArenaContactState c)
+        {
+            if (c == null) return false;
+            return string.Equals((c.Relation ?? string.Empty).Trim(), "neutral", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static List<GroundCombatAlertItem> EvaluateGroundCombatAlerts(ArenaCockpitState s)
         {
             var alerts = new List<GroundCombatAlertItem>(5);
@@ -524,7 +530,7 @@ namespace TacSim.Arena
                     for (int ci = 0; ci < s.Contacts.Count; ci++)
                     {
                         var ct = s.Contacts[ci];
-                        if (ct == null || IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (ct == null || IsFriendlyContact(ct) || IsNeutralContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                         if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
                         if (ct.RangeM < bestNextRange)
                         {
@@ -551,7 +557,7 @@ namespace TacSim.Arena
                     for (int ci = 0; ci < s.Contacts.Count; ci++)
                     {
                         var ct = s.Contacts[ci];
-                        if (ct == null || IsFriendlyContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (ct == null || IsFriendlyContact(ct) || IsNeutralContact(ct) || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                         if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
                         if (ct.RangeM < bestNextRange)
                         {
@@ -1022,7 +1028,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || IsNeutralContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (nearest == null || c.RangeM < nearest.RangeM)
                     nearest = c;
             }
@@ -1069,7 +1075,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || IsNeutralContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (!string.Equals(c.Aspect, "rear", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.IsNullOrEmpty(curLock) && string.Equals(c.Designator, curLock, StringComparison.OrdinalIgnoreCase)) continue;
                 if (best == null || c.HitOddsPct > best.HitOddsPct ||
@@ -1177,7 +1183,7 @@ namespace TacSim.Arena
             for (int i = 0; i < contacts.Count; i++)
             {
                 var c = contacts[i];
-                if (c == null || c.IsWreck || IsFriendlyContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
+                if (c == null || c.IsWreck || IsFriendlyContact(c) || IsNeutralContact(c) || string.IsNullOrEmpty(c.Designator)) continue;
                 if (!string.IsNullOrEmpty(curLock) && string.Equals(c.Designator, curLock, StringComparison.OrdinalIgnoreCase)) continue;
 
                 int critCount = 0;

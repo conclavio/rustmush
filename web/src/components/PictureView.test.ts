@@ -1650,4 +1650,51 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(screen.getByLabelText("visor reactor power status").textContent).toBe("Reactor Starting");
     mBoot.unmount();
   });
+
+  it("Wave IW: PictureView space hotkeys honor cockpitContacts derelict/friendly fallback without holotank and block keys when .tac-backdrop is open", async () => {
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.spaceHolotankData = null;
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      contacts: [
+        { id: "hulk_iw", label: "Drifter", kind: "ship", relation: "hostile", disabled: true, locked: true },
+      ],
+      fire: {
+        lock_id: "hulk_iw",
+        lock: { id: "hulk_iw", label: "Drifter", range_m: 9000, facet: "front" },
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+
+    // Without holotank data, cockpitContacts disabled derelict still blocks offensive z/x/c while allowing r scan
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(sp.frame, { key: "r" });
+    expect(sp.helm).toHaveBeenLastCalledWith("+tac/scan");
+
+    // Open .tac-backdrop overlay blocks window keydown dispatch cleanly
+    const backdrop = document.createElement("div");
+    backdrop.className = "tac-backdrop";
+    document.body.appendChild(backdrop);
+    try {
+      sp.helm.mockClear();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", cancelable: true }));
+      expect(sp.helm).not.toHaveBeenCalled();
+    } finally {
+      backdrop.remove();
+    }
+
+    sp.unmount();
+  });
 });
