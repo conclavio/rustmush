@@ -95,6 +95,12 @@ namespace TacSim.UI
         private Button _searchClearBtn;
         private Button _sortModeBtn;
         private Text _sortModeBtnLbl;
+        private bool _sellHereOnly;
+        private Button _sellHereBtn;
+        private Image _sellHereBtnImg;
+        private Text _sellHereBtnLbl;
+        private Button _inspectorOpenWorksBtn;
+        private Text _inspectorOpenWorksBtnLbl;
 
         // Wave LX: Portfolio Valuation Banner + 1-click Plot Best Sell Port
         private GameObject _portfolioBarGo;
@@ -189,6 +195,18 @@ namespace TacSim.UI
         public InventoryCategoryFilter ActiveFilter => _activeFilter;
         public InventorySortMode ActiveSortMode => _sortMode;
         public string ActiveSearchQuery => _searchQuery;
+        public bool IsSellHereOnlyActive => _sellHereOnly;
+        public int SellableHereCountForTests { get; private set; }
+        public string InspectorRefiningSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsInspectorOpenWorksVisible => _inspectorOpenWorksBtn != null && _inspectorOpenWorksBtn.gameObject.activeSelf;
+        public string InspectorOpenWorksLabelSnapshot => _inspectorOpenWorksBtnLbl != null ? _inspectorOpenWorksBtnLbl.text : string.Empty;
+        public bool TriggerInspectorOpenWorksForTests()
+        {
+            if (!IsInspectorOpenWorksVisible) return false;
+            SetOpen(false);
+            OnOpenShipSystemRequested?.Invoke("industry");
+            return true;
+        }
         public string SelectedGoodId => _selectedGoodId;
         public string FirstVisibleGoodIdForTests { get; private set; } = string.Empty;
         public string PortfolioSummarySnapshot => _portfolioSummaryText != null ? _portfolioSummaryText.text : string.Empty;
@@ -484,15 +502,22 @@ namespace TacSim.UI
             }
 
             var searchSortRow = CreatePanel(leftPane.transform, "InventorySearchSortRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -42f), Color.clear);
-            _searchInput = CreateInputField(searchSortRow.transform, "Filter hold...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(-132f, 0f));
+            _searchInput = CreateInputField(searchSortRow.transform, "Filter hold...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(-218f, 0f));
             _searchInput.name = "InventorySearchInput";
             _searchInput.onValueChanged.AddListener(SetSearchQuery);
 
             _searchClearBtn = CreateButton(searchSortRow.transform, "X", new Color(0.32f, 0.18f, 0.20f), () => SetSearchQuery(string.Empty));
-            SetRect(_searchClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 0f), new Vector2(-104f, 0f));
+            SetRect(_searchClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-214f, 0f), new Vector2(-192f, 0f));
             var scLbl = _searchClearBtn.GetComponentInChildren<Text>();
             if (scLbl != null) scLbl.fontSize = 10;
             _searchClearBtn.gameObject.SetActive(false);
+
+            _sellHereBtn = CreateButton(searchSortRow.transform, "SELL HERE", new Color(0.14f, 0.26f, 0.36f), () => SetSellHereOnlyFilter(!_sellHereOnly));
+            _sellHereBtn.name = "InventorySellHereBtn";
+            _sellHereBtnImg = _sellHereBtn.GetComponent<Image>();
+            _sellHereBtnLbl = _sellHereBtn.GetComponentInChildren<Text>();
+            if (_sellHereBtnLbl != null) _sellHereBtnLbl.fontSize = 9;
+            SetRect(_sellHereBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 0f), new Vector2(-104f, 0f));
 
             _sortModeBtn = CreateButton(searchSortRow.transform, "SORT: DEFAULT", new Color(0.14f, 0.28f, 0.40f), () =>
             {
@@ -584,7 +609,18 @@ namespace TacSim.UI
             // Bottom section: Daily Published Port Offers Table
             _offersHeaderText = CreateText(rightPane.transform, "PORT OFFERS (DAILY PUBLISHED BULLETIN)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.44f));
             _offersHeaderText.supportRichText = true;
-            SetRect(_offersHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -232f), new Vector2(-12f, -210f));
+            SetRect(_offersHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -232f), new Vector2(-168f, -210f));
+
+            _inspectorOpenWorksBtn = CreateButton(rightPane.transform, "REFINE AT WORKS", new Color(0.14f, 0.48f, 0.36f), () =>
+            {
+                SetOpen(false);
+                OnOpenShipSystemRequested?.Invoke("industry");
+            });
+            _inspectorOpenWorksBtn.name = "InspectorOpenWorksBtn";
+            _inspectorOpenWorksBtnLbl = _inspectorOpenWorksBtn.GetComponentInChildren<Text>();
+            if (_inspectorOpenWorksBtnLbl != null) _inspectorOpenWorksBtnLbl.fontSize = 10;
+            SetRect(_inspectorOpenWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-162f, -232f), new Vector2(-10f, -210f));
+            _inspectorOpenWorksBtn.gameObject.SetActive(false);
 
             var offersViewport = CreatePanel(rightPane.transform, "PortOffersViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -234f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             offersViewport.AddComponent<RectMask2D>();
@@ -679,6 +715,7 @@ namespace TacSim.UI
             _activeFilter = InventoryCategoryFilter.All;
             _sortMode = InventorySortMode.Default;
             _searchQuery = string.Empty;
+            _sellHereOnly = false;
             if (_searchInput != null) _searchInput.SetTextWithoutNotify(string.Empty);
             if (_searchClearBtn != null) _searchClearBtn.gameObject.SetActive(false);
             RefreshSortButtonLabel();
@@ -696,6 +733,12 @@ namespace TacSim.UI
         {
             _sortMode = mode;
             RefreshSortButtonLabel();
+            RefreshContents();
+        }
+
+        public void SetSellHereOnlyFilter(bool sellHereOnly)
+        {
+            _sellHereOnly = sellHereOnly;
             RefreshContents();
         }
 
@@ -771,11 +814,26 @@ namespace TacSim.UI
             if (_lockerViewOpen) RefreshLockerTransferView();
 
             var allItems = _trade.GetAllStowedItems();
+            int sellableHereCount = 0;
+            for (int i = 0; i < allItems.Count; i++)
+            {
+                if (!allItems[i].IsSupply && _trade.HasLocalFundedBidForGood(allItems[i].GoodId))
+                    sellableHereCount++;
+            }
+            SellableHereCountForTests = sellableHereCount;
+            if (_sellHereBtnLbl != null)
+                _sellHereBtnLbl.text = sellableHereCount > 0 ? $"SELL HERE ({sellableHereCount})" : "SELL HERE";
+            if (_sellHereBtnImg != null)
+                _sellHereBtnImg.color = _sellHereOnly
+                    ? new Color(0.16f, 0.54f, 0.36f, 1f)
+                    : new Color(0.14f, 0.26f, 0.36f, 0.94f);
+
             var visible = new List<HoldCargoLot>(allItems.Count);
             for (int i = 0; i < allItems.Count; i++)
             {
                 var item = allItems[i];
                 if (!MatchesCategoryFilter(item, _activeFilter)) continue;
+                if (_sellHereOnly && (item.IsSupply || !_trade.HasLocalFundedBidForGood(item.GoodId))) continue;
                 if (!string.IsNullOrEmpty(_searchQuery))
                 {
                     bool hit =
@@ -1239,6 +1297,8 @@ namespace TacSim.UI
 
         private void RefreshInspectorPane(HoldCargoLot lot)
         {
+            InspectorRefiningSummarySnapshot = string.Empty;
+            if (_inspectorOpenWorksBtn != null) _inspectorOpenWorksBtn.gameObject.SetActive(false);
             if (lot == null)
             {
                 if (_inspectorTitleText != null) _inspectorTitleText.text = "NO ITEM SELECTED";
@@ -1340,6 +1400,19 @@ namespace TacSim.UI
                         csb.AppendFormat("Best Offer: <b>{0}</b> ({1} est.)",
                             MushProtocol.EscapeUnityRichText(bestBid.PortName),
                             FormatCredits(estRev));
+                    }
+                }
+                if (_trade.TryEvaluateCargoRefiningOpportunity(lot.GoodId, lot.Quantity, out var refOpp))
+                {
+                    InspectorRefiningSummarySnapshot = refOpp.SummaryText;
+                    csb.Append("\n");
+                    string refCol = refOpp.ValueAddMinor > 0 ? "#66FF99" : "#FFCC66";
+                    csb.AppendFormat("<color={0}><b>{1}</b></color>", refCol, MushProtocol.EscapeUnityRichText(refOpp.SummaryText));
+                    if (_inspectorOpenWorksBtn != null && refOpp.ValueAddMinor > 0)
+                    {
+                        _inspectorOpenWorksBtn.gameObject.SetActive(true);
+                        if (_inspectorOpenWorksBtnLbl != null)
+                            _inspectorOpenWorksBtnLbl.text = $"WORKS (+{Math.Round(refOpp.ValueAddMinor / 100.0):0}cr)";
                     }
                 }
                 _inspectorCostBasisText.text = csb.ToString();

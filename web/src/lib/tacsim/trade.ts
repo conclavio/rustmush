@@ -5717,3 +5717,77 @@ export function evaluateDestinationBackhaulBrief(
     bestBackhaul,
   };
 }
+
+export interface CargoRefiningOpportunity {
+  inputSlug: string;
+  outputSlug: string;
+  outputLabel: string;
+  ratioIn: number;
+  ratioOut: number;
+  convertibleInputQty: number;
+  refinedOutputQty: number;
+  needsMoreForLot: number;
+  rawSaleMinor: number;
+  rawBestPortName: string;
+  refinedSaleMinor: number;
+  refinedBestPortName: string;
+  valueAddMinor: number;
+  hasMarketComparison: boolean;
+}
+
+const SINGLE_INPUT_MILL_RECIPES: Readonly<
+  Record<string, { outputSlug: string; outputLabel: string; ratioIn: number; ratioOut: number }>
+> = {
+  metal_ore: { outputSlug: "metals", outputLabel: "Metals", ratioIn: 5, ratioOut: 2 },
+  ice_ore: { outputSlug: "volatiles", outputLabel: "Volatiles", ratioIn: 5, ratioOut: 2 },
+  carbon_ore: { outputSlug: "carbon_feedstock", outputLabel: "Carbon Feedstock", ratioIn: 5, ratioOut: 2 },
+  volatiles: { outputSlug: "propellant", outputLabel: "Propellant", ratioIn: 5, ratioOut: 4 },
+};
+
+/**
+ * Wave MX: Evaluates canonical single-input Works milling/refining ratios (5:2 ore -> refined,
+ * 5:4 volatiles -> propellant) against Daily Port Bulletin bids to advise whether refining beats
+ * selling raw ore directly.
+ */
+export function evaluateCargoRefiningOpportunity(
+  goodId: string | null | undefined,
+  quantity: number,
+  trade: PortTradeSnapshot | null | undefined,
+): CargoRefiningOpportunity | null {
+  if (!goodId || !Number.isFinite(quantity) || quantity <= 0) return null;
+  const slug = normalizeArbitrageGoodSlug(goodId);
+  const spec = SINGLE_INPUT_MILL_RECIPES[slug];
+  if (!spec) return null;
+
+  const lots = Math.floor(quantity / spec.ratioIn);
+  const convertibleInputQty = lots * spec.ratioIn;
+  const refinedOutputQty = lots * spec.ratioOut;
+  const needsMoreForLot = convertibleInputQty <= 0 ? spec.ratioIn - Math.floor(quantity) : 0;
+
+  const rawQ = trade ? getBestBulletinBid(trade, slug, false) : null;
+  const refQ = trade ? getBestBulletinBid(trade, spec.outputSlug, false) : null;
+  const rawBid = rawQ && rawQ.bestBidMinor !== null && rawQ.bestBidMinor > 0 ? rawQ.bestBidMinor : 0;
+  const refBid = refQ && refQ.bestBidMinor !== null && refQ.bestBidMinor > 0 ? refQ.bestBidMinor : 0;
+
+  const rawSaleMinor = convertibleInputQty * rawBid;
+  const refinedSaleMinor = refinedOutputQty * refBid;
+  const hasMarketComparison = convertibleInputQty > 0 && rawBid > 0 && refBid > 0;
+  const valueAddMinor = hasMarketComparison ? refinedSaleMinor - rawSaleMinor : 0;
+
+  return {
+    inputSlug: slug,
+    outputSlug: spec.outputSlug,
+    outputLabel: spec.outputLabel,
+    ratioIn: spec.ratioIn,
+    ratioOut: spec.ratioOut,
+    convertibleInputQty,
+    refinedOutputQty,
+    needsMoreForLot,
+    rawSaleMinor,
+    rawBestPortName: rawQ?.portName ?? "",
+    refinedSaleMinor,
+    refinedBestPortName: refQ?.portName ?? "",
+    valueAddMinor,
+    hasMarketComparison,
+  };
+}

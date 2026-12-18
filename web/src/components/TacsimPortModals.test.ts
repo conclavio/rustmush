@@ -6330,4 +6330,82 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(wreckedBtn.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave MX: Inventory Inspector shows Ore Refining value-add advisor, Open Works jump, and Sell Here filter", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 30_000,
+      cargoMaxKg: 100_000,
+      cargoL: 12_200,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 20, unit: "t", massKg: 20_000, volumeL: 8400, stowage: "stow.ore" },
+        { good: "strategic_ore", label: "Strategic Ore", qty: 10, unit: "t", massKg: 10_000, volumeL: 3800, stowage: "stow.ore" },
+      ] as unknown as Array<{ good: string; label: string; qty: number; unit: string; massKg: number }>,
+    });
+    app.tacsim.selectedInventoryGood = "metal_ore";
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      venueId: "ceres",
+      bids: [
+        {
+          listingId: 701,
+          side: "bid",
+          venue: "ceres",
+          goodId: "metal_ore",
+          itemName: "Metal Ore",
+          vendorName: "Ceres Works",
+          quantity: 200,
+          unit: "t",
+          unitPriceMinor: 7_000,
+          unitPriceText: "70.00cr",
+          funded: true,
+        },
+      ],
+      marketBulletins: {
+        publishedIcDay: 46,
+        publishedIcSecs: 3_974_400,
+        ageIcHours: 1,
+        cadence: "daily",
+        byGood: {
+          metal_ore: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 7_000, bestBidText: "70.00cr", bidQty: 240, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+          ],
+          metals: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 26_000, bestBidText: "260.00cr", bidQty: 150, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+          ],
+          strategic_ore: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 82_000, bestBidText: "820.00cr", bidQty: 100, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. 20t metal_ore -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw -> +680cr value-add)
+    const refBar = screen.getByRole("status", { name: "ore refining value-add advisor" });
+    expect(refBar.textContent).toContain("Refining (5:2)");
+    expect(refBar.textContent).toContain("20t → 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw)");
+    expect(refBar.textContent).toContain("+680cr value-add");
+
+    // 2. Sell Here (1) chip filters stowed list down to Metal Ore only
+    const sellHereBtn = screen.getByRole("button", { name: "Sell Here (1)" });
+    await fireEvent.click(sellHereBtn);
+    const listPane = screen.getByLabelText("stowed inventory list");
+    expect(listPane.textContent).toContain("Metal Ore");
+    expect(listPane.textContent).not.toContain("Strategic Ore");
+
+    // 3. Clicking Open Works (+680cr) jumps to Trade modal Works sub-view and emits +works
+    const worksBtn = within(refBar).getByRole("button", { name: "Open Works (+680cr)" });
+    await fireEvent.click(worksBtn);
+    expect(app.tacsim.activeModal).toBe("trade");
+    expect(onCmd).toHaveBeenCalledWith("+works");
+    r.unmount();
+  });
 });
