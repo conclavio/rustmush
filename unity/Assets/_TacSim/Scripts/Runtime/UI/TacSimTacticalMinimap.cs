@@ -1811,8 +1811,8 @@ namespace TacSim.UI
                     LastArenaMinimapHasWeaponRangeRing = true;
                 }
 
-                // Active ECM Jammer Bubble Ring (violet-magenta outline)
-                if (st.IsEcmJammingActive && siteCellM > 0.01f)
+                // Active ECM Jammer Bubble Ring (violet-magenta outline; suppressed when wrecked)
+                if (!st.IsWreck && st.IsEcmJammingActive && siteCellM > 0.01f)
                 {
                     float ecmCells = Mathf.Max(20f, st.EcmRadiusMeters) / siteCellM;
                     float ecmPx = Mathf.Clamp((ecmCells / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.46f);
@@ -1838,11 +1838,16 @@ namespace TacSim.UI
                     var ct = st.Contacts[i];
                     Vector2 uv = CellToUv(ct.CellX + 0.5f, ct.CellY + 0.5f);
                     if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) continue;
+                    string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                    bool isFriendly = ct.Friendly || cRel == "friend" || cRel == "friendly" || cRel == "own";
+                    bool isUnknown = !isFriendly && cRel == "unknown";
                     Color32 col = ct.IsWreck
                         ? new Color32(110, 110, 115, 255)
-                        : (ct.Friendly ? new Color32(82, 184, 255, 255) : new Color32(255, 84, 78, 255));
+                        : (isFriendly
+                            ? new Color32(82, 184, 255, 255)
+                            : (isUnknown ? new Color32(236, 194, 68, 255) : new Color32(255, 84, 78, 255)));
                     Vector2 p = UvToPx(uv);
-                    if (!st.IsWreck && !ct.IsWreck &&
+                    if (!st.IsWreck && !ct.IsWreck && !isFriendly &&
                         !string.IsNullOrEmpty(st.LockedDesignator) &&
                         string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                     {
@@ -1850,10 +1855,10 @@ namespace TacSim.UI
                         LastArenaMinimapHasLockLine = true;
                     }
                     DrawFilledCircle(p, 3.5f, col);
-                    if (string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
+                    if (!st.IsWreck && string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                         DrawCircleOutline(p, 6.5f, new Color32(255, 224, 96, 255));
                     if (!string.IsNullOrEmpty(ct.Designator))
-                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !ct.Friendly && !ct.IsWreck));
+                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !isFriendly && !ct.IsWreck));
                 }
 
                 DrawHeadingArrowUv(ownUv, shownHeading, new Color32(110, 255, 180, 255));

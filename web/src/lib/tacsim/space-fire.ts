@@ -1490,8 +1490,13 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     seen.add(key);
 
     const relation = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
-    const isHostile = c["hostile"] === true || relation === "hostile";
-    const isFriendly = c["friendly"] === true || relation === "friend" || relation === "own";
+    const isHostile = c["hostile"] === true || relation === "hostile" || relation === "enemy";
+    const isFriendly =
+      c["friendly"] === true ||
+      relation === "friend" ||
+      relation === "friendly" ||
+      relation === "ally" ||
+      relation === "own";
     if (isHostile && !isDerelict) hostileCount += 1;
 
     const label =
@@ -2276,7 +2281,11 @@ export function summarizeCombinedTorpedoThreat(
   if (Array.isArray(cockpitContacts)) {
     for (const c of cockpitContacts) {
       if (c.kind !== "torpedo") continue;
-      const isFriendly = c.relation === "friend" || c.relation === "own" || c.relation === "ally";
+      const isFriendly =
+        c.relation === "friend" ||
+        c.relation === "friendly" ||
+        c.relation === "own" ||
+        c.relation === "ally";
       if (isFriendly) {
         cockpitOutboundCount += 1;
         if (typeof c.ttiS === "number" && Number.isFinite(c.ttiS) && c.ttiS >= 0) {
