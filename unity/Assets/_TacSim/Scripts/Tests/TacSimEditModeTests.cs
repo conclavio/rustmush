@@ -34855,5 +34855,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHI_GroundWreckLockCompassDriveMinimapAndSpaceBracketNonThreatBandParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHI_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var minimap = coord.Hud.Minimap;
+                var space = coord.SpaceStage;
+
+                var grid = new DecodedTerrainGrid
+                {
+                    Id = "hi_map",
+                    DisplayName = "HI Map",
+                    Biome = "temperate",
+                    Width = 64,
+                    Height = 64,
+                    SpanCells = 1,
+                    CellSizeM = 10f,
+                    OriginCellX = 0,
+                    OriginCellY = 0,
+                    Classes = new TerrainCellClass[64 * 64],
+                    ElevMeters = new float[64 * 64]
+                };
+                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), grid);
+
+                // 1. Ground locked wreck hides compass lock pip and tags Drive Strip + Minimap header with [WRECK]
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 117, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 45, ""lock_designator"": ""B1"", ""lock_range_m"": 200, ""lock_percent"": 68,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 200, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+
+                Assert.IsFalse(brackets.ArenaCompassLockPipVisible,
+                    "Compass tape must hide locked-hostile pip when locked target is a wreck");
+                StringAssert.Contains("LOCK B1 [WRECK]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("(68%)", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.Contains("LOCK B1 [WRECK]", minimap.HeaderText);
+
+                // 2. Space 3D bracket omits offensive [REAR] strike-band tag when locked onto a derelict
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 80, ""pdc_range_km"": 15, ""lock"": ""hulk_hi"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_hi"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_hi"",
+                        ""lock"": { ""id"": ""hulk_hi"", ""label"": ""Drifter"", ""range_m"": 8000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(640f, 360f, 50f);
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.Greater(brackets.ActiveBracketCount, 0);
+                string tagSnap = brackets.GetActiveBracketTagSnapshot(0);
+                string subSnap = brackets.GetActiveBracketSubSnapshot(0);
+                StringAssert.Contains("Drifter", tagSnap);
+                StringAssert.DoesNotContain("[REAR]", subSnap,
+                    "Locked derelict 3D bracket must not display offensive [REAR] strike-band tag");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

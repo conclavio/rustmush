@@ -3420,5 +3420,39 @@ describe("interactive cockpit controls", () => {
     expect(b2Scan.classList.contains("stale-rescan")).toBe(true);
     expect(b2Scan.getAttribute("data-stale")).toBe("true");
   });
+
+  it("Wave HI: blocks friendly lock from arena map canvas & legend, hides compass lock pip on wreck, and badges map header [Wreck]", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    // 1. Friendly "+ RB" in legend renders as non-clickable text (never LOCK RB), while preserving legend text
+    const legend = document.querySelector(".legendline")!;
+    expect(legend.textContent).toContain("+ RB");
+    const rbLegendBtn = [...legend.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("RB"),
+    );
+    expect(rbLegendBtn).toBeUndefined();
+
+    // Clicking friendly RB at (2, 9) -> canvas (12.5, 272.5) does not emit LOCK RB
+    const canvas = document.querySelector("canvas")!;
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.click(canvas, { clientX: 12, clientY: 272 });
+    expect(app.helm).not.toHaveBeenCalled();
+
+    // 2. Locked wreck hides compass locked target pip and tags map header with [Wreck]
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "BA",
+      contacts: contacts.map((c) => (c["designator"] === "BA" ? { ...c, reads_dead: true } : c)),
+    });
+    await tick();
+
+    expect(screen.queryByLabelText("compass locked target marker")).toBeNull();
+    const mapLock = screen.getByLabelText("map locked target");
+    expect(mapLock.textContent).toContain("Lock BA [Wreck]");
+    expect(mapLock.classList.contains("wreck")).toBe(true);
+  });
 });
 

@@ -279,7 +279,7 @@
       ? null
       : computeGroundCompassTape(
           frame.heading_deg,
-          lockedDossier?.bearingDeg ?? null,
+          lockedDossier && !lockedDossier.readsDead ? lockedDossier.bearingDeg : null,
           objectiveTelemetry?.bearingDeg ?? null,
         ),
   );
@@ -814,7 +814,13 @@
       if (marker?.kind === "spot") {
         return { text: part, cmd: `DRIVE ${marker.glyph}`, kind: "spot" };
       }
-      if (marker && marker.kind !== "you" && marker.kind !== "campaign" && marker.kind !== "wreck") {
+      if (
+        marker &&
+        marker.kind !== "you" &&
+        marker.kind !== "campaign" &&
+        marker.kind !== "wreck" &&
+        marker.kind !== "friendly"
+      ) {
         return { text: part, cmd: `LOCK ${marker.designator}`, kind: "contact" };
       }
       return { text: part, cmd: null, kind: "plain" };
@@ -859,7 +865,8 @@
         marker.kind === "you" ||
         marker.kind === "spot" ||
         marker.kind === "campaign" ||
-        marker.kind === "wreck"
+        marker.kind === "wreck" ||
+        marker.kind === "friendly"
       )
         continue;
       const cx = marker.x * px + px / 2;
@@ -1253,8 +1260,11 @@
               >
             {/if}
             {#if frame.lock_designator}
-              <span class="map-hdr-pill lock" aria-label="map locked target"
-                >Lock {frame.lock_designator}</span
+              <span
+                class="map-hdr-pill lock"
+                class:wreck={lockedDossier?.readsDead === true}
+                aria-label="map locked target"
+                >Lock {frame.lock_designator}{#if lockedDossier?.readsDead}{" "}[Wreck]{/if}</span
               >
             {/if}
             <span class="dim">{cells} cells</span>
