@@ -38013,5 +38013,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIS_UnitFramesSpaceTowBeamGroundPowerOpsDirectoryAndOverviewNeutralGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveISTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += sent.Add;
+
+                // 1. Space Target Unit Frame emits targeted +tac/beam <id>, disables TOW on second derelict while already towing another,
+                //    and Space Ops Directory classifies derelict inside PDC range cleanly without [IN PDC]
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_is"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_is"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_a"", ""label"": ""Drifter A"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_is"",
+                        ""lock"": { ""id"": ""raider_is"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_is"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                sent.Clear();
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                CollectionAssert.AreEqual(new[] { "+tac/beam raider_is" }, sent, "Space Target Unit Frame BEAM must target locked contact ID");
+
+                // While already towing hulk_a, locking hulk_b disables TOW on Target Unit Frame
+                coord.Hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_a`).");
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_b"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_a"", ""label"": ""Drifter A"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_b"",
+                        ""lock"": { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""range_m"": 8000, ""facet"": ""front"" },
+                        ""mounts"": []
+                    }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "TOW on second derelict must disable while already towing another derelict");
+
+                // Space Ops Directory suppresses [IN PDC] and facet on derelict lock, and counts disabled enemy derelict as hulk not foe
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                StringAssert.Contains("SALVAGE HULK", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("[IN PDC]", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                coord.Hud.OpsDirectory.SetOpen(false);
+
+                // 2. Ground cold reactor disables FIRE/VOLLEY on Target Unit Frame, flags [COLD] in Player Frame & Overview,
+                //    disables Ops Directory waypoint DRIVE, and Overview LOCK BEST skips neutral contact
+                coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 228, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""wreck"": false, ""immobile"": false, ""lock_designator"": ""B1"", ""lock_percent"": 80, ""lock_range_m"": 180,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [4, 4], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 60, ""odds"": 95 },
+                        { ""designator"": ""B1"", ""cell"": [12, 8], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 180, ""odds"": 80 }
+                    ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("[COLD]", coord.Hud.UnitFrames.PlayerTitleText);
+                Assert.AreEqual("REACTOR COLD", coord.Hud.UnitFrames.TargetBarText);
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Cold reactor must disable Target Frame FIRE");
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Cold reactor must keep Target Frame SCAN enabled");
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Cold reactor must disable Target Frame VOLLEY");
+
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Cold reactor must disable Ops Directory waypoint DRIVE");
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Cold reactor must keep Ops Directory SQUAD ADV enabled");
+                coord.Hud.OpsDirectory.SetOpen(false);
+
+                string lockedBest = null;
+                coord.Hud.TacticalOverview.OnArenaContactLockClicked += d => lockedBest = d;
+                coord.Hud.TacticalOverview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
+                StringAssert.Contains("[COLD]", coord.Hud.TacticalOverview.HeaderTextSnapshot);
+                Assert.IsTrue(coord.Hud.TacticalOverview.LockBestArenaTarget());
+                Assert.AreEqual("B1", lockedBest, "LOCK BEST must skip neutral N1 and select hostile B1");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

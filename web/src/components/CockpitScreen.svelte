@@ -890,14 +890,18 @@
     app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
   }
 
+  function isAllWeaponsDry(): boolean {
+    return weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.dry === weaponsReadiness.total;
+  }
+
   function onFireWeaponChange(ev: Event): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || (!fireRuleArmed && isAllWeaponsDry())) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
     sendFireRule();
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || (!fireRuleArmed && isAllWeaponsDry())) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(raw)) {
       fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
@@ -906,7 +910,7 @@
   }
 
   function applyFireOddsPreset(pct: number): void {
-    if (frame?.wreck || pct < compactOddsFloorPct) return;
+    if (frame?.wreck || pct < compactOddsFloorPct || (!fireRuleArmed && isAllWeaponsDry())) return;
     fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     sendFireRule();
   }
@@ -2590,7 +2594,7 @@
             <select
               class="wf-select"
               aria-label="weapons free weapon"
-              disabled={frame.wreck}
+              disabled={frame.wreck || (!fireRuleArmed && isAllWeaponsDry())}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -2603,7 +2607,7 @@
               type="range"
               class="wf-slider"
               aria-label="weapons free odds"
-              disabled={frame.wreck}
+              disabled={frame.wreck || (!fireRuleArmed && isAllWeaponsDry())}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
@@ -2620,10 +2624,12 @@
                   class="inline-btn"
                   class:active={effectiveFireRuleOdds === pct}
                   aria-pressed={effectiveFireRuleOdds === pct}
-                  disabled={frame.wreck || belowFloor}
+                  disabled={frame.wreck || belowFloor || (!fireRuleArmed && isAllWeaponsDry())}
                   title={belowFloor
                     ? `Below match Compact floor (${compactOddsFloorPct}%)`
-                    : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                    : !fireRuleArmed && isAllWeaponsDry()
+                      ? "All weapons out of ammo"
+                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}

@@ -2395,7 +2395,10 @@ namespace TacSim.Core
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
                             : (lockedIsFriendly
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
-                                : (Action)(() => ExecutePlayerCommand("+tac/beam")));
+                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
+                        bool spaceAct1Ok = lockedIsDerelict
+                            ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
+                            : (lockedIsFriendly || !spaceBeamsBlocked);
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
                             tgtCrestCol,
@@ -2410,7 +2413,7 @@ namespace TacSim.Core
                             () => ExecutePlayerCommand("+tac/scan"),
                             "MATCH",
                             () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
-                            action1Interactable: lockedIsDerelict || lockedIsFriendly || !spaceBeamsBlocked,
+                            action1Interactable: spaceAct1Ok,
                             action2Interactable: true,
                             action3Interactable: !spaceDryDv);
                     }
@@ -2569,9 +2572,17 @@ namespace TacSim.Core
                         string jamTag = (st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
                         string holdTag = !st.WeaponsFree ? " | HOLD" : string.Empty;
                         string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
+                        bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
+                        bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
+                        bool arenaPowerNotOnline = arenaPowerOff || arenaPowerStarting;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"
-                            : (st.Immobile ? " [IMMOB]" : string.Empty);
+                            : (arenaPowerOff
+                                ? " [COLD]"
+                                : (arenaPowerStarting
+                                    ? " [BOOT]"
+                                    : (st.Immobile ? " [IMMOB]" : string.Empty)));
                         Hud.UnitFrames.UpdatePlayerFrame(
                             isRed ? "RED" : "BLUE",
                             isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
@@ -2641,24 +2652,30 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            bool canFireTarget = !targetFriendly && !arenaPowerNotOnline && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
                             string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : "LOCK");
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
                                 : (targetFriendly
                                     ? new Color(0.18f, 0.50f, 0.74f, 0.96f)
                                     : new Color(0.76f, 0.20f, 0.18f, 0.96f));
-                            float targetBarFill = (targetWrecked || targetFriendly || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
+                            float targetBarFill = (targetWrecked || targetFriendly || arenaPowerNotOnline || allArenaWeaponsDry) ? 0f : displayHitPct / 100f;
                             string targetBarTxt = targetWrecked
                                 ? "TARGET WRECKED"
                                 : (targetFriendly
                                     ? "FRIENDLY CONTACT"
-                                    : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"));
+                                    : (arenaPowerOff
+                                        ? "REACTOR COLD"
+                                        : (arenaPowerStarting
+                                            ? "REACTOR STARTING"
+                                            : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {displayHitPct}%"))));
                             Color targetBarCol = targetWrecked
                                 ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
                                 : (targetFriendly
                                     ? new Color(0.28f, 0.72f, 0.96f, 0.95f)
-                                    : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f)));
+                                    : (arenaPowerNotOnline
+                                        ? new Color(0.86f, 0.58f, 0.16f, 0.95f)
+                                        : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f))));
                             Hud.UnitFrames.SetTarget(
                                 targetCrest,
                                 targetCrestCol,
