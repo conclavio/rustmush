@@ -2756,7 +2756,8 @@ pub async fn serve(config: Config, opts: GatewayOptions) -> Result<(), String> {
         .with_metrics(Arc::clone(&metrics))
         .with_pixel(&config.pixel)
         .with_conn_id_bit(conn_id_bit)
-        .with_drain(Arc::clone(&drain)),
+        .with_drain(Arc::clone(&drain))
+        .with_live_manifest(Arc::clone(&manifest)),
     );
 
     let data_dir = config.server.data_dir.clone();

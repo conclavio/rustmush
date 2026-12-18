@@ -5683,6 +5683,25 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
     let Some(block) = frame.pointer("/site/marks") else {
         return marks;
     };
+    let mut letter_grades: HashMap<char, super::trade_desk::SoundingYieldGrade> = HashMap::new();
+    for reading in frame
+        .pointer("/site/readings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let line = reading.get("line").and_then(Value::as_str).unwrap_or("");
+        let ch = reading
+            .get("letter")
+            .and_then(Value::as_str)
+            .and_then(|s| s.chars().next())
+            .or_else(|| line.trim().chars().next())
+            .filter(|c| c.is_ascii_alphabetic());
+        if let Some(c) = ch {
+            let grade = super::trade_desk::classify_sounding_yield_grade(line);
+            letter_grades.insert(c.to_ascii_uppercase(), grade);
+        }
+    }
     for letter in block
         .get("letters")
         .and_then(Value::as_array)
@@ -5696,7 +5715,19 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
                 .and_then(Value::as_str)
                 .and_then(|s| s.chars().next()),
         ) {
-            marks.insert(at, (glyph, Style::default().add_modifier(Modifier::DIM)));
+            let style = match letter_grades.get(&glyph.to_ascii_uppercase()) {
+                Some(super::trade_desk::SoundingYieldGrade::Rich) => Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+                Some(super::trade_desk::SoundingYieldGrade::Moderate) => {
+                    Style::default().fg(Color::Yellow)
+                }
+                Some(super::trade_desk::SoundingYieldGrade::Barren) => {
+                    Style::default().fg(Color::Red).add_modifier(Modifier::DIM)
+                }
+                _ => Style::default().add_modifier(Modifier::DIM),
+            };
+            marks.insert(at, (glyph, style));
         }
     }
     if let Some(at) = block.get("hull").and_then(cell) {
@@ -5941,6 +5972,10 @@ pub struct QuarryQuestContext<'a> {
     pub return_dest: Option<&'a super::quests::QuestDestinationHint>,
     pub step_badge: &'a str,
     pub ore_stowed: Option<bool>,
+    /// Show the 4-stage surface mining pipeline & nearest rich pocket hint (Waves D, M, LV).
+    pub show_pipeline: bool,
+    /// Optional multi-port ore payout alert from daily bulletins (Wave LV).
+    pub ore_payout_hint: Option<&'a str>,
 }
 
 /// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 6 landing sites
@@ -6116,6 +6151,28 @@ pub fn render_quarry_side_rows_with_quest_context(
     let mut rows = Vec::new();
     if let Some(banner) = post_mine_banner() {
         rows.push(banner);
+    }
+    if qc.show_pipeline
+        && let Some(pipe) = super::trade_desk::evaluate_quarry_pipeline(data, qc.ore_stowed)
+    {
+        rows.push(PaneRow::plain(Line::from(Span::styled(
+            clean(&pipe.pipeline_line),
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ))));
+        if let Some(pocket) = pipe.nearest_pocket_hint {
+            rows.push(PaneRow::plain(Line::from(Span::styled(
+                clean(&pocket),
+                Style::default().fg(Color::Green),
+            ))));
+        }
+    }
+    if let Some(payout) = qc.ore_payout_hint.filter(|s| !s.is_empty()) {
+        rows.push(PaneRow::plain(Line::from(Span::styled(
+            clean(payout),
+            ready_style,
+        ))));
     }
     rows.push(PaneRow::plain(Line::from(Span::styled(
         format!("readings, {family}"),
@@ -10001,6 +10058,7 @@ mod tests {
                 return_dest: Some(&ceres),
                 step_badge: " [Step 6/7]",
                 ore_stowed: Some(false),
+                ..Default::default()
             },
         );
         assert_eq!(
@@ -10021,6 +10079,7 @@ mod tests {
                 return_dest: Some(&ceres),
                 step_badge: " [Step 6/7]",
                 ore_stowed: Some(true),
+                ..Default::default()
             },
         );
         assert_eq!(
@@ -10068,6 +10127,7 @@ mod tests {
                 return_dest: Some(&ceres),
                 step_badge: " [Step 6/7]",
                 ore_stowed: Some(false),
+                ..Default::default()
             },
         ));
         assert_eq!(

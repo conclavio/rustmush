@@ -199,10 +199,14 @@ pub struct DockingCameraPose {
 }
 
 impl DockingCameraPose {
-    /// Whether lateral offset `(dx_mm, dy_mm)` is within the `±250 mm` gate.
+    /// Whether lateral offset `(dx_mm, dy_mm)` is within `±250 mm` AND lateral
+    /// drift velocities `(vx_mmps, vy_mmps)` are within `±300 mm/s`.
     #[must_use]
     pub const fn lateral_aligned(&self) -> bool {
-        self.dx_mm.abs() <= GATE_LATERAL_MM && self.dy_mm.abs() <= GATE_LATERAL_MM
+        self.dx_mm.abs() <= GATE_LATERAL_MM
+            && self.dy_mm.abs() <= GATE_LATERAL_MM
+            && self.vx_mmps.abs() <= 300
+            && self.vy_mmps.abs() <= 300
     }
 
     /// Whether pitch and yaw are within the `±2.0°` (`±2000 mdeg`) gate.

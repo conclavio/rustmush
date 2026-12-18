@@ -399,13 +399,14 @@ impl ReplayPicture {
                     Some(g)
                 } else {
                     let (cw, ch) = (doc.cells.0.max(16), doc.cells.1.max(16));
+                    let row = serde_json::json!([[".", cw]]);
                     fallback_map = serde_json::json!({
                         "match": doc.match_id,
                         "width": cw,
                         "height": ch,
                         "cell_cm": cell_cm,
-                        "legend": { ".": "grass" },
-                        "rows": vec![format!("{cw}."); ch],
+                        "legend": [[".", "grass"]],
+                        "rows": vec![row; ch],
                     });
                     Some(&fallback_map)
                 };
@@ -515,13 +516,14 @@ impl Picture for ReplayPicture {
                         Some(g)
                     } else {
                         let (cw, ch) = (doc.cells.0.max(16), doc.cells.1.max(16));
+                        let row = serde_json::json!([[".", cw]]);
                         fallback_map = serde_json::json!({
                             "match": doc.match_id,
                             "width": cw,
                             "height": ch,
                             "cell_cm": cell_cm,
-                            "legend": { ".": "grass" },
-                            "rows": vec![format!("{cw}."); ch],
+                            "legend": [[".", "grass"]],
+                            "rows": vec![row; ch],
                         });
                         Some(&fallback_map)
                     };
@@ -807,6 +809,9 @@ impl Replay {
             .iter()
             .rev()
             .find(|s| s.shooter == idx && s.t_ms <= t_ms && t_ms - s.t_ms < SHOT_SHOWN_MS);
+        let lock_id = recent_shot
+            .filter(|s| s.target < self.roster.len())
+            .map(|s| (s.target + 1) as i64);
         let lock_designator = recent_shot
             .and_then(|s| self.roster.get(s.target))
             .map(|u| u.callsign.clone());
@@ -824,13 +829,9 @@ impl Replay {
             let range_m = dx_m.det_hypot(dy_m).round() as i64;
             let bearing_deg = dx_m.det_atan2(dy_m).to_degrees().rem_euclid(360.0).round() as i64;
             let wrecked = self.wrecked_by(i, t_ms);
-            let iff = if wrecked {
-                "wreck"
-            } else if u.blue == focus_unit.blue {
-                "friendly"
-            } else {
-                "hostile"
-            };
+            let same_side = u.blue == focus_unit.blue;
+            let relation = if same_side { "friendly" } else { "hostile" };
+            let iff = if wrecked { "wreck" } else { relation };
             let hits_taken = self
                 .shots
                 .iter()
@@ -841,6 +842,30 @@ impl Replay {
             } else {
                 100i64.saturating_sub((hits_taken as i64) * 25).max(15)
             };
+            let health_word = if wrecked {
+                "wreck"
+            } else if health_pct <= 35 {
+                "crippled"
+            } else if health_pct < 85 {
+                "damaged"
+            } else {
+                "intact"
+            };
+            // Compute contact's presented aspect relative to line-of-sight from focused unit.
+            let los_from_target = ((bearing_deg as f64) + 180.0).rem_euclid(360.0);
+            let mut rel_face = (los_from_target - uheading).rem_euclid(360.0);
+            if rel_face > 180.0 {
+                rel_face -= 360.0;
+            }
+            let facing_word = if rel_face.abs() <= 45.0 {
+                "front"
+            } else if rel_face.abs() >= 135.0 {
+                "rear"
+            } else if rel_face > 0.0 {
+                "right"
+            } else {
+                "left"
+            };
             let moving = !wrecked
                 && at_next
                     .units
@@ -849,13 +874,22 @@ impl Replay {
                     .flatten()
                     .is_some_and(|(nx, ny, _)| (nx - ux).abs() > 0.01 || (ny - uy).abs() > 0.01);
             contacts.push(serde_json::json!({
+                "id": (i + 1) as i64,
                 "designator": u.callsign,
+                "class": "tank",
+                "relation": relation,
+                "friendly": !wrecked && same_side,
+                "reads_dead": wrecked,
+                "party": if u.blue { "B" } else { "R" },
                 "iff": iff,
                 "quality": "identified",
                 "unit_type": "tacsim.unit.line_tank",
                 "bearing_deg": bearing_deg,
                 "range_m": range_m.max(1),
                 "heading_deg": uheading.round() as i64,
+                "facing": facing_word,
+                "aspect": facing_word,
+                "health": health_word,
                 "health_pct": health_pct,
                 "moving": moving,
             }));
@@ -889,11 +923,8 @@ impl Replay {
             }));
         }
 
-        let weapon_state = if recent_shot.is_some() {
-            "cycling"
-        } else {
-            "ready"
-        };
+        let weapon_ready = recent_shot.is_none();
+        let weapon_state = if weapon_ready { "ready" } else { "cycling" };
         Some(serde_json::json!({
             "seated": true,
             "match": self.match_id,
@@ -908,10 +939,23 @@ impl Replay {
             "speed_kph": speed_kph,
             "max_speed_kph": 60,
             "sight_m": 600.0,
+            "lock": lock_id,
             "lock_designator": lock_designator,
+            "wreck": self.wrecked_by(idx, t_ms),
+            "power": if self.wrecked_by(idx, t_ms) { "off" } else { "online" },
             "weapons_free": true,
             "weapons": [
-                { "name": "cannon", "state": weapon_state, "ammo": 40, "max_ammo": 40 }
+                {
+                    "id": "cannon",
+                    "name": "cannon",
+                    "ready": weapon_ready,
+                    "ready_in_ms": if weapon_ready { 0 } else { 1500 },
+                    "state": weapon_state,
+                    "rounds": 40,
+                    "rounds_max": 40,
+                    "ammo": 40,
+                    "max_ammo": 40
+                }
             ],
             "contacts": contacts,
             "notices": notices,
@@ -1417,6 +1461,18 @@ fn draw_follow_banner(
         let blue = doc.roster.get(shot.shooter).is_some_and(|u| u.blue);
         let c = if blue { BLUE_TEAM } else { RED_TEAM };
         fill_rect(frame, x_of(shot.t_ms), ty - 2 * s, s, 2 * s, c);
+    }
+    for (t, unit) in &doc.destroyed {
+        let blue = doc.roster.get(*unit).is_some_and(|u| u.blue);
+        let c = if blue { BLUE_TEAM } else { RED_TEAM };
+        fill_rect(
+            frame,
+            x_of(*t) - s / 2,
+            ty - 4 * s,
+            (2 * s).max(1),
+            6 * s,
+            c,
+        );
     }
     fill_rect(frame, x_of(t_ms) - s / 2, ty - 3 * s, s.max(1), 6 * s, YOU);
 }

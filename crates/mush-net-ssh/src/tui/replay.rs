@@ -494,6 +494,165 @@ impl<'a> Document<'a> {
                 .find(|&kf| kf < cur_idx)
         }
     }
+
+    /// Waves AB / CW / CS / HR: compute team accuracy, alive tally, team lead,
+    /// and Top Gun unit for the Replay Theater scorecard & AAR export.
+    #[must_use]
+    pub fn scorecard(&self) -> ReplayScorecard {
+        let roster = self.roster();
+        let destroyed = self.destroyed();
+        let shots = self.shots();
+        let mut red_total = 0usize;
+        let mut blue_total = 0usize;
+        let mut red_dead = 0usize;
+        let mut blue_dead = 0usize;
+        let mut unit_hits = vec![0usize; roster.len()];
+        let mut unit_kills = vec![0usize; roster.len()];
+
+        for (i, unit) in roster.iter().enumerate() {
+            if unit.blue {
+                blue_total += 1;
+            } else {
+                red_total += 1;
+            }
+            if destroyed.iter().any(|(_, u)| *u == i) {
+                if unit.blue {
+                    blue_dead += 1;
+                } else {
+                    red_dead += 1;
+                }
+            }
+        }
+
+        let mut total_hits = 0usize;
+        for (t, shooter, target, outcome) in &shots {
+            if outcome.eq_ignore_ascii_case("hit") {
+                total_hits += 1;
+                if let Some(h) = unit_hits.get_mut(*shooter) {
+                    *h += 1;
+                }
+                if destroyed
+                    .iter()
+                    .any(|(dt, u)| *u == *target && (*dt - *t).abs() <= 1_000)
+                    && let Some(k) = unit_kills.get_mut(*shooter)
+                {
+                    *k += 1;
+                }
+            }
+        }
+        let red_alive = red_total.saturating_sub(red_dead);
+        let blue_alive = blue_total.saturating_sub(blue_dead);
+        let team_lead = if red_alive > blue_alive {
+            format!("Red +{}", red_alive - blue_alive)
+        } else if blue_alive > red_alive {
+            format!("Blue +{}", blue_alive - red_alive)
+        } else {
+            "Tied".to_string()
+        };
+        let accuracy_pct = if shots.is_empty() {
+            0
+        } else {
+            (total_hits * 100 + shots.len() / 2) / shots.len()
+        };
+        let top_gun = roster
+            .iter()
+            .enumerate()
+            .map(|(i, unit)| {
+                let score = unit_kills[i] * 3 + unit_hits[i];
+                (i, unit.callsign.clone(), unit_hits[i], unit_kills[i], score)
+            })
+            .filter(|(_, _, _, _, score)| *score > 0)
+            .max_by(|a, b| a.4.cmp(&b.4).then_with(|| a.3.cmp(&b.3)))
+            .map(|(i, cs, hits, kills, _)| (i, cs, hits, kills));
+
+        ReplayScorecard {
+            red_total,
+            red_alive,
+            blue_total,
+            blue_alive,
+            total_shots: shots.len(),
+            total_hits,
+            accuracy_pct,
+            wrecks_count: destroyed.len(),
+            team_lead,
+            top_gun,
+        }
+    }
+
+    /// Find the next (`dir >= 0`) or previous (`dir < 0`) combat highlight timestamp
+    /// (hit or wreck) strictly after/before `current_ms`.
+    #[must_use]
+    pub fn adjacent_highlight_ms(&self, current_ms: i64, dir: i8) -> Option<i64> {
+        let times = self.combat_highlight_times_ms();
+        if dir >= 0 {
+            times.into_iter().find(|&t| t > current_ms)
+        } else {
+            times.into_iter().rev().find(|&t| t < current_ms)
+        }
+    }
+
+    /// Find the next (`dir >= 0`) or previous (`dir < 0`) wreck timestamp strictly
+    /// after/before `current_ms` (Waves DC / DI).
+    #[must_use]
+    pub fn adjacent_wreck_ms(&self, current_ms: i64, dir: i8) -> Option<i64> {
+        let mut times: Vec<i64> = self.destroyed().into_iter().map(|(t, _)| t).collect();
+        times.sort_unstable();
+        times.dedup();
+        if dir >= 0 {
+            times.into_iter().find(|&t| t > current_ms)
+        } else {
+            times.into_iter().rev().find(|&t| t < current_ms)
+        }
+    }
+
+    /// Match outcome label (`outcome` field, or `"finished"` if absent).
+    #[must_use]
+    pub fn outcome(&self) -> String {
+        self.doc
+            .get("outcome")
+            .and_then(Value::as_str)
+            .map_or_else(|| "finished".to_string(), |s| truncate_chars(&clean(s), 24))
+    }
+
+    /// Format a clipboard-ready After-Action Report (AAR) summary (Wave CF / FP).
+    #[must_use]
+    pub fn format_after_action_report(&self) -> String {
+        let sc = self.scorecard();
+        let top = match &sc.top_gun {
+            Some((_, cs, h, k)) => format!(" · Top Gun: {cs} ({h} hits, {k} kills)"),
+            None => String::new(),
+        };
+        format!(
+            "Match #{} ({}) · Red {}/{} vs Blue {}/{} ({}) · Shots {}/{} ({}% acc) · Wrecks {}{top}",
+            self.match_id(),
+            self.outcome(),
+            sc.red_alive,
+            sc.red_total,
+            sc.blue_alive,
+            sc.blue_total,
+            sc.team_lead,
+            sc.total_hits,
+            sc.total_shots,
+            sc.accuracy_pct,
+            sc.wrecks_count,
+        )
+    }
+}
+
+/// Aggregated replay scorecard for Replay Theater HUD & AAR export.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayScorecard {
+    pub red_total: usize,
+    pub red_alive: usize,
+    pub blue_total: usize,
+    pub blue_alive: usize,
+    pub total_shots: usize,
+    pub total_hits: usize,
+    pub accuracy_pct: usize,
+    pub wrecks_count: usize,
+    pub team_lead: String,
+    /// `(roster_idx, callsign, hits, kills)`
+    pub top_gun: Option<(usize, String, usize, usize)>,
 }
 
 /// **One unit of a live picture** (16b cut I.4): a positional row of the

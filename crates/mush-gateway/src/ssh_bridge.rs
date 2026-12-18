@@ -104,6 +104,10 @@ pub struct SshBridge<A: AuthBackend + 'static> {
     /// §4.3): the gateway generation's, none until
     /// [`SshBridge::with_conn_id_bit`] sets it.
     conn_id_bit: u64,
+    /// Static panel manifest from single-process `mushd` (`with_panels`).
+    panels: Vec<String>,
+    /// Live panel manifest cache from split `mush-gateway` (`with_live_manifest`).
+    live_manifest: Option<crate::ManifestCache>,
 }
 
 struct CockpitTransport {
@@ -140,7 +144,26 @@ impl<A: AuthBackend + 'static> SshBridge<A> {
             metrics: Arc::new(mush_net_web::Metrics::new()),
             pixel: mush_net_ssh::PixelConfig::default(),
             conn_id_bit: 0,
+            panels: Vec::new(),
+            live_manifest: None,
         }
+    }
+
+    /// Seed the static panel manifest for single-process `mushd` so SSH TUI
+    /// sessions know which feeds (`tacsim.quests`, `port.trade`, `tacsim.avatar`,
+    /// `*.sheet`, `*.vitals`, `body.ground`, etc.) the server publishes.
+    #[must_use]
+    pub fn with_panels(mut self, panels: Vec<String>) -> SshBridge<A> {
+        self.panels = panels;
+        self
+    }
+
+    /// Attach the split gateway's live [`HelloManifest`](crate::HelloManifest)
+    /// cache so SSH TUI sessions receive the server's live panel manifest.
+    #[must_use]
+    pub(crate) fn with_live_manifest(mut self, manifest: crate::ManifestCache) -> SshBridge<A> {
+        self.live_manifest = Some(manifest);
+        self
     }
 
     /// The bit every connection id this bridge's transports allocate carries
@@ -821,6 +844,13 @@ mod net {
 
         fn pixel_config(&self) -> net_ssh::PixelConfig {
             self.pixel
+        }
+
+        fn manifest_panels(&self) -> Vec<String> {
+            if let Some(cache) = &self.live_manifest {
+                return locked(cache, "manifest cache").panels.clone();
+            }
+            self.panels.clone()
         }
 
         fn pixel_event(&self, event: net_ssh::PixelEvent) {

@@ -1,0 +1,1256 @@
+//! Waves Z–LR Space Combat fire-control, orbital radar/contact overview,
+//! torpedo defense, asteroid mining collar, derelict salvage/tow, engagement
+//! log, and 6-DOF docking telemetry + safety guards for the SSH Kitty/TUI client.
+
+use std::collections::VecDeque;
+
+use serde_json::Value;
+
+// ---------------------------------------------------------------------------
+// Decoded space.cockpit & space.holotank models
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpacePdcMode {
+    Auto,
+    Manual,
+    Off,
+    Offense,
+}
+
+impl SpacePdcMode {
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "AUTO" | "AUTOMATIC" => Some(Self::Auto),
+            "MAN" | "MANUAL" | "POINT" => Some(Self::Manual),
+            "OFF" | "DISABLED" => Some(Self::Off),
+            "OFFENSE" | "OFFENSIVE" => Some(Self::Offense),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Manual => "Manual",
+            Self::Off => "Off",
+            Self::Offense => "Offense",
+        }
+    }
+
+    /// Wave LN / LM: any PDC mode other than `Auto` needs an explicit warning
+    /// when hostile torpedoes are inbound.
+    #[must_use]
+    pub const fn needs_torpedo_warning(self) -> bool {
+        !matches!(self, Self::Auto)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceMountRow {
+    pub id: String,
+    pub family: String, // "laser" | "tubes" | "spinal" | "point_defence"
+    pub state: String,  // "ready" | "cycling" | "empty" | "too_hot" | "past_reach" | "down"
+    pub ready_in_ms: i64,
+    pub mode: Option<String>, // "offense" | "defense"
+    pub rounds: Option<i64>,
+    pub rounds_max: Option<i64>,
+    pub damage: Option<i64>,
+    pub flight_ms: Option<i64>,
+}
+
+impl SpaceMountRow {
+    /// Wave GR / HB / GX: zero-round mounts are treated as dry/empty even if the
+    /// raw state field did not flip yet.
+    #[must_use]
+    pub fn is_dry(&self) -> bool {
+        self.state == "empty" || self.rounds.is_some_and(|r| r <= 0)
+    }
+
+    #[must_use]
+    pub fn is_down(&self) -> bool {
+        self.state == "down"
+    }
+
+    #[must_use]
+    pub fn is_ready_usable(&self) -> bool {
+        self.state == "ready" && !self.is_dry() && !self.is_down()
+    }
+
+    #[must_use]
+    pub fn is_offensive_ready(&self) -> bool {
+        if !self.is_ready_usable() {
+            return false;
+        }
+        if self.family == "point_defence" {
+            return false;
+        }
+        if self.family == "laser"
+            && self.mode.as_deref().is_some_and(|m| {
+                m.eq_ignore_ascii_case("defense") || m.eq_ignore_ascii_case("defence")
+            })
+        {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpaceHeldLock {
+    pub id: String,
+    pub label: String,
+    pub range_m: f64,
+    pub facet: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceMiningState {
+    pub matched_rock: Option<String>,
+    pub approaching_rock: Option<String>,
+    pub active_drones: i64,
+    pub laser_rock: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrbitalContact {
+    pub id: String,
+    pub label: String,
+    pub kind: String,     // "ship" | "derelict" | "torpedo" | "rock"
+    pub relation: String, // "hostile" | "friendly" | "ally" | "neutral" | "unknown"
+    pub locked: bool,
+    pub burning: bool,
+    pub range_km: f64,
+    pub bearing_deg: f64,
+    pub pitch_deg: f64,
+    pub closing_mps: f64,
+    pub dz_km: f64,
+    pub burn_g: f64,
+    pub tti_s: Option<f64>,
+}
+
+impl OrbitalContact {
+    #[must_use]
+    pub fn is_derelict(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("derelict")
+    }
+
+    #[must_use]
+    pub fn is_rock(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("rock")
+    }
+
+    #[must_use]
+    pub fn is_torpedo(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("torpedo")
+    }
+
+    #[must_use]
+    pub fn is_friendly(&self) -> bool {
+        matches!(
+            self.relation.to_ascii_lowercase().as_str(),
+            "friendly" | "friend" | "ally" | "own"
+        )
+    }
+
+    /// Wave HL–LR: derelicts, friendlies, and asteroid rocks are non-threats and
+    /// must never be fired on or highlighted as offensive threats.
+    #[must_use]
+    pub fn is_non_threat(&self) -> bool {
+        self.is_derelict() || self.is_rock() || self.is_friendly()
+    }
+
+    #[must_use]
+    pub fn is_hostile_ship(&self) -> bool {
+        !self.is_non_threat() && !self.is_torpedo()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpaceFireSnapshot {
+    pub callsign: String,
+    pub mounts: Vec<SpaceMountRow>,
+    pub lock_id: Option<String>,
+    pub lock: Option<SpaceHeldLock>,
+    pub emcon: String,
+    pub thrust_permille: i64,
+    pub site_id: Option<String>,
+    pub mining: Option<SpaceMiningState>,
+    pub hull_pct: Option<i64>,
+    pub heat_permille: Option<i64>,
+    pub delta_v_mps: Option<f64>,
+    pub pdc_mode: Option<SpacePdcMode>,
+    pub yaw_deg: Option<f64>,
+    pub pitch_deg: Option<f64>,
+    pub roll_deg: Option<f64>,
+    pub speed_mps: Option<f64>,
+    pub prograde_bearing_deg: Option<f64>,
+    pub prograde_pitch_deg: Option<f64>,
+}
+
+impl SpaceFireSnapshot {
+    #[must_use]
+    pub fn decode(space: &Value) -> Self {
+        let mut snap = Self {
+            callsign: space
+                .get("callsign")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            emcon: space
+                .get("emcon")
+                .and_then(Value::as_str)
+                .unwrap_or("standard")
+                .to_string(),
+            thrust_permille: space
+                .get("thrust_permille")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            site_id: space
+                .get("site_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            hull_pct: space.get("hull_pct").and_then(Value::as_i64),
+            heat_permille: space.get("heat_permille").and_then(Value::as_i64),
+            delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
+            pdc_mode: space
+                .get("pdc_mode")
+                .and_then(Value::as_str)
+                .and_then(SpacePdcMode::parse),
+            yaw_deg: space.get("yaw_deg").and_then(Value::as_f64),
+            pitch_deg: space.get("pitch_deg").and_then(Value::as_f64),
+            roll_deg: space.get("roll_deg").and_then(Value::as_f64),
+            speed_mps: space.get("speed_mps").and_then(Value::as_f64),
+            prograde_bearing_deg: space.get("prograde_bearing_deg").and_then(Value::as_f64),
+            prograde_pitch_deg: space.get("prograde_pitch_deg").and_then(Value::as_f64),
+            ..Self::default()
+        };
+
+        if let Some(fire) = space.get("fire").filter(|v| v.is_object()) {
+            snap.lock_id = fire
+                .get("lock_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            if let Some(lock) = fire.get("lock").filter(|v| v.is_object()) {
+                let id = lock
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let label = lock
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id)
+                    .to_string();
+                let range_m = lock.get("range_m").and_then(Value::as_f64).unwrap_or(0.0);
+                let facet = lock
+                    .get("facet")
+                    .and_then(Value::as_str)
+                    .unwrap_or("front")
+                    .to_string();
+                if !id.is_empty() {
+                    if snap.lock_id.is_none() {
+                        snap.lock_id = Some(id.clone());
+                    }
+                    snap.lock = Some(SpaceHeldLock {
+                        id,
+                        label,
+                        range_m,
+                        facet,
+                    });
+                }
+            }
+            if let Some(mounts) = fire.get("mounts").and_then(Value::as_array) {
+                for m in mounts {
+                    let Some(id) = m.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    snap.mounts.push(SpaceMountRow {
+                        id: id.to_string(),
+                        family: m
+                            .get("family")
+                            .and_then(Value::as_str)
+                            .unwrap_or("laser")
+                            .to_string(),
+                        state: m
+                            .get("state")
+                            .and_then(Value::as_str)
+                            .unwrap_or("ready")
+                            .to_string(),
+                        ready_in_ms: m.get("ready_in_ms").and_then(Value::as_i64).unwrap_or(0),
+                        mode: m.get("mode").and_then(Value::as_str).map(ToOwned::to_owned),
+                        rounds: m.get("rounds").and_then(Value::as_i64),
+                        rounds_max: m.get("rounds_max").and_then(Value::as_i64),
+                        damage: m.get("damage").and_then(Value::as_i64),
+                        flight_ms: m.get("flight_ms").and_then(Value::as_i64),
+                    });
+                }
+            }
+        }
+
+        if let Some(m) = space.get("mining").filter(|v| v.is_object()) {
+            snap.mining = Some(SpaceMiningState {
+                matched_rock: m
+                    .get("matched_rock")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned),
+                approaching_rock: m
+                    .get("approaching_rock")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned),
+                active_drones: m.get("active_drones").and_then(Value::as_i64).unwrap_or(0),
+                laser_rock: m
+                    .get("laser")
+                    .and_then(|l| l.as_str().or_else(|| l.get("rock").and_then(Value::as_str)))
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned),
+            });
+        } else if space.get("matched_rock").is_some() || space.get("active_drones").is_some() {
+            snap.mining = Some(SpaceMiningState {
+                matched_rock: space
+                    .get("matched_rock")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned),
+                approaching_rock: None,
+                active_drones: space
+                    .get("active_drones")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+                laser_rock: None,
+            });
+        }
+
+        snap
+    }
+
+    #[must_use]
+    pub fn is_wrecked(&self) -> bool {
+        self.hull_pct.is_some_and(|h| h <= 0)
+    }
+
+    #[must_use]
+    pub fn is_zero_dv(&self) -> bool {
+        self.delta_v_mps.is_some_and(|dv| dv <= 0.0)
+    }
+
+    #[must_use]
+    pub fn heat_pct(&self) -> Option<i64> {
+        self.heat_permille.map(|h| (h + 5) / 10)
+    }
+}
+
+/// Extract merged orbital contacts from `space.holotank` (3D coordinates/velocities)
+/// and `space.cockpit` (bearings/pitches/locks).
+#[must_use]
+pub fn extract_orbital_contacts(
+    space: Option<&Value>,
+    holotank: Option<&Value>,
+) -> Vec<OrbitalContact> {
+    let lock_id = space
+        .and_then(|s| s.pointer("/fire/lock_id").and_then(Value::as_str))
+        .or_else(|| space.and_then(|s| s.pointer("/fire/lock/id").and_then(Value::as_str)));
+
+    let mut contacts: Vec<OrbitalContact> = Vec::new();
+    if let Some(holo) = holotank
+        && let Some(arr) = holo.get("contacts").and_then(Value::as_array)
+    {
+        let (ox, oy, oz, ovx, ovy, ovz) = arr
+            .iter()
+            .find(|c| c.get("you").and_then(Value::as_bool) == Some(true))
+            .map(|c| {
+                (
+                    c.get("x_km").and_then(Value::as_f64).unwrap_or(0.0),
+                    c.get("y_km").and_then(Value::as_f64).unwrap_or(0.0),
+                    c.get("z_km").and_then(Value::as_f64).unwrap_or(0.0),
+                    c.get("vx_kms").and_then(Value::as_f64).unwrap_or(0.0),
+                    c.get("vy_kms").and_then(Value::as_f64).unwrap_or(0.0),
+                    c.get("vz_kms").and_then(Value::as_f64).unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+
+        for c in arr {
+            if c.get("you").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let Some(id) = c.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let dx = c.get("x_km").and_then(Value::as_f64).unwrap_or(0.0) - ox;
+            let dy = c.get("y_km").and_then(Value::as_f64).unwrap_or(0.0) - oy;
+            let dz = c.get("z_km").and_then(Value::as_f64).unwrap_or(0.0) - oz;
+            let range_km = (dx * dx + dy * dy + dz * dz).sqrt();
+            let rvx = c.get("vx_kms").and_then(Value::as_f64).unwrap_or(0.0) - ovx;
+            let rvy = c.get("vy_kms").and_then(Value::as_f64).unwrap_or(0.0) - ovy;
+            let rvz = c.get("vz_kms").and_then(Value::as_f64).unwrap_or(0.0) - ovz;
+            // Positive closing speed when moving toward own ship.
+            let closing_mps = if range_km > 1e-6 {
+                -((dx * rvx + dy * rvy + dz * rvz) / range_km) * 1000.0
+            } else {
+                0.0
+            };
+            let ax = c.get("ax_mps2").and_then(Value::as_f64).unwrap_or(0.0);
+            let ay = c.get("ay_mps2").and_then(Value::as_f64).unwrap_or(0.0);
+            let az = c.get("az_mps2").and_then(Value::as_f64).unwrap_or(0.0);
+            let burn_g = (ax * ax + ay * ay + az * az).sqrt() / 9.80665;
+            let bearing_deg = dx.atan2(dy).to_degrees().rem_euclid(360.0);
+            let horiz = (dx * dx + dy * dy).sqrt();
+            let pitch_deg = dz.atan2(horiz.max(1e-6)).to_degrees();
+            let locked = c.get("locked").and_then(Value::as_bool) == Some(true)
+                || lock_id.is_some_and(|l| l.eq_ignore_ascii_case(id));
+
+            contacts.push(OrbitalContact {
+                id: id.to_string(),
+                label: c
+                    .get("label")
+                    .or_else(|| c.get("alias"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(id)
+                    .to_string(),
+                kind: c
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ship")
+                    .to_string(),
+                relation: c
+                    .get("relation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string(),
+                locked,
+                burning: burn_g >= 0.05,
+                range_km,
+                bearing_deg,
+                pitch_deg,
+                closing_mps,
+                dz_km: dz,
+                burn_g,
+                tti_s: None,
+            });
+        }
+    }
+
+    // Merge any contacts present only in `space.cockpit.contacts[]`
+    if let Some(sc) = space
+        && let Some(arr) = sc.get("contacts").and_then(Value::as_array)
+    {
+        for c in arr {
+            let Some(id) = c.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(existing) = contacts.iter_mut().find(|e| e.id.eq_ignore_ascii_case(id)) {
+                if c.get("locked").and_then(Value::as_bool) == Some(true) {
+                    existing.locked = true;
+                }
+                if c.get("burning").and_then(Value::as_bool) == Some(true) {
+                    existing.burning = true;
+                }
+                if let Some(tti) = c.get("tti_s").and_then(Value::as_f64) {
+                    existing.tti_s = Some(tti);
+                }
+                continue;
+            }
+            contacts.push(OrbitalContact {
+                id: id.to_string(),
+                label: c
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or(id)
+                    .to_string(),
+                kind: c
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ship")
+                    .to_string(),
+                relation: c
+                    .get("relation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string(),
+                locked: c.get("locked").and_then(Value::as_bool) == Some(true)
+                    || lock_id.is_some_and(|l| l.eq_ignore_ascii_case(id)),
+                burning: c.get("burning").and_then(Value::as_bool) == Some(true),
+                range_km: 0.0,
+                bearing_deg: c.get("bearing_deg").and_then(Value::as_f64).unwrap_or(0.0),
+                pitch_deg: c.get("pitch_deg").and_then(Value::as_f64).unwrap_or(0.0),
+                closing_mps: 0.0,
+                dz_km: 0.0,
+                burn_g: 0.0,
+                tti_s: c.get("tti_s").and_then(Value::as_f64),
+            });
+        }
+    }
+
+    contacts.sort_by(|a, b| a.range_km.total_cmp(&b.range_km));
+    contacts
+}
+
+// ---------------------------------------------------------------------------
+// Alerts, Torpedo Threat, Reticle, Weapon Triad & Alpha Strike
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceAlertSeverity {
+    Danger,
+    Warn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceAlert {
+    pub severity: SpaceAlertSeverity,
+    pub label: String,
+    pub detail: String,
+    pub action_command: Option<String>,
+}
+
+/// Waves AW, HD, LH, LM, LN, LR: evaluate prioritized Space Combat alerts.
+#[must_use]
+pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> Vec<SpaceAlert> {
+    if snap.is_wrecked() {
+        return vec![SpaceAlert {
+            severity: SpaceAlertSeverity::Danger,
+            label: "Hull Wrecked".to_string(),
+            detail: "0% integrity — systems offline".to_string(),
+            action_command: None,
+        }];
+    }
+    let mut alerts = Vec::new();
+    if let Some(hull) = snap.hull_pct
+        && hull < 30
+    {
+        alerts.push(SpaceAlert {
+            severity: SpaceAlertSeverity::Danger,
+            label: "Hull Critical".to_string(),
+            detail: format!("{hull}%"),
+            action_command: None,
+        });
+    }
+    if let Some(heat) = snap.heat_permille
+        && heat >= 850
+    {
+        let cut =
+            (!docking_active && snap.thrust_permille > 0).then(|| "+helm/thrust 0".to_string());
+        alerts.push(SpaceAlert {
+            severity: if heat >= 950 {
+                SpaceAlertSeverity::Danger
+            } else {
+                SpaceAlertSeverity::Warn
+            },
+            label: "Thermal Overload".to_string(),
+            detail: format!("{}%", (heat + 5) / 10),
+            action_command: cut,
+        });
+    }
+    let down: Vec<&str> = snap
+        .mounts
+        .iter()
+        .filter(|m| m.is_down())
+        .map(|m| m.id.as_str())
+        .collect();
+    if !down.is_empty() {
+        alerts.push(SpaceAlert {
+            severity: SpaceAlertSeverity::Danger,
+            label: "Mount Offline".to_string(),
+            detail: down.into_iter().take(2).collect::<Vec<_>>().join(", "),
+            action_command: None,
+        });
+    }
+    // Wave HB / GR: zero-round mounts are dry, not hot.
+    let hot: Vec<&str> = snap
+        .mounts
+        .iter()
+        .filter(|m| m.state == "too_hot" && !m.is_dry())
+        .map(|m| m.id.as_str())
+        .collect();
+    if !hot.is_empty() {
+        alerts.push(SpaceAlert {
+            severity: SpaceAlertSeverity::Warn,
+            label: "Mounts Hot".to_string(),
+            detail: hot.into_iter().take(2).collect::<Vec<_>>().join(", "),
+            action_command: (!docking_active && snap.thrust_permille > 0)
+                .then(|| "+helm/thrust 0".to_string()),
+        });
+    }
+    let dry: Vec<&str> = snap
+        .mounts
+        .iter()
+        .filter(|m| !m.is_down() && m.is_dry())
+        .map(|m| m.id.as_str())
+        .collect();
+    if !dry.is_empty() {
+        alerts.push(SpaceAlert {
+            severity: SpaceAlertSeverity::Warn,
+            label: "Ordnance Dry".to_string(),
+            detail: dry.into_iter().take(2).collect::<Vec<_>>().join(", "),
+            action_command: None,
+        });
+    }
+    if let Some(dv) = snap.delta_v_mps {
+        if dv <= 0.0 {
+            alerts.push(SpaceAlert {
+                severity: SpaceAlertSeverity::Danger,
+                label: "Propellant Exhausted".to_string(),
+                detail: "0 m/s".to_string(),
+                action_command: (!docking_active && snap.thrust_permille > 0)
+                    .then(|| "+helm/thrust 0".to_string()),
+            });
+        } else if dv < 35.0 {
+            alerts.push(SpaceAlert {
+                severity: SpaceAlertSeverity::Danger,
+                label: "Bingo Delta-V".to_string(),
+                detail: format!("{dv:.0} m/s"),
+                action_command: (!docking_active && snap.thrust_permille > 0)
+                    .then(|| "+helm/thrust 0".to_string()),
+            });
+        } else if dv < 100.0 {
+            alerts.push(SpaceAlert {
+                severity: SpaceAlertSeverity::Warn,
+                label: "Low Delta-V".to_string(),
+                detail: format!("{dv:.0} m/s"),
+                action_command: None,
+            });
+        }
+    }
+    alerts
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TorpedoThreatSummary {
+    pub inbound_count: usize,
+    pub outbound_count: usize,
+    pub inbound_in_pdc: usize,
+    pub min_inbound_tti_s: Option<f64>,
+    pub pdc_warning: Option<&'static str>,
+    pub zero_defense_lasers: bool,
+}
+
+/// Waves AN, BB, BD, BL, BP, LN, LM: merge & deduplicate torpedoes from `space.holotank`
+/// and `space.cockpit`, split inbound vs friendly outbound, and flag PDC posture warnings.
+#[must_use]
+pub fn summarize_torpedo_threat(
+    snap: &SpaceFireSnapshot,
+    space: Option<&Value>,
+    holotank: Option<&Value>,
+    docking_active: bool,
+) -> TorpedoThreatSummary {
+    if snap.is_wrecked() || docking_active {
+        return TorpedoThreatSummary::default();
+    }
+    let pdc_range_km = holotank
+        .and_then(|h| h.get("pdc_range_km").and_then(Value::as_f64))
+        .unwrap_or(50.0);
+
+    let mut seen = std::collections::HashSet::new();
+    let mut summary = TorpedoThreatSummary::default();
+
+    if let Some(holo) = holotank
+        && let Some(torps) = holo.get("torpedoes").and_then(Value::as_array)
+    {
+        for t in torps {
+            let id = t
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !id.is_empty() && !seen.insert(id) {
+                continue;
+            }
+            let rel = t
+                .get("relation")
+                .and_then(Value::as_str)
+                .unwrap_or("hostile");
+            let friendly = matches!(
+                rel.to_ascii_lowercase().as_str(),
+                "friendly" | "friend" | "ally" | "own"
+            );
+            if friendly {
+                summary.outbound_count += 1;
+            } else {
+                summary.inbound_count += 1;
+                let x = t.get("x_km").and_then(Value::as_f64).unwrap_or(0.0);
+                let y = t.get("y_km").and_then(Value::as_f64).unwrap_or(0.0);
+                let z = t.get("z_km").and_then(Value::as_f64).unwrap_or(0.0);
+                if (x * x + y * y + z * z).sqrt() <= pdc_range_km {
+                    summary.inbound_in_pdc += 1;
+                }
+                if let Some(tti) = t.get("tti_s").and_then(Value::as_f64) {
+                    summary.min_inbound_tti_s = Some(match summary.min_inbound_tti_s {
+                        Some(cur) => cur.min(tti),
+                        None => tti,
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(sc) = space
+        && let Some(contacts) = sc.get("contacts").and_then(Value::as_array)
+    {
+        for c in contacts {
+            if c.get("kind").and_then(Value::as_str) != Some("torpedo") {
+                continue;
+            }
+            let id = c
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !id.is_empty() && !seen.insert(id) {
+                continue;
+            }
+            let rel = c
+                .get("relation")
+                .and_then(Value::as_str)
+                .unwrap_or("hostile");
+            if matches!(
+                rel.to_ascii_lowercase().as_str(),
+                "friendly" | "friend" | "ally" | "own"
+            ) {
+                summary.outbound_count += 1;
+            } else {
+                summary.inbound_count += 1;
+                if let Some(tti) = c.get("tti_s").and_then(Value::as_f64) {
+                    summary.min_inbound_tti_s = Some(match summary.min_inbound_tti_s {
+                        Some(cur) => cur.min(tti),
+                        None => tti,
+                    });
+                }
+            }
+        }
+    }
+
+    if summary.inbound_count > 0 {
+        summary.pdc_warning = match snap.pdc_mode {
+            Some(SpacePdcMode::Off) => Some("Point-defense off!"),
+            Some(SpacePdcMode::Offense) => Some("Point-defense offense!"),
+            Some(SpacePdcMode::Manual) => Some("Point-defense manual!"),
+            _ => None,
+        };
+        let has_lasers = snap
+            .mounts
+            .iter()
+            .any(|m| m.family == "laser" && !m.is_down());
+        let def_lasers = snap
+            .mounts
+            .iter()
+            .filter(|m| {
+                m.family == "laser"
+                    && !m.is_down()
+                    && m.mode.as_deref().is_some_and(|mode| {
+                        mode.eq_ignore_ascii_case("defense") || mode.eq_ignore_ascii_case("defence")
+                    })
+            })
+            .count();
+        summary.zero_defense_lasers = has_lasers && def_lasers == 0;
+    }
+
+    summary
+}
+
+/// Waves BE, HF, HT, LR: build Alpha Strike command list (`+tac/beam`, `+tac/railgun`,
+/// `+tac/torp`) for all ready offensive mounts, strictly guarded on wreck, docking,
+/// zero-round mounts, and non-threat locked contacts.
+#[must_use]
+pub fn evaluate_space_alpha_strike(
+    snap: &SpaceFireSnapshot,
+    locked_non_threat: bool,
+    docking_active: bool,
+    salvo: u8,
+) -> Vec<String> {
+    if snap.is_wrecked() || docking_active || locked_non_threat || snap.lock_id.is_none() {
+        return Vec::new();
+    }
+    let mut cmds = Vec::new();
+    if snap
+        .mounts
+        .iter()
+        .any(|m| m.family == "laser" && m.is_offensive_ready())
+    {
+        cmds.push("+tac/beam".to_string());
+    }
+    if snap
+        .mounts
+        .iter()
+        .any(|m| m.family == "spinal" && m.is_offensive_ready())
+    {
+        cmds.push("+tac/railgun".to_string());
+    }
+    if let Some(torp_stock) = snap
+        .mounts
+        .iter()
+        .filter(|m| m.family == "tubes" && m.is_offensive_ready())
+        .map(|m| m.rounds.unwrap_or(1))
+        .max()
+        && torp_stock > 0
+    {
+        let n = i64::from(salvo.clamp(1, 4)).min(torp_stock);
+        if n > 1 {
+            cmds.push(format!("+tac/torp ={n}"));
+        } else {
+            cmds.push("+tac/torp".to_string());
+        }
+    }
+    cmds
+}
+
+/// Check whether a specific weapon family (`"laser"`, `"tubes"`, `"spinal"`) has at least
+/// one ready, loaded, non-offline offensive mount (Wave GT/HB/HT/LR guards).
+#[must_use]
+pub fn has_ready_offensive_family(
+    snap: &SpaceFireSnapshot,
+    family: &str,
+    locked_non_threat: bool,
+    docking_active: bool,
+) -> bool {
+    if snap.is_wrecked() || docking_active || locked_non_threat {
+        return false;
+    }
+    if snap.mounts.is_empty() {
+        // Outside a detailed fire payload (e.g. legacy mock tests), permit unless wrecked/docking.
+        return true;
+    }
+    snap.mounts
+        .iter()
+        .any(|m| m.family == family && m.is_offensive_ready())
+}
+
+/// Cycle EMCON posture (`ghost -> passive -> standard -> combat -> ghost`).
+#[must_use]
+pub fn next_space_emcon(current: &str) -> &'static str {
+    match current.trim().to_ascii_lowercase().as_str() {
+        "ghost" => "passive",
+        "passive" => "standard",
+        "standard" => "combat",
+        _ => "ghost",
+    }
+}
+
+/// Cycle orbital targets for `Tab` / `Shift+Tab`, skipping rocks when `exclude_rocks` (`0 dV`).
+#[must_use]
+pub fn pick_next_orbital_target<'a>(
+    contacts: &'a [OrbitalContact],
+    current_lock: Option<&str>,
+    dir: i8,
+    exclude_rocks: bool,
+) -> Option<&'a OrbitalContact> {
+    let pool: Vec<&OrbitalContact> = contacts
+        .iter()
+        .filter(|c| !c.is_torpedo() && (!exclude_rocks || !c.is_rock()))
+        .collect();
+    if pool.is_empty() {
+        return None;
+    }
+    let idx = current_lock.and_then(|cur| pool.iter().position(|c| c.id.eq_ignore_ascii_case(cur)));
+    let next = match idx {
+        Some(i) if dir >= 0 => (i + 1) % pool.len(),
+        Some(i) => (i + pool.len() - 1) % pool.len(),
+        None if dir >= 0 => 0,
+        None => pool.len() - 1,
+    };
+    Some(pool[next])
+}
+
+/// Evaluate the compact Space Bridge Center Reticle line (Waves CI–LR).
+#[must_use]
+pub fn evaluate_space_reticle_line(
+    snap: &SpaceFireSnapshot,
+    contacts: &[OrbitalContact],
+    torp: &TorpedoThreatSummary,
+    docking_active: bool,
+) -> String {
+    if snap.is_wrecked() {
+        return "Hull Wrecked · Systems Offline".to_string();
+    }
+    if docking_active {
+        return "6-DOF Docking Active · Weapons & Torch Locked".to_string();
+    }
+    if torp.inbound_count > 0 {
+        let tti = torp
+            .min_inbound_tti_s
+            .map(|t| format!(" T-{t:.0}s"))
+            .unwrap_or_default();
+        let warn = torp
+            .pdc_warning
+            .map(|w| format!(" [{w}]"))
+            .unwrap_or_default();
+        let def = if torp.zero_defense_lasers {
+            " [0 Def Lasers]"
+        } else {
+            ""
+        };
+        return format!("Incoming Torpedoes: {}{tti}{warn}{def}", torp.inbound_count);
+    }
+    if let Some(lock) = &snap.lock {
+        let locked_c = contacts
+            .iter()
+            .find(|c| c.id.eq_ignore_ascii_case(&lock.id));
+        let non_threat_tag = locked_c.and_then(|c| {
+            if c.is_derelict() {
+                Some("Hulk")
+            } else if c.is_friendly() {
+                Some("Ally")
+            } else if c.is_rock() {
+                Some("Rock")
+            } else {
+                None
+            }
+        });
+        let range_str = if lock.range_m >= 1000.0 {
+            format!("{:.1}km", lock.range_m / 1000.0)
+        } else {
+            format!("{:.0}m", lock.range_m)
+        };
+        if let Some(tag) = non_threat_tag {
+            return format!("Lock {} [{tag}] · {range_str}", lock.label);
+        }
+        let closing = locked_c
+            .map(|c| format!(" · {:+.0}m/s", c.closing_mps))
+            .unwrap_or_default();
+        let alt = locked_c
+            .filter(|c| c.dz_km.abs() >= 1.0)
+            .map(|c| {
+                if c.dz_km > 0.0 {
+                    format!(" ↑{:.0}km", c.dz_km)
+                } else {
+                    format!(" ↓{:.0}km", -c.dz_km)
+                }
+            })
+            .unwrap_or_default();
+        return format!(
+            "Lock {} · {range_str}{closing}{alt} · Band [{}]",
+            lock.label, lock.facet
+        );
+    }
+    let hdg = snap.yaw_deg.unwrap_or(0.0);
+    let spd = snap.speed_mps.unwrap_or(0.0);
+    let foes = contacts.iter().filter(|c| c.is_hostile_ship()).count();
+    if foes > 0 {
+        format!("Hdg {hdg:03.0}° · {spd:.0} m/s · {foes} hostile(s) [Tab: Lock]")
+    } else {
+        format!("Hdg {hdg:03.0}° · {spd:.0} m/s · Clear")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6-DOF Docking Telemetry & Safety Guards (Waves AF, BU, CQ, DE, DS, HY, LP, LR)
+// ---------------------------------------------------------------------------
+
+pub const DOCK_GATE_LAT_MM: i64 = 250;
+pub const DOCK_GATE_LAT_VEL_MMPS: i64 = 300;
+pub const DOCK_GATE_ATT_MDEG: i64 = 2_000;
+pub const DOCK_GATE_RATE_MDEG_S: i64 = 500;
+pub const DOCK_GATE_ROLL_MDEG: i64 = 3_000;
+pub const DOCK_GATE_CLOS_MIN_MMPS: i64 = 100;
+pub const DOCK_GATE_CLOS_MAX_MMPS: i64 = 800;
+pub const DOCK_GATE_RNG_MAX_MM: i64 = 500;
+pub const DOCK_SCRAPE_DIST_MM: i64 = 1_200;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockingTelemetry {
+    pub lat_ok: bool,
+    pub att_ok: bool,
+    pub roll_ok: bool,
+    pub clos_ok: bool,
+    pub rng_ok: bool,
+    pub gates_green: u8,
+    pub capture_ready: bool,
+    pub overspeed: bool,
+    pub collar_scrape_danger: bool,
+    pub touchdown_eta_s: Option<f64>,
+    pub remaining_sec: f64,
+    pub timer_danger: bool,
+    pub coach_hint: &'static str,
+}
+
+/// Evaluate true 5-gate 6-DOF docking telemetry (including linear drift velocities,
+/// angular rates `[pitch, yaw, roll]`, range gate, over-speed block, collar-scrape danger,
+/// and coaching).
+#[must_use]
+pub fn evaluate_docking_telemetry(
+    pose: &mush_pixel::docking::DockingCameraPose,
+    rates_mdeg_s: [i32; 3],
+    frame_count: usize,
+    max_frames: usize,
+) -> DockingTelemetry {
+    let lat_ok = pose.dx_mm.abs() <= DOCK_GATE_LAT_MM
+        && pose.dy_mm.abs() <= DOCK_GATE_LAT_MM
+        && pose.vx_mmps.abs() <= DOCK_GATE_LAT_VEL_MMPS
+        && pose.vy_mmps.abs() <= DOCK_GATE_LAT_VEL_MMPS;
+    let att_ok = pose.pitch_mdeg.abs() <= DOCK_GATE_ATT_MDEG
+        && pose.yaw_mdeg.abs() <= DOCK_GATE_ATT_MDEG
+        && i64::from(rates_mdeg_s[0].abs()) <= DOCK_GATE_RATE_MDEG_S
+        && i64::from(rates_mdeg_s[1].abs()) <= DOCK_GATE_RATE_MDEG_S;
+    let roll_ok = pose.roll_mdeg.abs() <= DOCK_GATE_ROLL_MDEG
+        && i64::from(rates_mdeg_s[2].abs()) <= DOCK_GATE_RATE_MDEG_S;
+    let clos_ok = (DOCK_GATE_CLOS_MIN_MMPS..=DOCK_GATE_CLOS_MAX_MMPS).contains(&pose.vz_mmps);
+    let rng_ok = (0..=DOCK_GATE_RNG_MAX_MM).contains(&pose.dz_mm);
+
+    let gates_green = u8::from(lat_ok)
+        + u8::from(att_ok)
+        + u8::from(roll_ok)
+        + u8::from(clos_ok)
+        + u8::from(rng_ok);
+    let capture_ready = gates_green == 5;
+    let overspeed = pose.vz_mmps > DOCK_GATE_CLOS_MAX_MMPS;
+    let collar_scrape_danger = overspeed && pose.dz_mm <= DOCK_SCRAPE_DIST_MM;
+    let touchdown_eta_s = if pose.vz_mmps > 20 && pose.dz_mm > 0 {
+        Some((pose.dz_mm as f64) / (pose.vz_mmps as f64))
+    } else {
+        None
+    };
+    let rem_frames = max_frames.saturating_sub(frame_count);
+    let remaining_sec = (rem_frames as f64) / 60.0;
+    let timer_danger = remaining_sec <= 10.0;
+
+    let coach_hint = if collar_scrape_danger {
+        "Brake now [F]! Over-speed inside collar"
+    } else if overspeed {
+        "Brake closure [F] below 0.80 m/s"
+    } else if !att_ok {
+        "Zero pitch/yaw [Arrows] & rates"
+    } else if !roll_ok {
+        "Align roll index [Q/E]"
+    } else if !lat_ok {
+        "Center lateral pip [WASD]"
+    } else if pose.vz_mmps < DOCK_GATE_CLOS_MIN_MMPS {
+        "Pulse closure forward [R]"
+    } else if !rng_ok {
+        "Hold steady to collar capture"
+    } else {
+        "All 5 gates green — clamping!"
+    };
+
+    DockingTelemetry {
+        lat_ok,
+        att_ok,
+        roll_ok,
+        clos_ok,
+        rng_ok,
+        gates_green,
+        capture_ready,
+        overspeed,
+        collar_scrape_danger,
+        touchdown_eta_s,
+        remaining_sec,
+        timer_danger,
+        coach_hint,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Space Engagement Log (Waves AA, CO, ER, FL, IJ, JG)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceEventCategory {
+    Weapon,
+    Pdc,
+    Alert,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceCombatEvent {
+    pub category: SpaceEventCategory,
+    pub text: String,
+}
+
+/// 24-entry ring buffer for naval space combat engagement events.
+/// Excludes `[salvage]` and tow lines from combat tallies (Wave IJ guard).
+#[derive(Clone, Debug, Default)]
+pub struct SpaceEngagementLog {
+    entries: VecDeque<SpaceCombatEvent>,
+}
+
+impl SpaceEngagementLog {
+    pub const CAP: usize = 24;
+
+    pub fn observe_sys(&mut self, plain: &str) {
+        let trimmed = plain.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let low = trimmed.to_ascii_lowercase();
+        // Wave IJ guard: salvage/tow lines are not combat events.
+        if low.contains("[salvage]") || low.contains("tow cable") || low.contains("salvage tow") {
+            return;
+        }
+        let cat = if low.contains("pdc")
+            || low.contains("point defense")
+            || low.contains("intercepted")
+        {
+            Some(SpaceEventCategory::Pdc)
+        } else if low.contains("laser")
+            || low.contains("beam")
+            || low.contains("railgun")
+            || low.contains("torpedo")
+            || low.contains("salvo")
+            || low.contains("direct hit")
+            || low.contains("struck")
+            || low.contains("disabled")
+        {
+            Some(SpaceEventCategory::Weapon)
+        } else if low.contains("picket")
+            || low.contains("overheat")
+            || low.contains("hull breach")
+            || low.contains("warning")
+            || low.contains("incoming")
+        {
+            Some(SpaceEventCategory::Alert)
+        } else {
+            None
+        };
+        if let Some(category) = cat {
+            if self.entries.len() >= Self::CAP {
+                self.entries.pop_front();
+            }
+            self.entries.push_back(SpaceCombatEvent {
+                category,
+                text: trimmed.to_string(),
+            });
+        }
+    }
+
+    #[must_use]
+    pub fn entries(&self) -> &VecDeque<SpaceCombatEvent> {
+        &self.entries
+    }
+
+    #[must_use]
+    pub fn format_export(&self) -> String {
+        if self.entries.is_empty() {
+            return "Space Engagement Log: (no events)".to_string();
+        }
+        let mut out = String::from("Space Engagement Log:\n");
+        for e in &self.entries {
+            let tag = match e.category {
+                SpaceEventCategory::Weapon => "WPN",
+                SpaceEventCategory::Pdc => "PDC",
+                SpaceEventCategory::Alert => "ALT",
+            };
+            out.push_str(&format!("[{tag}] {}\n", e.text));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn space_wrecked_returns_sole_wreck_alert_and_blocks_alpha_strike() {
+        let raw = json!({
+            "hull_pct": 0,
+            "heat_permille": 960,
+            "delta_v_mps": 0.0,
+            "pdc_mode": "OFF",
+            "fire": {
+                "lock_id": "foe-1",
+                "mounts": [{ "id": "L1", "family": "laser", "state": "ready", "mode": "offense" }]
+            }
+        });
+        let snap = SpaceFireSnapshot::decode(&raw);
+        let alerts = evaluate_space_alerts(&snap, false);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].label, "Hull Wrecked");
+        assert!(evaluate_space_alpha_strike(&snap, false, false, 1).is_empty());
+        assert!(!has_ready_offensive_family(&snap, "laser", false, false));
+    }
+
+    #[test]
+    fn torpedo_threat_warns_on_pdc_off_offense_manual_and_dedupes() {
+        let raw = json!({
+            "hull_pct": 85,
+            "pdc_mode": "OFFENSE",
+            "contacts": [{ "id": "t1", "kind": "torpedo", "relation": "hostile", "tti_s": 12.0 }],
+            "fire": {
+                "mounts": [{ "id": "L1", "family": "laser", "state": "ready", "mode": "offense" }]
+            }
+        });
+        let holo = json!({
+            "pdc_range_km": 50.0,
+            "torpedoes": [
+                { "id": "t1", "relation": "hostile", "x_km": 20.0, "y_km": 0.0, "z_km": 0.0, "tti_s": 10.0 },
+                { "id": "t2", "relation": "friendly", "x_km": 15.0, "y_km": 0.0, "z_km": 0.0, "tti_s": 8.0 }
+            ]
+        });
+        let snap = SpaceFireSnapshot::decode(&raw);
+        let torp = summarize_torpedo_threat(&snap, Some(&raw), Some(&holo), false);
+        assert_eq!(torp.inbound_count, 1);
+        assert_eq!(torp.outbound_count, 1);
+        assert_eq!(torp.inbound_in_pdc, 1);
+        assert_eq!(torp.pdc_warning, Some("Point-defense offense!"));
+        assert!(torp.zero_defense_lasers);
+    }
+
+    #[test]
+    fn zero_round_mounts_excluded_and_non_threat_blocks_fire() {
+        let raw = json!({
+            "hull_pct": 90,
+            "delta_v_mps": 250.0,
+            "fire": {
+                "lock_id": "enemy-1",
+                "lock": { "id": "enemy-1", "label": "Corsair", "range_m": 12000.0, "facet": "rear" },
+                "mounts": [
+                    { "id": "L1", "family": "laser", "state": "ready", "mode": "offense" },
+                    { "id": "T1", "family": "tubes", "state": "ready", "rounds": 0, "rounds_max": 4 },
+                    { "id": "R1", "family": "spinal", "state": "ready", "rounds": 2, "rounds_max": 10 }
+                ]
+            }
+        });
+        let snap = SpaceFireSnapshot::decode(&raw);
+        let cmds = evaluate_space_alpha_strike(&snap, false, false, 2);
+        assert_eq!(cmds, vec!["+tac/beam", "+tac/railgun"]);
+        assert!(evaluate_space_alpha_strike(&snap, true, false, 2).is_empty());
+        assert!(!has_ready_offensive_family(&snap, "tubes", false, false));
+    }
+
+    #[test]
+    fn docking_telemetry_enforces_velocity_rate_and_overspeed_gates() {
+        let mut pose = mush_pixel::docking::DockingCameraPose {
+            dx_mm: 50,
+            dy_mm: -40,
+            dz_mm: 300,
+            vx_mmps: 450, // exceeds 300 mm/s lateral drift limit!
+            vy_mmps: 0,
+            vz_mmps: 950, // exceeds 800 mm/s over-speed limit inside 1200mm collar!
+            pitch_mdeg: 100,
+            yaw_mdeg: 100,
+            roll_mdeg: 100,
+        };
+        let tel = evaluate_docking_telemetry(&pose, [0, 0, 0], 3300, 3600);
+        assert!(!tel.lat_ok, "lateral drift > 300mm/s must fail LAT gate");
+        assert!(tel.overspeed);
+        assert!(tel.collar_scrape_danger);
+        assert!(tel.timer_danger);
+        assert!(!tel.capture_ready);
+
+        pose.vx_mmps = 50;
+        pose.vz_mmps = 400;
+        let ok = evaluate_docking_telemetry(&pose, [0, 0, 0], 600, 3600);
+        assert_eq!(ok.gates_green, 5);
+        assert!(ok.capture_ready);
+        assert!(!ok.overspeed);
+    }
+
+    #[test]
+    fn engagement_log_excludes_salvage_and_exports_report() {
+        let mut log = SpaceEngagementLog::default();
+        log.observe_sys("[salvage] Attached tow cable to Hulk-1.");
+        assert!(log.entries().is_empty());
+        log.observe_sys("PDC auto intercepted incoming torpedo T-1.");
+        log.observe_sys("Railgun direct hit on Corsair-2.");
+        assert_eq!(log.entries().len(), 2);
+        let export = log.format_export();
+        assert!(export.contains("[PDC]"));
+        assert!(export.contains("[WPN]"));
+    }
+}
