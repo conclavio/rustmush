@@ -42785,5 +42785,112 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKU_TacticalBracketsGuardWreckedSpaceQuestBannerAndColdStartingOrDryArenaStripsAndTags()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKU_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var brackets = coord.Hud.TacticalBrackets;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                brackets.BindControllers(space, null, arena);
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 50f);
+
+                // 1. Space stage: live hull shows Quest Destination banner & locked strike-band [AFT]; wrecked hull hides both
+                brackets.SetSpaceQuestDestination("stickney", "Stickney Hub");
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""hostile"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""range_km"": 12 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 85,
+                    ""fire"": { ""lock"": { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(brackets.IsSpaceQuestBannerVisible, "Healthy ship should display space quest destination banner");
+                Assert.GreaterOrEqual(brackets.ActiveBracketCount, 1);
+                StringAssert.Contains("[AFT]", brackets.GetActiveBracketSubSnapshot(0), "Healthy ship locked bracket should show rear strike-band badge");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0,
+                    ""fire"": { ""lock"": { ""id"": ""corsair_1"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsFalse(brackets.IsSpaceQuestBannerVisible, "Wrecked ship must hide space quest destination banner");
+                Assert.GreaterOrEqual(brackets.ActiveBracketCount, 1);
+                StringAssert.DoesNotContain("[AFT]", brackets.GetActiveBracketSubSnapshot(0), "Wrecked ship locked bracket must omit strike-band vulnerability tag");
+
+                // 2. Arena stage: cold reactor, starting reactor, and all-dry battery guard drive strip, gunnery strip, and contact brackets
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 281, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 78,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""range_band"": 1, ""range_bands"": 3, ""max_range_m"": 800 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] },
+                        { ""designator"": ""B2"", ""cell"": [22, 10], ""class"": ""scout"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 62 }] }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                StringAssert.Contains("LOCK B1 [COLD]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("78%", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.Contains("REACTOR COLD", brackets.ArenaGunnerySnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 281, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""starting"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 78,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""range_band"": 1, ""range_bands"": 3, ""max_range_m"": 800 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                StringAssert.Contains("LOCK B1 [BOOT]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.Contains("REACTOR STARTING", brackets.ArenaGunnerySnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 281, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_percent"": 78,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""range_band"": 1, ""range_bands"": 3, ""max_range_m"": 800 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] },
+                        { ""designator"": ""B2"", ""cell"": [22, 10], ""class"": ""scout"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 320, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 62 }] }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                StringAssert.Contains("LOCK B1 [DRY]", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.DoesNotContain("78%", brackets.ArenaArmorSummarySnapshot);
+                StringAssert.Contains("ALL WEAPONS DRY", brackets.ArenaGunnerySnapshot);
+                string b1Tag = string.Empty;
+                string b2Tag = string.Empty;
+                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
+                {
+                    string tag = brackets.GetActiveBracketTagSnapshot(bi);
+                    if (tag.Contains("[B1]")) b1Tag = tag;
+                    if (tag.Contains("[B2]")) b2Tag = tag;
+                }
+                StringAssert.Contains("[B1] DRY", b1Tag);
+                StringAssert.DoesNotContain("78%", b1Tag);
+                Assert.IsFalse(string.IsNullOrEmpty(b2Tag), "Expected unlocked hostile B2 bracket");
+                StringAssert.DoesNotContain("62%", b2Tag);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

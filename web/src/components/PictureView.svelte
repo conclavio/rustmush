@@ -362,6 +362,9 @@
     const pwr = ((frame?.power as string | undefined) ?? "").trim().toLowerCase();
     return pwr === "off" || pwr === "offline";
   });
+  const glassPowerState = $derived<"wreck" | "cold" | "starting" | "online">(
+    frame?.wreck ? "wreck" : powerCold ? "cold" : powerStarting ? "starting" : "online",
+  );
   const glassLockState = $derived<"none" | "hostile" | "friendly" | "neutral" | "wreck">(
     !frame?.lock_designator || frame.wreck
       ? "none"
@@ -373,6 +376,7 @@
             ? "neutral"
             : "hostile",
   );
+  const unarmedHull = $derived(Boolean(frame && frame.weapons.length === 0));
   const allWeaponsDry = $derived(
     Boolean(
       frame &&
@@ -381,7 +385,7 @@
     ),
   );
   const glassWpnState = $derived<"offline" | "dry" | "hold" | "ready">(
-    frame?.wreck || powerNotOnline
+    frame?.wreck || powerNotOnline || unarmedHull
       ? "offline"
       : allWeaponsDry
         ? "dry"
@@ -420,6 +424,13 @@
       ? evaluateDockingTelemetry(liveDockingFeed ?? app.picture.spaceDockingData)
       : null,
   );
+  const spaceDockingActive = $derived.by(() => {
+    if (spaceMode === "docking") return true;
+    const dock = app.picture.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
   const spaceFireSnap = $derived(
     spaceMode !== null && app.picture.spaceCockpitData
       ? decodeSpaceFireFeed(app.picture.spaceCockpitData)
@@ -983,7 +994,7 @@
    * shows holding fire rules; with none shown (an arming still in flight),
    * the one disarm that reaches a rule not yet given a slot. */
   function toggleFireRule(): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || (!fireRuleArmed && (allWeaponsDry || unarmedHull))) return;
     if (fireRuleArmed) {
       fireRuleArmed = false;
       const slots = fireRuleSlots;
@@ -1127,7 +1138,7 @@
             }
             const isOffensiveWeapon =
               skey.cmd === "+tac/beam" || skey.cmd === "+tac/railgun" || skey.cmd === "+tac/torp";
-            if (isOffensiveWeapon && (lockedSpaceContactIsNonThreat || app.picture.spaceDockingData !== null)) {
+            if (isOffensiveWeapon && (lockedSpaceContactIsNonThreat || spaceDockingActive)) {
               break;
             }
             if (spaceFireSnap !== null) {
@@ -1219,7 +1230,7 @@
         if (!ev.repeat && !frame?.wreck) toggleAutoLock();
         break;
       case "autoFire":
-        if (!ev.repeat && !frame?.wreck && (fireRuleArmed || !allWeaponsDry)) toggleFireRule();
+        if (!ev.repeat && !frame?.wreck && (fireRuleArmed || (!allWeaponsDry && !unarmedHull))) toggleFireRule();
         break;
       case "wilco":
         if (
@@ -1249,8 +1260,8 @@
           !lockedContactNonFireable &&
           !(
             frame &&
-            frame.weapons.length > 0 &&
-            frame.weapons.every((w) => !w.ready || (w.rounds_max > 0 && w.rounds <= 0))
+            (frame.weapons.length === 0 ||
+              frame.weapons.every((w) => !w.ready || (w.rounds_max > 0 && w.rounds <= 0)))
           )
         ) {
           tacsimAudio.playRailgunCrack();
@@ -1304,7 +1315,7 @@
         coords.normY >= 0.01 &&
         coords.normY <= 0.15
       ) {
-        if (powerNotOnline) return;
+        if (powerNotOnline || frame.immobile) return;
         const now = Date.now();
         const camMdeg = wrap360Mdeg(shownHeadingMdeg(now) + app.picture.lookMdeg);
         const rel = Math.max(-1, Math.min(1, (coords.normX - 0.5) / 0.3));
@@ -1407,14 +1418,16 @@
             class="toggle wf-btn"
             class:armed={fireRuleArmed && !frame.wreck}
             aria-pressed={fireRuleArmed && !frame.wreck}
-            disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
+            disabled={frame.wreck || (!fireRuleArmed && (allWeaponsDry || unarmedHull))}
             title={frame.wreck
               ? "Vehicle destroyed"
               : fireRuleArmed
                 ? `FIRE ${fireRuleWeapon} OFF`
-                : allWeaponsDry
-                  ? "All weapons out of ammo"
-                  : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                : unarmedHull
+                  ? "No weapons mounted"
+                  : allWeaponsDry
+                    ? "All weapons out of ammo"
+                    : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
@@ -2058,7 +2071,14 @@
                   cy="16"
                   r="2.8"
                   data-power-cold={powerCold ? "true" : "false"}
-                  fill={frame?.wreck ? "#566374" : powerCold ? "#d97724" : "#38d976"}
+                  data-power-state={glassPowerState}
+                  fill={glassPowerState === "wreck"
+                    ? "#566374"
+                    : glassPowerState === "cold"
+                      ? "#d97724"
+                      : glassPowerState === "starting"
+                        ? "#f0b44c"
+                        : "#38d976"}
                 />
                 <text x="579" y="19" fill="#9fb0c6">PWR</text>
 

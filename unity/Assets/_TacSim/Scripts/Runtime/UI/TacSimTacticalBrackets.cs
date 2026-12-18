@@ -617,13 +617,14 @@ namespace TacSim.UI
             float sh = Mathf.Max(1f, Screen.height > 0 ? Screen.height : 1080f);
 
             bool dockingActive = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive && _space.ActiveDockingSession != null;
+            bool spaceHullWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsHullWrecked;
             bool spectatorArena = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive;
             bool liveArena = stage == TacSimActiveStage.SimulatorArena && !spectatorArena;
 
             if (_spaceReticleWidget != null)
                 _spaceReticleWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive);
             if (_spaceQuestBannerWidget != null)
-                _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive && !string.IsNullOrEmpty(_spaceQuestPortId));
+                _spaceQuestBannerWidget.SetActive(stage == TacSimActiveStage.ShipHelmSeated && !dockingActive && !spaceHullWrecked && !string.IsNullOrEmpty(_spaceQuestPortId));
             if (_dockingReticleWidget != null)
                 _dockingReticleWidget.SetActive(dockingActive);
             if (_surfaceCompassWidget != null)
@@ -781,7 +782,7 @@ namespace TacSim.UI
                     string altTag = TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
                     if (!string.IsNullOrEmpty(altTag))
                         sub = $"{sub} · {altTag}";
-                    if (blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                    if (!spaceWrecked && blipLocked && !b.IsDerelict && !b.IsFriendly && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
                         string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
                     {
                         var band = TacSim.Space.TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
@@ -1223,6 +1224,24 @@ namespace TacSim.UI
                     ? "HEAT OFFLINE"
                     : (st.Overheated ? $"OVERHEAT {st.Heat}/{st.HeatMax}" : $"HEAT {st.Heat}/{st.HeatMax}");
 
+            string arenaPwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
+            bool arenaPwrCold = arenaPwrLow == "off" || arenaPwrLow == "offline";
+            bool arenaPwrStarting = arenaPwrLow == "starting";
+            bool arenaAllWeaponsDry = false;
+            if (st.Weapons != null && st.Weapons.Count > 0)
+            {
+                arenaAllWeaponsDry = true;
+                for (int wi = 0; wi < st.Weapons.Count; wi++)
+                {
+                    var wm = st.Weapons[wi];
+                    if (wm != null && (wm.RoundsMax <= 0 || wm.Rounds > 0))
+                    {
+                        arenaAllWeaponsDry = false;
+                        break;
+                    }
+                }
+            }
+
             if (_arenaDriveStrip != null)
             {
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
@@ -1246,7 +1265,13 @@ namespace TacSim.UI
                                 ? $" | LOCK {st.LockedDesignator} [ALLY]"
                                 : (lockedDriveNeutral
                                     ? $" | LOCK {st.LockedDesignator} [NEUT]"
-                                    : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)")))
+                                    : (arenaPwrCold
+                                        ? $" | LOCK {st.LockedDesignator} [COLD]"
+                                        : (arenaPwrStarting
+                                            ? $" | LOCK {st.LockedDesignator} [BOOT]"
+                                            : (arenaAllWeaponsDry
+                                                ? $" | LOCK {st.LockedDesignator} [DRY]"
+                                                : $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)"))))))
                         : " | TAB: LOCK";
                     var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
                     string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
@@ -1262,6 +1287,18 @@ namespace TacSim.UI
                 if (st.IsWreck)
                 {
                     gunTxt = "WEAPONS OFFLINE";
+                }
+                else if (arenaPwrCold)
+                {
+                    gunTxt = "REACTOR COLD · WEAPONS OFFLINE";
+                }
+                else if (arenaPwrStarting)
+                {
+                    gunTxt = "REACTOR STARTING";
+                }
+                else if (arenaAllWeaponsDry)
+                {
+                    gunTxt = "ALL WEAPONS DRY";
                 }
                 else if (_arena.TryGetPrimaryWeaponGunnery(out var primary) && primary.RangeBandTotal > 0)
                 {
@@ -1281,11 +1318,13 @@ namespace TacSim.UI
                 if (!st.IsWreck && st.MovementBlocked)
                     gunTxt += " · [BLOCKED]";
                 _arenaGunneryStrip.text = gunTxt;
-                _arenaGunneryStrip.color = st.IsWreck
+                _arenaGunneryStrip.color = (st.IsWreck || arenaAllWeaponsDry)
                     ? new Color(1.0f, 0.36f, 0.30f)
-                    : (st.MovementBlocked
-                        ? new Color(1.0f, 0.56f, 0.24f)
-                        : new Color(0.68f, 0.90f, 0.96f));
+                    : ((arenaPwrCold || arenaPwrStarting)
+                        ? new Color(1.0f, 0.76f, 0.26f)
+                        : (st.MovementBlocked
+                            ? new Color(1.0f, 0.56f, 0.24f)
+                            : new Color(0.68f, 0.90f, 0.96f)));
             }
 
             SyncArenaCompassTape();
@@ -1361,9 +1400,6 @@ namespace TacSim.UI
 
             // 3. Project locked target (always clamped) + on-screen contacts, while queuing closest off-screen hostile threats
             var offscreenHostiles = new List<(ArenaContactState contact, Vector2 pos, bool isLeftEdge)>(4);
-            string arenaPwrLow = (st.Power ?? string.Empty).Trim().ToLowerInvariant();
-            bool arenaPwrCold = arenaPwrLow == "off" || arenaPwrLow == "offline";
-            bool arenaPwrStarting = arenaPwrLow == "starting";
 
             for (int i = 0; i < st.Contacts.Count && used < MaxBrackets; i++)
             {
@@ -1408,14 +1444,16 @@ namespace TacSim.UI
                                 ? $"{prefix}[{ct.Designator}] COLD{aspectSuffix}"
                                 : (arenaPwrStarting
                                     ? $"{prefix}[{ct.Designator}] BOOT{aspectSuffix}"
-                                    : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"))))
+                                    : (arenaAllWeaponsDry
+                                        ? $"{prefix}[{ct.Designator}] DRY{aspectSuffix}"
+                                        : $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}")))))
                     : (isUnknown
                         ? $"{prefix}[{ct.Designator}] UNID"
                         : (isFriendly
                             ? $"{prefix}[{ct.Designator}] ALLY {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
                             : (isNeutral
                                 ? $"{prefix}[{ct.Designator}] NEUT {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"
-                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && ct.HitOddsPct > 0
+                                : (!st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaAllWeaponsDry && ct.HitOddsPct > 0
                                     ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
                                     : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"))));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
@@ -1449,7 +1487,7 @@ namespace TacSim.UI
                         ? $"« [{ct.Designator}] THREAT"
                         : $"[{ct.Designator}] THREAT »";
                     string clockWord = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, st.HeadingDeg);
-                    string sub = !arenaPwrCold && !arenaPwrStarting && ct.HitOddsPct > 0
+                    string sub = !st.IsWreck && !arenaPwrCold && !arenaPwrStarting && !arenaAllWeaponsDry && ct.HitOddsPct > 0
                         ? $"{ct.RangeM:0}m · {clockWord} · {ct.HitOddsPct}%"
                         : $"{ct.RangeM:0}m · {clockWord}";
                     ConfigureBracket(
