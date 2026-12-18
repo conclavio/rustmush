@@ -41211,8 +41211,9 @@ namespace TacSim.Tests
                 var replayHud = coord.Hud.ReplayHud;
                 var ship = coord.ShipInterior;
 
-                // 1. Replay Theater hotkeys: Home, End, Comma (<), Period (>), and G (Top Gun)
+                // 1. Replay Theater hotkeys: Shift+R (End), G (Top Gun), and zero-duration speed highlight
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""version"": 1, ""shape"": ""replay"" },
                     ""match"": 164, ""mode"": ""skirmish"", ""outcome"": ""red"", ""reason"": ""eliminated"",
                     ""cell_cm"": 100, ""width"": 64, ""height"": 64, ""end_ms"": 10000,
                     ""roster"": [
@@ -41249,6 +41250,7 @@ namespace TacSim.Tests
                 replayHud.RefreshView();
                 Assert.IsTrue(replayHud.IsReplayNonUnitSpeedSnapshot);
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""version"": 1, ""shape"": ""replay"" },
                     ""match"": 165, ""mode"": ""skirmish"", ""cell_cm"": 100, ""width"": 64, ""height"": 64, ""end_ms"": 0,
                     ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
                     ""keyframes"": [[0, [[10, 10, 90]]]],
@@ -41258,11 +41260,12 @@ namespace TacSim.Tests
                 Assert.IsFalse(replayHud.IsReplayNonUnitSpeedSnapshot, "Zero-duration replay must clear non-unit speed highlight");
 
                 // 3. Bridge 3D Holotank surfaces [HULL WRECKED] and suppresses [IN PDC] when wrecked
+                ship.BuildInterior(null, "dray_p");
                 var holo = JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_kd"",
                     ""contacts"": [
                         { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
-                        { ""id"": ""raider_kd"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                        { ""id"": ""raider_kd"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }");
                 ship.PopulateHoloBlips(holo);
