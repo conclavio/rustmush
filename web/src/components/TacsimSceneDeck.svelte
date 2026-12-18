@@ -976,10 +976,17 @@
         slots.push({
           id: "helm.eng_sim",
           label: "Eng Sim Bay",
-          title: "Stand down to Engineering Combat Simulator Bay",
-          tone: "ready",
-          badge: simCareerBadge ?? "Transit",
-          onTrigger: () => handleAction("ui:goto_engineering"),
+          title: spaceHullWrecked
+            ? "Hull wrecked — Engineering simulator bay offline"
+            : dockingActive
+              ? "6-DOF docking approach active — abort dock first"
+              : "Stand down to Engineering Combat Simulator Bay",
+          tone: spaceHullWrecked ? "danger" : dockingActive ? "default" : "ready",
+          badge: spaceHullWrecked ? "Offline" : dockingActive ? undefined : (simCareerBadge ?? "Transit"),
+          disabled: spaceHullWrecked || dockingActive,
+          onTrigger: () => {
+            if (!spaceHullWrecked && !dockingActive) handleAction("ui:goto_engineering");
+          },
         });
       }
       slots.push({
@@ -1116,10 +1123,15 @@
               {
                 id: "cruise.eng_sim",
                 label: "Eng Sim Bay",
-                title: "Head down to Engineering Combat Simulator Bay",
-                tone: "ready" as const,
-                badge: simCareerBadge ?? "Transit",
-                onTrigger: () => handleAction("ui:goto_engineering"),
+                title: spaceHullWrecked
+                  ? "Hull wrecked — Engineering simulator bay offline"
+                  : "Head down to Engineering Combat Simulator Bay",
+                tone: (spaceHullWrecked ? "danger" : "ready") as "danger" | "ready",
+                badge: spaceHullWrecked ? "Offline" : (simCareerBadge ?? "Transit"),
+                disabled: spaceHullWrecked,
+                onTrigger: () => {
+                  if (!spaceHullWrecked) handleAction("ui:goto_engineering");
+                },
               },
             ]
           : []),

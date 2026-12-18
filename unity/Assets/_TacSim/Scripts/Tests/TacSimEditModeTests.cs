@@ -41742,5 +41742,105 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKJ_GroundArenaWreckHeatOpticsOffscreenColdOddsAndHelmTransitSimGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKJ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var hud = coord.Hud;
+
+                // 1. Wrecked arena rig shows HEAT OFFLINE and suppresses incoming breach tag on gunner optics weapon label
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 170, ""seated"": true, ""t_ms"": 30000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": true,
+                    ""heat"": { ""heat"": 90, ""max"": 100, ""overheated"": true },
+                    ""notices"": [{ ""kind"": ""hit_taken"", ""section"": ""turret"", ""destroyed"": true }]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, arenaOpticsZoomLevel: 1);
+                Assert.AreEqual("HEAT OFFLINE", brackets.ArenaHeatLabelSnapshot);
+                Assert.AreEqual("HULL WRECKED", brackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // 2. Cold reactor suppresses hit-odds % on off-screen hostile threat edge chevron; online reactor shows it
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 171, ""seated"": true, ""t_ms"": 35000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""off"", ""wreck"": false, ""heading_mdeg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [16, 10], ""relation"": ""hostile"", ""party"": ""B"", ""range_m"": 420, ""bearing_deg"": 90, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 74 }] }
+                    ]
+                }"));
+                brackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(2400f, 540f, 10f);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.AreEqual(1, brackets.OffscreenThreatBracketCount);
+                string coldThreatSub = string.Empty;
+                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
+                {
+                    if (brackets.GetActiveBracketTagSnapshot(bi).Contains("THREAT"))
+                        coldThreatSub = brackets.GetActiveBracketSubSnapshot(bi);
+                }
+                Assert.IsNotEmpty(coldThreatSub);
+                StringAssert.DoesNotContain("74%", coldThreatSub);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 171, ""seated"": true, ""t_ms"": 36000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""heading_mdeg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [16, 10], ""relation"": ""hostile"", ""party"": ""B"", ""range_m"": 420, ""bearing_deg"": 90, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 74 }] }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
+                Assert.AreEqual(1, brackets.OffscreenThreatBracketCount);
+                string onlineThreatSub = string.Empty;
+                for (int bi = 0; bi < brackets.ActiveBracketCount; bi++)
+                {
+                    if (brackets.GetActiveBracketTagSnapshot(bi).Contains("THREAT"))
+                        onlineThreatSub = brackets.GetActiveBracketSubSnapshot(bi);
+                }
+                StringAssert.Contains("74%", onlineThreatSub);
+                brackets.ScreenProjectionOverrideForTests = null;
+
+                // 3. Helm Flight Deck Bar SIM DRILL button disables when ship hull is wrecked or 6-DOF docking is active
+                var cmds = new List<string>();
+                hud.OnCommandSubmitted += cmds.Add;
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#120"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""port"": ""ceres"",
+                        ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""4.0"", ""progress_permille"": 300 }
+                    }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
+                hud.UpdateHelmStatus(0f, "standard", space);
+                Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests("sim"));
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kj.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                hud.UpdateHelmStatus(0f, "standard", space);
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Active docking must disable Helm SIM DRILL button");
+                cmds.Clear();
+                hud.TriggerHelmTransitSimForTests();
+                Assert.AreEqual(0, cmds.Count);
+
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
+                hud.UpdateHelmStatus(0f, "standard", space);
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm SIM DRILL button");
+                hud.TriggerHelmTransitSimForTests();
+                Assert.AreEqual(0, cmds.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
