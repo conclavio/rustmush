@@ -359,4 +359,54 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(lbl).toContain("Drifter");
     expect(lbl).not.toContain("[REAR]");
   });
+
+  it("Wave HO: Orbital Radar suppresses spinal cone on-bore highlight and tags header [Hulk]/[Ally] on non-threat locks", async () => {
+    const view = render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalYawDeg: 0,
+        orbitalLockId: "hulk_ho",
+        orbitalHolotank: {
+          range_km: 100,
+          lock: "hulk_ho",
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "hulk_ho", label: "Drifter", kind: "derelict", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Drifter [Hulk]");
+
+    await view.rerender({
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalYawDeg: 0,
+      orbitalLockId: "ally_ho",
+      orbitalHolotank: {
+        range_km: 100,
+        lock: "ally_ho",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "ally_ho", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        ],
+      },
+      onCmd: vi.fn(),
+    });
+    await tick();
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Escort [Ally]");
+  });
 });

@@ -1198,7 +1198,9 @@ namespace TacSim.UI
             string lockedHeaderLabel = _space != null && _space.ActiveLock != null
                 ? (!string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.Label : _space.ActiveLock.ShipId)
                 : string.Empty;
-            bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out _);
+            bool lockedIsDerelict = false;
+            bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
+            bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
             bool lockedInPdc = !lockedNonThreat && _space != null && _space.ActiveLock != null && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
@@ -1212,8 +1214,16 @@ namespace TacSim.UI
                     {
                         if (string.IsNullOrEmpty(lockedHeaderLabel))
                             lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
-                        if (hb.IsDerelict || hb.IsFriendly)
+                        if (hb.IsDerelict)
                         {
+                            lockedIsDerelict = true;
+                            lockedIsFriendly = false;
+                            lockedInPdc = false;
+                        }
+                        else if (hb.IsFriendly)
+                        {
+                            lockedIsFriendly = true;
+                            lockedIsDerelict = false;
                             lockedInPdc = false;
                         }
                         else if (!lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
@@ -1239,8 +1249,11 @@ namespace TacSim.UI
                 string hulkPart = derelictHeaderCount > 0
                     ? $" · {derelictHeaderCount} {(derelictHeaderCount == 1 ? "HULK" : "HULKS")}"
                     : string.Empty;
+                string lockRoleTag = lockedIsDerelict
+                    ? " [HULK]"
+                    : (lockedIsFriendly ? " [ALLY]" : (lockedInPdc ? " [IN PDC]" : string.Empty));
                 string lockPart = !string.IsNullOrEmpty(lockedHeaderLabel)
-                    ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}{(lockedInPdc ? " [IN PDC]" : string.Empty)}"
+                    ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}{lockRoleTag}"
                     : string.Empty;
                 string outTorpPart = _space != null && _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} OUT{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
@@ -1318,7 +1331,7 @@ namespace TacSim.UI
                 for (int i = 0; i < blips.Count; i++)
                 {
                     var lb = blips[i];
-                    if (!lb.IsLocked || lb.IsTorpedo) continue;
+                    if (!lb.IsLocked || lb.IsTorpedo || lb.IsRock || lb.IsDerelict || lb.IsFriendly) continue;
                     if (Math.Abs(lb.OffsetXKm) > 1e-4 || Math.Abs(lb.OffsetYKm) > 1e-4)
                     {
                         float brg = (float)((Math.Atan2(lb.OffsetYKm, lb.OffsetXKm) * (180.0 / Math.PI) + 360.0) % 360.0);
@@ -1401,7 +1414,7 @@ namespace TacSim.UI
                     {
                         float lenPx = Mathf.Clamp((float)(Math.Log10(1.0 + vMag * 20.0) * 11.0), 6f, 16f);
                         Vector2 tip = px + new Vector2((float)(b.RelVelYKmS / vMag) * lenPx, (float)(b.RelVelXKmS / vMag) * lenPx);
-                        DrawLine(px, tip, b.IsHostile ? new Color32(255, 165, 165, 255) : new Color32(148, 198, 232, 255));
+                        DrawLine(px, tip, (b.IsHostile && !b.IsDerelict) ? new Color32(255, 165, 165, 255) : new Color32(148, 198, 232, 255));
                         LastSpaceMinimapVelocityVectorCount++;
                     }
                 }

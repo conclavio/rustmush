@@ -35347,5 +35347,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHO_OrbitalRadarSpinalNonThreatSpaceFriendlyUnitFrameAndArenaMixedAmmoParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHO_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var minimap = coord.Hud.Minimap;
+                var frames = coord.Hud.UnitFrames;
+                var arena = coord.ArenaStage;
+
+                // 1. Locked friendly directly dead ahead (yaw 0°, contact at +x):
+                //    Orbital Radar suppresses spinalOnBore and tags header [ALLY]; Unit Frame shows ALLY / FRIENDLY SHIP / HAIL
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""ally_ho"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_ho"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""ally_ho"",
+                        ""lock"": { ""id"": ""ally_ho"", ""label"": ""Escort"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [{ ""id"": ""laser_ho"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapSpinalOnBore,
+                    "Orbital Radar spinal boresight cone must not glow on-bore when locked onto a friendly");
+                StringAssert.Contains("LOCK ESCORT [ALLY]", minimap.HeaderText);
+
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("ALLY", frames.TargetCrestText);
+                Assert.AreEqual("FRIENDLY SHIP", frames.TargetBarText);
+                Assert.AreEqual("HAIL", frames.TargetAction1Label);
+                StringAssert.Contains("FRIENDLY", frames.TargetSubtitleText);
+                StringAssert.DoesNotContain("REAR", frames.TargetSubtitleText);
+
+                // 2. Locked derelict dead ahead suppresses spinalOnBore and tags header [HULK]
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_ho"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_ho"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_ho"",
+                        ""lock"": { ""id"": ""hulk_ho"", ""label"": ""Drifter"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapSpinalOnBore,
+                    "Orbital Radar spinal boresight cone must not glow on-bore when locked onto a derelict");
+                StringAssert.Contains("LOCK DRIFTER [HULK]", minimap.HeaderText);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                StringAssert.Contains("SALVAGE", frames.TargetSubtitleText);
+                StringAssert.DoesNotContain("REAR", frames.TargetSubtitleText);
+
+                // 3. Arena Target Unit Frame uses best loaded weapon Hit % (35%) over dry primary (74%) and surfaces [CRIT] from scan bands
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 120, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heading_deg"": 0, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 74,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 74 },
+                        { ""id"": ""coax"", ""ready"": true, ""rounds"": 250, ""rounds_max"": 500, ""percent"": 35 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 0, ""condition"": { ""table"": 0, ""bands"": ""ggry"", ""age_ms"": 1000 } }
+                    ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                Assert.AreEqual("SOLUTION 35%", frames.TargetBarText,
+                    "Arena Target Unit Frame must show loaded weapon Hit % rather than dry primary LockHitPercent");
+                StringAssert.Contains("[CRIT]", frames.TargetTitleText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

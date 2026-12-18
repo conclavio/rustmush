@@ -2987,6 +2987,7 @@ export function computeOrbitalRadarPlot(
 
   const blips: OrbitalRadarBlipPlot[] = [];
   let lockedBlip: { x: number; y: number } | null = null;
+  let lockedIsNonThreat = false;
   let lockedInPdc = false;
   let leadPip: OrbitalBallisticLeadPip | null = null;
   let pdcAlert = false;
@@ -3068,7 +3069,8 @@ export function computeOrbitalRadarPlot(
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
     if (locked) {
       lockedBlip = { x, y };
-      if (!isRock && kind !== "friendly" && kind !== "derelict" && pdcRangeKm > 0) {
+      lockedIsNonThreat = isRock || kind === "friendly" || kind === "derelict";
+      if (!lockedIsNonThreat && pdcRangeKm > 0) {
         const distKm = Math.hypot(dx, dy, dz);
         if (distKm > 0.001 && distKm <= pdcRangeKm) {
           lockedInPdc = true;
@@ -3272,7 +3274,7 @@ export function computeOrbitalRadarPlot(
   const coneY2 = (90 - Math.cos(rightConeRad) * MAX_R).toFixed(1);
   const spinalConePoints = `90,90 ${coneX1},${coneY1} ${coneX2},${coneY2}`;
   let spinalOnBore = false;
-  if (lockedBlip !== null) {
+  if (lockedBlip !== null && !lockedIsNonThreat) {
     const ldx = lockedBlip.x - 90;
     const ldy = -(lockedBlip.y - 90);
     if (Math.hypot(ldx, ldy) > 0.5) {

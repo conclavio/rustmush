@@ -211,8 +211,16 @@
         {/if}{#if orbitalRadarPlot.lockedBlip}
           {@const lockedBlipMeta = orbitalRadarPlot.blips.find((b) => b.locked)}
           {#if lockedBlipMeta}
+            {@const lockSuffix =
+              lockedBlipMeta.kind === "derelict"
+                ? " [Hulk]"
+                : lockedBlipMeta.kind === "friendly"
+                  ? " [Ally]"
+                  : orbitalRadarPlot.lockedInPdc
+                    ? " [In PDC]"
+                    : ""}
             <span class="mm-lock-hdr" aria-label="orbital radar locked target"
-              >· Lock {lockedBlipMeta.label}{orbitalRadarPlot.lockedInPdc ? " [In PDC]" : ""}</span
+              >· Lock {lockedBlipMeta.label}{lockSuffix}</span
             >
           {/if}
         {/if}{#if orbitalRadarPlot.outgoingTorpedoCount > 0}

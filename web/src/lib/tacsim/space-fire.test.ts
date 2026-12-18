@@ -2137,4 +2137,36 @@ describe("space-fire combat tactics", () => {
     );
     expect(freeZeroDv).toEqual({ tone: "danger", label: "Hdg 090° · 10 m/s · 0 dV!" });
   });
+
+  it("Wave HO: computeOrbitalRadarPlot suppresses spinalOnBore when locked contact is a derelict or friendly", () => {
+    const derelictAhead = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        lock: "hulk_ho",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "hulk_ho", label: "Drifter", kind: "derelict", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        ],
+      },
+      "hulk_ho",
+      0,
+      1,
+    );
+    expect(derelictAhead?.spinalOnBore).toBe(false);
+
+    const allyAhead = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        lock: "ally_ho",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "ally_ho", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        ],
+      },
+      "ally_ho",
+      0,
+      1,
+    );
+    expect(allyAhead?.spinalOnBore).toBe(false);
+  });
 });
