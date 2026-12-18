@@ -827,4 +827,29 @@ describe("ReplayScreen mounted live", () => {
     expect((screen.getByRole("button", { name: "previous wreck" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "next wreck" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("Wave JK: disabled zero-duration playback speed clears active and aria-pressed state", async () => {
+    const { replay } = await opened();
+    const speedBtn = screen.getByRole("button", { name: "playback speed" }) as HTMLButtonElement;
+    await fireEvent.click(speedBtn);
+    await tick();
+    expect(speedBtn.textContent).toBe("2x");
+    expect(speedBtn.classList.contains("active")).toBe(true);
+    expect(speedBtn.getAttribute("aria-pressed")).toBe("true");
+
+    const rawDoc = read("replay", "replay.json");
+    replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      ...rawDoc,
+      end_ms: 0,
+      roster: [{ callsign: "RA", team: "red" }],
+      keyframes: [[0, [[10, 10, 90]]]],
+      shots: [],
+      destroyed: [],
+    });
+    await tick();
+    expect(speedBtn.disabled).toBe(true);
+    expect(speedBtn.classList.contains("active")).toBe(false);
+    expect(speedBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });
