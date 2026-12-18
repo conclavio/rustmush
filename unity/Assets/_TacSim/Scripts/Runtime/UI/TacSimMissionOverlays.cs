@@ -960,7 +960,7 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _spaceMountRowPool.Count) return false;
             var slot = _spaceMountRowPool[index];
-            if (slot.Root == null || !slot.Root.activeSelf || string.IsNullOrEmpty(slot.BoundPrimaryCmd)) return false;
+            if (slot.Root == null || !slot.Root.activeSelf || (slot.PrimaryButton != null && !slot.PrimaryButton.interactable) || string.IsNullOrEmpty(slot.BoundPrimaryCmd)) return false;
             OnCommandRequested?.Invoke(slot.BoundPrimaryCmd);
             return true;
         }
@@ -968,10 +968,12 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _spaceMountRowPool.Count) return false;
             var slot = _spaceMountRowPool[index];
-            if (slot.Root == null || !slot.Root.activeSelf || string.IsNullOrEmpty(slot.BoundModeCmd)) return false;
+            if (slot.Root == null || !slot.Root.activeSelf || (slot.ModeToggleButton != null && !slot.ModeToggleButton.interactable) || string.IsNullOrEmpty(slot.BoundModeCmd)) return false;
             OnCommandRequested?.Invoke(slot.BoundModeCmd);
             return true;
         }
+        public bool IsSpaceMountCooldownVisibleForTests(int index) =>
+            index >= 0 && index < _spaceMountRowPool.Count && _spaceMountRowPool[index].CooldownTrack != null && _spaceMountRowPool[index].CooldownTrack.activeSelf;
 
         private const int MaxPooledSpaceMountRows = 8;
         private readonly List<PooledSpaceMountRow> _spaceMountRowPool = new List<PooledSpaceMountRow>(MaxPooledSpaceMountRows);
@@ -3047,27 +3049,27 @@ namespace TacSim.UI
                 magOrMode = $" · {m.Rounds} LEFT";
             }
 
-            string stateWord = m.State switch
-            {
-                "cycling" => $"<color=#FFCC55>CYCLING {m.ReadyInMs / 1000f:F1}s</color>",
-                "empty" => "<color=#FF5555>EMPTY</color>",
-                "too_hot" => "<color=#FF7744>TOO HOT</color>",
-                "past_reach" => "<color=#CCBB77>PAST REACH</color>",
-                "down" => "<color=#AA6666>DOWN</color>",
-                _ => m.Rounds == 0
+            string stateWord = m.State == "down"
+                ? "<color=#AA6666>DOWN</color>"
+                : (m.State == "empty" || m.Rounds == 0
                     ? "<color=#FF5555>EMPTY</color>"
-                    : (m.Mode == "defense"
-                        ? "<color=#66CCFF>DEFENSE SCREEN</color>"
-                        : "<color=#55FF99>READY</color>")
-            };
+                    : m.State switch
+                    {
+                        "cycling" => $"<color=#FFCC55>CYCLING {m.ReadyInMs / 1000f:0.0}s</color>",
+                        "too_hot" => "<color=#FF7744>TOO HOT</color>",
+                        "past_reach" => "<color=#CCBB77>PAST REACH</color>",
+                        _ => m.Mode == "defense"
+                            ? "<color=#66CCFF>DEFENSE SCREEN</color>"
+                            : "<color=#55FF99>READY</color>"
+                    });
 
             string atLock = string.Empty;
             if (m.DamageAtLock >= 0 && m.FlightMsAtLock >= 0)
-                atLock = $" · <b>{m.DamageAtLock} DMG</b> · <b>{m.FlightMsAtLock / 1000f:F1}s FLIGHT</b>";
+                atLock = $" · <b>{m.DamageAtLock} DMG</b> · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
             else if (m.DamageAtLock >= 0)
                 atLock = $" · <b>{m.DamageAtLock} DMG</b>";
             else if (m.FlightMsAtLock >= 0)
-                atLock = $" · <b>{m.FlightMsAtLock / 1000f:F1}s FLIGHT</b>";
+                atLock = $" · <b>{m.FlightMsAtLock / 1000f:0.0}s FLIGHT</b>";
 
             string bestTag = isBestMount ? "<color=#FFD166><b>[BEST]</b></color> " : string.Empty;
             string safeId = MushProtocol.EscapeUnityRichText((m.Id ?? string.Empty).ToUpperInvariant());
@@ -3685,7 +3687,7 @@ namespace TacSim.UI
                     int refMs = 0;
                     if (!string.IsNullOrEmpty(m.Id))
                     {
-                        if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0)
+                        if (m.Rounds != 0 && string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0)
                         {
                             if (!_spaceMountMaxCooldownMs.TryGetValue(m.Id, out refMs) || m.ReadyInMs > refMs)
                             {

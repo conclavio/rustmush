@@ -3381,7 +3381,7 @@
                     class="mount-chip"
                     class:ready={m.state === "ready" && !isZeroMag && m.mode !== "defense"}
                     class:best={bestReadyMountId !== null && m.id === bestReadyMountId}
-                    class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
+                    class:warn={!isZeroMag && (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach")}
                     class:down={m.state === "empty" || m.state === "down" || isZeroMag}
                   >
                     {#if cdPct !== null}
@@ -3392,7 +3392,13 @@
                     <button
                       type="button"
                       class="mount-fire-btn"
-                      title={primaryCmd}
+                      title={m.state === "down"
+                        ? `${m.id} is offline`
+                        : isZeroMag || m.state === "empty"
+                          ? `${m.id} magazine is empty`
+                          : mountFireBlocked
+                            ? `${m.id}: ${formatMountStateLabel(m)}`
+                            : primaryCmd}
                       disabled={mountFireBlocked}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >

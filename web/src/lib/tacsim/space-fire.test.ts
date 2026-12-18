@@ -1906,4 +1906,41 @@ describe("space-fire combat tactics", () => {
     );
     expect(derelictRadar?.lockedInPdc).toBe(false);
   });
+
+  it("Wave HB: zero-round cycling mounts format as Empty, suppress cooldown bar pct, and exclude themselves from readiness nextReadyMs", () => {
+    const dryCyclingTube = {
+      id: "tube_1",
+      family: "tubes" as const,
+      state: "cycling" as const,
+      readyInMs: 3400,
+      mode: null,
+      rounds: 0,
+      roundsMax: 4,
+      damage: null,
+      flightMs: null,
+    };
+    const liveCyclingLaser = {
+      id: "laser_1",
+      family: "laser" as const,
+      state: "cycling" as const,
+      readyInMs: 5200,
+      mode: "offense" as const,
+      rounds: null,
+      roundsMax: null,
+      damage: null,
+      flightMs: null,
+    };
+
+    expect(formatMountStateLabel(dryCyclingTube)).toBe("Empty");
+    expect(computeMountCooldownPct(dryCyclingTube)).toBeNull();
+    expect(computeMountCooldownPct(liveCyclingLaser)).toBeGreaterThan(0);
+
+    const mixedReadiness = summarizeSpaceCombatReadiness([dryCyclingTube, liveCyclingLaser]);
+    expect(mixedReadiness.nextReadyMs).toBe(5200);
+    expect(mixedReadiness.summary).toContain("next 5.2s");
+
+    const allDryReadiness = summarizeSpaceCombatReadiness([dryCyclingTube]);
+    expect(allDryReadiness.nextReadyMs).toBeUndefined();
+    expect(allDryReadiness.summary).not.toContain("next");
+  });
 });

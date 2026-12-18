@@ -146,7 +146,7 @@ namespace TacSim.Space
                     defLasers++;
                 else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                     ready++;
-                else if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
+                else if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0 && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
                     minCycleMs = m.ReadyInMs;
                 if (string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
                     torps += m.Rounds;
@@ -496,7 +496,7 @@ namespace TacSim.Space
 
         public static float ComputeMountCooldownFraction(SpaceMountTelemetry m, int referenceCycleMs = 0)
         {
-            if (m == null || !string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) || m.ReadyInMs <= 0)
+            if (m == null || m.Rounds == 0 || !string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) || m.ReadyInMs <= 0)
                 return -1f;
             int defaultMs = (m.Family ?? "laser").ToLowerInvariant() switch
             {

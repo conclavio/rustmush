@@ -34290,5 +34290,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHB_SpaceZeroRoundMountSuppressesCooldownNextCycleAndPrintsEmpty()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHB_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var dryCyclingTube = new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "tubes_1",
+                    Family = "tubes",
+                    State = "cycling",
+                    ReadyInMs = 3400,
+                    Rounds = 0,
+                    RoundsMax = 4
+                };
+                var liveCyclingLaser = new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "laser_1",
+                    Family = "laser",
+                    Mode = "offense",
+                    State = "cycling",
+                    ReadyInMs = 5200,
+                    Rounds = -1
+                };
+
+                // 1. FormatSpaceMountRowSummary prints EMPTY (not CYCLING 3.4s) and ComputeMountCooldownFraction returns -1f for zero-round mount
+                string rowText = TacSim.UI.TacSimMissionOverlays.FormatSpaceMountRowSummary(dryCyclingTube);
+                StringAssert.Contains("EMPTY", rowText, "Zero-round cycling mount must display EMPTY");
+                StringAssert.DoesNotContain("CYCLING", rowText);
+                Assert.AreEqual(-1f, TacSim.Space.TacSimSpaceCombatTactics.ComputeMountCooldownFraction(dryCyclingTube));
+
+                // 2. FormatCombatReadinessBadge skips zero-round cycling mount when computing NEXT countdown
+                string badge = TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(new[] { dryCyclingTube, liveCyclingLaser });
+                StringAssert.Contains("NEXT 5.2s", badge, "Readiness badge must use loaded cycling laser (5.2s), not zero-round tube (3.4s)");
+                StringAssert.DoesNotContain("NEXT 3.4s", badge);
+
+                string allDryBadge = TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(new[] { dryCyclingTube });
+                StringAssert.DoesNotContain("NEXT", allDryBadge, "All-dry cycling mount must not display a NEXT countdown");
+
+                // 3. Space Fire Card hides cooldown track and blocks clicks on zero-round cycling mount row
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_hb"",
+                        ""lock"": { ""id"": ""raider_hb"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""tubes_1"", ""family"": ""tubes"", ""state"": ""cycling"", ""ready_in_ms"": 3400, ""rounds"": 0, ""rounds_max"": 4 },
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""cycling"", ""ready_in_ms"": 5200 }
+                        ]
+                    }
+                }"));
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                overlays.RefreshSpaceFireCard();
+
+                Assert.IsFalse(overlays.IsSpaceMountCooldownVisibleForTests(0), "Zero-round cycling mount must hide cooldown progress track");
+                Assert.IsTrue(overlays.IsSpaceMountCooldownVisibleForTests(1), "Loaded cycling laser must show cooldown progress track");
+                Assert.IsFalse(overlays.ClickSpaceMountRowForTests(0), "Blocked zero-round mount row must refuse click execution");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

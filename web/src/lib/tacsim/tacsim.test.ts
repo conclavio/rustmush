@@ -11661,4 +11661,60 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HB: Space Bridge mount chip shows Empty without cooldown bar or warn class when zero-round mount is cycling", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 783,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_hb",
+        lock: { id: "raider_hb", label: "Corsair", range_m: 12000, facet: "front" },
+        mounts: [
+          { id: "tube_hb", family: "tubes", state: "cycling", ready_in_ms: 3400, rounds: 0, rounds_max: 4 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const fireBtn = deck.container.querySelector(".mount-fire-btn") as HTMLButtonElement;
+    const chip = deck.container.querySelector(".mount-chip") as HTMLElement;
+    expect(fireBtn.disabled).toBe(true);
+    expect(fireBtn.title).toBe("tube_hb magazine is empty");
+    expect(fireBtn.textContent).toContain("Empty");
+    expect(fireBtn.textContent).not.toContain("Cycling");
+    expect(chip.classList.contains("down")).toBe(true);
+    expect(chip.classList.contains("warn")).toBe(false);
+    expect(chip.querySelector(".mount-cd-bar")).toBeNull();
+    expect(screen.getByLabelText("space weapon readiness summary").textContent).not.toContain("next");
+
+    deck.unmount();
+  });
 });
