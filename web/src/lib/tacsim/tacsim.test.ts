@@ -15115,4 +15115,94 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LN: Bridge Visor torpedo alert distinguishes PDC Off!/Offense!, hides In PDC during docking, and guards Picket Submit Inspection on wreck & docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 806,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [
+        { id: "t_ln", x_km: 6, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 5 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 400,
+      pdc_mode: "OFF",
+      fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    // 1. Healthy undocked with PDC OFF shows PDC Off!, In PDC Range, and enabled Submit Inspection
+    const alertOff = screen.getByLabelText("incoming torpedo alert");
+    expect(alertOff.textContent).toContain("PDC Off!");
+    expect(alertOff.textContent).toContain("In PDC Range (1)");
+    expect(alertOff.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(true);
+    const submitBtn = screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(false);
+
+    // 2. PDC OFFENSE shows PDC Offense!
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 400,
+      pdc_mode: "OFFENSE",
+      fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    await tick();
+    expect(screen.getByLabelText("incoming torpedo alert").textContent).toContain("PDC Offense!");
+
+    // 3. Active docking suppresses In PDC Range & .in-pdc glow and disables Submit Inspection
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.ln.web",
+      target_label: "Ceres Bay 6",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 2000, vz_mmps: 100 },
+    });
+    await tick();
+    const alertDock = screen.getByLabelText("incoming torpedo alert");
+    expect(alertDock.textContent).not.toContain("In PDC Range");
+    expect(alertDock.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(false);
+    expect((screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 4. Undocked & wrecked hull disables Submit Inspection
+    app.picture.observeSpaceDocking({ active: false, closed: true });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      pdc_mode: "OFF",
+      fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement).disabled).toBe(true);
+
+    deck.unmount();
+  });
 });
