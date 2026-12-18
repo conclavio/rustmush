@@ -3418,5 +3418,121 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMM_SpaceMiningHoldUpsideFullHoldGuardAndTopOreRockRecommendation()
+        {
+            var rootGo = new GameObject("WaveMMSpaceMiningUpsideTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#955"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var spaceGo = new GameObject("WaveMMSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.955"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 2.4, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+
+                // 1. Matched on lower-value C-TYPE Rock B (65cr/t, 75t free -> ~4875cr upside); Top Ore recommends M-TYPE Rock A (820cr/t)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 600.0, 0.2);
+
+                StringAssert.Contains("Free Hold Upside: ~4875cr", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSpaceTopOreRockVisible);
+                Assert.IsTrue(hud.Overlays.IsSpaceTopOreRockInteractable);
+                Assert.AreEqual("TOP ORE: A (820cr/t)", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
+                StringAssert.Contains("TOP ORE: ROCK A (M-TYPE · Strategic Ore 820cr/t @ Stickney Yards)", hud.Overlays.SpaceTopOreRockSummarySnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceTopOreRockForTests());
+                CollectionAssert.Contains(emitted, "space:rock:A");
+
+                // 2. 0 dV disables Top Ore rock approach button
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 0,
+                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 600.0, 0.2);
+                Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
+                Assert.AreEqual("0 dV", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
+
+                // 3. Matched on Top Ore Rock A (M-TYPE, 75t free -> ~61500cr upside), Top Ore marks ACTIVE
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
+                StringAssert.Contains("Free Hold Upside: ~61500cr", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
+                Assert.AreEqual("TOP ORE: A (ACTIVE)", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
+
+                // 4. Full hold (100/100t) displays [HOLD FULL — RETURN TO PORT] and disables Collar extract & drone CTAs
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#955"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 100 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
+                StringAssert.Contains("[HOLD FULL — RETURN TO PORT]", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
+                Assert.AreEqual("HOLD FULL — RETURN", hud.Overlays.OrbitalCollarPrimaryLabel);
+                Assert.IsFalse(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
