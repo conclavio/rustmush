@@ -40,6 +40,7 @@ namespace TacSim.Core
         public float EffectiveSfxVolume => IsMuted ? 0f : BaseSfxGain * (MasterVolumePct / 100f) * (SfxVolumePct / 100f);
         public float CurrentAmbientPitch => _ambientLoop != null ? _ambientLoop.pitch : 1f;
         public int AllocatedClipCount => CountAllocatedClips();
+        public string LastPlayedSfxKindForTests { get; private set; } = string.Empty;
 
         private AudioSource _ambientLoop;
         private AudioSource _sfxSource;
@@ -288,16 +289,22 @@ namespace TacSim.Core
                 _ambientLoop.pitch = 1.0f;
         }
 
-        public void PlayUiClick() => PlayOneShotIfUnmuted(_uiClickClip, 0.35f);
-        public void PlayMarketChime() => PlayOneShotIfUnmuted(_marketChimeClip, 0.50f);
-        public void PlayAirlockCycle() => PlayOneShotIfUnmuted(_airlockCycleClip, 0.75f);
-        public void PlayDockHardClamp() => PlayOneShotIfUnmuted(_dockClampClip, 0.90f);
-        public void PlayRadarScanPing() => PlayOneShotIfUnmuted(_radarPingClip, 0.55f);
-        public void PlayLaserPulse() => PlayOneShotIfUnmuted(_laserPulseClip, 0.55f);
-        public void PlayRailgunCrack() => PlayOneShotIfUnmuted(_railgunCrackClip, 0.70f);
-        public void PlayTorpedoLaunch() => PlayOneShotIfUnmuted(_torpedoLaunchClip, 0.65f);
+        private void RecordSfx(string kind)
+        {
+            if (!IsMuted) LastPlayedSfxKindForTests = kind;
+        }
+
+        public void PlayUiClick() { RecordSfx("ui_click"); PlayOneShotIfUnmuted(_uiClickClip, 0.35f); }
+        public void PlayMarketChime() { RecordSfx("market_chime"); PlayOneShotIfUnmuted(_marketChimeClip, 0.50f); }
+        public void PlayAirlockCycle() { RecordSfx("airlock_cycle"); PlayOneShotIfUnmuted(_airlockCycleClip, 0.75f); }
+        public void PlayDockHardClamp() { RecordSfx("dock_clamp"); PlayOneShotIfUnmuted(_dockClampClip, 0.90f); }
+        public void PlayRadarScanPing() { RecordSfx("radar_ping"); PlayOneShotIfUnmuted(_radarPingClip, 0.55f); }
+        public void PlayLaserPulse() { RecordSfx("laser_pulse"); PlayOneShotIfUnmuted(_laserPulseClip, 0.55f); }
+        public void PlayRailgunCrack() { RecordSfx("railgun_crack"); PlayOneShotIfUnmuted(_railgunCrackClip, 0.70f); }
+        public void PlayTorpedoLaunch() { RecordSfx("torpedo_launch"); PlayOneShotIfUnmuted(_torpedoLaunchClip, 0.65f); }
         public void PlayRedAlertKlaxon()
         {
+            RecordSfx("red_alert_klaxon");
             if (_redAlertKlaxonClip == null)
                 _redAlertKlaxonClip = BuildClipFromSamples("RedAlertKlaxon", GenerateRedAlertKlaxonSamples());
             PlayOneShotIfUnmuted(_redAlertKlaxonClip, 0.78f);
@@ -305,6 +312,7 @@ namespace TacSim.Core
 
         public void PlayTargetLockTone()
         {
+            RecordSfx("target_lock_tone");
             if (_targetLockToneClip == null)
                 _targetLockToneClip = BuildClipFromSamples("TargetLockTone", GenerateTargetLockToneSamples());
             PlayOneShotIfUnmuted(_targetLockToneClip, 0.52f);
@@ -312,6 +320,7 @@ namespace TacSim.Core
 
         public void PlayKillConfirmChord()
         {
+            RecordSfx("kill_confirm_chord");
             if (_killConfirmChordClip == null)
                 _killConfirmChordClip = BuildClipFromSamples("KillConfirmChord", GenerateKillConfirmChordSamples());
             PlayOneShotIfUnmuted(_killConfirmChordClip, 0.66f);
@@ -319,6 +328,7 @@ namespace TacSim.Core
 
         public void PlayHitConfirmTick(bool isCrit = false)
         {
+            RecordSfx("hit_confirm_tick");
             if (_hitConfirmTickClip == null)
                 _hitConfirmTickClip = BuildClipFromSamples("HitConfirmTick", GenerateHitConfirmTickSamples());
             PlayOneShotIfUnmuted(_hitConfirmTickClip, isCrit ? 0.64f : 0.44f);
@@ -350,6 +360,7 @@ namespace TacSim.Core
 
         public void PlayArmorImpactThud()
         {
+            RecordSfx("armor_impact_thud");
             if (_armorImpactThudClip == null)
                 _armorImpactThudClip = BuildClipFromSamples("ArmorImpactThud", GenerateArmorImpactThudSamples());
             PlayOneShotIfUnmuted(_armorImpactThudClip, 0.72f);
@@ -362,30 +373,72 @@ namespace TacSim.Core
         {
             if (IsMuted || string.IsNullOrWhiteSpace(commandLine)) return;
             string low = commandLine.Trim().ToLowerInvariant();
-            if (low.StartsWith("+tac/beam", StringComparison.Ordinal) || low.StartsWith("fire 1", StringComparison.Ordinal))
+            if (low.IndexOf(" when ", StringComparison.Ordinal) >= 0 ||
+                low == "fire hold" || low == "fire free" ||
+                low == "+tac/lock off" || low == "lock off" ||
+                low == "emcon off" ||
+                low.StartsWith("+tac/pdc", StringComparison.Ordinal) ||
+                low == "mind" || low.StartsWith("mind ", StringComparison.Ordinal))
+            {
+                PlayUiClick();
+            }
+            else if (low.StartsWith("+tac/beam", StringComparison.Ordinal))
+            {
                 PlayLaserPulse();
+            }
             else if (low.StartsWith("+tac/railgun", StringComparison.Ordinal))
+            {
                 PlayRailgunCrack();
+            }
             else if (low.StartsWith("+tac/torp", StringComparison.Ordinal))
+            {
                 PlayTorpedoLaunch();
-            else if (low.StartsWith("lock ", StringComparison.Ordinal))
+            }
+            else if (low.StartsWith("lock ", StringComparison.Ordinal) ||
+                     low.StartsWith("+tac/lock ", StringComparison.Ordinal))
+            {
                 PlayTargetLockTone();
+            }
             else if (low.StartsWith("+tac/scan", StringComparison.Ordinal) ||
-                     low.StartsWith("+tac/lock", StringComparison.Ordinal) ||
+                     low == "+tac/lock" ||
                      low.StartsWith("+tv/scan", StringComparison.Ordinal) ||
                      low == "scan" || low.StartsWith("scan ", StringComparison.Ordinal) ||
                      low == "emcon" || low.StartsWith("emcon ", StringComparison.Ordinal))
+            {
                 PlayRadarScanPing();
-            else if (low == "mind" || low.StartsWith("mind ", StringComparison.Ordinal))
-                PlayUiClick();
+            }
             else if (low.StartsWith("+market/accept", StringComparison.Ordinal) ||
                      low.StartsWith("+market/quote", StringComparison.Ordinal) ||
                      low.StartsWith("+market/sell", StringComparison.Ordinal) ||
                      low.StartsWith("+market/post", StringComparison.Ordinal) ||
                      low.StartsWith("+market/bid", StringComparison.Ordinal))
+            {
                 PlayMarketChime();
-            else if (low.StartsWith("fire ", StringComparison.Ordinal) || low == "fire")
-                PlayRailgunCrack();
+            }
+            else if (low == "fire" || low.StartsWith("fire ", StringComparison.Ordinal))
+            {
+                string target = low.Length > 5 ? low.Substring(5).Trim() : string.Empty;
+                if (target == "1" ||
+                    target.IndexOf("laser", StringComparison.Ordinal) >= 0 ||
+                    target.IndexOf("beam", StringComparison.Ordinal) >= 0 ||
+                    target.IndexOf("pulse", StringComparison.Ordinal) >= 0)
+                {
+                    PlayLaserPulse();
+                }
+                else if (target.IndexOf("missile", StringComparison.Ordinal) >= 0 ||
+                         target.IndexOf("torp", StringComparison.Ordinal) >= 0 ||
+                         target.IndexOf("rocket", StringComparison.Ordinal) >= 0 ||
+                         target.IndexOf("tube", StringComparison.Ordinal) >= 0 ||
+                         target.IndexOf("srm", StringComparison.Ordinal) >= 0 ||
+                         target.IndexOf("lrm", StringComparison.Ordinal) >= 0)
+                {
+                    PlayTorpedoLaunch();
+                }
+                else
+                {
+                    PlayRailgunCrack();
+                }
+            }
         }
 
         private void PlayOneShotIfUnmuted(AudioClip clip, float scale)

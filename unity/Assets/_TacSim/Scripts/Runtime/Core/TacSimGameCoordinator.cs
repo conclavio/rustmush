@@ -468,7 +468,7 @@ namespace TacSim.Core
                 if (Audio != null)
                 {
                     if (internalHit) Audio.PlayRedAlertKlaxon();
-                    else Audio.PlayRailgunCrack();
+                    else Audio.PlayArmorImpactThud();
                 }
                 string safeFacet = MushProtocol.EscapeUnityRichText(facetLabel ?? "HULL");
                 Hud?.FloatingCallouts?.ShowCallout(

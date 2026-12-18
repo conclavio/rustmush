@@ -37163,5 +37163,48 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveII_CombatAudioRoutingStandingRulesSafetyAndWeaponClassesParity()
+        {
+            var go = new UnityEngine.GameObject("WaveII_AudioRoot");
+            try
+            {
+                var synth = go.AddComponent<TacSimAudioSynthesizer>();
+                synth.InitializeAudioGraph();
+
+                // Safety switches, standing rules, lock clear, PDC, and EMCON silent route to soft UI click (never railgun/lock!)
+                synth.PlayForCommandLine("fire hold");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("fire free");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("FIRE ALL WHEN odds >= 60");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("LOCK nearest WHEN nolock");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("+tac/lock off");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("emcon off");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("+tac/pdc auto");
+                Assert.AreEqual("ui_click", synth.LastPlayedSfxKindForTests);
+
+                // Space & ground target locks play target lock tone; weapon families map accurately
+                synth.PlayForCommandLine("+tac/lock raider_1");
+                Assert.AreEqual("target_lock_tone", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("fire coax_laser");
+                Assert.AreEqual("laser_pulse", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("fire srm_pod");
+                Assert.AreEqual("torpedo_launch", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("fire");
+                Assert.AreEqual("railgun_crack", synth.LastPlayedSfxKindForTests);
+                synth.PlayForCommandLine("emcon on");
+                Assert.AreEqual("radar_ping", synth.LastPlayedSfxKindForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
