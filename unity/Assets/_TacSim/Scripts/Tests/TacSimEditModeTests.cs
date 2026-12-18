@@ -41842,5 +41842,140 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKK_CommandPaletteSpaceAlphaStrikeClearLockLowSpeedProgradeAndArenaColdOdds()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKK_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var pal = coord.Hud.CommandPalette;
+
+                var cmds = new List<string>();
+                pal.OnCommandRequested += cmds.Add;
+                overlays.OnCommandRequested += cmds.Add;
+
+                // 1. Space Command Palette: low speed (< 5 m/s) hides Align Prograde / Flip Retrograde;
+                //    hostile lock with 2 ready mounts exposes Clear Target Lock and multi-command Alpha Strike
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_kk"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kk"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_kk"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""speed_mps"": 2, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_kk"",
+                        ""lock"": { ""id"": ""raider_kk"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_kk"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 30 },
+                            { ""id"": ""rail_kk"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""damage"": 55 }
+                        ]
+                    }
+                }"));
+
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var lowSpeedTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(lowSpeedTitles.Contains("Align Prograde [O]"), "Speed < 5 m/s must omit Align Prograde in Command Palette");
+                Assert.IsFalse(lowSpeedTitles.Contains("Flip Retrograde [B]"), "Speed < 5 m/s must omit Flip Retrograde in Command Palette");
+                Assert.IsTrue(lowSpeedTitles.Contains("Clear Target Lock (Corsair)"));
+                Assert.IsTrue(lowSpeedTitles.Exists(t => t.StartsWith("Alpha Strike Corsair", System.StringComparison.Ordinal)));
+
+                cmds.Clear();
+                pal.SetQuery("alpha strike");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "+tac/beam raider_kk", "+tac/railgun raider_kk" }, cmds);
+
+                cmds.Clear();
+                pal.SetOpen(true);
+                pal.SetQuery("clear target lock");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "+tac/lock off" }, cmds);
+
+                // Speed >= 5 m/s restores Prograde/Retrograde; derelict lock hides Alpha Strike while keeping Clear Target Lock
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""speed_mps"": 25, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_kk"",
+                        ""lock"": { ""id"": ""hulk_kk"", ""label"": ""Drifter"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_kk"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"", ""damage"": 30 },
+                            { ""id"": ""rail_kk"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""damage"": 55 }
+                        ]
+                    }
+                }"));
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var hulkTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(hulkTitles.Contains("Align Prograde [O]"));
+                Assert.IsTrue(hulkTitles.Contains("Flip Retrograde [B]"));
+                Assert.IsTrue(hulkTitles.Contains("Clear Target Lock (Drifter)"));
+                Assert.IsFalse(hulkTitles.Exists(t => t.StartsWith("Alpha Strike", System.StringComparison.Ordinal)),
+                    "Derelict lock must not offer Alpha Strike");
+
+                // 2. ClickDockSalvageTargetForTests blocks +helm/dock at 0 dV or wrecked hull, while keeping +helm/dock abort active during docking
+                cmds.Clear();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
+                Assert.IsFalse(overlays.ClickDockSalvageTargetForTests(), "0 m/s dV must block new +helm/dock");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""hulk_kk"", ""mounts"": [] } }"));
+                Assert.IsFalse(overlays.ClickDockSalvageTargetForTests(), "Wrecked hull must block new +helm/dock");
+                Assert.AreEqual(0, cmds.Count);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kk.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 0 }
+                }"));
+                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests(), "Active docking must keep +helm/dock abort available even if wrecked");
+                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, cmds);
+                space.StopDockingSession();
+
+                // 3. Ground Arena Command Palette omits hit odds % on Lock row when reactor is cold, restores % when online
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 255, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [16, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
+                    ]
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var coldLockTitle = pal.GetFilteredTitlesSnapshot().Find(t => t.StartsWith("Lock B1", System.StringComparison.Ordinal));
+                Assert.IsNotNull(coldLockTitle);
+                StringAssert.DoesNotContain("%", coldLockTitle, "Cold reactor must not display hit odds % in Arena Command Palette Lock row");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 255, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [16, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
+                    ]
+                }"));
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var onlineLockTitle = pal.GetFilteredTitlesSnapshot().Find(t => t.StartsWith("Lock B1", System.StringComparison.Ordinal));
+                Assert.IsNotNull(onlineLockTitle);
+                StringAssert.Contains("78%", onlineLockTitle);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

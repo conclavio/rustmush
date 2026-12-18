@@ -71,6 +71,7 @@ import {
   buildProgradeSlewCommand,
   buildSalvageTowCommand,
   evaluateDockingTelemetry,
+  evaluateSpaceAlphaStrike,
   extractOrbitalHolotankSummary,
   nextSpaceEmconPosture,
   summarizeBeamReadiness,
@@ -2894,6 +2895,7 @@ export class GameApp {
     if (groundFrame !== null) {
       const wrecked = Boolean(groundFrame.wreck);
       const immobile = Boolean(groundFrame.immobile);
+      const unarmedHull = groundFrame.armed === false;
       const allWeaponsDry =
         groundFrame.weapons.length > 0 &&
         groundFrame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
@@ -2933,7 +2935,7 @@ export class GameApp {
             keywords: `arena combat scan inspect ${ct.designator} ${ct.class}`,
           });
         }
-        if (!allWeaponsDry && !lockedGroundNonFireable && !powerNotOnline) {
+        if (!unarmedHull && !allWeaponsDry && !lockedGroundNonFireable && !powerNotOnline) {
           combatItems.push(
             {
               command: "fire",
@@ -2949,12 +2951,14 @@ export class GameApp {
             },
           );
         }
-        combatItems.push({
-          command: groundFrame.weapons_free ? "fire hold" : "fire free",
-          label: groundFrame.weapons_free ? "Set Weapons Hold" : "Set Weapons Free",
-          detail: groundFrame.weapons_free ? "fire hold" : "fire free",
-          keywords: "arena combat weapons hold free gate",
-        });
+        if (!unarmedHull) {
+          combatItems.push({
+            command: groundFrame.weapons_free ? "fire hold" : "fire free",
+            label: groundFrame.weapons_free ? "Set Weapons Hold" : "Set Weapons Free",
+            detail: groundFrame.weapons_free ? "fire hold" : "fire free",
+            keywords: "arena combat weapons hold free gate",
+          });
+        }
         combatItems.push({
           command: "scan",
           label: "Active Sensor Sweep",
@@ -3117,7 +3121,14 @@ export class GameApp {
         detail: "exit",
         keywords: "arena leave exit pod",
       });
-    } else if (this.picture.spaceMode === "docking") {
+    } else if (
+      this.picture.spaceMode === "docking" ||
+      (this.picture.spaceDockingData !== null &&
+        typeof this.picture.spaceDockingData === "object" &&
+        (this.picture.spaceDockingData as { active?: unknown }).active !== false &&
+        (this.picture.spaceDockingData as { closed?: unknown }).closed !== true &&
+        (this.picture.spaceDockingData as { refused?: unknown }).refused !== true)
+    ) {
       const spaceHullWrecked =
         this.tacsim.spaceFire.hullPct !== null &&
         Number.isFinite(this.tacsim.spaceFire.hullPct) &&
@@ -3223,6 +3234,28 @@ export class GameApp {
           lockIsFriendly ||
           lockedContact?.isRock === true ||
           lockedCockpitContact?.kind === "rock";
+        combatItems.push({
+          command: "+tac/lock off",
+          label: `Clear Target Lock (${lockLabel})`,
+          detail: "+tac/lock off",
+          keywords: `space combat target lock clear unlock off ${lockLabel} ${lockId}`,
+        });
+        if (!lockNonThreat) {
+          const alpha = evaluateSpaceAlphaStrike(sf.mounts, lockId, 1);
+          if (alpha.commands.length >= 2) {
+            const alphaLabel =
+              alpha.totalDamage > 0
+                ? `Alpha Strike (${lockLabel} · ${alpha.readyOffensiveCount} wpn · ${alpha.totalDamage} dmg)`
+                : `Alpha Strike (${lockLabel} · ${alpha.readyOffensiveCount} wpn)`;
+            combatItems.push({
+              command: alpha.commands[0]!,
+              commands: alpha.commands,
+              label: alphaLabel,
+              detail: alpha.commands.join(" + "),
+              keywords: `space weapons alpha strike volley salvo all fire ${lockLabel}`,
+            });
+          }
+        }
         if (!lockNonThreat && !beamsBlocked) {
           combatItems.push({
             command: `+tac/beam ${lockId}`,
@@ -3581,6 +3614,12 @@ export class GameApp {
     }
     if (run && !entry.local) {
       this.composer?.setText("");
+      if (entry.combatCommands && entry.combatCommands.length > 0) {
+        for (const cmd of entry.combatCommands) {
+          this.submit(cmd);
+        }
+        return;
+      }
       this.submit(entry.insert);
       return;
     }
