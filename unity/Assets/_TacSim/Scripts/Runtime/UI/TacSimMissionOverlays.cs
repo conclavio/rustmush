@@ -332,6 +332,8 @@ namespace TacSim.UI
         }
         public bool IsSpaceLogLockVisible => _spaceLogLockBtn != null && _spaceLogLockBtn.gameObject.activeSelf;
         public string SpaceLogLockTargetSnapshot => _boundSpaceLogLockTarget;
+        public string SpaceLogLockLabelSnapshot => _spaceLogLockLabel != null ? _spaceLogLockLabel.text : string.Empty;
+        public bool IsSpaceLogLockTargetAlreadyLocked { get; private set; }
         public bool ClickSpaceLogLockForTests()
         {
             if (_spaceLogLockBtn == null || !_spaceLogLockBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceLogLockTarget))
@@ -889,6 +891,33 @@ namespace TacSim.UI
             RefreshSpaceCombatLogDisplay();
         }
 
+        private void RefreshSpaceLogLockVisual()
+        {
+            bool hasTarget = !string.IsNullOrEmpty(_boundSpaceLogLockTarget);
+            string currentLock = _space != null
+                ? (!string.IsNullOrEmpty(_space.LockedContactId)
+                    ? _space.LockedContactId
+                    : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty))
+                : string.Empty;
+            bool alreadyLocked = hasTarget && !string.IsNullOrEmpty(currentLock) &&
+                string.Equals(_boundSpaceLogLockTarget, currentLock, StringComparison.OrdinalIgnoreCase);
+            IsSpaceLogLockTargetAlreadyLocked = alreadyLocked;
+            if (_spaceLogLockBtn != null)
+            {
+                _spaceLogLockBtn.gameObject.SetActive(hasTarget);
+                var bg = _spaceLogLockBtn.GetComponent<Image>();
+                if (bg != null)
+                    bg.color = alreadyLocked ? new Color(0.14f, 0.56f, 0.40f) : new Color(0.18f, 0.42f, 0.56f);
+            }
+            if (_spaceLogLockLabel != null && hasTarget)
+            {
+                string shortTgt = _boundSpaceLogLockTarget.Length > 6 ? _boundSpaceLogLockTarget.Substring(0, 6) : _boundSpaceLogLockTarget;
+                _spaceLogLockLabel.text = alreadyLocked
+                    ? $"LOCKED {shortTgt.ToUpperInvariant()}"
+                    : $"LOCK {shortTgt.ToUpperInvariant()}";
+            }
+        }
+
         private void RefreshSpaceCombatLogDisplay()
         {
             if (_spaceCombatLogText == null) return;
@@ -915,8 +944,7 @@ namespace TacSim.UI
             if (_spaceCombatLog.Count == 0)
             {
                 _boundSpaceLogLockTarget = string.Empty;
-                if (_spaceLogLockBtn != null)
-                    _spaceLogLockBtn.gameObject.SetActive(false);
+                RefreshSpaceLogLockVisual();
                 _spaceCombatLogText.text = "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>";
                 return;
             }
@@ -943,13 +971,7 @@ namespace TacSim.UI
                 shown++;
             }
             _boundSpaceLogLockTarget = latestLockTarget;
-            if (_spaceLogLockBtn != null)
-                _spaceLogLockBtn.gameObject.SetActive(!string.IsNullOrEmpty(latestLockTarget));
-            if (_spaceLogLockLabel != null && !string.IsNullOrEmpty(latestLockTarget))
-            {
-                string shortTgt = latestLockTarget.Length > 6 ? latestLockTarget.Substring(0, 6) : latestLockTarget;
-                _spaceLogLockLabel.text = $"LOCK {shortTgt.ToUpperInvariant()}";
-            }
+            RefreshSpaceLogLockVisual();
             if (shown == 0)
             {
                 if (sb.Length > 0) sb.Append('\n');
@@ -1483,6 +1505,7 @@ namespace TacSim.UI
         private Button _debriefCopyBtn;
         private Text _debriefCopyBtnLabel;
         private ulong _dismissedDebriefMatchId;
+        private bool _dismissedDebriefNoMatch;
         private ulong _lastDebriefCopyMatchId;
         private ulong _lastWeaponCooldownMatchId;
 
@@ -1811,6 +1834,7 @@ namespace TacSim.UI
             _lastTargetDollSignature = string.Empty;
             ActiveArmorDollUnitType = string.Empty;
             _dismissedDebriefMatchId = 0;
+            _dismissedDebriefNoMatch = false;
             _lastDebriefCopyMatchId = 0;
             LastCopiedDebriefSummary = string.Empty;
             _orbitalQuestCommand = string.Empty;
@@ -3656,8 +3680,9 @@ namespace TacSim.UI
             if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget && hasBurnDv;
             if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget && hasBurnDv;
             if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget && hasBurnDv;
-            if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasManeuverTarget;
+            if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasManeuverTarget && string.IsNullOrEmpty(_spaceTowTarget);
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !string.IsNullOrEmpty(_spaceTowTarget);
+            RefreshSpaceLogLockVisual();
 
             string bestMountId = TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock && !lockIsNonThreatForAlpha);
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
@@ -6511,7 +6536,30 @@ namespace TacSim.UI
             }
             else if (!string.IsNullOrEmpty(s.LockedDesignator))
             {
-                slot1Badge = $"{s.LockHitPercent}%";
+                bool hasDryWeapon = false;
+                int bestLoadedHitPct = 0;
+                bool hasLoadedHitPct = false;
+                if (s.Weapons != null)
+                {
+                    for (int wi = 0; wi < s.Weapons.Count; wi++)
+                    {
+                        var w = s.Weapons[wi];
+                        bool dry = w.RoundsMax > 0 && w.Rounds <= 0;
+                        if (dry)
+                        {
+                            hasDryWeapon = true;
+                        }
+                        else if (w.HitPercent > 0 && (!hasLoadedHitPct || w.HitPercent > bestLoadedHitPct))
+                        {
+                            bestLoadedHitPct = w.HitPercent;
+                            hasLoadedHitPct = true;
+                        }
+                    }
+                }
+                int displayHitPct = (hasDryWeapon && hasLoadedHitPct)
+                    ? bestLoadedHitPct
+                    : (s.LockHitPercent > 0 ? s.LockHitPercent : bestLoadedHitPct);
+                slot1Badge = $"{displayHitPct}%";
                 slot1Color = new Color(1f, 0.84f, 0.36f, 0.96f);
             }
             else
@@ -6680,14 +6728,26 @@ namespace TacSim.UI
         private void HandleDebriefDismissClick()
         {
             if (_arena?.State != null)
-                _dismissedDebriefMatchId = _arena.State.MatchId;
+            {
+                if (_arena.State.MatchId > 0)
+                    _dismissedDebriefMatchId = _arena.State.MatchId;
+                else
+                    _dismissedDebriefNoMatch = true;
+            }
+            else
+            {
+                _dismissedDebriefNoMatch = true;
+            }
             if (_arenaDebriefCard != null) _arenaDebriefCard.SetActive(false);
         }
 
         private void UpdateDebriefCard(ArenaCockpitState s)
         {
             if (_arenaDebriefCard == null) return;
-            bool shouldShow = s != null && s.IsWreck && (s.MatchId == 0 || _dismissedDebriefMatchId != s.MatchId);
+            if (s == null || !s.IsWreck)
+                _dismissedDebriefNoMatch = false;
+            bool dismissed = s != null && (s.MatchId > 0 ? _dismissedDebriefMatchId == s.MatchId : _dismissedDebriefNoMatch);
+            bool shouldShow = s != null && s.IsWreck && !dismissed;
             if (_arenaDebriefCard.activeSelf != shouldShow)
                 _arenaDebriefCard.SetActive(shouldShow);
             if (!shouldShow || _arenaDebriefText == null) return;

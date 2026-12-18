@@ -377,9 +377,15 @@
   const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
   const incomingHullImpact = $derived(extractIncomingHullImpact(frame?.notices));
   let dismissedDebriefMatch = $state<number | null>(null);
+  let dismissedDebriefFallback = $state(false);
   let debriefCopiedMatch = $state<number | null>(null);
   let debriefCopiedFallback = $state(false);
   let controlsHelpOpen = $state(false);
+  $effect(() => {
+    if (!frame?.wreck) {
+      dismissedDebriefFallback = false;
+    }
+  });
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
   const matchHits = $derived(app.cockpit.matchHits ?? 0);
   const matchMisses = $derived(app.cockpit.matchMisses ?? 0);
@@ -388,7 +394,11 @@
     matchShots > 0 ? Math.round((matchHits * 100) / matchShots) : 0,
   );
   const showWreckDebrief = $derived(
-    frame !== null && frame.wreck && (frame.match === null || frame.match !== dismissedDebriefMatch),
+    frame !== null &&
+      frame.wreck &&
+      (frame.match !== null && frame.match > 0
+        ? frame.match !== dismissedDebriefMatch
+        : !dismissedDebriefFallback),
   );
   const debriefCopied = $derived(
     frame !== null &&
@@ -532,17 +542,35 @@
       candNextHostile && candNextHostile.designator !== frame.lock_designator
         ? candNextHostile
         : null;
+    let hasDryWeapon = false;
+    let bestLoadedLockPct: number | null = null;
+    for (const w of frame.weapons) {
+      const dry = w.rounds_max != null && w.rounds_max > 0 && (w.rounds ?? 0) <= 0;
+      if (dry) {
+        hasDryWeapon = true;
+      } else if (
+        w.percent != null &&
+        (bestLoadedLockPct === null || w.percent > bestLoadedLockPct)
+      ) {
+        bestLoadedLockPct = w.percent;
+      }
+    }
+    const displayLockPct = allWeaponsDry
+      ? null
+      : hasDryWeapon && bestLoadedLockPct !== null
+        ? bestLoadedLockPct
+        : (frame.lock_percent ?? bestLoadedLockPct);
     const lockBadge = frame.lock_designator
       ? targetWrecked
         ? nextHostile
           ? `Next ${nextHostile.designator}`
           : "Wreck"
         : lockIdx && lockIdx.total > 1
-          ? frame.lock_percent != null
-            ? `${lockIdx.index}/${lockIdx.total} · ${frame.lock_percent}%`
+          ? displayLockPct != null
+            ? `${lockIdx.index}/${lockIdx.total} · ${displayLockPct}%`
             : `${lockIdx.index}/${lockIdx.total}`
-          : frame.lock_percent != null
-            ? `${frame.lock_percent}%`
+          : displayLockPct != null
+            ? `${displayLockPct}%`
             : "Locked"
       : hostiles.length > 0
         ? `${hostiles.length} Hostiles`
@@ -1109,7 +1137,13 @@
           <button
             type="button"
             class="inline-btn"
-            onclick={() => (dismissedDebriefMatch = frame.match)}>Dismiss</button
+            onclick={() => {
+              if (frame.match !== null && frame.match > 0) {
+                dismissedDebriefMatch = frame.match;
+              } else {
+                dismissedDebriefFallback = true;
+              }
+            }}>Dismiss</button
           >
         </div>
       </div>
