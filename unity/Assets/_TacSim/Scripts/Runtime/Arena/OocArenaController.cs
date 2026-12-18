@@ -3630,6 +3630,17 @@ namespace TacSim.Arena
             }
         }
 
+        public bool FocusTopGunReplayUnit()
+        {
+            if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0)
+                return false;
+            int topIdx = TacSimArenaReplayModel.FindTopGunUnitIndex(ActiveReplayDoc, ReplayCursorMs);
+            if (topIdx < 0 || topIdx >= ActiveReplayDoc.Roster.Count || topIdx == ReplayFocusUnitIndex)
+                return false;
+            SelectReplayFocusUnit(topIdx);
+            return true;
+        }
+
         public bool HandleReplayTheaterHotkey(KeyCode key, bool shiftHeld = false)
         {
             if (KeyboardSuspended || !IsSpectatorTheaterActive) return false;
@@ -3681,6 +3692,9 @@ namespace TacSim.Arena
                 case KeyCode.W:
                     if (!hasTimeline) return false;
                     return StepReplayToWreck(shiftHeld ? -1 : +1);
+                case KeyCode.G:
+                    if (!hasTimeline) return false;
+                    return FocusTopGunReplayUnit();
                 case KeyCode.R:
                     if (!hasTimeline) return false;
                     if (shiftHeld)
@@ -3739,6 +3753,7 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.LeftBracket)) HandleReplayTheaterHotkey(KeyCode.LeftBracket);
                 else if (Input.GetKeyDown(KeyCode.RightBracket)) HandleReplayTheaterHotkey(KeyCode.RightBracket);
                 else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W, shift);
+                else if (Input.GetKeyDown(KeyCode.G)) HandleReplayTheaterHotkey(KeyCode.G);
                 else if (Input.GetKeyDown(KeyCode.R)) HandleReplayTheaterHotkey(KeyCode.R, shift);
                 else if (Input.GetKeyDown(KeyCode.Alpha0)) HandleReplayTheaterHotkey(KeyCode.Alpha0);
                 else if (Input.GetKeyDown(KeyCode.Alpha1)) HandleReplayTheaterHotkey(KeyCode.Alpha1);

@@ -582,7 +582,7 @@ namespace TacSim.UI
             {
                 _keysLegendText.text = isLive
                     ? "TAB/Shift+TAB Unit  ·  1–6 Unit  ·  V Camera  ·  Q Optics  ·  ESC Stop Live Watch"
-                    : "SPC Play/Pause  ·  [ / ] Hit  ·  W/Shift+W Wreck  ·  ←/→ KF (Shift ±1s)  ·  - / + Speed  ·  0/R Start · Shift+R End  ·  1–6/TAB Unit  ·  V Cam  ·  ESC Close";
+                    : "SPC Play/Pause  ·  [ / ] Hit  ·  W/Shift+W Wreck  ·  ←/→ KF (Shift ±1s)  ·  - / + Speed  ·  0/R Start · Shift+R End  ·  G Top Gun  ·  1–6/TAB Unit  ·  V Cam  ·  ESC Close";
             }
         }
 
@@ -783,7 +783,7 @@ namespace TacSim.UI
                 _playPauseLabel.text = isLive ? "LIVE 1Hz" : (_arena.ReplayPlaying ? "PAUSE [SPC]" : "PLAY [SPC]");
             if (_speedBtnLabel != null)
                 _speedBtnLabel.text = isLive ? "LIVE" : $"{_arena.ReplayPlaybackSpeed:0.#}x";
-            bool nonUnitSpeed = !isLive && doc != null && Mathf.Abs(_arena.ReplayPlaybackSpeed - 1f) > 0.05f;
+            bool nonUnitSpeed = hasDuration && Mathf.Abs(_arena.ReplayPlaybackSpeed - 1f) > 0.05f;
             IsReplayNonUnitSpeedSnapshot = nonUnitSpeed;
             if (_speedBtnBg != null)
                 _speedBtnBg.color = nonUnitSpeed ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.32f, 0.28f, 0.16f);

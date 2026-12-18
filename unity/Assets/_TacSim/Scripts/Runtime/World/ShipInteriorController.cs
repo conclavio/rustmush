@@ -100,6 +100,7 @@ namespace TacSim.World
         private JsonNode _lastHolotankFeed;
         private TacSimSolarChartFrame _lastSolarChart;
         private bool _holoShowingTacticalContacts;
+        private bool _holoHullWrecked;
         private bool _holoTransitUnderWay;
         private string _holoTransitOrigin = string.Empty;
         private string _holoTransitDest = string.Empty;
@@ -2096,6 +2097,14 @@ namespace TacSim.World
             RebuildHoloTankProjection();
         }
 
+        public void SetHoloHullWrecked(bool wrecked)
+        {
+            if (_holoHullWrecked == wrecked) return;
+            _holoHullWrecked = wrecked;
+            if (_holotankBlipsRoot != null)
+                RebuildHoloTankProjection();
+        }
+
         /// <summary>
         /// Projects the active corridor transit trajectory and live ownship progress onto the 3D Bridge Holo-Tank
         /// whenever the ship is under way without nearby tactical contacts (replaces static idle blips).
@@ -2545,7 +2554,9 @@ namespace TacSim.World
                     // Ambient Ceres / waypoint markers when docked before first sky.chart frame
                     CreateHoloSphere(_holotankBlipsRoot, new Vector3(0.42f, 0.12f, 0.28f), 0.14f, friendlyMat, clickableId: "ceres", isSolar: true, isRock: false, stemMat: stemMat);
                     CreateHoloSphere(_holotankBlipsRoot, new Vector3(-0.35f, -0.08f, 0.38f), 0.07f, rockMat, clickableId: null, isSolar: false, isRock: true, stemMat: stemMat);
-                    SetHoloStatusBanner("HOLOTANK STANDBY — NO TELEMETRY", new Color(0.55f, 0.88f, 1.0f, 0.85f));
+                    SetHoloStatusBanner(
+                        _holoHullWrecked ? "HOLOTANK OFFLINE — HULL WRECKED" : "HOLOTANK STANDBY — NO TELEMETRY",
+                        _holoHullWrecked ? new Color(1.0f, 0.36f, 0.28f, 0.98f) : new Color(0.55f, 0.88f, 1.0f, 0.85f));
                 }
             }
             else
@@ -2602,7 +2613,7 @@ namespace TacSim.World
                         ? "derelict"
                         : (isLockRock ? "rock" : (isLockFriendly ? "friendly" : "hostile"));
                     HoloLockedContactLabel = lockedLabel;
-                    IsHoloLockedContactInPdc = lockedInPdc;
+                    IsHoloLockedContactInPdc = !_holoHullWrecked && lockedInPdc;
                 }
                 HoloInboundTorpedoCount = plottedInboundTorps;
                 HoloMinInboundTorpedoTtiSeconds = minInboundTtiS;
@@ -2620,7 +2631,7 @@ namespace TacSim.World
                     if (isBannerDerelict) sb.Append(" [HULK]");
                     else if (isBannerRock) sb.Append(" [ROCK]");
                     else if (lockedIsFriendly) sb.Append(" [ALLY]");
-                    else if (lockedInPdc) sb.Append(" [IN PDC]");
+                    else if (!_holoHullWrecked && lockedInPdc) sb.Append(" [IN PDC]");
                 }
                 if (plottedInboundTorps > 0)
                 {
@@ -2631,11 +2642,15 @@ namespace TacSim.World
                 {
                     sb.Append($" · {plottedOutboundTorps} OUTBOUND SALVO");
                 }
+                if (_holoHullWrecked)
+                {
+                    sb.Append(" [HULL WRECKED]");
+                }
                 if (pdcIntrusion)
                 {
                     sb.Append(" [PDC ALERT]");
                 }
-                Color statusCol = (pdcIntrusion || plottedInboundTorps > 0)
+                Color statusCol = (_holoHullWrecked || pdcIntrusion || plottedInboundTorps > 0)
                     ? new Color(1.0f, 0.36f, 0.28f, 0.98f)
                     : (plottedHostiles > 0
                         ? new Color(1.0f, 0.78f, 0.32f, 0.96f)

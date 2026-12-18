@@ -632,6 +632,57 @@ namespace TacSim.Arena
             return $"Keyframe {frame.BeforeKeyframeIndex + 1} of {doc.Keyframes.Count} ({kfClock}): authoritative arena positions.";
         }
 
+        public static int FindTopGunUnitIndex(ArenaReplayDocument doc, float cursorMs)
+        {
+            if (doc == null || doc.Roster == null || doc.Roster.Count == 0) return -1;
+            int n = doc.Roster.Count;
+            var hits = new int[n];
+            var kills = new int[n];
+            for (int i = 0; i < doc.Shots.Count; i++)
+            {
+                var s = doc.Shots[i];
+                if (s.TimeMs > cursorMs) continue;
+                if (s.ShooterIndex >= 0 && s.ShooterIndex < n &&
+                    string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
+                {
+                    hits[s.ShooterIndex]++;
+                }
+            }
+            for (int i = 0; i < doc.Destroyed.Count; i++)
+            {
+                var w = doc.Destroyed[i];
+                if (w.TimeMs > cursorMs) continue;
+                int killer = -1;
+                long bestHitTime = -1;
+                for (int sIdx = 0; sIdx < doc.Shots.Count; sIdx++)
+                {
+                    var s = doc.Shots[sIdx];
+                    if (s.TimeMs > w.TimeMs) continue;
+                    if (s.TargetIndex == w.RosterIndex &&
+                        string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
+                        s.ShooterIndex >= 0 && s.ShooterIndex < n &&
+                        s.TimeMs >= bestHitTime)
+                    {
+                        bestHitTime = s.TimeMs;
+                        killer = s.ShooterIndex;
+                    }
+                }
+                if (killer >= 0) kills[killer]++;
+            }
+            int bestIdx = -1;
+            int bestScore = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int score = kills[i] * 100 + hits[i] * 10;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
         public static ArenaReplayTeamSummary ComputeTeamReplaySummary(ArenaReplayDocument doc, float cursorMs)
         {
             var summary = new ArenaReplayTeamSummary();

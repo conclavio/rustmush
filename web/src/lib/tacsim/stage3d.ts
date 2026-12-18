@@ -1584,6 +1584,7 @@ export class TacsimStage3D {
     holotankData: unknown;
     holotankLockSolution?: string | null;
     holotankLeadFlightMs?: number | null;
+    holotankHullWrecked?: boolean;
     voyageTransit?: {
       origin: string | null;
       destination: string;
@@ -1619,6 +1620,7 @@ export class TacsimStage3D {
       holotankData,
       holotankLockSolution,
       holotankLeadFlightMs,
+      holotankHullWrecked,
       voyageTransit,
       orbitalMode,
     } = params;
@@ -1785,6 +1787,7 @@ export class TacsimStage3D {
         voyageTransit ?? null,
         holotankLockSolution ?? null,
         holotankLeadFlightMs ?? null,
+        holotankHullWrecked === true,
       );
     } else if (!isAboardShip && serverStationRoomEntry) {
       this.bridgeHoloZoomLevel = 0;
@@ -3577,12 +3580,13 @@ export class TacsimStage3D {
     voyageTransit: { origin: string | null; destination: string; progress01: number } | null = null,
     lockSolutionKind: string | null = null,
     leadFlightMs: number | null = null,
+    hullWrecked = false,
   ): void {
     if (!this.holotankContactsGroup) return;
     const clampedProg = voyageTransit
       ? Math.max(0, Math.min(1, Number.isFinite(voyageTransit.progress01) ? voyageTransit.progress01 : 0))
       : 0;
-    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}|${leadFlightMs ?? ""}`;
+    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}|${leadFlightMs ?? ""}|${hullWrecked ? "W" : ""}`;
     if (holoFeed === this.lastHolotankFeed && transitKey === this.lastHolotankTransitKey) {
       return;
     }
@@ -3662,6 +3666,10 @@ export class TacsimStage3D {
         : null;
     const contacts = obj && Array.isArray(obj["contacts"]) ? obj["contacts"] : null;
     if (!obj || obj["refused"] === true || obj["closed"] === true || !contacts) {
+      if (hullWrecked) {
+        this.setHolotankStatus("Holotank Offline — Hull Wrecked");
+        return;
+      }
       if (voyageTransit) {
         renderCorridorTransitArc();
         return;
@@ -4164,7 +4172,7 @@ export class TacsimStage3D {
           ? " [Ally]"
           : lockedContactRole === "rock"
             ? " [Rock]"
-            : lockedContactInPdc
+            : !hullWrecked && lockedContactInPdc
               ? " [In PDC]"
               : "";
     const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}${lockRoleSuffix}` : "";
@@ -4177,11 +4185,14 @@ export class TacsimStage3D {
       plottedTorpedoes > 0
         ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}${torpSplit}${torpTti}`
         : "";
+    const wreckTag = hullWrecked ? " [Hull Wrecked]" : "";
     const pdcTag = pdcIntrusion ? " [PDC Alert]" : "";
     this.setHolotankStatus(
       plottedContacts === 0 && plottedTorpedoes === 0
-        ? "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${lockTag}${torpTag}${pdcTag}`,
+        ? hullWrecked
+          ? "Holotank Offline — Hull Wrecked"
+          : "HOLOTANK CLEAR — 0 CONTACTS"
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${lockTag}${torpTag}${wreckTag}${pdcTag}`,
     );
   }
 
