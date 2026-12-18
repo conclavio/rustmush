@@ -149,6 +149,7 @@ namespace TacSim.UI
         public bool HasUnsavedAvatarChanges => _draftAvatar != null && !string.Equals(_draftAvatar.ToWireSpec(), _syncedAvatarWire, StringComparison.Ordinal);
         public TacSimAvatarPreviewStudio StudioPreview => _previewStudio;
         public string PilotSummarySnapshot => _pilotSummaryText != null ? _pilotSummaryText.text : string.Empty;
+        public string ShipIdentitySnapshot => _shipIdentityText != null ? _shipIdentityText.text : string.Empty;
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
         public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
@@ -1312,11 +1313,13 @@ namespace TacSim.UI
                         string pfHex = pfReady ? "#55EE99" : "#FFD166";
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfHex, MushProtocol.EscapeUnityRichText(pfSummary));
                     }
+                    bool spaceSailBlocked = _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
                     if (activeQuest.CanFinishNow && !recoverRigFirst)
                     {
                         sb.Append("<color=#55EE99><b>[?] READY TO TURN IN HERE</b></color> — Press <b>[J]</b>\n");
                     }
-                    else if (_questJournal.TryGetStowageAwareSuggestedCommand(activeQuest, out string sugLbl, out string sugCmd))
+                    else if (_questJournal.TryGetStowageAwareSuggestedCommand(activeQuest, out string sugLbl, out string sugCmd) &&
+                             !(spaceSailBlocked && (sugCmd ?? string.Empty).Trim().StartsWith("+ship/plan ", StringComparison.OrdinalIgnoreCase)))
                     {
                         string cleanCmd = (sugCmd ?? string.Empty).Trim();
                         string displayAction = !string.IsNullOrEmpty(cleanCmd) &&
@@ -1384,7 +1387,8 @@ namespace TacSim.UI
                     string curPort = _trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint)
                         ? _trade.AboardDockedPortHint
                         : (_trade != null && !string.IsNullOrEmpty(_trade.ActiveVenue) ? _trade.ActiveVenue : _locationName);
-                    if (_questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
+                    bool spaceSailBlocked = _space != null && (_space.IsHullWrecked || _space.IsDockingActive);
+                    if (!spaceSailBlocked && _questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                     {
                         sb.AppendFormat("<color=#77DDFF><b>SAIL TO NEXT GIVER:</b></color> +ship/plan {0} ({1})  <color=#88AAC8>[J]</color>\n",
                             MushProtocol.EscapeUnityRichText(nextDest.PortId),
@@ -1466,8 +1470,13 @@ namespace TacSim.UI
             if (_shipIdentityText == null) return;
             string hullRef = _trade != null && !string.IsNullOrEmpty(_trade.ShipHullId) ? _trade.ShipHullId : "None";
             string portHint = _trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint) ? _trade.AboardDockedPortHint : "Undocked / Unknown";
+            bool shipWrecked = _space != null && _space.IsHullWrecked;
+            bool shipDocking = _space != null && _space.IsDockingActive;
+            string shipStatusTag =
+                (shipWrecked ? "   <color=#FF6655><b>[HULL WRECKED]</b></color>" : string.Empty) +
+                (shipDocking ? "   <color=#66DDFF><b>[DOCKING]</b></color>" : string.Empty);
             _shipIdentityText.text =
-                $"<color=#66EEFF><b>ACTIVE HULL:</b></color> <b>{MushProtocol.EscapeUnityRichText(_hullBadge)}</b>   |   <b>DBREF:</b> {MushProtocol.EscapeUnityRichText(hullRef)}\n" +
+                $"<color=#66EEFF><b>ACTIVE HULL:</b></color> <b>{MushProtocol.EscapeUnityRichText(_hullBadge)}</b>{shipStatusTag}   |   <b>DBREF:</b> {MushProtocol.EscapeUnityRichText(hullRef)}\n" +
                 $"<color=#66EEFF><b>BERTH / PORT:</b></color> {MushProtocol.EscapeUnityRichText(portHint)}   |   <b>CREDITS:</b> {MushProtocol.EscapeUnityRichText(_trade?.CreditsText ?? "— cr")}";
 
             if (_trade != null)
@@ -1570,7 +1579,7 @@ namespace TacSim.UI
                         string curPort = _trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint)
                             ? _trade.AboardDockedPortHint
                             : (_trade != null && !string.IsNullOrEmpty(_trade.ActiveVenue) ? _trade.ActiveVenue : _locationName);
-                        if (_questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
+                        if (!shipWrecked && !shipDocking && _questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                         {
                             sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}/7):</b></color> Sail to <b>{1}</b> (+ship/plan {2}) — {3}\n\n",
                                 nextOffer.Step,
@@ -1737,15 +1746,20 @@ namespace TacSim.UI
                 for (int i = 0; i < _space.FireMounts.Count; i++)
                 {
                     var m = _space.FireMounts[i];
-                    string stCol = m.State == "ready" ? "#66FF99" : (m.State == "down" || m.State == "empty" ? "#FF6655" : "#FFCC55");
+                    string stLabel = hullWrecked ? "WRECKED" : m.State.ToUpperInvariant();
+                    string stCol = hullWrecked
+                        ? "#FF6655"
+                        : (m.State == "ready" ? "#66FF99" : (m.State == "down" || m.State == "empty" ? "#FF6655" : "#FFCC55"));
                     string ammo = m.Rounds >= 0 ? (m.RoundsMax > 0 ? $" | AMMO {m.Rounds}/{m.RoundsMax}" : $" | AMMO {m.Rounds}") : string.Empty;
-                    string lockEst = m.DamageAtLock >= 0 ? $" | DMG@LOCK {m.DamageAtLock}" : (m.FlightMsAtLock >= 0 ? $" | TOF {m.FlightMsAtLock}ms" : string.Empty);
-                    string cd = m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.0}s)" : string.Empty;
+                    string lockEst = hullWrecked
+                        ? string.Empty
+                        : (m.DamageAtLock >= 0 ? $" | DMG@LOCK {m.DamageAtLock}" : (m.FlightMsAtLock >= 0 ? $" | TOF {m.FlightMsAtLock}ms" : string.Empty));
+                    string cd = !hullWrecked && m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.0}s)" : string.Empty;
                     sb.AppendFormat("• <b>{0}</b> [{1}] — <color={2}><b>{3}{4}</b></color>{5}{6}\n",
                         MushProtocol.EscapeUnityRichText(m.Id.ToUpperInvariant()),
                         MushProtocol.EscapeUnityRichText(m.Family.ToUpperInvariant()),
                         stCol,
-                        MushProtocol.EscapeUnityRichText(m.State.ToUpperInvariant()),
+                        MushProtocol.EscapeUnityRichText(stLabel),
                         cd,
                         ammo,
                         lockEst);
@@ -1791,6 +1805,9 @@ namespace TacSim.UI
             if (_arenaRigActionsRow != null) _arenaRigActionsRow.SetActive(arenaLive);
 
             bool arenaWreck = _arena?.State != null && _arena.State.IsWreck;
+            bool arenaPowerCold = !arenaWreck && _arena != null && _arena.IsPowerNotOnline;
+            bool arenaPowerStarting = arenaPowerCold && string.Equals(_arena.State?.Power, "starting", StringComparison.OrdinalIgnoreCase);
+            bool arenaWeaponOffline = arenaWreck || arenaPowerCold;
             bool arenaHasEcm = _arena?.State != null && _arena.State.HasEcm;
             ApplyActionButtonState(_arenaScanBtn, !arenaWreck, new Color(0.14f, 0.44f, 0.52f));
             ApplyActionButtonState(_arenaEmconBtn, !arenaWreck && arenaHasEcm, new Color(0.32f, 0.24f, 0.50f));
@@ -1800,7 +1817,9 @@ namespace TacSim.UI
                 var sb = new StringBuilder(640);
                 sb.AppendLine(arenaWreck
                     ? "<color=#FF6655><b>OOC SIMULATOR COMBAT RIG [WRECKED]</b></color>"
-                    : "<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>");
+                    : (arenaPowerCold
+                        ? $"<color=#FFBB44><b>OOC SIMULATOR COMBAT RIG [{(arenaPowerStarting ? "BOOT" : "COLD")}]</b></color>"
+                        : "<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>"));
                 if (_arena != null && _arena.State != null)
                 {
                     var st = _arena.State;
@@ -1848,8 +1867,14 @@ namespace TacSim.UI
                     sb.AppendFormat("Armor: <b>F {0}%</b> | <b>L {1}%</b> | <b>R {2}%</b> | <b>B {3}%</b> | <b>INT {4}%</b>\n",
                         st.ArmorFrontPct, st.ArmorLeftPct, st.ArmorRightPct, st.ArmorRearPct, st.InternalsPct);
                     if (!string.IsNullOrEmpty(st.LockedDesignator))
-                        sb.AppendFormat("Locked Target: <color=#FFCC55><b>{0}</b></color> ({1:0} m, {2}% hit)\n",
-                            MushProtocol.EscapeUnityRichText(st.LockedDesignator), st.LockRangeM, st.LockHitPercent);
+                    {
+                        if (arenaWeaponOffline)
+                            sb.AppendFormat("Locked Target: <color=#FFCC55><b>{0}</b></color> ({1:0} m)\n",
+                                MushProtocol.EscapeUnityRichText(st.LockedDesignator), st.LockRangeM);
+                        else
+                            sb.AppendFormat("Locked Target: <color=#FFCC55><b>{0}</b></color> ({1:0} m, {2}% hit)\n",
+                                MushProtocol.EscapeUnityRichText(st.LockedDesignator), st.LockRangeM, st.LockHitPercent);
+                    }
 
                     if (st.Mind != null)
                     {
@@ -1868,10 +1893,15 @@ namespace TacSim.UI
                         for (int i = 0; i < count; i++)
                         {
                             var w = st.Weapons[i];
-                            string rdy = w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.0}s";
+                            string rdy = arenaWreck
+                                ? "WRECKED"
+                                : (arenaPowerCold
+                                    ? (arenaPowerStarting ? "STARTING" : "OFFLINE")
+                                    : (w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.0}s"));
+                            string hitPart = arenaWeaponOffline ? string.Empty : $" | Hit {w.HitPercent}%";
                             string bandInfo = w.MaxRangeM > 1f ? $" · {w.MaxRangeM:0}m" : string.Empty;
-                            sb.AppendFormat("• {0}: {1} | Ammo {2}/{3} | Hit {4}%{5}\n",
-                                MushProtocol.EscapeUnityRichText(w.Id ?? $"W{i + 1}"), rdy, w.Rounds, w.RoundsMax, w.HitPercent, bandInfo);
+                            sb.AppendFormat("• {0}: {1} | Ammo {2}/{3}{4}{5}\n",
+                                MushProtocol.EscapeUnityRichText(w.Id ?? $"W{i + 1}"), rdy, w.Rounds, w.RoundsMax, hitPart, bandInfo);
                         }
                     }
                 }
