@@ -45286,5 +45286,125 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLT_Space3DVfxPdcDockAdvisoryAndGroundVolleyOverheatGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLT_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                overlays.BindControllers(null, arena, space);
+
+                // 1. Space 3D weapon/PDC/mining VFX extinguish on active 6-DOF docking and wreck, and block re-triggering (impact stays live)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 250, ""pdc_range_km"": 25,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 15.0, ""ay_mps2"": 0, ""az_mps2"": 0 },
+                        { ""id"": ""raider_lt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 18, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [{ ""id"": ""ROCK-LT"", ""x_km"": 2, ""y_km"": 1, ""z_km"": 0 }]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""emcon"": ""ghost"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_lt"",
+                        ""lock"": { ""id"": ""raider_lt"", ""label"": ""Corsair"", ""range_m"": 18000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""beam_1"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }]
+                    }
+                }"));
+                overlays.SetHelmSeatedVisible(true);
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("EMCON COMBAT", overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsSpaceAdvisoryInteractable);
+
+                space.TriggerNavalWeaponVfx("beam", "raider_lt");
+                space.TriggerNavalWeaponVfx("torp", "raider_lt");
+                space.TriggerNavalWeaponVfx("pdc");
+                Assert.IsTrue(space.IsActiveNavalBeamVfxVisible);
+                Assert.IsTrue(space.IsActiveNavalTorpedoVfxVisible);
+                Assert.IsTrue(space.IsPdcDefenseRingActive);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lt.1"", ""target_label"": ""Ceres Bay 4"", ""dz_mm"": 1500
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible, "Active docking must extinguish beam VFX");
+                Assert.IsFalse(space.IsActiveNavalTorpedoVfxVisible, "Active docking must extinguish torpedo VFX");
+                Assert.IsFalse(space.IsPdcDefenseRingActive, "Active docking must hide 3D PDC defense ring");
+                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "Active docking must hide and disable space advisory button");
+                Assert.AreEqual(string.Empty, overlays.SpaceAdvisoryButtonLabelSnapshot);
+
+                space.TriggerNavalWeaponVfx("beam", "raider_lt");
+                space.TriggerNavalWeaponVfx("torp", "raider_lt");
+                space.TriggerNavalWeaponVfx("pdc");
+                space.TriggerMiningLaser("ROCK-LT");
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible, "Active docking must block new beam/mining VFX");
+                Assert.IsFalse(space.IsActiveNavalTorpedoVfxVisible, "Active docking must block new torpedo VFX");
+                Assert.IsFalse(space.IsPdcDefenseRingActive, "Active docking must block new PDC flash ring");
+
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""pdc_mode"": ""AUTO"" }"));
+                space.TriggerNavalWeaponVfx("beam", "raider_lt");
+                space.TriggerNavalWeaponVfx("torp", "raider_lt");
+                space.TriggerNavalWeaponVfx("pdc");
+                space.TriggerMiningLaser("ROCK-LT");
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible, "Wrecked hull must block beam/mining VFX");
+                Assert.IsFalse(space.IsActiveNavalTorpedoVfxVisible, "Wrecked hull must block torpedo VFX");
+                Assert.IsFalse(space.IsPdcDefenseRingActive, "Wrecked hull must block PDC defense ring");
+
+                // 2. Ground Combat Volley overheat-risk suppresses HOT flag on cold reactor and friendly lock
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 781, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""off"", ""wreck"": false, ""armed"": true,
+                    ""heat"": { ""heat"": 85, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 400, ""cell"": [132, 128] }],
+                    ""weapons"": [
+                        { ""id"": ""laser_1"", ""ready"": true, ""heat_per_shot"": 25, ""rounds"": 10, ""rounds_max"": 10 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaVolleyOverheatRisk, "Cold reactor must not flag volley overheat risk");
+                StringAssert.DoesNotContain("HOT", overlays.ArenaVolleyButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 781, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""armed"": true,
+                    ""heat"": { ""heat"": 85, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""A2"",
+                    ""contacts"": [{ ""designator"": ""A2"", ""party"": ""R"", ""relation"": ""friendly"", ""friendly"": true, ""range_m"": 400, ""cell"": [130, 128] }],
+                    ""weapons"": [
+                        { ""id"": ""laser_1"", ""ready"": true, ""heat_per_shot"": 25, ""rounds"": 10, ""rounds_max"": 10 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaVolleyOverheatRisk, "Friendly lock must not flag volley overheat risk");
+                StringAssert.DoesNotContain("HOT", overlays.ArenaVolleyButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 781, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""armed"": true,
+                    ""heat"": { ""heat"": 85, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 400, ""cell"": [132, 128] }],
+                    ""weapons"": [
+                        { ""id"": ""laser_1"", ""ready"": true, ""heat_per_shot"": 25, ""rounds"": 10, ""rounds_max"": 10 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaVolleyOverheatRisk, "Online hostile lock at high heat must flag volley overheat risk");
+                StringAssert.Contains("HOT", overlays.ArenaVolleyButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

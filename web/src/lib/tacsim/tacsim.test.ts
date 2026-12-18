@@ -15470,4 +15470,149 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave LT: 3D orbital/holotank combat pulses extinguish and block during docking/wreck (impact stays live), and Bridge Visor guards burn warn chrome & wrecked EMCON/PDC clicks", async () => {
+    // 1. TacsimStage3D orbital/holotank combat VFX guards
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const holo = {
+        range_km: 250,
+        lock: "raider_lt",
+        contacts: [
+          { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 15, ay_mps2: 0, az_mps2: 0 },
+          { id: "raider_lt", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 30, y_km: 0, z_km: 0 },
+        ],
+      };
+      const baseSync = {
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+      };
+      stage.syncWorldState({ ...baseSync, holotankData: holo, holotankHullWrecked: false, holotankDockingActive: false });
+      stage.triggerOrbitalWeaponPulse("beam");
+      stage.triggerOrbitalWeaponPulse("pdc");
+      expect(stage.getHolotankCombatVfxStateForTest().beamVisible).toBe(true);
+      expect(stage.getHolotankCombatVfxStateForTest().pdcVisible).toBe(true);
+
+      // Active docking extinguishes live pulses and blocks new beam/pdc pulses while keeping impact bursts live
+      stage.syncWorldState({ ...baseSync, holotankData: holo, holotankHullWrecked: false, holotankDockingActive: true });
+      expect(stage.getHolotankCombatVfxStateForTest().beamVisible).toBe(false);
+      expect(stage.getHolotankCombatVfxStateForTest().pdcVisible).toBe(false);
+      stage.triggerOrbitalWeaponPulse("beam");
+      stage.triggerOrbitalWeaponPulse("pdc");
+      expect(stage.getHolotankCombatVfxStateForTest().beamVisible).toBe(false);
+      expect(stage.getHolotankCombatVfxStateForTest().pdcVisible).toBe(false);
+      stage.triggerOrbitalWeaponPulse("impact", true);
+      expect(stage.getHolotankCombatVfxStateForTest().impactVisible).toBe(true);
+
+      // Hull wreck also blocks beam/pdc pulses
+      stage.syncWorldState({ ...baseSync, holotankData: holo, holotankHullWrecked: true, holotankDockingActive: false });
+      stage.triggerOrbitalWeaponPulse("railgun");
+      stage.triggerOrbitalWeaponPulse("pdc");
+      expect(stage.getHolotankCombatVfxStateForTest().beamVisible).toBe(false);
+      expect(stage.getHolotankCombatVfxStateForTest().pdcVisible).toBe(false);
+    } finally {
+      stage.dispose();
+    }
+
+    // 2. Bridge Visor clears burn-endurance warn styling during active 6-DOF docking and guards wrecked EMCON/PDC clicks
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 806,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#86",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 250,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, ax_mps2: 19.6, ay_mps2: 0, az_mps2: 0 },
+        { id: "raider_lt", label: "Corsair", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 100,
+      thrust_permille: 500,
+      emcon: "ghost",
+      pdc_mode: "AUTO",
+      fire: { mounts: [{ id: "beam_1", family: "laser", state: "ready" }] },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const burnPill = screen.getByLabelText("ship burn endurance");
+    expect(burnPill.classList.contains("warn")).toBe(true);
+
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.lt.web",
+      target_label: "Ceres Bay 4",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 1400, vz_mmps: 80 },
+    });
+    await tick();
+    expect(screen.getByLabelText("ship burn endurance").classList.contains("warn")).toBe(false);
+
+    // Wrecked hull: clicking disabled EMCON posture, EMCON advisory, or PDC toggle emits zero commands
+    app.picture.observeSpaceDocking({ closed: true });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 350,
+      emcon: "ghost",
+      pdc_mode: "AUTO",
+      fire: { mounts: [{ id: "beam_1", family: "laser", state: "down" }] },
+    });
+    await tick();
+    onCmd.mockClear();
+    const emconBtn = screen.getByLabelText("ship emcon posture") as HTMLButtonElement;
+    const emconAdvBtn = screen.getByLabelText("space emcon posture advisory").nextElementSibling as HTMLButtonElement;
+    const pdcBtn = screen.getByRole("button", { name: "PDC Auto" }) as HTMLButtonElement;
+    expect(emconBtn.disabled).toBe(true);
+    expect(emconAdvBtn.disabled).toBe(true);
+    expect(pdcBtn.disabled).toBe(true);
+    await fireEvent.click(emconBtn);
+    await fireEvent.click(emconAdvBtn);
+    await fireEvent.click(pdcBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+
+    deck.unmount();
+  });
 });
