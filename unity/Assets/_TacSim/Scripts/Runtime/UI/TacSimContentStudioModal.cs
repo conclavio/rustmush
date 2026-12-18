@@ -95,6 +95,7 @@ namespace TacSim.UI
         public string BannerText => _bannerText != null ? _bannerText.text : string.Empty;
         public TacSimStationLayoutView StationLayoutView => _stationLayoutView;
         public TacSimUnitDesignerView UnitDesignerView => _unitDesignerView;
+        public TacSimLookStudioView LookStudioView => _lookStudioView;
         public TacSimComponentStudioView ComponentStudioView => _componentStudioView;
         public TacSimQuestNpcView QuestNpcView => _questNpcView;
         public TacSimCorridorView CorridorView => _corridorView;
@@ -162,6 +163,7 @@ namespace TacSim.UI
         private GameObject _structuredPanel;
         private TacSimStationLayoutView _stationLayoutView;
         private TacSimUnitDesignerView _unitDesignerView;
+        private TacSimLookStudioView _lookStudioView;
         private TacSimComponentStudioView _componentStudioView;
         private TacSimQuestNpcView _questNpcView;
         private TacSimCorridorView _corridorView;
@@ -532,6 +534,7 @@ namespace TacSim.UI
         {
             bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
             bool showUnitDesigner = !ShowRawJson && ActiveTab == ContentStudioTab.Units && ActiveDocument != null;
+            bool showLookStudio = !ShowRawJson && ActiveTab == ContentStudioTab.Looks && ActiveDocument != null;
             bool showComponentStudio = !ShowRawJson && ActiveTab == ContentStudioTab.Components && ActiveDocument != null;
             bool showQuestNpcGraph = !ShowRawJson && ShowQuestNpcGraph &&
                 (ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) &&
@@ -540,10 +543,11 @@ namespace TacSim.UI
             if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
             if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
             if (_unitDesignerView != null) _unitDesignerView.SetVisible(showUnitDesigner);
+            if (_lookStudioView != null) _lookStudioView.SetVisible(showLookStudio);
             if (_componentStudioView != null) _componentStudioView.SetVisible(showComponentStudio);
             if (_questNpcView != null) _questNpcView.SetVisible(showQuestNpcGraph);
             if (_corridorView != null) _corridorView.SetVisible(showCorridorVisuals);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showComponentStudio && !showQuestNpcGraph && !showCorridorVisuals);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint && !showUnitDesigner && !showLookStudio && !showComponentStudio && !showQuestNpcGraph && !showCorridorVisuals);
         }
 
         // ---- Server RPC Requests ----
@@ -1351,7 +1355,7 @@ namespace TacSim.UI
 
             // Sub-tab bar
             var tabBar = CreatePanel(_windowRoot.transform, "SubTabBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -70f), new Vector2(-12f, -40f), Color.clear);
-            string[] tabLabels = { "Stations", "NPCs & Cast", "Quests", "Ships & Units", "Components", "Corridor", "Workspace" };
+            string[] tabLabels = { "Stations", "NPCs & Cast", "Quests", "Ships & Units", "Looks & Dolls", "Components", "Corridor", "Workspace" };
             float tabW = 1f / tabLabels.Length;
             _tabImages.Clear();
             for (int i = 0; i < tabLabels.Length; i++)
@@ -1487,6 +1491,17 @@ namespace TacSim.UI
 
             // Visual Ship & Combat Unit Designer View (mounted inside rightPane when Units tab is active)
             _unitDesignerView = new TacSimUnitDesignerView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                });
+
+            // Visual Unit Look & Paper-Doll Pixel Painter View (Looks tab)
+            _lookStudioView = new TacSimLookStudioView(
                 rightPane.transform,
                 _font,
                 (updatedDoc, msg) =>
@@ -1851,6 +1866,10 @@ namespace TacSim.UI
             else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null && _unitDesignerView != null)
             {
                 _unitDesignerView.Refresh(ActiveDocument);
+            }
+            else if (ActiveTab == ContentStudioTab.Looks && ActiveDocument != null && _lookStudioView != null)
+            {
+                _lookStudioView.Refresh(ActiveDocument, Catalog);
             }
             else if ((ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && ActiveDocument != null && _questNpcView != null && ShowQuestNpcGraph)
             {

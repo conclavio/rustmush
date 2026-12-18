@@ -1,0 +1,425 @@
+// DOM-free Unit Look, Damage Paper-Doll Grid Painter, and Baked Model Studio
+// model (mirrors `crates/mush-pixel/src/look.rs` invariants).
+import type { JsonValue } from "../proto";
+import type { CatalogData, ModelCatalogEntry } from "./store";
+
+export const DOLL_MAX_W = 24;
+export const DOLL_MAX_H = 16;
+export const MAX_SIZE_CM = 100_000;
+
+export type DollViewKind = "top" | "upright";
+
+export interface DollLegendEntry {
+  glyph: string;
+  section: string;
+  facet: string | null;
+}
+
+export interface DollModel {
+  view: DollViewKind;
+  width: number;
+  height: number;
+  rows: string[];
+  legend: DollLegendEntry[];
+}
+
+export interface UnitLookModel {
+  units: string[];
+  label: string;
+  short: string;
+  model: string;
+  sizeWidthCm: number;
+  sizeHeightCm: number;
+  weapons: Record<string, string>;
+  doll: DollModel | null;
+  hasSprites: boolean;
+}
+
+export interface LookValidationIssue {
+  severity: "error" | "warning";
+  message: string;
+}
+
+export interface UnitLookCoverageRow {
+  unitId: string;
+  label: string;
+  unitClass: string;
+  isShip: boolean;
+  coveredByLookId: string | null;
+}
+
+const SECTION_SWATCHES: string[] = [
+  "#58a6ff",
+  "#3fb950",
+  "#d29922",
+  "#bc8cff",
+  "#f778ba",
+  "#39c5cf",
+  "#ffa657",
+  "#79c0ff",
+  "#56d364",
+  "#e3b341",
+];
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Parse a `crates/mush-pixel/looks/*.json` document into a structured look model. */
+export function parseUnitLook(doc: JsonValue | null): UnitLookModel | null {
+  if (!isRecord(doc)) return null;
+  if (!Array.isArray(doc.units) && typeof doc.label !== "string") return null;
+
+  const units = Array.isArray(doc.units)
+    ? doc.units.filter((u): u is string => typeof u === "string")
+    : [];
+  const label = typeof doc.label === "string" ? doc.label : "";
+  const short = typeof doc.short === "string" ? doc.short : "";
+  const model = typeof doc.model === "string" ? doc.model : "";
+  const sizeArr = Array.isArray(doc.size_cm) ? doc.size_cm : [400, 200];
+  const sizeWidthCm = typeof sizeArr[0] === "number" ? Math.round(sizeArr[0]) : 400;
+  const sizeHeightCm = typeof sizeArr[1] === "number" ? Math.round(sizeArr[1]) : 200;
+
+  const weapons: Record<string, string> = {};
+  if (isRecord(doc.weapons)) {
+    for (const [k, v] of Object.entries(doc.weapons)) {
+      if (typeof v === "string") weapons[k] = v;
+    }
+  }
+
+  let doll: DollModel | null = null;
+  if (isRecord(doc.doll)) {
+    const view: DollViewKind = doc.doll.view === "upright" ? "upright" : "top";
+    const rows = Array.isArray(doc.doll.rows)
+      ? doc.doll.rows.filter((r): r is string => typeof r === "string")
+      : [];
+    const height = rows.length;
+    const width = rows[0]?.length ?? 0;
+    const legend: DollLegendEntry[] = [];
+    if (isRecord(doc.doll.legend)) {
+      for (const [glyph, entry] of Object.entries(doc.doll.legend)) {
+        if (!isRecord(entry)) continue;
+        legend.push({
+          glyph,
+          section: typeof entry.section === "string" ? entry.section : "",
+          facet: typeof entry.facet === "string" ? entry.facet : null,
+        });
+      }
+    }
+    doll = { view, width, height, rows, legend };
+  }
+
+  return {
+    units,
+    label,
+    short,
+    model,
+    sizeWidthCm,
+    sizeHeightCm,
+    weapons,
+    doll,
+    hasSprites: isRecord(doc.sprites),
+  };
+}
+
+/** Serialize a structured look model back into canonical JSON, preserving unknown fields like `sprites`. */
+export function applyUnitLookToDoc(
+  originalDoc: JsonValue | null,
+  next: UnitLookModel,
+): JsonValue {
+  const out: Record<string, JsonValue> = {};
+  out.units = [...next.units];
+  out.label = next.label;
+  out.short = next.short;
+  if (next.model.trim().length > 0) {
+    out.model = next.model.trim();
+  }
+  out.size_cm = [
+    Math.max(1, Math.min(MAX_SIZE_CM, Math.round(next.sizeWidthCm))),
+    Math.max(1, Math.min(MAX_SIZE_CM, Math.round(next.sizeHeightCm))),
+  ];
+  const weaponEntries = Object.entries(next.weapons).filter(
+    ([k, v]) => k.trim().length > 0 && v.trim().length > 0,
+  );
+  if (weaponEntries.length > 0) {
+    const wObj: Record<string, JsonValue> = {};
+    for (const [k, v] of weaponEntries) {
+      wObj[k.trim()] = v.trim();
+    }
+    out.weapons = wObj;
+  }
+  if (next.doll) {
+    const legendObj: Record<string, JsonValue> = {};
+    for (const item of next.doll.legend) {
+      if (item.glyph.length !== 1 || item.glyph === "." || item.glyph === " ") continue;
+      const entry: Record<string, JsonValue> = { section: item.section };
+      if (item.facet && item.facet.trim().length > 0) {
+        entry.facet = item.facet.trim();
+      }
+      legendObj[item.glyph] = entry;
+    }
+    out.doll = {
+      view: next.doll.view,
+      rows: [...next.doll.rows],
+      legend: legendObj,
+    };
+  }
+  if (isRecord(originalDoc) && isRecord(originalDoc.sprites)) {
+    out.sprites = JSON.parse(JSON.stringify(originalDoc.sprites)) as JsonValue;
+  }
+  return out;
+}
+
+/** Paint a single pixel cell in the paper-doll grid, optionally mirroring horizontally. */
+export function paintDollCell(
+  doll: DollModel,
+  x: number,
+  y: number,
+  glyph: string,
+  mirrorHorizontal = false,
+): DollModel {
+  if (y < 0 || y >= doll.rows.length || x < 0 || x >= doll.width) return doll;
+  const brush = glyph.length === 1 ? glyph : ".";
+  const rows = [...doll.rows];
+  const rowChars = [...(rows[y] ?? "")];
+  rowChars[x] = brush;
+  if (mirrorHorizontal) {
+    const mx = doll.width - 1 - x;
+    if (mx >= 0 && mx < rowChars.length) {
+      rowChars[mx] = brush;
+    }
+  }
+  rows[y] = rowChars.join("");
+  return { ...doll, rows };
+}
+
+/** Resize the paper-doll grid cleanly within `1..=24` x `1..=16`, padding with `.` or cropping. */
+export function resizeDollGrid(doll: DollModel, nextW: number, nextH: number): DollModel {
+  const w = Math.max(1, Math.min(DOLL_MAX_W, Math.round(nextW)));
+  const h = Math.max(1, Math.min(DOLL_MAX_H, Math.round(nextH)));
+  const rows: string[] = [];
+  for (let y = 0; y < h; y++) {
+    const existing = doll.rows[y] ?? "";
+    if (existing.length >= w) {
+      rows.push(existing.slice(0, w));
+    } else {
+      rows.push(existing + ".".repeat(w - existing.length));
+    }
+  }
+  return { ...doll, width: w, height: h, rows };
+}
+
+/** Remove legend entries not currently drawn in `rows` (so `Look::parse` succeeds). */
+export function pruneUnusedLegend(doll: DollModel): DollModel {
+  const drawn = new Set<string>();
+  for (const row of doll.rows) {
+    for (const ch of row) {
+      if (ch !== "." && ch !== " ") drawn.add(ch);
+    }
+  }
+  return {
+    ...doll,
+    legend: doll.legend.filter((e) => drawn.has(e.glyph)),
+  };
+}
+
+/** Generate a clean starter paper-doll template (`top` armored chassis or `upright` walker). */
+export function buildStarterDoll(kind: DollViewKind): DollModel {
+  if (kind === "upright") {
+    const rows = [
+      "....HHHH....",
+      "....HHHH....",
+      ".LL.TTTT.RR.",
+      ".LL.TTTT.RR.",
+      ".LL.TTTT.RR.",
+      ".LL.CCCC.RR.",
+      "....CCCC....",
+      "...ll..rr...",
+      "...ll..rr...",
+      "...ll..rr...",
+      "..lll..rrr..",
+    ];
+    return {
+      view: "upright",
+      width: 12,
+      height: rows.length,
+      rows,
+      legend: [
+        { glyph: "H", section: "head", facet: null },
+        { glyph: "T", section: "torso", facet: "front" },
+        { glyph: "C", section: "torso", facet: null },
+        { glyph: "L", section: "left_arm", facet: null },
+        { glyph: "R", section: "right_arm", facet: null },
+        { glyph: "l", section: "left_leg", facet: null },
+        { glyph: "r", section: "right_leg", facet: null },
+      ],
+    };
+  }
+  const rows = [
+    "ll.FFFFFFFF.rr",
+    "ll.LHHHHHHR.rr",
+    "ll.LHHTTTHR.rr",
+    "ll.LHHTTTHR.rr",
+    "ll.LHHTTTHR.rr",
+    "ll.LHEEEEHR.rr",
+    "ll.LHEEEEHR.rr",
+    "ll.BBBBBBBB.rr",
+  ];
+  return {
+    view: "top",
+    width: 14,
+    height: rows.length,
+    rows,
+    legend: [
+      { glyph: "F", section: "hull", facet: "front" },
+      { glyph: "B", section: "hull", facet: "rear" },
+      { glyph: "L", section: "hull", facet: "left" },
+      { glyph: "R", section: "hull", facet: "right" },
+      { glyph: "H", section: "hull", facet: null },
+      { glyph: "T", section: "turret", facet: null },
+      { glyph: "E", section: "engine", facet: null },
+      { glyph: "l", section: "left_track", facet: null },
+      { glyph: "r", section: "right_track", facet: null },
+    ],
+  };
+}
+
+/** Deterministic swatch color for a legend glyph index (or damage-simulation tint). */
+export function dollCellColor(
+  legendIndex: number,
+  damagePct = 0,
+): string {
+  if (damagePct > 0) {
+    const remain = Math.max(0, 100 - damagePct);
+    if (remain <= 0) return "#3a2229";
+    if (remain <= 30) return "#f85149";
+    if (remain <= 65) return "#d29922";
+    return "#3fb950";
+  }
+  return SECTION_SWATCHES[legendIndex % SECTION_SWATCHES.length] ?? "#58a6ff";
+}
+
+/** Count how many grid cells use each legend glyph. */
+export function countDollGlyphs(doll: DollModel): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of doll.rows) {
+    for (const ch of row) {
+      if (ch === "." || ch === " ") continue;
+      counts[ch] = (counts[ch] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/** Validate a look against `mush_pixel::look::Look::parse` + baked model catalog rules. */
+export function validateUnitLook(
+  look: UnitLookModel,
+  models: ModelCatalogEntry[] = [],
+): LookValidationIssue[] {
+  const issues: LookValidationIssue[] = [];
+  if (look.units.length === 0) {
+    issues.push({ severity: "error", message: "Look must target at least one unit id." });
+  }
+  if (look.label.trim().length === 0) {
+    issues.push({ severity: "error", message: "Label cannot be empty." });
+  }
+  if (look.short.trim().length === 0) {
+    issues.push({ severity: "error", message: "Short badge code cannot be empty." });
+  }
+  if (
+    look.sizeWidthCm <= 0 ||
+    look.sizeHeightCm <= 0 ||
+    look.sizeWidthCm > MAX_SIZE_CM ||
+    look.sizeHeightCm > MAX_SIZE_CM
+  ) {
+    issues.push({
+      severity: "error",
+      message: `size_cm [${look.sizeWidthCm}, ${look.sizeHeightCm}] must be within 1..=${MAX_SIZE_CM}.`,
+    });
+  }
+  if (look.model.trim().length > 0 && models.length > 0) {
+    if (!models.some((m) => m.id === look.model.trim())) {
+      issues.push({
+        severity: "error",
+        message: `Baked model "${look.model}" is not in the shipped model catalog.`,
+      });
+    }
+  } else if (look.model.trim().length === 0 && !look.hasSprites) {
+    issues.push({
+      severity: "warning",
+      message: "Look has neither a baked model nor hand-drawn sprites.",
+    });
+  }
+
+  if (look.doll) {
+    const { rows, width, height, legend } = look.doll;
+    if (height === 0 || width === 0 || width > DOLL_MAX_W || height > DOLL_MAX_H) {
+      issues.push({
+        severity: "error",
+        message: `Doll grid ${width}x${height} must be within 1..=${DOLL_MAX_W} x 1..=${DOLL_MAX_H}.`,
+      });
+    }
+    const legendGlyphs = new Set<string>();
+    for (const item of legend) {
+      if (item.glyph.length !== 1 || item.glyph === "." || item.glyph === " ") {
+        issues.push({
+          severity: "error",
+          message: `Legend key "${item.glyph}" must be a single non-empty character.`,
+        });
+      }
+      if (item.section.trim().length === 0) {
+        issues.push({
+          severity: "error",
+          message: `Legend "${item.glyph}" must specify a section name.`,
+        });
+      }
+      legendGlyphs.add(item.glyph);
+    }
+    const counts = countDollGlyphs(look.doll);
+    rows.forEach((row, y) => {
+      if (row.length !== width) {
+        issues.push({
+          severity: "error",
+          message: `Doll row ${y} has width ${row.length}, expected ${width}.`,
+        });
+      }
+      for (const ch of row) {
+        if (ch !== "." && ch !== " " && !legendGlyphs.has(ch)) {
+          issues.push({
+            severity: "error",
+            message: `Doll row ${y} uses glyph "${ch}" which is missing from legend.`,
+          });
+        }
+      }
+    });
+    for (const item of legend) {
+      if ((counts[item.glyph] ?? 0) === 0) {
+        issues.push({
+          severity: "error",
+          message: `Legend glyph "${item.glyph}" (${item.section}) is never drawn on the grid.`,
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/** Build unit-to-look coverage across the entire catalog. */
+export function computeUnitLookCoverage(catalog: CatalogData): UnitLookCoverageRow[] {
+  const unitToLook = new Map<string, string>();
+  for (const lk of catalog.looks) {
+    for (const uid of lk.units) {
+      if (!unitToLook.has(uid)) {
+        unitToLook.set(uid, lk.id);
+      }
+    }
+  }
+  return catalog.units.map((u) => ({
+    unitId: u.unit_id,
+    label: u.label,
+    unitClass: u.class,
+    isShip: u.is_ship,
+    coveredByLookId: unitToLook.get(u.unit_id) ?? null,
+  }));
+}

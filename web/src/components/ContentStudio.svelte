@@ -13,6 +13,7 @@
   import NpcStudio from "./NpcStudio.svelte";
   import QuestStudio from "./QuestStudio.svelte";
   import ShipUnitStudio from "./ShipUnitStudio.svelte";
+  import LookStudio from "./LookStudio.svelte";
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
@@ -20,6 +21,7 @@
   import type { WizardResult } from "$lib/content/studio-wizards";
   import {
     ContentWorkspace,
+    fullRepoPath,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
   import {
@@ -436,6 +438,16 @@
       <button
         type="button"
         role="tab"
+        aria-selected={subTab === "looks"}
+        class="pill"
+        class:active={subTab === "looks"}
+        onclick={() => selectSubTab("looks")}
+      >
+        Looks &amp; Dolls ({catalog.looks.length})
+      </button>
+      <button
+        type="button"
+        role="tab"
         aria-selected={subTab === "components"}
         class="pill"
         class:active={subTab === "components"}
@@ -581,7 +593,7 @@
     <div class="summary-pane">
       <h4>Catalog &amp; Export</h4>
       <p class="muted">
-        Path: <code>crates/tacsim/content/{repoPath}</code>
+        Path: <code>{fullRepoPath(repoPath)}</code>
       </p>
       {#if computedDigest}
         <p class="muted">
@@ -652,6 +664,13 @@
       {:else if subTab === "units"}
         <ShipUnitStudio
           {documentJson}
+          onChange={applyStructuredEdit}
+          onStatus={(msg) => (statusMessage = msg)}
+        />
+      {:else if subTab === "looks"}
+        <LookStudio
+          {documentJson}
+          {catalog}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
         />
