@@ -4770,6 +4770,7 @@ namespace TacSim.Core
             }
             if (cmd.StartsWith("space:rock:", StringComparison.OrdinalIgnoreCase))
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 string rawRock = cmd.Substring("space:rock:".Length);
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
@@ -4786,6 +4787,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:helm_match" || cmd == "space:mine_laser" || cmd == "space:mine_drones")
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 string wireCmd = ResolveOrbitalMiningCommand(
                     cmd,
                     SpaceStage.SelectedRockId,
@@ -4840,6 +4842,7 @@ namespace TacSim.Core
             }
             if (cmd.StartsWith("space:lock:", StringComparison.OrdinalIgnoreCase))
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 string rawTgt = cmd.Substring("space:lock:".Length);
                 if (MushProtocol.TryValidateSafeCommandToken(rawTgt, out string tgt))
                 {
@@ -4853,6 +4856,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:tac_beam" || cmd == "space:tac_railgun" || cmd == "space:tac_torp")
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null)
                 {
                     if (cmd == "space:tac_railgun") Audio.PlayRailgunCrack();

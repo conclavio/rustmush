@@ -14131,4 +14131,163 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave KE: Bridge Visor disables offensive weapons, salvo, targeting, decouple, silent running, autopilot select, mining laser, and offensive mount rows during docking and suppresses In PDC pills on wreck", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 806,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.spaceDecoupled = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_ke1",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        {
+          id: "raider_ke1",
+          label: "Corsair-1",
+          kind: "ship",
+          relation: "hostile",
+          locked: true,
+          x_km: 8,
+          y_km: 0,
+          z_km: 0,
+        },
+        {
+          id: "raider_ke2",
+          label: "Corsair-2",
+          kind: "ship",
+          relation: "hostile",
+          x_km: 26,
+          y_km: 0,
+          z_km: 0,
+        },
+        {
+          id: "A",
+          label: "Rock A",
+          kind: "rock",
+          x_km: 0.4,
+          y_km: 0,
+          z_km: 0,
+        },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 420,
+      thrust_permille: 0,
+      emcon: "ghost",
+      mining: { matched_rock: "A", laser: { rock: "A" } },
+      fire: {
+        pdc_mode: "POINT",
+        lock_id: "raider_ke1",
+        lock: { id: "raider_ke1", label: "Corsair-1", range_m: 8000, facet: "bow" },
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage_at_lock: 12 },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 8, rounds_max: 12, damage_at_lock: 24 },
+          { id: "torp_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6, damage_at_lock: 40 },
+          { id: "pdc_1", family: "point_defence", mode: "defense", state: "ready", ready_in_ms: 0, rounds: 200, rounds_max: 200 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Healthy baseline: In PDC badges visible; offensive weapons, salvo, targeting, decouple, silent running, autopilot select, mining laser, and mounts enabled
+    expect(screen.getByLabelText("locked target in pdc range")).toBeTruthy();
+    expect(screen.getByLabelText("contact raider_ke1 inside pdc range")).toBeTruthy();
+    expect(screen.getByLabelText("fire alpha strike volley")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText("cycle next orbital target") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(false);
+
+    // 2. Active 6-DOF docking hides alpha strike and disables offensive weapons, salvo, targeting, decouple, silent running, autopilot select, mining laser, and offensive mount rows
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.ke.web",
+      target_label: "Ceres Bay 3",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+
+    expect(screen.queryByLabelText("fire alpha strike volley")).toBeNull();
+    for (const btn of [
+      screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "x1" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "x2" }) as HTMLButtonElement,
+      screen.getByLabelText("cycle next orbital target") as HTMLButtonElement,
+      screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement,
+    ]) {
+      expect(btn.disabled).toBe(true);
+      expect(btn.title).toContain("6-DOF docking approach active");
+    }
+    expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
+    const collarCta = deck.container.querySelector(".oc-cta") as HTMLButtonElement;
+    expect(collarCta.disabled).toBe(true);
+    expect(collarCta.title).toContain("6-DOF docking approach active");
+    const mountBtns = Array.from(deck.container.querySelectorAll(".mount-fire-btn")) as HTMLButtonElement[];
+    expect(mountBtns[0]!.disabled).toBe(true);
+    expect(mountBtns[0]!.title).toContain("6-DOF docking approach active");
+    expect(mountBtns[3]!.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Battle Stations" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 3. Hull wrecked suppresses both locked target and contact pill In PDC badges
+    app.picture.spaceDockingData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 420,
+      thrust_permille: 0,
+      emcon: "ghost",
+      fire: {
+        pdc_mode: "POINT",
+        lock_id: "raider_ke1",
+        lock: { id: "raider_ke1", label: "Corsair-1", range_m: 8000, facet: "bow" },
+        mounts: [
+          { id: "beam_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 },
+        ],
+      },
+    });
+    await tick();
+
+    expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
+    expect(screen.queryByLabelText("contact raider_ke1 inside pdc range")).toBeNull();
+
+    deck.unmount();
+  });
 });

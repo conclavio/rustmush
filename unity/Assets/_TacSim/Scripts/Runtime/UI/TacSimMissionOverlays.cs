@@ -359,6 +359,7 @@ namespace TacSim.UI
         {
             if (_spaceLogLockBtn == null || !_spaceLogLockBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceLogLockTarget))
                 return false;
+            if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return false;
             OnCommandRequested?.Invoke($"+tac/lock {_boundSpaceLogLockTarget}");
             return true;
         }
@@ -372,7 +373,7 @@ namespace TacSim.UI
         }
         public bool ClickSpaceNextHostileForTests()
         {
-            if (_space == null) return false;
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
                 ? _space.LockedContactId
                 : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
@@ -395,6 +396,8 @@ namespace TacSim.UI
         public string SpaceLeadNoseButtonLabelSnapshot => _spaceLeadNoseLabel != null ? _spaceLeadNoseLabel.text : string.Empty;
         public bool IsSpaceLeadNoseInteractableForTests => _spaceLeadNoseBtn != null && _spaceLeadNoseBtn.interactable;
         public string SpaceAlphaStrikeLabelSnapshot => _spaceAlphaStrikeLabel != null ? _spaceAlphaStrikeLabel.text : string.Empty;
+        public bool IsSpaceAlphaStrikeInteractable => _spaceAlphaStrikeBtn != null && _spaceAlphaStrikeBtn.interactable;
+        public bool IsSpaceClearLockInteractable => _spaceClearLockBtn != null && _spaceClearLockBtn.interactable;
         public bool ClickSpaceLeadNoseForTests()
         {
             if (_spaceLeadNoseBtn == null || !_spaceLeadNoseBtn.interactable || _space == null) return false;
@@ -854,6 +857,8 @@ namespace TacSim.UI
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             if (_space != null && _space.IsHullWrecked) return false;
+            if (string.Equals(preset, "silent_running", StringComparison.OrdinalIgnoreCase) && _space != null && _space.IsDockingActive)
+                return false;
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
             if (cmds == null || cmds.Length == 0) return false;
             for (int i = 0; i < cmds.Length; i++)
@@ -2318,7 +2323,7 @@ namespace TacSim.UI
         {
             if (!IsOrbitalCollarVisible || string.IsNullOrEmpty(_orbitalCollarPrimaryCmd))
                 return false;
-            if (_space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0)
+            if (_space != null && ((_space.HasHullVitals && _space.HullIntegrityPct <= 0) || _space.IsDockingActive))
                 return false;
             OnCommandRequested?.Invoke(_orbitalCollarPrimaryCmd);
             return true;
@@ -2422,15 +2427,15 @@ namespace TacSim.UI
             bool dockingActive = _space != null && _space.IsDockingActive;
             bool collarNeedsDv = string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal);
             bool hasCollarDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
-            bool collarInteractable = !hullWrecked && (!collarNeedsDv || (hasCollarDv && !dockingActive));
+            bool collarInteractable = !hullWrecked && !dockingActive && (!collarNeedsDv || hasCollarDv);
             if (hullWrecked)
             {
                 btnLabel = "HULL WRECKED";
                 btnCol = new Color(0.26f, 0.14f, 0.14f, 0.88f);
             }
-            else if (collarNeedsDv && dockingActive)
+            else if (dockingActive)
             {
-                btnLabel = "DOCKING — MATCH";
+                btnLabel = collarNeedsDv ? "DOCKING — MATCH" : "DOCKING — LASER";
                 btnCol = new Color(0.22f, 0.24f, 0.28f, 0.85f);
             }
             else if (!collarInteractable)
@@ -3411,6 +3416,35 @@ namespace TacSim.UI
                     if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = false;
                     if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = false;
                     if (_spaceRowTacRunPicketBtn != null) _spaceRowTacRunPicketBtn.interactable = false;
+                    if (_spaceBeamSlotBtn != null) _spaceBeamSlotBtn.interactable = false;
+                    if (_spaceRailgunSlotBtn != null) _spaceRailgunSlotBtn.interactable = false;
+                    if (_spaceTorpedoSlotBtn != null) _spaceTorpedoSlotBtn.interactable = false;
+                    if (_spaceSalvoToggleBtn != null) _spaceSalvoToggleBtn.interactable = false;
+                    if (_spaceAlphaStrikeBtn != null) _spaceAlphaStrikeBtn.interactable = false;
+                    if (_spaceAlphaStrikeLabel != null)
+                        _spaceAlphaStrikeLabel.text = dockWrecked ? "HULL WRECKED" : "DOCKING";
+                    if (_spaceDecoupleBtn != null) _spaceDecoupleBtn.interactable = false;
+                    if (_spaceDoctrineBattleBtn != null) _spaceDoctrineBattleBtn.interactable = !dockWrecked;
+                    if (_spaceDoctrineSilentBtn != null) _spaceDoctrineSilentBtn.interactable = false;
+                    if (string.Equals(ActiveSpaceDoctrinePresetSnapshot, "SILENT", StringComparison.Ordinal))
+                        ActiveSpaceDoctrinePresetSnapshot = string.Empty;
+                    if (_spaceClearLockBtn != null) _spaceClearLockBtn.interactable = false;
+                    if (_spaceNextHostileBtn != null) _spaceNextHostileBtn.interactable = false;
+                    if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = false;
+                    if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = false;
+                    if (_spaceTowBtn != null) _spaceTowBtn.interactable = false;
+                    var dockMounts = _space.FireMounts;
+                    int dockShown = Mathf.Min(dockMounts.Count, _spaceMountRowPool.Count);
+                    for (int mi = 0; mi < dockShown; mi++)
+                    {
+                        var dm = dockMounts[mi];
+                        var slot = _spaceMountRowPool[mi];
+                        bool isOff =
+                            !string.Equals(dm.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(dm.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                        if (slot.PrimaryButton != null && (dockWrecked || isOff))
+                            slot.PrimaryButton.interactable = false;
+                    }
                     if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf)
                     {
                         if (dockWrecked)
@@ -3424,6 +3458,12 @@ namespace TacSim.UI
                             _orbitalCollarPrimaryBtn.interactable = false;
                             if (_orbitalCollarPrimaryBtnLbl != null)
                                 _orbitalCollarPrimaryBtnLbl.text = "DOCKING — MATCH";
+                        }
+                        else if (string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal))
+                        {
+                            _orbitalCollarPrimaryBtn.interactable = false;
+                            if (_orbitalCollarPrimaryBtnLbl != null)
+                                _orbitalCollarPrimaryBtnLbl.text = "DOCKING — LASER";
                         }
                     }
                     RefreshSpaceLogLockVisual();
@@ -3810,9 +3850,9 @@ namespace TacSim.UI
             if (_spaceRoll0Bg != null) _spaceRoll0Bg.color = roll0 ? rollActiveCol : new Color(0.16f, 0.26f, 0.36f);
             if (_spaceRollPos90Bg != null) _spaceRollPos90Bg.color = rollPos90 ? rollActiveCol : new Color(0.14f, 0.28f, 0.42f);
             if (_spaceRoll180Bg != null) _spaceRoll180Bg.color = roll180 ? rollActiveCol : new Color(0.14f, 0.26f, 0.40f);
-            if (_spaceDecoupleBtn != null) _spaceDecoupleBtn.interactable = !hullWrecked;
+            if (_spaceDecoupleBtn != null) _spaceDecoupleBtn.interactable = !hullWrecked && !dockingActiveEarly;
             if (_spaceDoctrineBattleBtn != null) _spaceDoctrineBattleBtn.interactable = !hullWrecked;
-            if (_spaceDoctrineSilentBtn != null) _spaceDoctrineSilentBtn.interactable = !hullWrecked;
+            if (_spaceDoctrineSilentBtn != null) _spaceDoctrineSilentBtn.interactable = !hullWrecked && !dockingActiveEarly;
             int vecAngle = _space.HasProgradeVector && _space.ShipSpeedMps > 0.5f
                 ? TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(_space.ShipYawDeg, _space.ShipPitchDeg, _space.ProgradeBearingDeg, _space.ProgradePitchDeg)
                 : -1;
@@ -3852,15 +3892,20 @@ namespace TacSim.UI
                 }
                 else if (string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal))
                 {
-                    _orbitalCollarPrimaryBtn.interactable = !hullWrecked;
-                    if (_orbitalCollarPrimaryBtnLbl != null && hullWrecked)
-                        _orbitalCollarPrimaryBtnLbl.text = "HULL WRECKED";
+                    _orbitalCollarPrimaryBtn.interactable = !hullWrecked && !dockingActiveEarly;
+                    if (_orbitalCollarPrimaryBtnLbl != null)
+                    {
+                        if (hullWrecked)
+                            _orbitalCollarPrimaryBtnLbl.text = "HULL WRECKED";
+                        else if (dockingActiveEarly)
+                            _orbitalCollarPrimaryBtnLbl.text = "DOCKING — LASER";
+                    }
                 }
             }
 
             string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
             bool battleReadyLive = !hullWrecked && emconNorm == "combat" && string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
-            bool silentRunLive = !hullWrecked && !battleReadyLive && emconNorm == "ghost" && _space.ThrottlePermille <= 10;
+            bool silentRunLive = !hullWrecked && !dockingActiveEarly && !battleReadyLive && emconNorm == "ghost" && _space.ThrottlePermille <= 10;
             ActiveSpaceDoctrinePresetSnapshot = battleReadyLive ? "COMBAT" : (silentRunLive ? "SILENT" : string.Empty);
             if (_spaceDoctrineBattleBg != null)
                 _spaceDoctrineBattleBg.color = battleReadyLive ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.50f, 0.18f, 0.18f);
@@ -3870,7 +3915,7 @@ namespace TacSim.UI
             bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelictForAlpha);
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotBtn != null)
-                _spaceBeamSlotBtn.interactable = !hullWrecked && !beamReadiness.IsBlocked && !lockIsNonThreatForAlpha;
+                _spaceBeamSlotBtn.interactable = !hullWrecked && !dockingActiveEarly && !beamReadiness.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceBeamSlotLabel != null)
             {
                 _spaceBeamSlotLabel.text = beamReadiness.TotalLasers > 0 && !string.IsNullOrEmpty(beamReadiness.BadgeLabel)
@@ -3918,9 +3963,9 @@ namespace TacSim.UI
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
             if (_spaceRailgunSlotBtn != null)
-                _spaceRailgunSlotBtn.interactable = !hullWrecked && !spinalInv.IsBlocked && !lockIsNonThreatForAlpha;
+                _spaceRailgunSlotBtn.interactable = !hullWrecked && !dockingActiveEarly && !spinalInv.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceTorpedoSlotBtn != null)
-                _spaceTorpedoSlotBtn.interactable = !hullWrecked && !torpInv.IsBlocked && !lockIsNonThreatForAlpha;
+                _spaceTorpedoSlotBtn.interactable = !hullWrecked && !dockingActiveEarly && !torpInv.IsBlocked && !lockIsNonThreatForAlpha;
             if (_spaceRailgunSlotLabel != null)
             {
                 _spaceRailgunSlotLabel.text = spinalInv.HasSpinal && !string.IsNullOrEmpty(spinalInv.BadgeLabel)
@@ -3945,7 +3990,7 @@ namespace TacSim.UI
                 _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
             if (_spaceSalvoToggleBtn != null)
             {
-                _spaceSalvoToggleBtn.interactable = !hullWrecked && !torpInv.IsDry && (!torpInv.HasMagazineCount || torpInv.TotalRounds > 1);
+                _spaceSalvoToggleBtn.interactable = !hullWrecked && !dockingActiveEarly && !torpInv.IsDry && (!torpInv.HasMagazineCount || torpInv.TotalRounds > 1);
                 var salvoImg = _spaceSalvoToggleBtn.GetComponent<Image>();
                 if (salvoImg != null)
                 {
@@ -3987,23 +4032,25 @@ namespace TacSim.UI
                     : "LEAD NOSE";
             var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
             if (_spaceAlphaStrikeBtn != null)
-                _spaceAlphaStrikeBtn.interactable = !hullWrecked && hasLock && !lockIsNonThreatForAlpha && alphaSummary.ReadyOffensiveCount > 0;
+                _spaceAlphaStrikeBtn.interactable = !hullWrecked && !dockingActiveEarly && hasLock && !lockIsNonThreatForAlpha && alphaSummary.ReadyOffensiveCount > 0;
             if (_spaceAlphaStrikeLabel != null)
             {
                 _spaceAlphaStrikeLabel.text = hullWrecked
                     ? "HULL WRECKED"
-                    : (lockIsNonThreatForAlpha
-                        ? (lockIsDerelictForAlpha ? "HULK LOCKED" : "ALLY LOCKED")
-                        : alphaSummary.ButtonLabel);
+                    : (dockingActiveEarly
+                        ? "DOCKING"
+                        : (lockIsNonThreatForAlpha
+                            ? (lockIsDerelictForAlpha ? "HULK LOCKED" : "ALLY LOCKED")
+                            : alphaSummary.ButtonLabel));
             }
             if (_spaceHailLockBtn != null)
                 _spaceHailLockBtn.interactable = !hullWrecked && hasLock;
             if (_spaceClearLockBtn != null)
-                _spaceClearLockBtn.interactable = !hullWrecked && hasLock;
+                _spaceClearLockBtn.interactable = !hullWrecked && !dockingActiveEarly && hasLock;
             if (_spaceNextHostileBtn != null)
             {
                 string nextFoeId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, activeLockId, +1);
-                bool hasNextFoe = !hullWrecked && !string.IsNullOrEmpty(nextFoeId)
+                bool hasNextFoe = !hullWrecked && !dockingActiveEarly && !string.IsNullOrEmpty(nextFoeId)
                                   && !string.Equals(nextFoeId, activeLockId, StringComparison.OrdinalIgnoreCase);
                 _spaceNextHostileBtn.interactable = hasNextFoe;
                 if (_spaceNextHostileLabel != null)
@@ -4022,10 +4069,10 @@ namespace TacSim.UI
             IsSpaceNearestFoeLockedSnapshot = nearestFoeLocked;
             IsSpaceNearestHulkLockedSnapshot = nearestHulkLocked;
             bool dockingActive = dockingActiveEarly;
-            if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = !hullWrecked && hasAnyHostileContact && !nearestFoeLocked;
+            if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = !hullWrecked && !dockingActive && hasAnyHostileContact && !nearestFoeLocked;
             if (_spaceLockFoeBg != null)
                 _spaceLockFoeBg.color = (!hullWrecked && nearestFoeLocked) ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.54f, 0.18f, 0.20f);
-            if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = !hullWrecked && hasAnyDerelictContact && !nearestHulkLocked;
+            if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = !hullWrecked && !dockingActive && hasAnyDerelictContact && !nearestHulkLocked;
             if (_spaceLockHulkBg != null)
                 _spaceLockHulkBg.color = (!hullWrecked && nearestHulkLocked) ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.42f, 0.36f);
             if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = !hullWrecked && hasManeuverTarget && hasBurnDv && !dockingActive;
@@ -4034,11 +4081,11 @@ namespace TacSim.UI
             if (_spaceDockLabel != null) _spaceDockLabel.text = dockingActive ? "ABORT DOCK" : "DOCK TGT";
             if (_spaceDockBg != null) _spaceDockBg.color = (!hullWrecked && dockingActive) ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
             bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
-            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
+            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !hullWrecked && !string.IsNullOrEmpty(_spaceTowTarget);
             RefreshSpaceLogLockVisual();
 
-            string bestMountId = hullWrecked
+            string bestMountId = (hullWrecked || dockingActive)
                 ? string.Empty
                 : TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock && !lockIsNonThreatForAlpha);
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
@@ -4051,7 +4098,7 @@ namespace TacSim.UI
                 bool isOffensiveFire =
                     !string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
-                slot.Label.text = FormatSpaceMountRowSummary(m, isBest, suppressAtLockEffect: hullWrecked || (isOffensiveFire && lockIsNonThreatForAlpha));
+                slot.Label.text = FormatSpaceMountRowSummary(m, isBest, suppressAtLockEffect: hullWrecked || (isOffensiveFire && (lockIsNonThreatForAlpha || dockingActive)));
                 slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
                 slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
                 bool fireBlocked =
@@ -4059,7 +4106,7 @@ namespace TacSim.UI
                     m.State == "down" ||
                     m.State == "empty" ||
                     m.Rounds == 0 ||
-                    (isOffensiveFire && (lockIsNonThreatForAlpha || m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
+                    (isOffensiveFire && (dockingActive || lockIsNonThreatForAlpha || m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
                 if (slot.PrimaryButton != null)
                     slot.PrimaryButton.interactable = !fireBlocked;
                 if (slot.ModeToggleButton != null)
