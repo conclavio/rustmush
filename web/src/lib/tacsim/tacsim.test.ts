@@ -14659,4 +14659,114 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KT: Ship Deck quick actions, visor title, and arrival handoff guard wrecked and active docking states", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 811,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#82",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        port: "ceres",
+        docked: true,
+      },
+    } as unknown as RoomView);
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+      stickneyRoute.loaded.total_s = 356_451;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      balance_minor: 500_000,
+      listings: [],
+      ship: {
+        hull_id: "#82",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 1,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.recentArrivalPort = "Ceres Freeport";
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 200,
+      fire: { mounts: [] },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Healthy docked baseline: visor shows Docked and arrival handoff shows Step Ashore
+    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Flight Deck · Docked");
+    expect(screen.getByLabelText("voyage arrival handoff")).toBeTruthy();
+
+    // 2. Active docking updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay
+    app.picture.spaceMode = "docking";
+    await tick();
+    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · 6-DOF Docking");
+    expect(screen.queryByLabelText("voyage arrival handoff")).toBeNull();
+
+    app.tacsim.standFromBridgeHelm();
+    await tick();
+    const bar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    expect(within(bar).queryByRole("button", { name: /Step Ashore/i })).toBeNull();
+    expect((within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 3. Wrecked hull updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay (Offline)
+    app.picture.spaceMode = "space_cockpit";
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 0,
+      fire: { mounts: [] },
+    });
+    await tick();
+    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · Hull Wrecked");
+    expect(screen.queryByLabelText("voyage arrival handoff")).toBeNull();
+
+    app.tacsim.standFromBridgeHelm();
+    await tick();
+    expect(within(bar).queryByRole("button", { name: /Step Ashore/i })).toBeNull();
+    const engBtn = within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement;
+    expect(engBtn.disabled).toBe(true);
+    expect(engBtn.textContent).toContain("Offline");
+
+    deck.unmount();
+  });
 });

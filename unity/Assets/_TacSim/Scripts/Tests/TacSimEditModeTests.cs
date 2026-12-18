@@ -42669,5 +42669,121 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKT_HudQuickActionsGuardAshoreUndockSimAndPreviewWhenWreckedDockingOrUnderWay()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKT_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var hud = coord.Hud;
+                var trade = coord.TradeState;
+                var space = coord.SpaceStage;
+
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1, ""active"": [], ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 3"" }
+                    ]
+                }")));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 12000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
+
+                System.Func<string, bool> hasQuickLabel = needle =>
+                {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        string lbl = hud.GetQuickActionLabelForTests(i);
+                        if (string.IsNullOrEmpty(lbl)) break;
+                        if (lbl.IndexOf(needle, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                            return true;
+                    }
+                    return false;
+                };
+
+                // 1. Healthy docked baseline
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+                Assert.IsTrue(hasQuickLabel("Depart / Undock"));
+                Assert.IsTrue(hasQuickLabel("Orbital View"));
+
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+                Assert.IsTrue(hasQuickLabel("Preview Route"));
+                Assert.IsTrue(hasQuickLabel("Eng Sim Bay"));
+
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+
+                hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
+                Assert.IsTrue(hasQuickLabel("Combat Sim Bay"));
+
+                // 2. Hull wrecked suppresses Step Ashore, Cycle Ashore, Depart / Undock, Preview Route, Eng Sim Bay, and Combat Sim Bay
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Depart / Undock"));
+
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Preview Route"));
+                Assert.IsFalse(hasQuickLabel("Eng Sim Bay"));
+
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+
+                hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Combat Sim Bay"));
+
+                // 3. Active 6-DOF docking suppresses Step Ashore, Cycle Ashore, Depart / Undock, Orbital View, Preview Route, Eng Sim Bay, and Combat Sim Bay
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kt.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
+                }"));
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Depart / Undock"));
+                Assert.IsFalse(hasQuickLabel("Orbital View"));
+
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Preview Route"));
+                Assert.IsFalse(hasQuickLabel("Eng Sim Bay"));
+
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+
+                // 4. Voyage under way suppresses Cycle Ashore / Step Ashore in airlock
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""eta_real_seconds"": 600 },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 12000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
