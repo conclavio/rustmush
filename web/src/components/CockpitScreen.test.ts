@@ -3294,5 +3294,55 @@ describe("interactive cockpit controls", () => {
     expect(wreckedBtns[0]?.title).toBe("Locked target is wrecked");
     expect(screen.queryByRole("button", { name: "Lock BA from Hit event" })).toBeNull();
   });
+
+  it("Wave HC: critical alerts disable Vent when already holding & stopped and surface 1-click Next Hostile on locked wreck", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      weapons_free: false,
+      speed_kph: 0,
+      lock_designator: "BA",
+      heat: { heat: 95, max: 100, overheated: true },
+      contacts: [
+        { ...contacts[0]!, designator: "BA", relation: "hostile", friendly: false, reads_dead: true },
+        {
+          ...contacts[0]!,
+          designator: "B2",
+          relation: "hostile",
+          friendly: false,
+          reads_dead: false,
+          range_m: 310,
+          bearing_deg: 90,
+        },
+      ],
+    });
+    await tick();
+
+    const alertsBar = screen.getByLabelText("critical cockpit alerts");
+    const alertBtns = [...alertsBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const ventBtn = alertBtns.find((b) => b.textContent?.trim() === "Vent (Hold + Stop)")!;
+    expect(ventBtn.disabled).toBe(true);
+    expect(ventBtn.title).toBe("Already holding fire and stopped");
+
+    const nextFoeBtn = alertBtns.find((b) => b.textContent?.trim() === "Next Hostile (B2)")!;
+    expect(nextFoeBtn.disabled).toBe(false);
+    await fireEvent.click(nextFoeBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
+
+    // Moving while overheated re-enables Vent
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      weapons_free: false,
+      speed_kph: 22,
+      heat: { heat: 95, max: 100, overheated: true },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Vent (Hold + Stop)" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 

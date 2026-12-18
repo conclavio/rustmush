@@ -34362,5 +34362,70 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHC_GroundAlertWreckNextHostileVentIdleAndZeroRoundCyclingSummary()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHC_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += v => emitted.Add(v);
+
+                // 1. Zero-round cycling weapon must NOT count toward Cycling in SummarizeWeaponsReadiness
+                var drySummary = TacSim.Arena.TacSimGroundCombatTactics.SummarizeWeaponsReadiness(new[]
+                {
+                    new TacSim.Arena.ArenaWeaponSlotState { Id = "cannon", Ready = false, ReadyInMs = 2400, Rounds = 0, RoundsMax = 20 }
+                });
+                Assert.AreEqual(0, drySummary.Cycling, "Zero-round weapon must not be counted as cycling");
+                Assert.AreEqual(1, drySummary.Dry);
+                StringAssert.DoesNotContain("CYC", drySummary.Summary);
+
+                // 2. Locked wreck with weapons_free=false suppresses HOLD FIRE and offers TARGET WRECKED + 1-click NEXT B2
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 114, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""weapons_free"": false, ""speed_kph"": 0, ""lock_designator"": ""B1"", ""lock_range_m"": 240,
+                    ""heat"": { ""heat"": 90, ""max"": 100, ""overheated"": true },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 240, ""bearing_deg"": 45 },
+                        { ""designator"": ""B2"", ""cell"": [30, 30], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 310, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                StringAssert.Contains("TARGET WRECKED", overlays.ArenaCriticalAlertSnapshot);
+                StringAssert.DoesNotContain("HOLD FIRE", overlays.ArenaCriticalAlertSnapshot, "Locked wreck must not trigger HOLD FIRE alert");
+                Assert.IsFalse(overlays.IsArenaVentInteractable, "VENT button must disable when already holding fire and stopped");
+                Assert.IsTrue(overlays.IsArenaAlertNextTargetVisible, "TARGET WRECKED alert must surface 1-click NEXT B2 button");
+                Assert.AreEqual("B2", overlays.ArenaAlertNextTargetSnapshot);
+                emitted.Clear();
+                Assert.IsTrue(overlays.ClickArenaAlertNextTargetForTests());
+                Assert.AreEqual("lock B2", emitted[0]);
+
+                // Moving while overheated re-enables VENT button
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 114, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""weapons_free"": false, ""speed_kph"": 24, ""lock_designator"": ""B2"", ""lock_range_m"": 310,
+                    ""heat"": { ""heat"": 90, ""max"": 100, ""overheated"": true },
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 } ],
+                    ""contacts"": [ { ""designator"": ""B2"", ""cell"": [30, 30], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 310, ""bearing_deg"": 90 } ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaVentInteractable, "VENT button must enable when overheated and still moving");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

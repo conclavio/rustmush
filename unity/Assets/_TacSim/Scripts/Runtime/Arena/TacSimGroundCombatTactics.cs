@@ -61,6 +61,7 @@ namespace TacSim.Arena
         public bool CanStartup;
         public bool CanWeaponsFree;
         public string RescanDesignator;
+        public string NextTargetDesignator;
     }
 
     /// <summary>
@@ -443,9 +444,39 @@ namespace TacSim.Arena
                 });
             }
 
+            ArenaContactState lockedContact = null;
+            if (!string.IsNullOrEmpty(s.LockedDesignator) && s.Contacts != null)
+            {
+                for (int ci = 0; ci < s.Contacts.Count; ci++)
+                {
+                    var ct = s.Contacts[ci];
+                    if (ct != null && string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase))
+                    {
+                        lockedContact = ct;
+                        break;
+                    }
+                }
+            }
+            bool lockedIsWreck = lockedContact != null && lockedContact.IsWreck;
+            bool allWeaponsDry = s.Weapons != null && s.Weapons.Count > 0;
+            if (allWeaponsDry)
+            {
+                for (int wi = 0; wi < s.Weapons.Count; wi++)
+                {
+                    var wp = s.Weapons[wi];
+                    if (wp != null && (wp.RoundsMax <= 0 || wp.Rounds > 0))
+                    {
+                        allWeaponsDry = false;
+                        break;
+                    }
+                }
+            }
+
             if (!string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase) &&
                 !s.WeaponsFree &&
                 !string.IsNullOrEmpty(s.LockedDesignator) &&
+                !lockedIsWreck &&
+                !allWeaponsDry &&
                 !s.Overheated &&
                 ((s.Weapons != null && s.Weapons.Count > 0) || (s.Rules != null && s.Rules.Count > 0)))
             {
@@ -460,26 +491,46 @@ namespace TacSim.Arena
                 });
             }
 
-            if (!string.IsNullOrEmpty(s.LockedDesignator) && s.Contacts != null)
+            if (lockedIsWreck)
             {
-                for (int ci = 0; ci < s.Contacts.Count; ci++)
+                string nextLiveDesig = string.Empty;
+                float bestNextRange = float.PositiveInfinity;
+                if (s.Contacts != null)
                 {
-                    var ct = s.Contacts[ci];
-                    if (ct == null || ct.Friendly || ct.IsWreck) continue;
-                    if (!string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
-                    int ageS = ct.AgeMs / 1000;
-                    if (ageS >= 10)
+                    for (int ci = 0; ci < s.Contacts.Count; ci++)
                     {
-                        alerts.Add(new GroundCombatAlertItem
+                        var ct = s.Contacts[ci];
+                        if (ct == null || ct.Friendly || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
+                        if (string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (ct.RangeM < bestNextRange)
                         {
-                            Id = "stale_lock",
-                            IsDanger = false,
-                            Label = "STALE TARGET PLOT",
-                            Detail = $"{ct.Designator} ({ageS}s OLD)",
-                            RescanDesignator = ct.Designator
-                        });
+                            bestNextRange = ct.RangeM;
+                            nextLiveDesig = ct.Designator;
+                        }
                     }
-                    break;
+                }
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "locked_wreck",
+                    IsDanger = false,
+                    Label = "TARGET WRECKED",
+                    Detail = $"{lockedContact.Designator} DESTROYED",
+                    NextTargetDesignator = nextLiveDesig
+                });
+            }
+            else if (lockedContact != null && !lockedContact.Friendly)
+            {
+                int ageS = lockedContact.AgeMs / 1000;
+                if (ageS >= 10)
+                {
+                    alerts.Add(new GroundCombatAlertItem
+                    {
+                        Id = "stale_lock",
+                        IsDanger = false,
+                        Label = "STALE TARGET PLOT",
+                        Detail = $"{lockedContact.Designator} ({ageS}s OLD)",
+                        RescanDesignator = lockedContact.Designator
+                    });
                 }
             }
 
@@ -602,10 +653,10 @@ namespace TacSim.Arena
                 }
                 if (w.Ready && (!isAmmo || w.Rounds > 0))
                     res.Ready++;
-                else if (w.ReadyInMs > 0)
+                else if (w.ReadyInMs > 0 && (!isAmmo || w.Rounds > 0))
                 {
                     res.Cycling++;
-                    if ((!isAmmo || w.Rounds > 0) && w.ReadyInMs < minCycleMs)
+                    if (w.ReadyInMs < minCycleMs)
                         minCycleMs = w.ReadyInMs;
                 }
             }

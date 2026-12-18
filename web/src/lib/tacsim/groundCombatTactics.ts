@@ -6,6 +6,7 @@
 // any other store.
 
 import {
+  pickNextHostileDesignator,
   scanChips,
   type ArenaMap,
   type CockpitArming,
@@ -932,10 +933,22 @@ export function evaluateGroundCombatAlerts(
     });
   }
 
+  const lockedContact = frame.lock_designator
+    ? frame.contacts.find(
+        (c) => c.designator.toLowerCase() === frame.lock_designator!.toLowerCase(),
+      ) ?? null
+    : null;
+  const lockedIsWreck = lockedContact?.reads_dead === true;
+  const allWeaponsDry =
+    frame.weapons.length > 0 &&
+    frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
+
   if (
     frame.power !== "off" &&
     frame.weapons_free === false &&
     frame.lock_designator &&
+    !lockedIsWreck &&
+    !allWeaponsDry &&
     !frame.heat?.overheated &&
     (frame.weapons.length > 0 || frame.rules.length > 0)
   ) {
@@ -949,20 +962,31 @@ export function evaluateGroundCombatAlerts(
     });
   }
 
-  if (frame.lock_designator) {
-    const locked = frame.contacts.find((c) => c.designator === frame.lock_designator);
-    if (locked && !locked.friendly && locked.reads_dead !== true) {
-      const ageS = Math.max(locked.age_s, Math.floor(locked.age_ms / 1000));
-      if (ageS >= 10) {
-        alerts.push({
-          id: "stale_lock",
-          severity: "warn",
-          label: "Stale Target Plot",
-          detail: `${locked.designator} (${ageS}s old)`,
-          actionLabel: "Rescan Target",
-          actionCommands: [`SCAN ${locked.designator}`],
-        });
-      }
+  if (lockedIsWreck && lockedContact) {
+    const nextLive = pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1);
+    alerts.push({
+      id: "locked_wreck",
+      severity: "warn",
+      label: "Target Wrecked",
+      detail: `${lockedContact.designator} destroyed`,
+      ...(nextLive && nextLive.designator.toLowerCase() !== lockedContact.designator.toLowerCase()
+        ? {
+            actionLabel: `Next Hostile (${nextLive.designator})`,
+            actionCommands: [`LOCK ${nextLive.designator}`],
+          }
+        : {}),
+    });
+  } else if (lockedContact && !lockedContact.friendly) {
+    const ageS = Math.max(lockedContact.age_s, Math.floor(lockedContact.age_ms / 1000));
+    if (ageS >= 10) {
+      alerts.push({
+        id: "stale_lock",
+        severity: "warn",
+        label: "Stale Target Plot",
+        detail: `${lockedContact.designator} (${ageS}s old)`,
+        actionLabel: "Rescan Target",
+        actionCommands: [`SCAN ${lockedContact.designator}`],
+      });
     }
   }
 
@@ -1054,12 +1078,10 @@ export function summarizeGroundWeaponsReadiness(
     }
     if (w.ready && (!isAmmoWeapon || w.rounds > 0)) {
       ready += 1;
-    } else if (w.ready_in_ms > 0) {
+    } else if (w.ready_in_ms > 0 && (!isAmmoWeapon || w.rounds > 0)) {
       cooling += 1;
-      if (!isAmmoWeapon || w.rounds > 0) {
-        if (minCycleMs === null || w.ready_in_ms < minCycleMs) {
-          minCycleMs = w.ready_in_ms;
-        }
+      if (minCycleMs === null || w.ready_in_ms < minCycleMs) {
+        minCycleMs = w.ready_in_ms;
       }
     }
   }

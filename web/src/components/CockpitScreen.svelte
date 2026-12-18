@@ -1997,10 +1997,22 @@
             <strong class="alert-tag">{alert.label}</strong>
             <span class="alert-detail">{alert.detail}</span>
             {#if alert.actionLabel && alert.actionCommands}
+              {@const ventAlreadyIdle =
+                (alert.id === "overheat" || alert.id === "heat_critical") &&
+                frame.weapons_free === false &&
+                Math.abs(frame.speed_kph) < 1}
+              {@const stopAlreadyIdle =
+                alert.id === "movement_blocked" &&
+                (frame.immobile || Math.abs(frame.speed_kph) < 1)}
               <button
                 type="button"
                 class="inline-btn alert-action-btn"
-                title={alert.actionCommands.join(" + ")}
+                disabled={frame.wreck || ventAlreadyIdle || stopAlreadyIdle}
+                title={ventAlreadyIdle
+                  ? "Already holding fire and stopped"
+                  : stopAlreadyIdle
+                    ? "Already stopped"
+                    : alert.actionCommands.join(" + ")}
                 onclick={() => runAlertCommands(alert.actionCommands)}>{alert.actionLabel}</button
               >
             {/if}
