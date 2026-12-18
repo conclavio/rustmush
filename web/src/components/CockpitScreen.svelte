@@ -2423,16 +2423,20 @@
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
-                class:ready={weapon.ready}
-                class:cycling={!weapon.ready}
+                class:ready={weapon.ready && !fit.outOfAmmo}
+                class:cycling={!weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
-                disabled={frame.wreck || fit.outOfAmmo}
-                data-ready={weapon.ready ? "true" : "false"}
+                disabled={frame.wreck || fit.outOfAmmo || lockedDossier?.readsDead === true}
+                data-ready={weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
-                style={!weapon.ready && weapon.ready_in_ms > 0
+                style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
                   ? `--cooldown-pct: ${Math.min(100, Math.max(10, Math.round((weapon.ready_in_ms / 5000) * 100)))}%`
                   : undefined}
-                title={`FIRE ${weapon.id}`}
+                title={fit.outOfAmmo
+                  ? `${weapon.id} out of ammo`
+                  : lockedDossier?.readsDead
+                    ? "Locked target is wrecked"
+                    : `FIRE ${weapon.id}`}
                 onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
               {#if isBestWeapon}
@@ -2534,9 +2538,34 @@
             </div>
             {#if combatEvents.length > 0}
               {#each combatEvents as ev, idx (idx)}
-                <span class="event-pill" data-tone={ev.tone}
-                  ><strong>{ev.tag}</strong> {ev.summary}</span
-                >
+                {@const evDesig =
+                  ev.designator && /^[A-Za-z0-9._-]{1,32}$/.test(ev.designator) ? ev.designator : null}
+                {@const evKnownWreck =
+                  evDesig !== null &&
+                  frame.contacts.some(
+                    (c) => c.designator.toLowerCase() === evDesig.toLowerCase() && c.reads_dead,
+                  )}
+                {#if evDesig !== null && !evKnownWreck}
+                  {@const evLocked =
+                    (frame.lock_designator ?? "").toLowerCase() === evDesig.toLowerCase()}
+                  <button
+                    type="button"
+                    class="event-pill clickable"
+                    class:locked-ev={evLocked}
+                    aria-pressed={evLocked}
+                    disabled={frame.wreck}
+                    data-tone={ev.tone}
+                    data-designator={evDesig}
+                    title={`LOCK ${evDesig}`}
+                    aria-label={`Lock ${evDesig} from ${ev.tag} event`}
+                    onclick={() => app.helm(`LOCK ${evDesig}`)}
+                    ><strong>{ev.tag}</strong> {ev.summary}</button
+                  >
+                {:else}
+                  <span class="event-pill" data-tone={ev.tone}
+                    ><strong>{ev.tag}</strong> {ev.summary}</span
+                  >
+                {/if}
               {/each}
             {:else}
               <span class="event-pill" data-tone="info">No matching events</span>
@@ -4105,6 +4134,21 @@
   .event-pill[data-tone="warn"] {
     color: var(--warn);
     border-color: var(--warn);
+  }
+
+  .event-pill.clickable {
+    background: transparent;
+    font: inherit;
+    font-size: 0.69rem;
+    cursor: pointer;
+  }
+
+  .event-pill.clickable:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  .event-pill.clickable.locked-ev {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
   }
 
   .squad-tactics-bar {

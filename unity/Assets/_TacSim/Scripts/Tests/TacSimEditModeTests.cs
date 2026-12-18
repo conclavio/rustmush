@@ -34219,5 +34219,76 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHA_GroundWeaponDeckHotkeyWreckGuardsAndCombatFeedClickLock()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHA_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += v => emitted.Add(v);
+
+                // 1. Live target B1 + cycling weapons: Space & G hotkeys both block while zero weapons are ready
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 112, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 2400, ""rounds"": 10, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" },
+                        { ""designator"": ""B2"", ""cell"": [28, 28], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 300, ""bearing_deg"": 90, ""aspect"": ""front"" }
+                    ],
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""B2"", ""section"": ""hull"", ""spent"": false },
+                        { ""kind"": ""kill"", ""designator"": ""B1"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space hotkey must block when all weapons are cycling");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G hotkey must block when all weapons are cycling");
+                Assert.AreEqual(0, emitted.Count);
+
+                // Combat feed LOCK button must skip the kill notice (B1) and bind to the live hit target B2
+                Assert.IsTrue(overlays.IsCombatFeedLockVisible, "Combat feed LOCK button must surface for newest live-target notice");
+                Assert.AreEqual("B2", overlays.CombatFeedLockTargetSnapshot);
+                Assert.IsTrue(overlays.ClickCombatFeedLockForTests());
+                Assert.AreEqual("lock B2", emitted[0]);
+
+                // 2. Locked target B1 wrecked while weapon is ready: weapon slot 0, Space, and G all block cleanly
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 113, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ],
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""B1"", ""section"": ""hull"", ""spent"": false }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                emitted.Clear();
+                Assert.IsFalse(overlays.IsArenaWeaponSlotInteractableForTests(0), "Weapon deck slot must disable when locked target is wrecked");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space hotkey must block when locked target is wrecked");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G hotkey must block when locked target is wrecked");
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsFalse(overlays.IsCombatFeedLockVisible, "Combat feed LOCK button must hide when only notice targets a known wreck");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

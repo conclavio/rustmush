@@ -1450,6 +1450,9 @@ namespace TacSim.UI
         // OOC Arena Live Combat & Kill Feed Ticker (docked mid-left cleanly below TacticalMinimap)
         private GameObject _combatFeedPanel;
         private Text _combatFeedEmptyLabel;
+        private Button _combatFeedLockBtn;
+        private Text _combatFeedLockLabel;
+        private string _boundCombatFeedLockDesig = string.Empty;
         private string _arenaCombatFeedFilter = "all";
         private readonly Image[] _combatFeedFilterBgs = new Image[4];
         private readonly Text[] _combatFeedFilterLabels = new Text[4];
@@ -1499,6 +1502,17 @@ namespace TacSim.UI
         public bool IsMindStripVisible => _mindStrip != null && _mindStrip.activeSelf;
         public string MindStripHeaderSnapshot => _mindHeaderText != null ? _mindHeaderText.text : string.Empty;
         public bool IsCombatFeedVisible => _combatFeedPanel != null && _combatFeedPanel.activeSelf;
+        public bool IsCombatFeedLockVisible => _combatFeedLockBtn != null && _combatFeedLockBtn.gameObject.activeSelf;
+        public string CombatFeedLockTargetSnapshot => _boundCombatFeedLockDesig;
+        public bool ClickCombatFeedLockForTests()
+        {
+            if (_combatFeedLockBtn == null || !_combatFeedLockBtn.gameObject.activeSelf || !_combatFeedLockBtn.interactable || string.IsNullOrEmpty(_boundCombatFeedLockDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"lock {_boundCombatFeedLockDesig}");
+            return true;
+        }
+        public bool IsArenaWeaponSlotInteractableForTests(int index) =>
+            index >= 0 && index < _weaponSlotPool.Count && _weaponSlotPool[index].Root != null && _weaponSlotPool[index].Root.activeSelf && _weaponSlotPool[index].Button != null && _weaponSlotPool[index].Button.interactable;
         public string ArenaCombatFeedFilterSnapshot => _arenaCombatFeedFilter;
         public string GetArenaCombatFeedFilterLabelForTests(int index) =>
             index >= 0 && index < _combatFeedFilterLabels.Length && _combatFeedFilterLabels[index] != null
@@ -5867,9 +5881,18 @@ namespace TacSim.UI
             // Live Arena Combat & Kill Feed Ticker (docked cleanly at Mid-Left below TacticalMinimap y=-412, well above CommsDrawer)
             _combatFeedPanel = CreatePanel(_arenaBattleHudRoot.transform, "ArenaCombatFeedPanel", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -542f), new Vector2(346f, -424f), new Color(0.03f, 0.06f, 0.10f, 0.86f));
             _combatFeedPanel.GetComponent<Image>().raycastTarget = false;
-            var cfHdr = CreateTxt(_combatFeedPanel.transform, "COMBAT FEED", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.88f, 1f));
-            SetRect(cfHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.42f, 1f), new Vector2(8f, -18f), new Vector2(-2f, -2f));
-            var cfFilterRow = CreatePanel(_combatFeedPanel.transform, "CombatFeedFilterRow", new Vector2(0.42f, 1f), new Vector2(1f, 1f), new Vector2(0f, -18f), new Vector2(-6f, -2f), Color.clear);
+            var cfHdr = CreateTxt(_combatFeedPanel.transform, "COMBAT", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.88f, 1f));
+            SetRect(cfHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.24f, 1f), new Vector2(8f, -18f), new Vector2(-2f, -2f));
+            _combatFeedLockBtn = CreateBtn(_combatFeedPanel.transform, "LOCK", new Color(0.54f, 0.24f, 0.16f), () =>
+            {
+                if (!string.IsNullOrEmpty(_boundCombatFeedLockDesig))
+                    OnArenaCockpitVerbRequested?.Invoke($"lock {_boundCombatFeedLockDesig}");
+            });
+            SetRect(_combatFeedLockBtn.GetComponent<RectTransform>(), new Vector2(0.24f, 1f), new Vector2(0.46f, 1f), new Vector2(0f, -18f), new Vector2(-2f, -2f));
+            _combatFeedLockLabel = _combatFeedLockBtn.GetComponentInChildren<Text>();
+            if (_combatFeedLockLabel != null) _combatFeedLockLabel.fontSize = 7;
+            _combatFeedLockBtn.gameObject.SetActive(false);
+            var cfFilterRow = CreatePanel(_combatFeedPanel.transform, "CombatFeedFilterRow", new Vector2(0.46f, 1f), new Vector2(1f, 1f), new Vector2(0f, -18f), new Vector2(-6f, -2f), Color.clear);
             var cfHlg = cfFilterRow.AddComponent<HorizontalLayoutGroup>();
             cfHlg.spacing = 2f; cfHlg.childControlWidth = true; cfHlg.childControlHeight = true; cfHlg.childForceExpandWidth = true;
             string[] arenaFilterKeys = { "all", "hits", "incoming", "alerts" };
@@ -6628,6 +6651,39 @@ namespace TacSim.UI
                 if (_combatFeedLines[i] != null && _combatFeedLines[i].gameObject.activeSelf)
                     _combatFeedLines[i].gameObject.SetActive(false);
             }
+            string latestLockDesig = string.Empty;
+            for (int i = matched.Count - 1; i >= 0; i--)
+            {
+                var mn = matched[i];
+                if (mn == null || string.Equals(mn.Kind, "kill", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!MushProtocol.TryValidateSafeCommandToken(mn.Designator, out string safeFeedDesig, maxLen: 32))
+                    continue;
+                bool knownWreck = false;
+                if (s?.Contacts != null)
+                {
+                    for (int ci = 0; ci < s.Contacts.Count; ci++)
+                    {
+                        var ct = s.Contacts[ci];
+                        if (ct != null && string.Equals(ct.Designator, safeFeedDesig, StringComparison.OrdinalIgnoreCase))
+                        {
+                            knownWreck = ct.IsWreck;
+                            break;
+                        }
+                    }
+                }
+                if (knownWreck) continue;
+                latestLockDesig = safeFeedDesig;
+                break;
+            }
+            _boundCombatFeedLockDesig = latestLockDesig;
+            if (_combatFeedLockBtn != null)
+            {
+                bool showLock = !string.IsNullOrEmpty(latestLockDesig);
+                _combatFeedLockBtn.gameObject.SetActive(showLock);
+                _combatFeedLockBtn.interactable = showLock && s != null && !s.IsWreck;
+            }
+            if (_combatFeedLockLabel != null && !string.IsNullOrEmpty(latestLockDesig))
+                _combatFeedLockLabel.text = $"LOCK {latestLockDesig.ToUpperInvariant()}";
             if (_combatFeedEmptyLabel != null)
                 _combatFeedEmptyLabel.gameObject.SetActive(shown == 0);
         }
@@ -7424,12 +7480,12 @@ namespace TacSim.UI
                     statusTxt = oddsPart + fitPart;
                 }
                 else
-                    statusTxt = $"{w.ReadyInMs / 1000f:F1}s";
+                    statusTxt = $"{w.ReadyInMs / 1000f:0.0}s";
 
                 if (slot.Label != null)
                     slot.Label.text = isBestSlot ? $"[{i + 1}] {shortName} {statusTxt} ★" : $"[{i + 1}] {shortName} {statusTxt}";
                 if (slot.Button != null)
-                    slot.Button.interactable = !outOfAmmo && !s.IsWreck;
+                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !lockedTargetIsWreck;
                 if (slot.Background != null)
                 {
                     slot.Background.color = outOfAmmo

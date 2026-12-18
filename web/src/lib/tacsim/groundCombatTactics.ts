@@ -100,6 +100,7 @@ export interface CombatEventBadge {
   tone: CombatEventTone;
   tag: string;
   summary: string;
+  designator?: string;
 }
 
 export interface SpeedPreset {
@@ -794,17 +795,28 @@ export function summarizeCombatEvents(
         out.push({ tone: "kill", tag: "Kill", summary: `${tgt} destroyed` });
         break;
       case "target_section_lost":
-        out.push({ tone: "crit", tag: "Crit", summary: `${tgt}${sec} lost` });
+        out.push({
+          tone: "crit",
+          tag: "Crit",
+          summary: `${tgt}${sec} lost`,
+          ...(n.designator ? { designator: n.designator } : {}),
+        });
         break;
       case "hit":
         out.push({
           tone: "hit",
           tag: "Hit",
           summary: `${tgt}${sec}${n.spent ? " (spent)" : ""}`,
+          ...(n.designator ? { designator: n.designator } : {}),
         });
         break;
       case "miss":
-        out.push({ tone: "info", tag: "Miss", summary: `Wide on ${tgt}` });
+        out.push({
+          tone: "info",
+          tag: "Miss",
+          summary: `Wide on ${tgt}`,
+          ...(n.designator ? { designator: n.designator } : {}),
+        });
         break;
       case "struck":
         out.push({ tone: "incoming", tag: "Incoming", summary: `Struck${sec}` });
@@ -820,6 +832,7 @@ export function summarizeCombatEvents(
           tone: "info",
           tag: `S${n.slot?.slot ?? "?"}`,
           summary: `${n.weapon ?? "gun"} fired${n.slot?.percent != null ? ` (${n.slot.percent}%)` : ""}`,
+          ...(n.designator ? { designator: n.designator } : {}),
         });
         break;
       case "refused":
