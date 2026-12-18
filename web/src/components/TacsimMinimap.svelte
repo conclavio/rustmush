@@ -242,7 +242,7 @@
             >· {orbitalRadarPlot.incomingTorpedoCount} In{#if orbitalRadarPlot.minIncomingTorpedoTtiS !== null}
               {" "}T-{orbitalRadarPlot.minIncomingTorpedoTtiS}s{/if}</span
           >
-        {/if}{#if !orbitalHullWrecked && orbitalRadarPlot.ownBurnG !== null}
+        {/if}{#if !orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.ownBurnG !== null}
           <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
         {/if}{#if orbitalHullWrecked}
           <span class="mm-wreck-alert">[Wreck]</span>
@@ -361,7 +361,7 @@
               data-pdc-alert={!orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.pdcAlert ? "true" : "false"}
             />
           {/if}
-          {#if !orbitalHullWrecked && orbitalRadarPlot.lockedBlip}
+          {#if !orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.lockedBlip}
             <line
               x1="90"
               y1="90"
@@ -419,7 +419,7 @@
               class="mm-own-vel-tip"
             />
           {/if}
-          {#if !orbitalHullWrecked && orbitalRadarPlot.ownAccelTip}
+          {#if !orbitalHullWrecked && !orbitalDockingActive && orbitalRadarPlot.ownAccelTip}
             <line
               x1="90"
               y1="90"
@@ -491,7 +491,7 @@
                     data-alt={blip.deltaZKm > 0 ? "above" : "below"}
                   >{blip.deltaZKm > 0 ? "▲" : "▼"}</text>
                 {/if}
-                {#if !orbitalHullWrecked && blip.locked}
+                {#if !orbitalHullWrecked && !orbitalDockingActive && blip.locked}
                   <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" data-kind={blip.kind} />
                 {/if}
                 {#if blip.locked || blip.kind === "hostile" || blip.kind === "derelict"}

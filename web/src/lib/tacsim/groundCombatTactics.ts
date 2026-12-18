@@ -1028,16 +1028,24 @@ export function evaluateGroundCombatAlerts(
 
   if (frame.heat && frame.heat.max > 0) {
     const heatPct = Math.max(0, Math.min(100, Math.round((frame.heat.heat * 100) / frame.heat.max)));
-    const ventCommands =
-      frame.immobile || powerNotOnline ? ["FIRE HOLD"] : ["FIRE HOLD", "SPEED 0 QUIET"];
+    const unarmedHull = frame.armed === false;
+    const ventCommands: string[] = [];
+    if (!unarmedHull) ventCommands.push("FIRE HOLD");
+    if (!frame.immobile && !powerNotOnline) ventCommands.push("SPEED 0 QUIET");
+    const ventAction =
+      ventCommands.length > 0
+        ? {
+            actionLabel: unarmedHull ? "Vent (Stop)" : "Vent (Hold + Stop)",
+            actionCommands: ventCommands,
+          }
+        : {};
     if (frame.heat.overheated) {
       alerts.push({
         id: "overheat",
         severity: "danger",
         label: "Overheated",
         detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
-        actionLabel: "Vent (Hold + Stop)",
-        actionCommands: ventCommands,
+        ...ventAction,
       });
     } else if (heatPct >= 85) {
       alerts.push({
@@ -1045,8 +1053,7 @@ export function evaluateGroundCombatAlerts(
         severity: "warn",
         label: "Heat Critical",
         detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
-        actionLabel: "Vent (Hold + Stop)",
-        actionCommands: ventCommands,
+        ...ventAction,
       });
     }
   }
@@ -1058,7 +1065,7 @@ export function evaluateGroundCombatAlerts(
       label: "Immobilized",
       detail: "Drive disabled",
     });
-  } else if (frame.blocked) {
+  } else if (!powerNotOnline && frame.blocked) {
     alerts.push({
       id: "movement_blocked",
       severity: "warn",

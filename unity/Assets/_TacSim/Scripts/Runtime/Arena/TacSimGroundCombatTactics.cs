@@ -417,6 +417,7 @@ namespace TacSim.Arena
             if (s.HeatMax > 0)
             {
                 int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round((s.Heat * 100.0) / s.HeatMax)));
+                bool canVent = s.Armed || (!s.Immobile && !powerNotOnline);
                 if (s.Overheated)
                 {
                     alerts.Add(new GroundCombatAlertItem
@@ -425,7 +426,7 @@ namespace TacSim.Arena
                         IsDanger = true,
                         Label = "OVERHEATED",
                         Detail = $"{s.Heat}/{s.HeatMax} ({heatPct}%)",
-                        CanVent = true
+                        CanVent = canVent
                     });
                 }
                 else if (heatPct >= 85)
@@ -436,7 +437,7 @@ namespace TacSim.Arena
                         IsDanger = false,
                         Label = "HEAT CRITICAL",
                         Detail = $"{s.Heat}/{s.HeatMax} ({heatPct}%)",
-                        CanVent = true
+                        CanVent = canVent
                     });
                 }
             }
@@ -451,7 +452,7 @@ namespace TacSim.Arena
                     Detail = "DRIVE DISABLED"
                 });
             }
-            else if (s.MovementBlocked)
+            else if (!powerNotOnline && s.MovementBlocked)
             {
                 alerts.Add(new GroundCombatAlertItem
                 {

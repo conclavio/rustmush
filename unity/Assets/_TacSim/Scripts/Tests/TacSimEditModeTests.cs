@@ -45047,5 +45047,93 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLQ_OrbitalRadarDockingSuppressionAndGroundVentBlockedAlertGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLQ_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var minimap = coord.Hud.Minimap;
+                var overlays = coord.Hud.Overlays;
+                overlays.BindControllers(null, arena, space);
+
+                // 1. Orbital Radar suppresses burn G-load, burn vector, and lock tether during active 6-DOF docking
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 500,
+                    ""fire"": { ""lock_id"": ""raider_lq"", ""lock"": { ""id"": ""raider_lq"", ""label"": ""Corsair"", ""range_m"": 8000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 18, ""ay_mps2"": 0, ""az_mps2"": 0 },
+                        { ""id"": ""raider_lq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasOwnBurnVector);
+                Assert.IsTrue(minimap.LastSpaceMinimapHasLockLine);
+                StringAssert.Contains("G", minimap.HeaderText);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lq.1"", ""target_label"": ""Ceres Bay 9"",
+                    ""dz_mm"": 2000
+                }"));
+                minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapHasOwnBurnVector, "Active docking must suppress Orbital Radar burn vector");
+                Assert.IsFalse(minimap.LastSpaceMinimapHasLockLine, "Active docking must suppress Orbital Radar lock tether");
+                StringAssert.DoesNotContain("1.8G", minimap.HeaderText);
+                space.StopDockingSession();
+
+                // 2. Ground Critical Alerts: cold reactor suppresses movement_blocked; unarmed overheating hull omits fire hold from Vent; cold/immobile disables Vent when weapons already held
+                var coldBlocked = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(new TacSim.Arena.ArenaCockpitState
+                {
+                    Power = "off",
+                    MovementBlocked = true,
+                    Armed = false,
+                    Immobile = false,
+                    Heat = 95,
+                    HeatMax = 100,
+                    Overheated = true
+                });
+                Assert.IsFalse(coldBlocked.Exists(a => a.Id == "movement_blocked"), "Cold reactor must suppress PATH BLOCKED alert");
+                var coldUnarmedOverheat = coldBlocked.Find(a => a.Id == "overheat");
+                Assert.IsNotNull(coldUnarmedOverheat);
+                Assert.IsFalse(coldUnarmedOverheat.CanVent, "Cold unarmed overheating hull has neither weapons nor drive to vent");
+
+                var verbs = new System.Collections.Generic.List<string>();
+                overlays.OnArenaCockpitVerbRequested += v => verbs.Add(v);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 779, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": false,
+                    ""armed"": false, ""speed_kph"": 24, ""weapons_free"": true,
+                    ""heat"": { ""heat"": 96, ""max"": 100, ""overheated"": true },
+                    ""weapons"": []
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsTrue(overlays.IsArenaVentInteractable, "Moving unarmed overheating hull can still vent via speed 0");
+                overlays.ClickArenaVentForTests();
+                CollectionAssert.AreEqual(new[] { "speed 0" }, verbs, "Unarmed overheating hull must omit fire hold from Vent");
+
+                // Immobile armed hull with weapons_free=false disables Vent even if speed telemetry is non-zero
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 779, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": true,
+                    ""armed"": true, ""speed_kph"": 12, ""weapons_free"": false,
+                    ""heat"": { ""heat"": 96, ""max"": 100, ""overheated"": true },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.IsFalse(overlays.IsArenaVentInteractable, "Immobile hull already holding fire must disable Vent");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
