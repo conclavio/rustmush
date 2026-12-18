@@ -15986,4 +15986,144 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MM: Orbital mining collar shows free-hold upside forecast, full-hold extraction guard, and guarded 1-click Top Ore rock approach", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 955,
+      name: "Belt Prospector — Bridge",
+      desc: "Bridge deck in asteroid cluster.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#955",
+        hull_name: "Belt Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 35,
+        published_ic_secs: 3_024_000,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+          ],
+          carbon_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#955",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 25_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.955", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 2.4, y_km: 0, z_km: 0 },
+        { id: "B", kind: "rock", label: "ROCK B (C-TYPE)", spectral: "C-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "B", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Matched on C-TYPE Rock B (65cr/t * 75t free = ~4875cr upside); cluster strip badges Rock A as Top Ore with 1-click Approach Top Ore CTA
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("Free Hold Upside: ~4875cr");
+
+    const selector = screen.getByLabelText("orbital cluster rock selector");
+    const rockAChip = [...selector.querySelectorAll("button.cr-chip")].find((b) => b.textContent?.includes("Rock A"));
+    expect(rockAChip?.textContent).toContain("Top Ore");
+    const topCta = selector.querySelector("button.cr-top-cta") as HTMLButtonElement;
+    expect(topCta).toBeTruthy();
+    expect(topCta.disabled).toBe(false);
+    expect(topCta.textContent).toContain("Approach Top Ore: Rock A (820cr/t)");
+    await fireEvent.click(topCta);
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach A");
+
+    // 2. 0 dV disables Approach Top Ore button
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 0,
+      mining: { matched_rock: "B", active_drones: 0 },
+    });
+    await tick();
+    expect((screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta") as HTMLButtonElement).disabled).toBe(true);
+
+    // 3. Matched on Top Ore Rock A (820cr/t * 75t free = ~61500cr upside), redundant Approach Top Ore CTA hides
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 1 },
+    });
+    await tick();
+    expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~61500cr");
+    expect(screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta")).toBeNull();
+
+    // 4. Full hold (100/100t) displays Hold Full — Return to Port alert and disables extract & drone CTAs
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#955",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 100_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [{ good: "tacsim:strategic_ore", label: "Strategic Ore", qty: 100 }],
+        },
+      },
+    });
+    await tick();
+    const fullCollar = screen.getByLabelText("orbital mining collar reticle");
+    expect(fullCollar.textContent).toContain("Hold Full — Return to Port");
+    const ctaBtn = fullCollar.querySelector("button.oc-cta") as HTMLButtonElement;
+    expect(ctaBtn.disabled).toBe(true);
+    expect(ctaBtn.textContent).toContain("Hold Full — Return");
+    const dronesBtn = within(fullCollar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement;
+    expect(dronesBtn.disabled).toBe(true);
+
+    deck.unmount();
+  });
 });
