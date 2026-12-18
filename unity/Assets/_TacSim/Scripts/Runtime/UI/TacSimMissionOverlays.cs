@@ -2996,9 +2996,11 @@ namespace TacSim.UI
                 "too_hot" => "<color=#FF7744>TOO HOT</color>",
                 "past_reach" => "<color=#CCBB77>PAST REACH</color>",
                 "down" => "<color=#AA6666>DOWN</color>",
-                _ => m.Mode == "defense"
-                    ? "<color=#66CCFF>DEFENSE SCREEN</color>"
-                    : "<color=#55FF99>READY</color>"
+                _ => m.Rounds == 0
+                    ? "<color=#FF5555>EMPTY</color>"
+                    : (m.Mode == "defense"
+                        ? "<color=#66CCFF>DEFENSE SCREEN</color>"
+                        : "<color=#55FF99>READY</color>")
             };
 
             string atLock = string.Empty;

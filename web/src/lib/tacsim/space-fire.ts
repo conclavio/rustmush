@@ -153,7 +153,9 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       actionCommand: "+helm/thrust 0",
     });
   }
-  const dryMounts = snap.mounts.filter((m) => m.state === "empty").map((m) => m.id);
+  const dryMounts = snap.mounts
+    .filter((m) => m.state === "empty" || (m.rounds !== null && m.rounds <= 0))
+    .map((m) => m.id);
   if (dryMounts.length > 0) {
     alerts.push({
       id: "mounts_dry",
@@ -675,6 +677,7 @@ export function formatMountStateLabel(m: SpaceMountRow): string {
     case "down":
       return "Down";
     case "ready":
+      if (m.rounds !== null && m.rounds <= 0) return "Empty";
       return m.mode === "defense" ? "Defense Screen" : "Ready";
   }
 }
@@ -709,6 +712,7 @@ export function pickBestReadySpaceMountId(
   for (const m of mounts) {
     if (m.state !== "ready") continue;
     if (m.family === "point_defence" || m.mode === "defense") continue;
+    if (m.rounds !== null && m.rounds <= 0) continue;
     const dmg = m.damage !== null && m.damage > 0 ? m.damage : 0;
     const speedBonus =
       m.flightMs === null || m.flightMs <= 0
@@ -1662,7 +1666,7 @@ export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]):
   for (const m of mounts) {
     if (m.family === "laser" && m.mode === "defense") {
       defenseLasers += 1;
-    } else if (m.state === "ready") {
+    } else if (m.state === "ready" && (m.rounds === null || m.rounds > 0)) {
       readyOffense += 1;
     } else if (m.state === "cycling" && m.readyInMs > 0) {
       if (minCycleMs === null || m.readyInMs < minCycleMs) {
@@ -2838,7 +2842,7 @@ export function pickBestBallisticFlightMs(
   for (const m of mounts) {
     if (typeof m.flightMs !== "number" || !Number.isFinite(m.flightMs) || m.flightMs <= 0) continue;
     if (bestAny === null || m.flightMs < bestAny) bestAny = m.flightMs;
-    const ready = m.state === "ready" && (m.roundsMax === null || m.roundsMax <= 0 || (m.rounds ?? 0) > 0);
+    const ready = m.state === "ready" && (m.rounds === null || m.rounds > 0);
     if (ready && (bestReady === null || m.flightMs < bestReady)) bestReady = m.flightMs;
   }
   return bestReady ?? bestAny;

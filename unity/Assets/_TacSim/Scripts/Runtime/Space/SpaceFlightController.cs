@@ -186,7 +186,7 @@ namespace TacSim.Space
                     if (m == null || m.FlightMsAtLock <= 0) continue;
                     if (m.FlightMsAtLock < bestAny) bestAny = m.FlightMsAtLock;
                     bool ready = string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) &&
-                                 (m.RoundsMax <= 0 || m.Rounds > 0);
+                                 m.Rounds != 0;
                     if (ready && m.FlightMsAtLock < bestReady) bestReady = m.FlightMsAtLock;
                 }
                 if (bestReady < int.MaxValue) return bestReady;
