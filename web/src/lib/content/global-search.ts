@@ -1,0 +1,386 @@
+// Global Cross-Pack Omnibox Search and Reverse-Reference Impact Analyzer
+// across Stations, Rooms, NPCs, Units, Looks, Baked Models, Ports, Goods, and
+// Packs (Content Studio PR 16).
+import type { CatalogData, StudioSubTab } from "./store";
+
+export type SearchEntityKind =
+  | "all"
+  | "station"
+  | "room"
+  | "npc"
+  | "unit"
+  | "look"
+  | "model"
+  | "port"
+  | "good"
+  | "pack";
+
+export interface GlobalSearchHit {
+  kind: Exclude<SearchEntityKind, "all">;
+  entityId: string;
+  title: string;
+  subtitle: string;
+  packId: string;
+  tab: StudioSubTab;
+  badge: string;
+  score: number;
+}
+
+export interface EntityReferenceHit {
+  sourceKind: string;
+  sourcePackId: string;
+  sourceTab: StudioSubTab;
+  sourceLabel: string;
+  relation: string;
+}
+
+export interface EntityReferenceReport {
+  entityId: string;
+  references: EntityReferenceHit[];
+  codeBoundWarnings: string[];
+  safeToRename: boolean;
+}
+
+function matchScore(queryLower: string, primary: string, secondary: string): number {
+  if (!queryLower) return 10;
+  const p = primary.toLowerCase();
+  const s = secondary.toLowerCase();
+  if (p === queryLower) return 100;
+  if (p.startsWith(queryLower)) return 80;
+  if (p.includes(queryLower)) return 60;
+  if (s.includes(queryLower)) return 35;
+  // Tokenized match for multi-word queries
+  const tokens = queryLower.split(/\s+/).filter(Boolean);
+  if (tokens.length > 1) {
+    const combined = `${p} ${s}`;
+    if (tokens.every((t) => combined.includes(t))) return 45;
+  }
+  return 0;
+}
+
+function tabForPackFamily(family: string, id: string, repoPath: string): StudioSubTab {
+  if (id.startsWith("neighborhood.") || repoPath.startsWith("atlas/neighborhood.")) return "stations";
+  if (family === "npc") return "npcs";
+  if (family === "quest") return "quests";
+  if (family === "unit" || repoPath.startsWith("units/")) return "units";
+  if (family === "look" || repoPath.startsWith("crates/mush-pixel/looks/")) return "looks";
+  if (family === "corridor") return "corridor";
+  return "components";
+}
+
+/** Search across every indexed entity family in the live Content Studio catalog. */
+export function searchCatalog(
+  catalog: CatalogData,
+  query: string,
+  kindFilter: SearchEntityKind = "all",
+  limit = 40,
+): GlobalSearchHit[] {
+  const q = query.trim().toLowerCase();
+  const hits: GlobalSearchHit[] = [];
+
+  const allow = (k: Exclude<SearchEntityKind, "all">): boolean =>
+    kindFilter === "all" || kindFilter === k;
+
+  if (allow("station") || allow("room")) {
+    for (const st of catalog.stations) {
+      if (allow("station")) {
+        const sc = matchScore(q, st.pack_id, `${st.repo_path ?? ""} ${st.rooms.length} rooms`);
+        if (sc > 0) {
+          hits.push({
+            kind: "station",
+            entityId: st.pack_id,
+            title: st.pack_id,
+            subtitle: `${st.rooms.length} rooms · ${st.floors?.length ?? 1} deck(s) · v${st.version}`,
+            packId: st.pack_id,
+            tab: "stations",
+            badge: "Station",
+            score: sc + 2,
+          });
+        }
+      }
+      if (allow("room")) {
+        for (const r of st.rooms) {
+          const sec = `${r.id} ${st.pack_id} ${r.zone} ${r.tags.join(" ")} ${r.details.join(" ")}`;
+          const sc = matchScore(q, r.name, sec);
+          if (sc > 0) {
+            hits.push({
+              kind: "room",
+              entityId: r.id,
+              title: r.name,
+              subtitle: `${r.id} @ ${st.pack_id} (${r.zone})`,
+              packId: st.pack_id,
+              tab: "stations",
+              badge: `Deck ${r.floor ?? 0}`,
+              score: sc,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (allow("npc")) {
+    for (const npc of catalog.npcs) {
+      const sec = `${npc.entry_id} ${npc.room_pack} ${npc.room} ${npc.role} ${npc.interfaces.join(" ")} ${npc.tags.join(" ")}`;
+      const sc = matchScore(q, npc.name, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "npc",
+          entityId: npc.entry_id,
+          title: npc.name,
+          subtitle: `${npc.entry_id} @ ${npc.room_pack} :: ${npc.room}`,
+          packId: npc.pack_id,
+          tab: "npcs",
+          badge: npc.code_bound ? "Code-Bound" : npc.role,
+          score: sc + (npc.code_bound ? 3 : 0),
+        });
+      }
+    }
+  }
+
+  if (allow("unit")) {
+    for (const u of catalog.units) {
+      const sec = `${u.unit_id} ${u.pack_id} ${u.class} ${u.is_ship ? "ship spacecraft" : "ground vehicle"}`;
+      const sc = matchScore(q, u.label, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "unit",
+          entityId: u.unit_id,
+          title: u.label,
+          subtitle: `${u.unit_id} · ${u.class} · armor ${u.total_armor}`,
+          packId: u.pack_id,
+          tab: "units",
+          badge: u.is_ship ? "Ship" : "Unit",
+          score: sc + 1,
+        });
+      }
+    }
+  }
+
+  if (allow("look")) {
+    for (const lk of catalog.looks) {
+      const sec = `${lk.id} ${lk.model ?? ""} ${lk.units.join(" ")}`;
+      const sc = matchScore(q, lk.label, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "look",
+          entityId: lk.id,
+          title: `${lk.label} [${lk.short}]`,
+          subtitle: `${lk.repo_path} · model ${lk.model ?? "none"} · ${lk.units.length} unit(s)`,
+          packId: lk.id,
+          tab: "looks",
+          badge: "Look",
+          score: sc,
+        });
+      }
+    }
+  }
+
+  if (allow("model")) {
+    for (const m of catalog.models) {
+      const sc = matchScore(q, m.id, `${m.asset_pack} ${m.size_cm[0]}x${m.size_cm[1]}`);
+      if (sc > 0) {
+        const ownerLook = catalog.looks.find((l) => l.model === m.id);
+        hits.push({
+          kind: "model",
+          entityId: m.id,
+          title: m.id,
+          subtitle: `${m.size_cm[0]}x${m.size_cm[1]} cm · ${m.asset_pack}`,
+          packId: ownerLook?.id ?? catalog.looks[0]?.id ?? "",
+          tab: "looks",
+          badge: ownerLook ? "In Use" : "Baked",
+          score: sc - 2,
+        });
+      }
+    }
+  }
+
+  if (allow("port")) {
+    for (const p of catalog.ports) {
+      const sec = `${p.id} ${p.location} ${p.area} ${p.orgs.join(" ")} ${p.vendors.join(" ")}`;
+      const sc = matchScore(q, p.venue || p.id, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "port",
+          entityId: p.id,
+          title: `${p.venue || p.id} (${p.id})`,
+          subtitle: `${p.area} · ${p.orgs.length} org(s) · ${p.vendors.length} vendor(s)`,
+          packId: "tacsim.lane.ceres_phobos",
+          tab: "corridor",
+          badge: "Port",
+          score: sc,
+        });
+      }
+    }
+  }
+
+  if (allow("good")) {
+    for (const g of catalog.goods) {
+      const sec = `${g.id} ${g.class} ${g.stowage} ${g.reference_major}cr`;
+      const sc = matchScore(q, g.label, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "good",
+          entityId: g.id,
+          title: g.label,
+          subtitle: `${g.id} · ${g.reference_major} cr/${g.quote_unit} · ${g.stowage}`,
+          packId: "market/goods.json",
+          tab: "components",
+          badge: "Good",
+          score: sc,
+        });
+      }
+    }
+  }
+
+  if (allow("pack")) {
+    for (const pk of catalog.packs) {
+      const sc = matchScore(q, pk.repo_path, `${pk.id} ${pk.family} ${pk.kind}`);
+      if (sc > 0) {
+        hits.push({
+          kind: "pack",
+          entityId: pk.id,
+          title: pk.repo_path,
+          subtitle: `${pk.id} · ${pk.family} · v${pk.version}`,
+          packId: pk.id,
+          tab: tabForPackFamily(pk.family, pk.id, pk.repo_path),
+          badge: pk.family,
+          score: sc - 4,
+        });
+      }
+    }
+  }
+
+  hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+  return hits.slice(0, Math.max(1, limit));
+}
+
+/**
+ * Compute reverse-reference Impact Analysis for any entity ID (room, station pack,
+ * NPC, unit, look, baked model, or port) across the entire catalog.
+ */
+export function findEntityReferences(
+  entityId: string,
+  catalog: CatalogData,
+): EntityReferenceReport {
+  const id = entityId.trim();
+  const refs: EntityReferenceHit[] = [];
+  const codeBoundWarnings: string[] = [];
+
+  if (!id) {
+    return { entityId: id, references: refs, codeBoundWarnings, safeToRename: true };
+  }
+
+  // 1. Check Ports referencing station area, room IDs, or vendors/orgs
+  for (const p of catalog.ports) {
+    if (p.area === id) {
+      refs.push({
+        sourceKind: "Port",
+        sourcePackId: "tacsim.lane.ceres_phobos",
+        sourceTab: "corridor",
+        sourceLabel: `${p.venue || p.id} (${p.id})`,
+        relation: "Port area binds to this station neighborhood pack",
+      });
+    }
+    for (const [role, roomRef] of Object.entries(p.rooms)) {
+      if (roomRef === id || roomRef.endsWith(`.${id}`)) {
+        refs.push({
+          sourceKind: "Port Room Binding",
+          sourcePackId: "tacsim.lane.ceres_phobos",
+          sourceTab: "corridor",
+          sourceLabel: `${p.venue || p.id} :: ${role}`,
+          relation: `Port role "${role}" points to ${roomRef}`,
+        });
+      }
+    }
+    if (p.vendors.includes(id) || p.orgs.includes(id)) {
+      refs.push({
+        sourceKind: "Port Vendor/Org",
+        sourcePackId: "tacsim.lane.ceres_phobos",
+        sourceTab: "corridor",
+        sourceLabel: p.id,
+        relation: "Listed in port orgs/vendors",
+      });
+    }
+  }
+
+  // 2. Check NPCs stationed in a room or station pack, or code-bound themselves
+  for (const npc of catalog.npcs) {
+    if (npc.entry_id === id && npc.code_bound) {
+      for (const b of npc.code_bindings) {
+        codeBoundWarnings.push(`Code-bound in Rust: ${b}`);
+      }
+    }
+    if (npc.room === id || npc.room_pack === id || `${npc.room_pack}.${npc.room}` === id) {
+      refs.push({
+        sourceKind: "NPC",
+        sourcePackId: npc.pack_id,
+        sourceTab: "npcs",
+        sourceLabel: `${npc.name} (${npc.entry_id})`,
+        relation: `Stationed in ${npc.room_pack} :: ${npc.room}`,
+      });
+      if (npc.code_bound) {
+        codeBoundWarnings.push(
+          `Character ${npc.name} (${npc.entry_id}) in this room/station is code-bound.`,
+        );
+      }
+    }
+  }
+
+  // 3. Check Station storefront items placed inside a room
+  for (const st of catalog.stations) {
+    for (const item of st.items ?? []) {
+      if (item.room === id || `${st.pack_id}.${item.room}` === id) {
+        refs.push({
+          sourceKind: "Storefront Item",
+          sourcePackId: st.pack_id,
+          sourceTab: "stations",
+          sourceLabel: `${item.name} (${item.id})`,
+          relation: `Placed in ${item.room}`,
+        });
+      }
+    }
+  }
+
+  // 4. Check Unit Looks referencing a unit ID or baked 3D model ID
+  for (const lk of catalog.looks) {
+    if (lk.units.includes(id)) {
+      refs.push({
+        sourceKind: "Unit Look",
+        sourcePackId: lk.id,
+        sourceTab: "looks",
+        sourceLabel: `${lk.label} [${lk.short}]`,
+        relation: "Renders this unit's paper-doll & sprite look",
+      });
+    }
+    if (lk.model === id) {
+      refs.push({
+        sourceKind: "Unit Look Model",
+        sourcePackId: lk.id,
+        sourceTab: "looks",
+        sourceLabel: `${lk.label} (${lk.repo_path})`,
+        relation: "Uses this baked 3D model",
+      });
+    }
+  }
+
+  // 5. Check Lore Pools belonging to a pack
+  for (const lp of catalog.lore_pools) {
+    if (lp.pack_id === id || lp.entry_id === id) {
+      refs.push({
+        sourceKind: "Lore Pool",
+        sourcePackId: lp.pack_id,
+        sourceTab: "npcs",
+        sourceLabel: `${lp.entry_id} (#${lp.tag})`,
+        relation: `${lp.entry_count} lore lines`,
+      });
+    }
+  }
+
+  return {
+    entityId: id,
+    references: refs,
+    codeBoundWarnings,
+    safeToRename: refs.length === 0 && codeBoundWarnings.length === 0,
+  };
+}

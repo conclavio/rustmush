@@ -480,6 +480,35 @@ namespace TacSim.UI
             return TacSimSemanticDiffModel.BuildPrMarkdownSummary(Workspace.GetAllFiles());
         }
 
+        public List<StudioGlobalSearchHit> SearchCatalog(string query, string kindFilter = "all", int limit = 40)
+        {
+            return TacSimGlobalSearchModel.SearchCatalog(Catalog, query, kindFilter, limit);
+        }
+
+        public StudioEntityReferenceReport InspectEntityImpact(string entityId)
+        {
+            return TacSimGlobalSearchModel.FindEntityReferences(entityId, Catalog);
+        }
+
+        public string ExportWorkspaceSnapshot()
+        {
+            return Workspace.ExportSnapshotJson();
+        }
+
+        public bool RestoreWorkspaceSnapshot(string rawJson)
+        {
+            if (!Workspace.ImportSnapshotJson(rawJson, out int count, out string err))
+            {
+                ErrorMessage = err;
+                RefreshBanner();
+                return false;
+            }
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Restored {count} staged file(s) from workspace snapshot.";
+            RefreshAllViews();
+            return true;
+        }
+
         private void TriggerQuickWizardForActiveTab()
         {
             int n = Workspace.Count + 1;
