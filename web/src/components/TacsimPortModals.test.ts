@@ -4628,4 +4628,91 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(scopeRow).getByRole("button", { name: "THIS HULL" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(scopeRow).getByRole("button", { name: "ALL HULLS" }).getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave JM: Simulator Console syncs server team/chassis, separates AI vs My Slot doctrine, guards running Start/Range, and formats multi-underscore next drill", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sim");
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      simulator: {
+        isShipSim: true,
+        rigName: "Engineering Sim Rig",
+        hullName: "Dray",
+        relayDelayS: 0,
+        relaySummary: null,
+        activeDrill: "gunnery",
+        myTeam: "blue",
+        myUnit: "tacsim.unit.heavy_mk1",
+        maxPods: 2,
+        maxAiPerSide: 3,
+        matchState: "running",
+        aiFill: 2,
+        slots: [],
+        tournaments: [],
+        lastDebrief: {
+          matchId: 77,
+          drillId: "gunnery",
+          drillTitle: "Gunnery Drill",
+          outcome: "win",
+          score: 9200,
+          medal: "Gold",
+          nextMedal: "Ace",
+          nextMedalScore: 10500,
+          elapsedMs: 65000,
+          kills: 3,
+          hits: 8,
+          shots: 10,
+          integrityPct: 92,
+          digest: "ab12cd34",
+          rank: 2,
+          isNewPb: false,
+          previousBestScore: 9500,
+          nextDrillId: "ford_hold_elite",
+          nextDrillTitle: "Ford Hold Elite",
+          relayDelayS: 0,
+          finishedAtS: 1700000000,
+        },
+      },
+    };
+    render(TacsimPortModals, { props: { app, onCmd } });
+
+    // Server team & chassis sync
+    const redBtn = screen.getByRole("button", { name: "Join Red Team" });
+    const blueBtn = screen.getByRole("button", { name: "Join Blue Team" });
+    expect(blueBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(redBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Heavy Mk1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("simulator chassis dossier").textContent).toContain("Heavy Mk1");
+
+    await fireEvent.click(redBtn);
+    expect(redBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(blueBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(onCmd).toHaveBeenCalledWith("SIM TEAM red");
+
+    // Active running match disables Start & Range buttons
+    const startBtn = screen.getByRole("button", { name: "Match Running" }) as HTMLButtonElement;
+    const range3Btn = screen.getByRole("button", { name: "Target Range (3)" }) as HTMLButtonElement;
+    const range1Btn = screen.getByRole("button", { name: "Range 1" }) as HTMLButtonElement;
+    expect(startBtn.disabled).toBe(true);
+    expect(range3Btn.disabled).toBe(true);
+    expect(range1Btn.disabled).toBe(true);
+
+    // Multi-underscore next drill label replaces all underscores
+    expect(screen.getByRole("button", { name: "Next: FORD HOLD ELITE" })).toBeTruthy();
+
+    // Independent AI Fill vs My Slot doctrine profile state
+    const mindRow = screen.getByRole("group", { name: "simulator doctrine mind profile" });
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "Hunter" }));
+    expect(within(mindRow).getByRole("button", { name: "Hunter" }).getAttribute("aria-pressed")).toBe("true");
+
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "My Slot" }));
+    expect(within(mindRow).getByRole("button", { name: "Hunter" }).getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "Sniper" }));
+    expect(within(mindRow).getByRole("button", { name: "Sniper" }).getAttribute("aria-pressed")).toBe("true");
+
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "AI Fill" }));
+    expect(within(mindRow).getByRole("button", { name: "Hunter" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(mindRow).getByRole("button", { name: "Sniper" }).getAttribute("aria-pressed")).toBe("false");
+  });
 });

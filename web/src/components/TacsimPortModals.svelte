@@ -159,11 +159,15 @@
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
   let copiedSimReceipt = $state<boolean>(false);
+  let selectedSimTeamOverride = $state<"red" | "blue" | null>(null);
   let selectedSimUnit = $state<string>("line_tank");
+  let selectedSimUnitOverride = $state<string | null>(null);
+  let selectedSimAiFillOverride = $state<number | null>(null);
   let selectedSimAiClass = $state<string | null>(null);
   let selectedSimMode = $state<"skirmish" | "hold">("skirmish");
   let simMindTargetAiFill = $state<boolean>(true);
-  let selectedSimMindProfile = $state<string | null>(null);
+  let selectedSimAiMindProfile = $state<string | null>(null);
+  let selectedSimOwnMindProfile = $state<string | null>(null);
   let rowQtyOverrides = $state<Record<number, number>>({});
   let invCategory = $state<InventoryCategory>("all");
   let invSubView = $state<"hold" | "locker">("hold");
@@ -217,6 +221,9 @@
     }
     if (app.tacsim.activeModal !== "sim") {
       copiedSimReceipt = false;
+      selectedSimTeamOverride = null;
+      selectedSimUnitOverride = null;
+      selectedSimAiFillOverride = null;
     }
   });
 
@@ -5262,6 +5269,14 @@
         {@const tourDrills = trade.simulator?.tournaments ?? []}
         {@const simCareer = summarizeShipSimCareer(tourDrills)}
         {@const lastDebrief = trade.simulator?.lastDebrief ?? app.tacsim.ambient.shipSimLastDebrief ?? null}
+        {@const simMatchStateRaw = trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "idle"}
+        {@const simMatchRunning = simMatchStateRaw.trim().toLowerCase() === "running"}
+        {@const serverSimTeam = (trade.simulator?.myTeam ?? "").trim().toLowerCase()}
+        {@const effectiveSimTeam = selectedSimTeamOverride ?? (serverSimTeam === "red" || serverSimTeam === "blue" ? serverSimTeam : null)}
+        {@const serverSimUnitRaw = (trade.simulator?.myUnit ?? "").trim().replace(/^tacsim\.unit\./i, "")}
+        {@const serverSimUnit = SIM_UNIT_CHASSIS.some((u) => u.id === serverSimUnitRaw) ? serverSimUnitRaw : null}
+        {@const effectiveSimUnit = selectedSimUnitOverride ?? serverSimUnit ?? selectedSimUnit}
+        {@const activeSimMindProfile = simMindTargetAiFill ? selectedSimAiMindProfile : selectedSimOwnMindProfile}
         <header class="mhead">
           <div>
             <h2>
@@ -5344,7 +5359,7 @@
                   class="qchip"
                   onclick={() => { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.nextDrillId}`); }}
                 >
-                  Next: {lastDebrief.nextDrillId.replace("_", " ").toUpperCase()}
+                  Next: {lastDebrief.nextDrillId.replaceAll("_", " ").toUpperCase()}
                 </button>
               {/if}
               <button
@@ -5567,13 +5582,43 @@
           </div>
         {/if}
         <div class="act-row">
-          <button type="button" class="sellbtn" onclick={() => onCmd("SIM TEAM red")}>Join Red Team</button>
-          <button type="button" class="buybtn" onclick={() => onCmd("SIM TEAM blue")}>Join Blue Team</button>
-          <button type="button" class="ghost" onclick={() => { if (isShipSimBay) app.tacsim.closeModal(); onCmd("SIM START"); }}>
-            {isShipSimBay ? "Jack In & Launch (SIM START)" : "Start Match (SIM START)"}
+          <button
+            type="button"
+            class="sellbtn"
+            class:active-sim-chip={effectiveSimTeam === "red"}
+            aria-pressed={effectiveSimTeam === "red"}
+            onclick={() => { selectedSimTeamOverride = "red"; onCmd("SIM TEAM red"); }}
+          >Join Red Team</button>
+          <button
+            type="button"
+            class="buybtn"
+            class:active-sim-chip={effectiveSimTeam === "blue"}
+            aria-pressed={effectiveSimTeam === "blue"}
+            onclick={() => { selectedSimTeamOverride = "blue"; onCmd("SIM TEAM blue"); }}
+          >Join Blue Team</button>
+          <button
+            type="button"
+            class="ghost"
+            disabled={simMatchRunning}
+            title={simMatchRunning ? "A simulator match is already running" : undefined}
+            onclick={() => {
+              if (simMatchRunning) return;
+              if (isShipSimBay) app.tacsim.closeModal();
+              onCmd("SIM START");
+            }}
+          >
+            {simMatchRunning
+              ? "Match Running"
+              : (isShipSimBay ? "Jack In & Launch (SIM START)" : "Start Match (SIM START)")}
           </button>
           {#if isShipSimBay}
-            <button type="button" class="ghost" onclick={() => onCmd("SIM RANGE 3")}>Target Range (3)</button>
+            <button
+              type="button"
+              class="ghost"
+              disabled={simMatchRunning}
+              title={simMatchRunning ? "Finish or abort the active match before launching the range" : undefined}
+              onclick={() => { if (!simMatchRunning) onCmd("SIM RANGE 3"); }}
+            >Target Range (3)</button>
           {:else}
             <button type="button" class="ghost" onclick={() => onCmd("board")}>Board Pod (board)</button>
           {/if}
@@ -5584,10 +5629,11 @@
             <button
               type="button"
               class="qchip"
-              class:active-sim-chip={selectedSimUnit === u.id}
-              aria-pressed={selectedSimUnit === u.id}
+              class:active-sim-chip={effectiveSimUnit === u.id}
+              aria-pressed={effectiveSimUnit === u.id}
               onclick={() => {
                 selectedSimUnit = u.id;
+                selectedSimUnitOverride = u.id;
                 onCmd(`SIM UNIT ${u.id}`);
               }}>{u.label}</button
             >
@@ -5605,12 +5651,18 @@
               }}>{mode}</button
             >
           {/each}
-          <button type="button" class="qchip" onclick={() => onCmd("SIM RANGE 1")}>Range 1</button>
+          <button
+            type="button"
+            class="qchip"
+            disabled={simMatchRunning}
+            title={simMatchRunning ? "Finish or abort the active match before launching the range" : undefined}
+            onclick={() => { if (!simMatchRunning) onCmd("SIM RANGE 1"); }}
+          >Range 1</button>
         </div>
-        {@const chassisSpec = resolveSimChassisDossier(selectedSimUnit)}
+        {@const chassisSpec = resolveSimChassisDossier(effectiveSimUnit)}
         {@const simMaxAi = isShipSimBay ? Math.max(1, trade.simulator?.maxAiPerSide ?? 3) : 6}
         {@const simAiFillOptions = computeSimAiFillOptions(simMaxAi)}
-        {@const activeSimAiFill = trade.simulator?.aiFill ?? app.tacsim.ambient.simAiFill ?? 0}
+        {@const activeSimAiFill = selectedSimAiFillOverride ?? trade.simulator?.aiFill ?? app.tacsim.ambient.simAiFill ?? 0}
         <div class="sim-chassis-dossier" role="status" aria-label="simulator chassis dossier">
           <strong class="sim-chassis-title">{chassisSpec.title}</strong>
           <span class="sim-chassis-stat">Armor: {chassisSpec.armorSummary}</span>
@@ -5626,7 +5678,10 @@
               class="qchip"
               class:active-sim-chip={activeSimAiFill === aiN}
               aria-pressed={activeSimAiFill === aiN}
-              onclick={() => onCmd(`sim ai ${aiN}`)}>{aiN}v{aiN}</button
+              onclick={() => {
+                selectedSimAiFillOverride = aiN;
+                onCmd(`sim ai ${aiN}`);
+              }}>{aiN}v{aiN}</button
             >
           {/each}
           <span class="muted">AI Core Class:</span>
@@ -5663,10 +5718,11 @@
             <button
               type="button"
               class="qchip"
-              class:active-sim-chip={selectedSimMindProfile === prof}
-              aria-pressed={selectedSimMindProfile === prof}
+              class:active-sim-chip={activeSimMindProfile === prof}
+              aria-pressed={activeSimMindProfile === prof}
               onclick={() => {
-                selectedSimMindProfile = prof;
+                if (simMindTargetAiFill) selectedSimAiMindProfile = prof;
+                else selectedSimOwnMindProfile = prof;
                 onCmd(buildSimMindProfileCommand(prof, simMindTargetAiFill));
               }}>{prof}</button
             >
@@ -5675,7 +5731,8 @@
             type="button"
             class="qchip"
             onclick={() => {
-              selectedSimMindProfile = null;
+              if (simMindTargetAiFill) selectedSimAiMindProfile = null;
+              else selectedSimOwnMindProfile = null;
               onCmd(buildSimMindProfileCommand("none", simMindTargetAiFill));
             }}>Reset Mind</button
           >
@@ -5693,6 +5750,7 @@
               class="qchip"
               onclick={() => {
                 selectedSimMode = preset.mode;
+                selectedSimAiFillOverride = effectiveAi;
                 const [aiCmd, modeCmd] = buildSimQuickPresetCommands(
                   preset.aiCount,
                   preset.mode,
