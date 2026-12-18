@@ -5089,4 +5089,225 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Return →/i })).toBeNull();
     rRigWreck.unmount();
   });
+
+  it("Wave LU: exchange search, quick filters, ask affordability & projected profit, bid P/L & max sell stepper, and hold pane payouts", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 9000,
+      cargoMaxKg: 100_000,
+      cargoL: 10_300,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 15,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.stowage.cargoLines = [
+      {
+        good: "industrial_parts",
+        label: "Industrial Parts",
+        qty: 2,
+        unit: "t",
+        massKg: 2000,
+        volumeL: 4600,
+        avgCostMinor: 45_000,
+        avgCostText: "450.00cr",
+        costSource: "purchased",
+      },
+      {
+        good: "carbon_ore",
+        label: "Carbon Ore",
+        qty: 4,
+        unit: "t",
+        massKg: 4000,
+        volumeL: 4800,
+        avgCostMinor: 0,
+        avgCostText: "0.00cr",
+        costSource: "mined",
+      },
+      {
+        good: "structural_alloys",
+        label: "Structural Alloys",
+        qty: 3,
+        unit: "t",
+        massKg: 3000,
+        volumeL: 900,
+        avgCostMinor: 40_000,
+        avgCostText: "400.00cr",
+        costSource: "purchased",
+      },
+    ];
+    app.tacsim.trade.creditsMinor = 50_000;
+    app.tacsim.trade.creditsText = "500.00 Cr";
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 18,
+      publishedIcSecs: 1_555_200,
+      ageIcHours: 2,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 28_000,
+            bestBidText: "280.00cr",
+            bidQty: 500,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        volatiles: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 9_000,
+            bestBidText: "90.00cr",
+            bidQty: 400,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    app.tacsim.trade.asks = [
+      {
+        listingId: 63,
+        side: "ask",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Ceres Ore Factor",
+        venue: "ceres",
+        quantity: 25,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00 Cr",
+        funded: true,
+      },
+      {
+        listingId: 64,
+        side: "ask",
+        goodId: "volatiles",
+        itemName: "Water Ice",
+        vendorName: "Freeport Ice Desk",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 11_000,
+        unitPriceText: "110.00 Cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.bids = [
+      {
+        listingId: 71,
+        side: "bid",
+        goodId: "industrial_parts",
+        itemName: "Industrial Parts",
+        vendorName: "Ceres Yard Quartermaster",
+        venue: "ceres",
+        quantity: 10,
+        unit: "t",
+        unitPriceMinor: 60_000,
+        unitPriceText: "600.00 Cr",
+        funded: true,
+      },
+      {
+        listingId: 72,
+        side: "bid",
+        goodId: "carbon_ore",
+        itemName: "Carbon Ore",
+        vendorName: "Smelter Intake",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 8_000,
+        unitPriceText: "80.00 Cr",
+        funded: true,
+      },
+      {
+        listingId: 73,
+        side: "bid",
+        goodId: "structural_alloys",
+        itemName: "Structural Alloys",
+        vendorName: "Lowball Salvager",
+        venue: "ceres",
+        quantity: 8,
+        unit: "t",
+        unitPriceMinor: 30_000,
+        unitPriceText: "300.00 Cr",
+        funded: true,
+      },
+      {
+        listingId: 74,
+        side: "bid",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Empty Buyer",
+        venue: "ceres",
+        quantity: 12,
+        unit: "t",
+        unitPriceMinor: 18_000,
+        unitPriceText: "180.00 Cr",
+        funded: true,
+      },
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Stepping Metals ask (#63) to qty 3 (600cr > 500cr credits) shows projected total profit & credit shortfall
+    const incMetals = screen.getByRole("button", { name: "Increase quantity for Metal Concentrate" });
+    await fireEvent.click(incMetals);
+    await fireEvent.click(incMetals);
+    expect(document.body.textContent).toContain("Est. +240.00 Cr total at Stickney Yards");
+    expect(document.body.textContent).toContain("Short 100.00 Cr");
+
+    // 2. Standing Bids show live line revenue, P/L vs cost basis (profit, mined, loss), (none in hold), and Max sell stepper
+    expect(document.body.textContent).toContain("Est. +150.00 Cr profit");
+    expect(document.body.textContent).toContain("Mined (+80.00 Cr net)");
+    expect(document.body.textContent).toContain("Est. -100.00 Cr loss");
+    expect(document.body.textContent).toContain("(none in hold)");
+
+    const maxSellParts = screen.getByRole("button", { name: "Max sell quantity for Industrial Parts" });
+    await fireEvent.click(maxSellParts);
+    expect(document.body.textContent).toContain("=+1,200.00 Cr");
+    expect(document.body.textContent).toContain("Est. +300.00 Cr profit");
+
+    // 3. Hold pane displays live sell payout labels & local sell P/L
+    const holdPane = screen.getByLabelText("your hold and credits");
+    expect(holdPane.textContent).toContain("Sell 1 (+600cr)");
+    expect(holdPane.textContent).toContain("Sell All (+1200cr)");
+    expect(holdPane.textContent).toContain("Local sell: Est. +300.00 Cr profit");
+
+    // 4. Exchange search input isolates by vendor/item/#id and preserves distinct aria-label
+    const searchInput = screen.getByLabelText("filter exchange listings") as HTMLInputElement;
+    await fireEvent.input(searchInput, { target: { value: "Smelter" } });
+    expect(document.body.textContent).toContain("Smelter Intake");
+    expect(document.body.textContent).not.toContain("Ceres Ore Factor");
+    expect(document.body.textContent).not.toContain("Lowball Salvager");
+    await fireEvent.click(screen.getByRole("button", { name: "clear exchange filter" }));
+
+    // 5. Quick filter chips: In Hold & Profitable
+    const quickGroup = screen.getByRole("group", { name: "exchange quick filters" });
+    await fireEvent.click(quickGroup.querySelectorAll("button")[1]!); // In Hold
+    expect(document.body.textContent).toContain("Industrial Parts");
+    expect(document.body.textContent).not.toContain("Water Ice");
+
+    await fireEvent.click(quickGroup.querySelectorAll("button")[2]!); // Profitable
+    expect(document.body.textContent).toContain("Ceres Ore Factor");
+    expect(document.body.textContent).toContain("Ceres Yard Quartermaster");
+    expect(document.body.textContent).toContain("Smelter Intake");
+    expect(document.body.textContent).not.toContain("Freeport Ice Desk");
+    expect(document.body.textContent).not.toContain("Lowball Salvager");
+
+    r.unmount();
+  });
 });

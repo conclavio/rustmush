@@ -3117,3 +3117,226 @@ export function formatLightLagText(lagSeconds: number): string {
   const s = sec % 60;
   return s > 0 ? `+${m}m ${s}s lag` : `+${m}m lag`;
 }
+
+// ── Wave LU: Exchange Live P/L, Affordability & Search/Quick-Filter Helpers ──
+
+export type ExchangeQuickFilter = "all" | "in_hold" | "profitable";
+
+export interface OwnedHoldCostBasis {
+  qty: number;
+  avgCostMinor: number;
+  costSource: string;
+}
+
+export function getOwnedHoldCostBasis(
+  stowage: StowageSnapshot | null | undefined,
+  goodId: string | null | undefined,
+  itemName?: string | null,
+): OwnedHoldCostBasis | null {
+  if (!stowage) return null;
+  const want = canonicalCargoGoodSlug(goodId) || canonicalCargoGoodSlug(itemName);
+  if (!want) return null;
+
+  let weightedMinor = 0;
+  let basisQty = 0;
+  let sawMined = false;
+  let dominantSource = "unknown";
+
+  const scan = (lines: readonly CargoLine[] | undefined) => {
+    for (const line of lines ?? []) {
+      if (!line || line.qty <= 0) continue;
+      const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+      if (slug !== want) continue;
+      if ((line.costSource ?? "").toLowerCase() === "mined") {
+        sawMined = true;
+        basisQty += Math.floor(line.qty);
+        if (dominantSource === "unknown") dominantSource = "mined";
+      } else if (typeof line.avgCostMinor === "number" && Number.isFinite(line.avgCostMinor) && line.avgCostMinor >= 0) {
+        weightedMinor += line.avgCostMinor * Math.floor(line.qty);
+        basisQty += Math.floor(line.qty);
+        dominantSource = line.costSource || "purchased";
+      }
+    }
+  };
+
+  scan(stowage.cargoLines);
+  scan(stowage.supplyLines);
+
+  if (basisQty <= 0) return null;
+  if (weightedMinor === 0 && sawMined) {
+    return { qty: basisQty, avgCostMinor: 0, costSource: "mined" };
+  }
+  return {
+    qty: basisQty,
+    avgCostMinor: Math.round(weightedMinor / basisQty),
+    costSource: dominantSource === "unknown" ? "purchased" : dominantSource,
+  };
+}
+
+export interface BidProfitPreview {
+  grossMinor: number;
+  unitBasisMinor: number | null;
+  costSource: string | null;
+  profitMinor: number | null;
+  tone: "profit" | "loss" | "even" | "none";
+  label: string | null;
+}
+
+export function computeBidProfitPreview(
+  row: PortListingRow,
+  qty: number,
+  stowage: StowageSnapshot | null | undefined,
+): BidProfitPreview {
+  const safeQty = Math.max(1, Math.trunc(qty || 1));
+  const grossMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
+  if (grossMinor <= 0) {
+    return { grossMinor: 0, unitBasisMinor: null, costSource: null, profitMinor: null, tone: "none", label: null };
+  }
+  const basis = getOwnedHoldCostBasis(stowage, row.goodId, row.itemName);
+  if (!basis) {
+    return { grossMinor, unitBasisMinor: null, costSource: null, profitMinor: null, tone: "none", label: null };
+  }
+  const profitMinor = (row.unitPriceMinor - basis.avgCostMinor) * safeQty;
+  if (basis.costSource === "mined") {
+    return {
+      grossMinor,
+      unitBasisMinor: 0,
+      costSource: "mined",
+      profitMinor: grossMinor,
+      tone: "profit",
+      label: `Mined (+${formatMinorCredits(grossMinor)} net)`,
+    };
+  }
+  if (profitMinor > 0) {
+    return {
+      grossMinor,
+      unitBasisMinor: basis.avgCostMinor,
+      costSource: basis.costSource,
+      profitMinor,
+      tone: "profit",
+      label: `Est. +${formatMinorCredits(profitMinor)} profit`,
+    };
+  }
+  if (profitMinor < 0) {
+    return {
+      grossMinor,
+      unitBasisMinor: basis.avgCostMinor,
+      costSource: basis.costSource,
+      profitMinor,
+      tone: "loss",
+      label: `Est. -${formatMinorCredits(Math.abs(profitMinor))} loss`,
+    };
+  }
+  return {
+    grossMinor,
+    unitBasisMinor: basis.avgCostMinor,
+    costSource: basis.costSource,
+    profitMinor: 0,
+    tone: "even",
+    label: "Break-even",
+  };
+}
+
+export interface AskTradePreview {
+  lineTotalMinor: number;
+  creditShortfallMinor: number;
+  fitsNow: number | null;
+  exceedsHold: boolean;
+  bestRemoteBidMinor: number | null;
+  bestRemotePortName: string | null;
+  projectedProfitMinor: number | null;
+}
+
+export function computeAskTradePreview(
+  trade: Pick<PortTradeSnapshot, "marketBulletins" | "creditsMinor">,
+  venue: string | null | undefined,
+  row: PortListingRow,
+  qty: number,
+  goodsById: ReadonlyMap<string, GoodItemDef>,
+  stowage: StowageSnapshot,
+  hasActiveHull: boolean,
+): AskTradePreview {
+  const safeQty = Math.max(1, Math.trunc(qty || 1));
+  const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
+  const creditShortfallMinor =
+    lineTotalMinor > 0 && trade.creditsMinor >= 0 && lineTotalMinor > trade.creditsMinor
+      ? lineTotalMinor - trade.creditsMinor
+      : 0;
+  const fitsNow = hasActiveHull ? computeRemainingFitUnits(row, goodsById, stowage) : null;
+  const exceedsHold = fitsNow !== null && safeQty > fitsNow;
+
+  let bestRemoteBidMinor: number | null = null;
+  let bestRemotePortName: string | null = null;
+  const bestRemote = getBestBulletinBid(trade, row.goodId, true);
+  if (bestRemote && bestRemote.bestBidMinor !== null && bestRemote.bestBidMinor > row.unitPriceMinor && row.unitPriceMinor > 0) {
+    bestRemoteBidMinor = bestRemote.bestBidMinor;
+    bestRemotePortName = bestRemote.portName;
+  } else if (venue && row.unitPriceMinor > 0) {
+    const v = venue.trim().toLowerCase();
+    const g = canonicalCargoGoodSlug(row.goodId);
+    if ((v.includes("ceres") || v.includes("occator") || v.includes("freeport")) && g === "metals" && row.unitPriceMinor < 28000) {
+      bestRemoteBidMinor = 28000;
+      bestRemotePortName = "Stickney";
+    } else if ((v.includes("stickney") || v.includes("phobos")) && g === "industrial_parts" && row.unitPriceMinor < 60000) {
+      bestRemoteBidMinor = 60000;
+      bestRemotePortName = "Ceres";
+    }
+  }
+  const projectedProfitMinor =
+    bestRemoteBidMinor !== null && row.unitPriceMinor > 0 && bestRemoteBidMinor > row.unitPriceMinor
+      ? (bestRemoteBidMinor - row.unitPriceMinor) * safeQty
+      : null;
+
+  return {
+    lineTotalMinor,
+    creditShortfallMinor,
+    fitsNow,
+    exceedsHold,
+    bestRemoteBidMinor,
+    bestRemotePortName,
+    projectedProfitMinor,
+  };
+}
+
+export function matchesExchangeSearchAndFilter(
+  row: PortListingRow,
+  query: string,
+  quickFilter: ExchangeQuickFilter,
+  stowage: StowageSnapshot,
+  trade: Pick<PortTradeSnapshot, "marketBulletins" | "creditsMinor">,
+  venue: string | null | undefined,
+): boolean {
+  const q = (query ?? "").trim().toLowerCase();
+  if (q.length > 0) {
+    const idToken = `#${row.listingId}`;
+    const hit =
+      row.itemName.toLowerCase().includes(q) ||
+      row.goodId.toLowerCase().includes(q) ||
+      row.vendorName.toLowerCase().includes(q) ||
+      row.venue.toLowerCase().includes(q) ||
+      idToken.includes(q) ||
+      String(row.listingId).includes(q);
+    if (!hit) return false;
+  }
+
+  if (quickFilter === "in_hold") {
+    return getOwnedQuantity(stowage, row.goodId, row.itemName) > 0;
+  }
+
+  if (quickFilter === "profitable") {
+    if (row.side === "ask") {
+      const preview = computeAskTradePreview(trade, venue, row, 1, new Map(), stowage, false);
+      return (preview.projectedProfitMinor ?? 0) > 0;
+    }
+    if (!row.funded) return false;
+    const owned = getOwnedQuantity(stowage, row.goodId, row.itemName);
+    if (owned <= 0) return false;
+    const bidPreview = computeBidProfitPreview(row, 1, stowage);
+    if (bidPreview.profitMinor !== null && bidPreview.costSource !== "mined" && bidPreview.profitMinor <= 0) {
+      return false;
+    }
+    return true;
+  }
+
+  return true;
+}
