@@ -786,4 +786,81 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
     expect(turnInBtn.textContent).toContain("Turn In");
     ready.unmount();
   });
+
+  it("Wave KN: disables ship compartment exits during active 6-DOF docking and hides Cycle Ashore when wrecked or under way", async () => {
+    const onCmd = vi.fn();
+    const bridgeView: RoomView = {
+      id: "#71",
+      name: "Drift Kestrel — Bridge",
+      zone: null,
+      desc: [],
+      exits: [{ name: "Aft", aliases: ["aft"] }],
+      contents: [],
+      ambient: {},
+    };
+    const makeShipApp = (opts: { docking?: boolean; hullPct?: number; underway?: boolean }) =>
+      ({
+        roomView: bridgeView,
+        screens: { exits: new Map() },
+        presence: { prune: vi.fn(), thinking: [], composing: [] },
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        quests: {
+          roomMarkers: [],
+          active: [
+            {
+              key: "tacsim.quests.guided_onboarding/quest.guide_01_first_berth",
+              title: "First Berth",
+              nextRoomEntry: "room.c07_exchange",
+              checkpoints: [],
+            },
+          ],
+          trackedKey: "tacsim.quests.guided_onboarding/quest.guide_01_first_berth",
+          openNpcDialog: vi.fn(),
+        },
+        tacsim: {
+          isAboardShip: true,
+          seatedAtBridgeHelm: false,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverShipCompartment: "airlock",
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          trade: {
+            hullId: "#99",
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+          },
+          ambient: { docked: !opts.underway, port: "ceres", settledPad: false },
+          shipTemplate: {
+            compartments: new Map([
+              ["bridge", { id: "bridge", name: "Bridge" }],
+              ["airlock", { id: "airlock", name: "Airlock" }],
+            ]),
+            exits: [],
+          },
+        },
+      }) as unknown as GameApp;
+
+    // 1. Active 6-DOF docking disables ship exits and suppresses Cycle Ashore
+    const rDock = render(RoomBand, { props: { app: makeShipApp({ docking: true }), onCmd } });
+    const aftBtn = screen.getByRole("button", { name: "Aft" }) as HTMLButtonElement;
+    expect(aftBtn.disabled).toBe(true);
+    expect(aftBtn.title).toContain("6-DOF docking approach active");
+    await fireEvent.click(aftBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Cycle Ashore/i })).toBeNull();
+    rDock.unmount();
+
+    // 2. Wrecked hull suppresses Cycle Ashore while outside docking
+    const rWreck = render(RoomBand, { props: { app: makeShipApp({ hullPct: 0 }), onCmd } });
+    expect(screen.queryByRole("button", { name: /Cycle Ashore/i })).toBeNull();
+    expect((screen.getByRole("button", { name: "Aft" }) as HTMLButtonElement).disabled).toBe(false);
+    rWreck.unmount();
+
+    // 3. Under way suppresses Cycle Ashore
+    const rWay = render(RoomBand, { props: { app: makeShipApp({ underway: true }), onCmd } });
+    expect(screen.queryByRole("button", { name: /Cycle Ashore/i })).toBeNull();
+    rWay.unmount();
+  });
 });

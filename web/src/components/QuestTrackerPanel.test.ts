@@ -1543,4 +1543,76 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfBetween.textContent).toContain("Cargo ~9900cr");
     rBetween.unmount();
   });
+
+  it("Wave KN: hides Cycle Ashore and Walk ship breadcrumbs during active 6-DOF docking, wrecked hull, or under way", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#71",
+      room_name: "Drift Kestrel — Airlock",
+      room_markers: [],
+      available: [],
+      completed: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[0],
+          title: "First Berth",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Visit Exchange Hall ashore.",
+          checkpoints: [
+            {
+              id: "visit_exchange",
+              title: "Visit Exchange Hall",
+              instructions: "Cycle ashore and visit Exchange Hall.",
+              room_entry: "room.c07_exchange",
+              room_name: "Exchange Hall",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const makeShipTrackerApp = (opts: { docking?: boolean; hullPct?: number; underway?: boolean }) =>
+      ({
+        quests,
+        picture: {
+          spaceMode: opts.docking ? "docking" : null,
+          spaceDockingData: opts.docking ? { active: true } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          seatedAtBridgeHelm: false,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverShipCompartment: "airlock",
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          trade: {
+            hullId: "#99",
+            voyage: opts.underway ? { status: "under_way", destination: "Stickney Yards" } : null,
+          },
+          ambient: { port: "ceres", docked: !opts.underway, settledPad: false },
+          shipTemplate: {
+            compartments: new Map([
+              ["bridge", { id: "bridge", name: "Bridge" }],
+              ["airlock", { id: "airlock", name: "Airlock" }],
+            ]),
+            exits: [],
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // Healthy docked baseline shows Cycle Ashore (+ship/leave)
+    const rOk = render(QuestTrackerPanel, { props: { app: makeShipTrackerApp({}), onCmd: vi.fn() } });
+    expect(screen.queryByRole("button", { name: "Cycle Ashore" })).not.toBeNull();
+    rOk.unmount();
+
+    // Active docking, wrecked hull, and under way all hide Cycle Ashore
+    for (const opts of [{ docking: true }, { hullPct: 0 }, { underway: true }]) {
+      const r = render(QuestTrackerPanel, { props: { app: makeShipTrackerApp(opts), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: "Cycle Ashore" })).toBeNull();
+      r.unmount();
+    }
+  });
 });

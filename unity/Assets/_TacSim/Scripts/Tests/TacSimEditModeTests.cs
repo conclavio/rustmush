@@ -42129,5 +42129,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKN_OpsDirectoryGuardsShipDecksDuringDockingAndColdArenaLockOdds()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKN_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var ops = coord.Hud.OpsDirectory;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var ship = coord.ShipInterior;
+
+                // 1. Ship Decks directory tab disables 3D TRAIL / WALK and tags [DOCKING] while 6-DOF docking is active
+                ship.BuildInterior(null, "dray_p");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200 }"));
+                ops.UpdateLiveRoom(null, TacSimActiveStage.ShipInteriorWalk);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
+                ops.SetOpen(true);
+
+                int walkableIdx = -1;
+                for (int i = 0; i < ops.VisibleDirectoryRowCount; i++)
+                {
+                    if (ops.GetDirectoryRowInteractableForTests(i, secondary: true))
+                    {
+                        walkableIdx = i;
+                        break;
+                    }
+                }
+                Assert.GreaterOrEqual(walkableIdx, 0, "Expected at least one reachable ship compartment row outside docking");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kn.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 0 }
+                }"));
+                ops.RefreshModalContents();
+                StringAssert.Contains("[DOCKING]", ops.ModalMetaSnapshot);
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(walkableIdx, secondary: false), "Active docking must disable Ship Deck 3D TRAIL");
+                Assert.IsFalse(ops.GetDirectoryRowInteractableForTests(walkableIdx, secondary: true), "Active docking must disable Ship Deck WALK");
+                space.StopDockingSession();
+
+                // 2. Active Ops Arena Battlefield Intel tags [COLD] and omits lock hit % when reactor is cold, restores % when online
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 258, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 210, ""lock_percent"": 84,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
+                    ]
+                }"));
+                ops.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                ops.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                ops.RefreshModalContents();
+                StringAssert.Contains("[COLD]", ops.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("84%", ops.OpsSummarySnapshot, "Cold reactor must not display lock hit % in Arena Battlefield Intel");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 258, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 210, ""lock_percent"": 84,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
+                    ]
+                }"));
+                ops.RefreshModalContents();
+                StringAssert.Contains("84%", ops.OpsSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

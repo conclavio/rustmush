@@ -27,7 +27,28 @@
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
+  const aboardDockingActive = $derived.by(() => {
+    if (!app.tacsim?.isAboardShip) return false;
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const aboardHullWrecked = $derived(
+    Boolean(
+      app.tacsim?.isAboardShip &&
+        typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+        Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+        app.tacsim.spaceFire.hullPct <= 0,
+    ),
+  );
+  const aboardUnderWay = $derived(
+    Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
+  );
+
   function walkExit(name: string): void {
+    if (aboardDockingActive) return;
     const cmd = exitCommand(name);
     if (cmd !== null) {
       onCmd(cmd);
@@ -96,7 +117,7 @@
     const tracked = trackedQuest;
     const nextOffer = !tracked ? quests.nextGuidedOffer : null;
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm) return null;
+      if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -309,7 +330,11 @@
     {@const showBoardChip =
       !hasMatchedRoomExit && questBreadcrumb?.nextExitCommand === "+ship/board"}
     {@const showLeaveChip =
-      !hasMatchedRoomExit && questBreadcrumb?.nextExitCommand === "+ship/leave"}
+      !hasMatchedRoomExit &&
+      !aboardHullWrecked &&
+      !aboardDockingActive &&
+      !aboardUnderWay &&
+      questBreadcrumb?.nextExitCommand === "+ship/leave"}
     {@const showBayChip =
       !hasMatchedRoomExit &&
       (questBreadcrumb?.nextExitCommand === "+tv/bay in" ||
@@ -320,15 +345,17 @@
           {@const rawAliases = app.roomView?.exits[i]?.aliases}
           {@const isQuestExit = exitMatchesQuestBreadcrumb(exit.name, rawAliases, questBreadcrumb)}
           {@const baseTitle = exit.key ? `${exit.name} (key ${exit.key})` : exit.name}
-          {@const exitTitle =
-            isQuestExit && questBreadcrumb
+          {@const exitTitle = aboardDockingActive
+            ? "6-DOF docking approach active — abort dock first"
+            : isQuestExit && questBreadcrumb
               ? `Quest route (${questBreadcrumb.hops} ${questBreadcrumb.hops === 1 ? "hop" : "hops"} to ${questBreadcrumb.targetRoomName}) · ${baseTitle}`
               : baseTitle}
           <button
             type="button"
             class="exit"
-            class:quest-exit={isQuestExit}
-            data-quest-exit={isQuestExit ? "true" : undefined}
+            class:quest-exit={!aboardDockingActive && isQuestExit}
+            data-quest-exit={!aboardDockingActive && isQuestExit ? "true" : undefined}
+            disabled={aboardDockingActive}
             onclick={() => walkExit(exit.name)}
             title={exitTitle}
           >

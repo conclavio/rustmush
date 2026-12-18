@@ -297,6 +297,8 @@ namespace TacSim.UI
                     }
                     else if (row.BoundIsShip)
                     {
+                        if (_space != null && _space.IsDockingActive)
+                            return;
                         SetOpen(false);
                         OnPlotShipCompartmentRequested?.Invoke(row.BoundId, false);
                     }
@@ -330,6 +332,8 @@ namespace TacSim.UI
                     }
                     else if (row.BoundIsShip)
                     {
+                        if (_space != null && _space.IsDockingActive)
+                            return;
                         SetOpen(false);
                         OnPlotShipCompartmentRequested?.Invoke(row.BoundId, true);
                     }
@@ -793,7 +797,12 @@ namespace TacSim.UI
             }
             else if (aboardShip && _ship?.Template != null)
             {
-                if (_modalMetaText != null) _modalMetaText.text = $"SHIP DECKS ({_ship.LoadedUnitId.ToUpperInvariant()})";
+                bool shipDocking = _space != null && _space.IsDockingActive;
+                bool shipWrecked = _space != null && _space.IsHullWrecked;
+                string shipMetaTags =
+                    (shipWrecked ? " [WRECK]" : string.Empty) +
+                    (shipDocking ? " [DOCKING]" : string.Empty);
+                if (_modalMetaText != null) _modalMetaText.text = $"SHIP DECKS ({_ship.LoadedUnitId.ToUpperInvariant()}){shipMetaTags}";
                 string questComp = string.Empty;
                 if (_questJournal != null)
                 {
@@ -851,8 +860,8 @@ namespace TacSim.UI
                         : (isHere ? new Color(0.10f, 0.24f, 0.22f, 0.95f) : new Color(0.07f, 0.12f, 0.19f, 0.92f));
                     if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "3D TRAIL";
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = "WALK";
-                    row.TrailButton.interactable = !isHere && hops > 0;
-                    row.WalkButton.interactable = !isHere && hops > 0;
+                    row.TrailButton.interactable = !isHere && hops > 0 && !shipDocking;
+                    row.WalkButton.interactable = !isHere && hops > 0 && !shipDocking;
                     row.Root.SetActive(true);
                 }
             }
@@ -1115,17 +1124,26 @@ namespace TacSim.UI
                 var ti = _arena.CurrentTerrainIntel;
                 int shots = st.MatchHits + st.MatchMisses;
                 int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
+                bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
+                bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
+                bool arenaWeaponsOffline = st.IsWreck || _arena.IsPowerNotOnline;
                 string lockDesc = !string.IsNullOrEmpty(st.LockedDesignator)
-                    ? $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m · {st.LockHitPercent}%"
+                    ? (arenaWeaponsOffline
+                        ? $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m"
+                        : $"LOCK {MushProtocol.EscapeUnityRichText(st.LockedDesignator)} · {st.LockRangeM:0}m · {st.LockHitPercent}%")
                     : "NO LOCK";
                 string coverDesc = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
                 string losDesc = ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus)
                     ? $" · {ti.LineOfSightStatus} LOS"
                     : (ti.HasTargetSample ? " · CLEAR LOS" : string.Empty);
 
+                string arenaHdrTag = st.IsWreck
+                    ? " [WRECKED]"
+                    : (arenaPowerOff ? " [COLD]" : (arenaPowerStarting ? " [BOOT]" : string.Empty));
                 sb.AppendLine(st.IsWreck
-                    ? "<color=#FF6655><b>ACTIVE ARENA BATTLEFIELD INTEL [WRECKED]</b></color>"
-                    : "<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL</b></color>");
+                    ? $"<color=#FF6655><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>"
+                    : $"<color=#FF7766><b>ACTIVE ARENA BATTLEFIELD INTEL{arenaHdrTag}</b></color>");
                 sb.AppendFormat("• MATCH #{0} — <b>{1}</b> ({2})  |  RED {3} vs BLUE {4}\n",
                     st.MatchId,
                     MushProtocol.EscapeUnityRichText(st.Callsign ?? "R1"),
