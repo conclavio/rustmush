@@ -2255,4 +2255,54 @@ describe("space-fire combat tactics", () => {
     );
     expect(alignedAlly).toEqual({ tone: "aligned", label: "Aligned Ally · 12.0 km" });
   });
+
+  it("Wave IE: resolveSpaceBridgeHotkey blocks Space/T/F offensive weapons on locked non-threat contacts while preserving R/P/K/X", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      delta_v_mps: 300,
+      pdc_mode: "AUTO",
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_ie",
+        lock: { id: "hulk_ie", label: "Drifter", range_m: 10_000, facet: "front" },
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
+          { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 10 },
+        ],
+      },
+    });
+
+    // Non-threat lock blocks Space (beam), T (torpedo), F (railgun), and G (alpha)
+    expect(resolveSpaceBridgeHotkey(" ", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("t", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("f", snap, 2, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("g", snap, 2, null, true)).toBeNull();
+
+    // Non-offensive hotkeys remain active on non-threat locks
+    expect(resolveSpaceBridgeHotkey("r", snap, 2, null, true)).toEqual({
+      commands: ["+tac/scan"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("p", snap, 2, null, true)).toEqual({
+      commands: ["+tac/pdc point"],
+      isTactical: true,
+    });
+
+    // Hostile lock permits Space/T/F/G normally
+    expect(resolveSpaceBridgeHotkey(" ", snap, 2, null, false)).toEqual({
+      commands: ["+tac/beam hulk_ie"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("t", snap, 2, null, false)).toEqual({
+      commands: ["+tac/torp hulk_ie=2"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("f", snap, 2, null, false)).toEqual({
+      commands: ["+tac/railgun hulk_ie"],
+      isTactical: true,
+    });
+  });
 });

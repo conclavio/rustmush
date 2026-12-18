@@ -2485,7 +2485,7 @@ export function resolveSpaceBridgeHotkey(
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   if (key === " ") {
-    if (summarizeBeamReadiness(snap.mounts).isBlocked) return null;
+    if (lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
   }
   const low = key.toLowerCase();
@@ -2493,11 +2493,11 @@ export function resolveSpaceBridgeHotkey(
     return { commands: ["+tac/scan"], isTactical: true };
   }
   if (low === "t") {
-    if (summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
+    if (lockedIsNonThreat || summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
     return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
   }
   if (low === "f") {
-    if (summarizeSpinalInventory(snap.mounts).isBlocked) return null;
+    if (lockedIsNonThreat || summarizeSpinalInventory(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }
   if (low === "p") {

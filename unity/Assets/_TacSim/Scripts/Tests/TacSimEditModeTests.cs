@@ -36852,5 +36852,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIE_SpaceHotkeyBeamCalloutAndGround3DFriendlyLockVisuals()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIE_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Space Combat Hotkey: "beam" shows BEAM LASER FIRED [F1] instead of falling through to TACTICAL SCAN PING [R]
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ie"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ie"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""delta_v_mps"": 300, ""heat_permille"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_ie"",
+                        ""lock"": { ""id"": ""raider_ie"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_ie"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
+                Assert.AreEqual("BEAM LASER FIRED [F1]", coord.Hud.FloatingCallouts.LastShownText,
+                    "Beam hotkey must emit BEAM LASER FIRED [F1] callout, not fall through to TACTICAL SCAN PING [R]");
+
+                // 2. Ground 3D friendly lock visuals (relation:"own", friendly:false):
+                //    - Nameplate shows >> ALLY LOCK << without hit-odds % or gold rear highlight
+                //    - Turret aim line, lock beam, and locked-target ground ring tint sky-cyan (b > r)
+                var catalog = arena.Catalog ?? UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
+                    ""lock_designator"": ""R2"", ""lock_range_m"": 110, ""lock_percent"": 91,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""cell"": [110, 100], ""range_m"": 110, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 91 }] },
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""cell"": [118, 100], ""range_m"": 180, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 76 }] }
+                    ]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+
+                string r2Plate = arena.GetContactNameplateTextForTests("R2");
+                StringAssert.Contains(">> ALLY LOCK <<", r2Plate);
+                StringAssert.DoesNotContain(">> LOCKED <<", r2Plate);
+                StringAssert.DoesNotContain("91%", r2Plate);
+                StringAssert.DoesNotContain("#FFDD55", r2Plate);
+
+                Assert.Greater(arena.LastTurretAimLineColorForTests.b, arena.LastTurretAimLineColorForTests.r,
+                    "Turret aim line must tint sky-cyan on locked friendly");
+                Assert.Greater(arena.LastArenaLockBeamColorForTests.b, arena.LastArenaLockBeamColorForTests.r,
+                    "Arena lock beam must tint sky-cyan on locked friendly");
+                Assert.Greater(arena.LastLockedTargetRingColorForTests.b, arena.LastLockedTargetRingColorForTests.r,
+                    "Locked-target ground ring must tint sky-cyan on locked friendly");
+
+                // Switching lock to hostile B1 restores offensive >> LOCKED << + odds % and warm red/amber 3D visuals
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 76,
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""R"", ""friendly"": false, ""relation"": ""own"", ""cell"": [110, 100], ""range_m"": 110, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 91 }] },
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""unit_type"": ""tacsim.unit.line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""cell"": [118, 100], ""range_m"": 180, ""bearing_deg"": 90, ""aspect"": ""rear"", ""reads_dead"": false, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 76 }] }
+                    ]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+
+                string b1Plate = arena.GetContactNameplateTextForTests("B1");
+                StringAssert.Contains(">> LOCKED <<", b1Plate);
+                StringAssert.Contains("76%", b1Plate);
+                Assert.Greater(arena.LastTurretAimLineColorForTests.r, arena.LastTurretAimLineColorForTests.b);
+                Assert.Greater(arena.LastArenaLockBeamColorForTests.r, arena.LastArenaLockBeamColorForTests.b);
+                Assert.Greater(arena.LastLockedTargetRingColorForTests.r, arena.LastLockedTargetRingColorForTests.b);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
