@@ -1,0 +1,343 @@
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StudioAsymmetricExit
+    {
+        public string ExitId = string.Empty;
+        public string FromRoomId = string.Empty;
+        public string ToRoomId = string.Empty;
+        public string SuggestedReturnName = "back";
+    }
+
+    public sealed class StudioRoomOverlapPair
+    {
+        public string RoomAId = string.Empty;
+        public string RoomBId = string.Empty;
+        public int FloorIndex;
+        public double OverlapAreaSqM;
+    }
+
+    public sealed class StudioStationWalkabilityReport
+    {
+        public string StartRoomId = string.Empty;
+        public int TotalRooms;
+        public int ReachableCount;
+        public readonly Dictionary<string, int> HopDistance = new Dictionary<string, int>(StringComparer.Ordinal);
+        public readonly List<string> UnreachableRoomIds = new List<string>();
+        public readonly List<string> OneWayTrapRoomIds = new List<string>();
+        public readonly List<StudioAsymmetricExit> AsymmetricExits = new List<StudioAsymmetricExit>();
+        public readonly List<StudioRoomOverlapPair> OverlappingPairs = new List<StudioRoomOverlapPair>();
+        public int WalkabilityScore = 100;
+    }
+
+    public sealed class StudioShortestPathStep
+    {
+        public string FromRoomId = string.Empty;
+        public string ToRoomId = string.Empty;
+        public string ExitId = string.Empty;
+        public string ExitName = string.Empty;
+        public bool CrossDeck;
+    }
+
+    public sealed class StudioShortestPathResult
+    {
+        public bool Found;
+        public string FromRoomId = string.Empty;
+        public string ToRoomId = string.Empty;
+        public readonly List<string> RoomIds = new List<string>();
+        public readonly List<StudioShortestPathStep> Steps = new List<StudioShortestPathStep>();
+    }
+
+    /// <summary>
+    /// Pure C# parity Station Walkability, Reachability, One-Way Trap Detector, Shortest-Path
+    /// Finder, and Same-Deck Spatial Overlap Analyzer (mirrors `web/src/lib/content/station-walkability.ts`).
+    /// </summary>
+    public static class TacSimStationWalkabilityModel
+    {
+        public static string ResolveDefaultStartRoom(StationBlueprint blueprint)
+        {
+            if (blueprint == null || blueprint.Rooms.Count == 0) return string.Empty;
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                if (blueprint.Rooms[i].Markers.Contains("port.dock"))
+                    return blueprint.Rooms[i].Id;
+            }
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                string hay = (blueprint.Rooms[i].Id + " " + blueprint.Rooms[i].Name).ToLowerInvariant();
+                if (hay.Contains("berth") || hay.Contains("dock") || hay.Contains("pad") || hay.Contains("airlock"))
+                    return blueprint.Rooms[i].Id;
+            }
+            return blueprint.Rooms[0].Id;
+        }
+
+        public static StudioStationWalkabilityReport Analyze(StationBlueprint blueprint, string preferredStartRoomId = "")
+        {
+            var report = new StudioStationWalkabilityReport();
+            if (blueprint == null) return report;
+
+            var roomSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+                roomSet.Add(blueprint.Rooms[i].Id);
+
+            string start = !string.IsNullOrEmpty(preferredStartRoomId) && roomSet.Contains(preferredStartRoomId)
+                ? preferredStartRoomId
+                : ResolveDefaultStartRoom(blueprint);
+            report.StartRoomId = start;
+            report.TotalRooms = blueprint.Rooms.Count;
+
+            var forward = new Dictionary<string, List<(string to, string exitId, List<string> names)>>(StringComparer.Ordinal);
+            var reverse = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var edgePairs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in blueprint.Rooms)
+            {
+                forward[r.Id] = new List<(string, string, List<string>)>();
+                reverse[r.Id] = new List<string>();
+            }
+
+            var normExits = new List<(string id, string from, string to, List<string> names)>();
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
+                string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
+                if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                forward[f].Add((t, ex.Id, ex.Names));
+                reverse[t].Add(f);
+                edgePairs.Add(f + "->" + t);
+                normExits.Add((ex.Id, f, t, ex.Names));
+            }
+
+            // Forward BFS
+            if (!string.IsNullOrEmpty(start))
+            {
+                var q = new Queue<string>();
+                q.Enqueue(start);
+                report.HopDistance[start] = 0;
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    int dist = report.HopDistance[cur];
+                    var edges = forward[cur];
+                    for (int i = 0; i < edges.Count; i++)
+                    {
+                        if (!report.HopDistance.ContainsKey(edges[i].to))
+                        {
+                            report.HopDistance[edges[i].to] = dist + 1;
+                            q.Enqueue(edges[i].to);
+                        }
+                    }
+                }
+            }
+
+            // Reverse BFS
+            var canReturn = new HashSet<string>(StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(start))
+            {
+                var rq = new Queue<string>();
+                rq.Enqueue(start);
+                canReturn.Add(start);
+                while (rq.Count > 0)
+                {
+                    string cur = rq.Dequeue();
+                    var prevs = reverse[cur];
+                    for (int i = 0; i < prevs.Count; i++)
+                    {
+                        if (canReturn.Add(prevs[i]))
+                            rq.Enqueue(prevs[i]);
+                    }
+                }
+            }
+
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                string rid = blueprint.Rooms[i].Id;
+                if (!report.HopDistance.ContainsKey(rid))
+                    report.UnreachableRoomIds.Add(rid);
+                else if (!canReturn.Contains(rid))
+                    report.OneWayTrapRoomIds.Add(rid);
+            }
+
+            // Asymmetric exits
+            var seenAsym = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < normExits.Count; i++)
+            {
+                var ex = normExits[i];
+                string key = ex.from + "->" + ex.to;
+                if (!edgePairs.Contains(ex.to + "->" + ex.from) && seenAsym.Add(key))
+                {
+                    report.AsymmetricExits.Add(new StudioAsymmetricExit
+                    {
+                        ExitId = ex.id,
+                        FromRoomId = ex.from,
+                        ToRoomId = ex.to,
+                        SuggestedReturnName = OppositeDirectionName(ex.names),
+                    });
+                }
+            }
+
+            // Same-deck spatial overlaps
+            var rectRooms = new List<StationRoomInfo>();
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                if (blueprint.Rooms[i].HasRect) rectRooms.Add(blueprint.Rooms[i]);
+            }
+            for (int i = 0; i < rectRooms.Count; i++)
+            {
+                var a = rectRooms[i];
+                for (int j = i + 1; j < rectRooms.Count; j++)
+                {
+                    var b = rectRooms[j];
+                    if (a.FloorIndex != b.FloorIndex) continue;
+                    double ix = Math.Min(a.X1, b.X1) - Math.Max(a.X0, b.X0);
+                    double iy = Math.Min(a.Y1, b.Y1) - Math.Max(a.Y0, b.Y0);
+                    if (ix > 0.1 && iy > 0.1)
+                    {
+                        report.OverlappingPairs.Add(new StudioRoomOverlapPair
+                        {
+                            RoomAId = a.Id,
+                            RoomBId = b.Id,
+                            FloorIndex = a.FloorIndex,
+                            OverlapAreaSqM = Math.Round(ix * iy, 1),
+                        });
+                    }
+                }
+            }
+
+            report.ReachableCount = report.TotalRooms - report.UnreachableRoomIds.Count;
+            int penalty =
+                report.UnreachableRoomIds.Count * 18 +
+                report.OneWayTrapRoomIds.Count * 12 +
+                report.OverlappingPairs.Count * 10 +
+                Math.Min(20, report.AsymmetricExits.Count * 4);
+            report.WalkabilityScore = report.TotalRooms == 0 ? 100 : Math.Max(0, Math.Min(100, 100 - penalty));
+            return report;
+        }
+
+        public static StudioShortestPathResult FindShortestPath(StationBlueprint blueprint, string fromRoomId, string toRoomId)
+        {
+            var result = new StudioShortestPathResult { FromRoomId = fromRoomId ?? string.Empty, ToRoomId = toRoomId ?? string.Empty };
+            if (blueprint == null) return result;
+
+            var roomMap = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            var roomSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                roomMap[blueprint.Rooms[i].Id] = blueprint.Rooms[i];
+                roomSet.Add(blueprint.Rooms[i].Id);
+            }
+            if (!roomSet.Contains(result.FromRoomId) || !roomSet.Contains(result.ToRoomId)) return result;
+            if (result.FromRoomId == result.ToRoomId)
+            {
+                result.Found = true;
+                result.RoomIds.Add(result.FromRoomId);
+                return result;
+            }
+
+            var adj = new Dictionary<string, List<(string to, string exitId, string exitName)>>(StringComparer.Ordinal);
+            foreach (var r in blueprint.Rooms) adj[r.Id] = new List<(string, string, string)>();
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
+                string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
+                if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                string eName = ex.Names.Count > 0 ? ex.Names[0] : ex.Id;
+                adj[f].Add((t, ex.Id, eName));
+            }
+
+            var parent = new Dictionary<string, (string prev, string exitId, string exitName)>(StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.Ordinal) { result.FromRoomId };
+            var q = new Queue<string>();
+            q.Enqueue(result.FromRoomId);
+
+            while (q.Count > 0)
+            {
+                string cur = q.Dequeue();
+                if (cur == result.ToRoomId) break;
+                var edges = adj[cur];
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    if (visited.Add(edges[i].to))
+                    {
+                        parent[edges[i].to] = (cur, edges[i].exitId, edges[i].exitName);
+                        q.Enqueue(edges[i].to);
+                    }
+                }
+            }
+
+            if (!visited.Contains(result.ToRoomId)) return result;
+            result.Found = true;
+            string cursor = result.ToRoomId;
+            while (cursor != result.FromRoomId)
+            {
+                result.RoomIds.Add(cursor);
+                var p = parent[cursor];
+                bool crossDeck = roomMap[p.prev].FloorIndex != roomMap[cursor].FloorIndex;
+                result.Steps.Add(new StudioShortestPathStep
+                {
+                    FromRoomId = p.prev,
+                    ToRoomId = cursor,
+                    ExitId = p.exitId,
+                    ExitName = p.exitName,
+                    CrossDeck = crossDeck,
+                });
+                cursor = p.prev;
+            }
+            result.RoomIds.Add(result.FromRoomId);
+            result.RoomIds.Reverse();
+            result.Steps.Reverse();
+            return result;
+        }
+
+        public static JsonNode RepairMissingReturnExit(JsonNode doc, string fromRoomId, string toRoomId, out string createdExitId)
+        {
+            return TacSimStationLayoutModel.AddExit(doc, toRoomId, fromRoomId, out createdExitId);
+        }
+
+        private static string NormalizeRoomRef(string raw, HashSet<string> roomSet, string packId)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            if (roomSet.Contains(raw)) return raw;
+            string prefix = packId + ".";
+            if (!string.IsNullOrEmpty(packId) && raw.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                string stripped = raw.Substring(prefix.Length);
+                if (roomSet.Contains(stripped)) return stripped;
+            }
+            int idx = raw.LastIndexOf(".room.", StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                string cand = raw.Substring(idx + 1);
+                if (roomSet.Contains(cand)) return cand;
+            }
+            return string.Empty;
+        }
+
+        private static string OppositeDirectionName(List<string> names)
+        {
+            string first = names != null && names.Count > 0 ? (names[0] ?? string.Empty).Trim().ToLowerInvariant() : string.Empty;
+            switch (first)
+            {
+                case "north":
+                case "n": return "south";
+                case "south":
+                case "s": return "north";
+                case "east":
+                case "e": return "west";
+                case "west":
+                case "w": return "east";
+                case "up":
+                case "u": return "down";
+                case "down":
+                case "d": return "up";
+                case "in": return "out";
+                case "out": return "in";
+                default: return "back";
+            }
+        }
+    }
+}

@@ -49,6 +49,7 @@ namespace TacSim.UI
         public bool ConnectExitMode { get; private set; }
         public string ConnectSourceRoomId { get; private set; } = string.Empty;
         public StationBlueprint CurrentBlueprint => _blueprint;
+        public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
 
         public TacSimStationLayoutView(
             Transform parent,
@@ -391,17 +392,21 @@ namespace TacSim.UI
                 _headerText.text = $"{_blueprint.Name} — {_blueprint.Rooms.Count} rooms, {_blueprint.Exits.Count} exits, {_blueprint.Items.Count} manifolds";
 
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
+            LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
             if (_diagText != null)
             {
-                if (issues.Count == 0)
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)";
+                if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);
-                    _diagText.text = "Geometry & Connectivity: OK (no overlaps or unreachable rooms).";
+                    _diagText.text = walkSummary + "  |  Geometry & Connectivity: OK";
                 }
                 else
                 {
-                    _diagText.color = issues[0].IsError ? new Color(1f, 0.52f, 0.48f) : new Color(1f, 0.80f, 0.40f);
-                    _diagText.text = $"Diagnostics ({issues.Count}): [{issues[0].Code}] {issues[0].Message}";
+                    _diagText.color = (issues.Count > 0 && issues[0].IsError) ? new Color(1f, 0.52f, 0.48f) : new Color(1f, 0.80f, 0.40f);
+                    _diagText.text = issues.Count > 0
+                        ? $"{walkSummary}  |  [{issues[0].Code}] {issues[0].Message}"
+                        : walkSummary;
                 }
             }
 
@@ -421,6 +426,16 @@ namespace TacSim.UI
             if (_roomDetailText != null) _roomDetailText.text = sb.ToString();
             if (_roomNameInput != null) _roomNameInput.SetTextWithoutNotify(rm.Name);
             if (_roomShortInput != null) _roomShortInput.SetTextWithoutNotify(rm.ShortDesc);
+        }
+
+        public bool TriggerRepairFirstOneWayExit()
+        {
+            if (_doc == null || LastWalkabilityReport == null || LastWalkabilityReport.AsymmetricExits.Count == 0)
+                return false;
+            var asym = LastWalkabilityReport.AsymmetricExits[0];
+            var updated = TacSimStationWalkabilityModel.RepairMissingReturnExit(_doc, asym.FromRoomId, asym.ToRoomId, out string exitId);
+            _onCommitDoc?.Invoke(updated, $"Added missing return exit {exitId} ({asym.ToRoomId} -> {asym.FromRoomId}).");
+            return true;
         }
 
         private void OnDeckClicked(int idx)
