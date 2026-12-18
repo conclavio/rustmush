@@ -879,6 +879,7 @@ namespace TacSim.UI
             bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             bool arenaWreck = !isSpectator && stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
             bool spaceWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+            bool spaceDocking = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive;
             bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
                 TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
@@ -906,12 +907,12 @@ namespace TacSim.UI
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
-                        row.RowBtn.interactable = !arenaWreck && !spaceWrecked &&
+                        row.RowBtn.interactable = !arenaWreck && !spaceWrecked && !spaceDocking &&
                             !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral)) &&
                             !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
                     if (row.ActBtn != null)
                     {
-                        bool secOk = !arenaWreck && !spaceWrecked;
+                        bool secOk = !arenaWreck && !spaceWrecked && !spaceDocking;
                         if (secOk && stage == TacSimActiveStage.ShipHelmSeated)
                         {
                             if (e.IsRock) secOk = !spaceDryDv;
@@ -961,7 +962,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0)
+                if (_space != null && ((_space.HasHullVitals && _space.HullIntegrityPct <= 0) || _space.IsDockingActive))
                     return;
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0)
                     return;
@@ -989,7 +990,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0) return;
+                if (_space != null && ((_space.HasHullVitals && _space.HullIntegrityPct <= 0) || _space.IsDockingActive)) return;
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
                 if (e.IsFriendly && !e.IsDerelict)
                 {

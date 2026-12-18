@@ -4646,5 +4646,64 @@ describe("interactive cockpit controls", () => {
     expect(wfToggle.getAttribute("aria-pressed")).toBe("false");
     expect(document.querySelector(".best-wpn-pill")).toBeNull();
   });
+
+  it("Wave JT: wrecked own hull hides target dossier fire/stale recommendations, clears ready/danger highlights, and adds destroyed tooltips", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    cockpit.applyFrame({
+      ...raw,
+      wreck: true,
+      power: "on",
+      lock_designator: "B1",
+      lock_range_m: 160,
+      lock_percent: 82,
+      contacts: [
+        {
+          designator: "B1",
+          party: "B",
+          class: "line_tank",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 160,
+          band: "close",
+          bearing_deg: 180,
+          relative_deg: 180,
+          aspect: "rear",
+          moving: false,
+          age_s: 14,
+          age_ms: 14000,
+          condition: { table: 0, bands: "grrr", age_ms: 20000 },
+          fatal: ["reactor"],
+          odds: [{ weapon: "cannon", percent: 82, p_permille: 820 }],
+          cell: [18, 10],
+        },
+      ],
+      scan_tables: [["hull", "reactor", "turret", "drive"]],
+    });
+    await tick();
+
+    expect(document.querySelector(".dossier-best")).toBeNull();
+    expect(document.querySelector(".dossier-range-advice")).toBeNull();
+    expect(document.querySelector(".dossier-stale")).toBeNull();
+    expect(document.querySelector(".dossier-vital-crit")).toBeNull();
+    expect(document.querySelector(".dossier-scan-age")?.getAttribute("data-stale")).toBe("false");
+
+    const oddsChip = document.querySelector(".wpn-odds-chip") as HTMLButtonElement | null;
+    expect(oddsChip).not.toBeNull();
+    expect(oddsChip?.disabled).toBe(true);
+    expect(oddsChip?.classList.contains("ready")).toBe(false);
+    expect(oddsChip?.title).toBe("Vehicle destroyed");
+
+    const scanLockBtn = screen.getByRole("button", { name: "Scan Lock" }) as HTMLButtonElement;
+    expect(scanLockBtn.disabled).toBe(true);
+    expect(scanLockBtn.classList.contains("stale-rescan")).toBe(false);
+    expect(scanLockBtn.title).toBe("Vehicle destroyed");
+
+    const threatBtn = screen.getByLabelText("closest hostile threat advisory") as HTMLButtonElement;
+    expect(threatBtn.disabled).toBe(true);
+    expect(threatBtn.classList.contains("danger")).toBe(false);
+    expect(threatBtn.title).toBe("Vehicle destroyed");
+  });
 });
 

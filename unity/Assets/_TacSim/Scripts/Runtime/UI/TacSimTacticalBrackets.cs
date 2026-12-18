@@ -2043,7 +2043,7 @@ namespace TacSim.UI
             // Ordered Helm Bug (shown whenever an ordered helm heading differs from current heading)
             if (_compassOrderBugPip != null)
             {
-                bool showBug = _arena.Helm != null && _arena.Helm.OrderedMdeg.HasValue;
+                bool showBug = !st.IsWreck && !_arena.IsPowerNotOnline && _arena.Helm != null && _arena.Helm.OrderedMdeg.HasValue;
                 float bugDeg = showBug ? (_arena.Helm.OrderedMdeg.Value * 0.001f) : centerHdg;
                 if (showBug && Mathf.Abs(Mathf.DeltaAngle(centerHdg, bugDeg)) < 1.5f)
                     showBug = false;
@@ -2062,7 +2062,7 @@ namespace TacSim.UI
             if (_compassLockPip != null)
             {
                 float lockBearing = 0f;
-                bool hasLock = !lockNonHostile && _arena.TryGetLockedContactBearingDeg(out lockBearing);
+                bool hasLock = !st.IsWreck && !lockNonHostile && _arena.TryGetLockedContactBearingDeg(out lockBearing);
                 if (_compassLockPip.gameObject.activeSelf != hasLock)
                     _compassLockPip.gameObject.SetActive(hasLock);
                 if (hasLock)
@@ -2090,7 +2090,8 @@ namespace TacSim.UI
             // Active Drive Waypoint Pip (cyan "W")
             if (_compassWaypointPip != null)
             {
-                bool hasWp = _arena.TryGetDriveWaypointBearingDeg(out float wpBearing, out _, out _);
+                float wpBearing = 0f;
+                bool hasWp = !st.IsWreck && _arena.TryGetDriveWaypointBearingDeg(out wpBearing, out _, out _);
                 if (_compassWaypointPip.gameObject.activeSelf != hasWp)
                     _compassWaypointPip.gameObject.SetActive(hasWp);
                 if (hasWp)
@@ -2102,30 +2103,39 @@ namespace TacSim.UI
 
             if (_arenaCompassTelemetryTxt != null)
             {
-                string scopeUp = (st.Scope ?? "clear").ToUpperInvariant();
-                string tempoUp = (st.Tempo ?? "alert").ToUpperInvariant();
-                string postureUp = (st.Posture ?? "return").ToUpperInvariant();
-                string rcvrTag = st.HasReceiver ? $" | RCVR {st.ReceiverReachPercent}%" : string.Empty;
-
-                var ti = _arena.CurrentTerrainIntel;
-                string coverPart = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                string elevPart = string.Empty;
-                if (!lockNonHostile && ti.HasTargetSample)
+                if (st.IsWreck)
                 {
-                    if (ti.ElevationDeltaM >= 3.0f) elevPart = $" HIGH +{Mathf.RoundToInt(ti.ElevationDeltaM)}m";
-                    else if (ti.ElevationDeltaM <= -3.0f) elevPart = $" LOW {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
+                    ArenaTerrainBadgeSnapshot = string.Empty;
+                    _arenaCompassTelemetryTxt.text = "HULL WRECKED | SENSORS OFFLINE";
+                    _arenaCompassTelemetryTxt.color = new Color(1.0f, 0.34f, 0.28f);
                 }
-                string losPart = (!lockNonHostile && ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
-                    ? $" · {ti.LineOfSightStatus} LOS"
-                    : string.Empty;
-                ArenaTerrainBadgeSnapshot = $"{coverPart}{elevPart}{losPart}";
+                else
+                {
+                    string scopeUp = (st.Scope ?? "clear").ToUpperInvariant();
+                    string tempoUp = (st.Tempo ?? "alert").ToUpperInvariant();
+                    string postureUp = (st.Posture ?? "return").ToUpperInvariant();
+                    string rcvrTag = st.HasReceiver ? $" | RCVR {st.ReceiverReachPercent}%" : string.Empty;
 
-                _arenaCompassTelemetryTxt.text = $"SCOPE {scopeUp} | SIGHT {st.SightMeters:0}m | {postureUp}{rcvrTag} | {ArenaTerrainBadgeSnapshot}";
-                _arenaCompassTelemetryTxt.color = string.Equals(st.Scope, "hostile", StringComparison.OrdinalIgnoreCase)
-                    ? new Color(1.0f, 0.44f, 0.36f)
-                    : (string.Equals(st.Scope, "unidentified", StringComparison.OrdinalIgnoreCase) || (st.HasReceiver && st.ReceiverReachPercent < 85)
-                        ? new Color(1.0f, 0.80f, 0.34f)
-                        : new Color(0.68f, 0.92f, 1.0f));
+                    var ti = _arena.CurrentTerrainIntel;
+                    string coverPart = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
+                    string elevPart = string.Empty;
+                    if (!lockNonHostile && ti.HasTargetSample)
+                    {
+                        if (ti.ElevationDeltaM >= 3.0f) elevPart = $" HIGH +{Mathf.RoundToInt(ti.ElevationDeltaM)}m";
+                        else if (ti.ElevationDeltaM <= -3.0f) elevPart = $" LOW {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
+                    }
+                    string losPart = (!lockNonHostile && ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
+                        ? $" · {ti.LineOfSightStatus} LOS"
+                        : string.Empty;
+                    ArenaTerrainBadgeSnapshot = $"{coverPart}{elevPart}{losPart}";
+
+                    _arenaCompassTelemetryTxt.text = $"SCOPE {scopeUp} | SIGHT {st.SightMeters:0}m | {postureUp}{rcvrTag} | {ArenaTerrainBadgeSnapshot}";
+                    _arenaCompassTelemetryTxt.color = string.Equals(st.Scope, "hostile", StringComparison.OrdinalIgnoreCase)
+                        ? new Color(1.0f, 0.44f, 0.36f)
+                        : (string.Equals(st.Scope, "unidentified", StringComparison.OrdinalIgnoreCase) || (st.HasReceiver && st.ReceiverReachPercent < 85)
+                            ? new Color(1.0f, 0.80f, 0.34f)
+                            : new Color(0.68f, 0.92f, 1.0f));
+                }
             }
         }
 
@@ -2295,6 +2305,9 @@ namespace TacSim.UI
 
             var st = _arena.State;
             var ti = _arena.CurrentTerrainIntel;
+            bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
+            bool powerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
 
             if (_opticsModeLabel != null)
             {
@@ -2304,93 +2317,103 @@ namespace TacSim.UI
                     _opticsModeLabel.text = cupolaView ? "OPTICS 2.5x · CUPOLA" : "OPTICS 2.5x · GUNNER";
                 else
                     _opticsModeLabel.text = "CUPOLA VISOR 1.0x";
-                if (st.HasReceiver && st.ReceiverReachPercent < 100)
+                if (st.IsWreck)
                 {
-                    string jCol = st.ReceiverReachPercent < 50 ? "#FF6655" : "#FFCC55";
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={jCol}><b>JAM {st.ReceiverReachPercent}%</b></color>";
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF5544><b>HULL WRECKED</b></color>";
+                    int opticsShotsWreck = st.MatchHits + st.MatchMisses;
+                    if (opticsShotsWreck > 0 || st.MatchKills > 0)
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShotsWreck}H</b></color>";
                 }
-                else if (st.HasEcm && !st.EmconSilent)
+                else
                 {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
-                }
-                else if (st.HasEcm && st.EmconSilent)
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#94A3B8><b>ECM OFF</b></color>";
-                }
-                if (st.Rules != null && st.Rules.Count > 0)
-                {
-                    string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
-                }
-                int opticsShots = st.MatchHits + st.MatchMisses;
-                if (opticsShots > 0 || st.MatchKills > 0)
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
-                }
-                if (st.Immobile && !st.IsWreck)
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF6655><b>IMMOBILE</b></color>";
-                }
-                if (st.MovementBlocked && !st.IsWreck)
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
-                }
-                var unidAdv = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(st.Contacts);
-                if (unidAdv.Found && unidAdv.Unclassified && !string.IsNullOrEmpty(unidAdv.RichTag))
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · {unidAdv.RichTag}";
-                }
-                if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
-                {
-                    string ordObj = TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Objective.Trim().ToUpperInvariant());
-                    string ordTgt = !string.IsNullOrEmpty(st.StandingOrder.Target)
-                        ? $" {TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Target.Trim().ToUpperInvariant())}"
-                        : string.Empty;
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>ORD: {ordObj}{ordTgt}</b></color>";
-                }
-                if (TacSimGroundCombatTactics.HasPendingDetachmentOrder(st.Detachment))
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFAA44><b>ACK ORDER [Y/N]</b></color>";
-                }
-                if (st.Mind != null)
-                {
-                    bool mindRom = st.Mind.IsOff || string.Equals((st.Mind.ClassWord ?? string.Empty).Trim(), "0", StringComparison.Ordinal);
-                    if (mindRom)
+                    if (st.HasReceiver && st.ReceiverReachPercent < 100)
                     {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>MIND: ROM</b></color>";
+                        string jCol = st.ReceiverReachPercent < 50 ? "#FF6655" : "#FFCC55";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={jCol}><b>JAM {st.ReceiverReachPercent}%</b></color>";
                     }
-                    else if (!string.IsNullOrEmpty(st.Mind.ActiveProfileName))
+                    else if (st.HasEcm && !st.EmconSilent)
                     {
-                        string profUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.Mind.ActiveProfileName.Trim().ToUpperInvariant());
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>MIND: {profUp}</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
                     }
-                }
-                if (!string.IsNullOrEmpty(st.MotorGoal))
-                {
-                    string goalUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.MotorGoal.Trim().ToUpperInvariant());
-                    if (string.IsNullOrEmpty(st.MotorOutcome))
+                    else if (st.HasEcm && st.EmconSilent)
                     {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#38BDF8><b>DRIVE: {goalUp}</b></color>";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#94A3B8><b>ECM OFF</b></color>";
                     }
-                    else if (string.Equals(st.MotorOutcome, "no_route", StringComparison.OrdinalIgnoreCase))
+                    if (st.Rules != null && st.Rules.Count > 0)
                     {
-                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF7766><b>NO ROUTE: {goalUp}</b></color>";
+                        string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
                     }
-                }
-                string posLow = (st.Posture ?? string.Empty).Trim().ToLowerInvariant();
-                if (posLow == "hold" || posLow == "guard")
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A7F3D0><b>POSTURE: {posLow.ToUpperInvariant()}</b></color>";
-                }
-                string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
-                if (modeLow == "hold")
-                {
-                    string holdTxt = st.HoldControlScore > 0 ? $"HOLD {st.HoldControlScore}" : "HOLD";
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>{holdTxt}</b></color>";
-                }
-                else if (modeLow == "range")
-                {
-                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>RANGE</b></color>";
+                    int opticsShots = st.MatchHits + st.MatchMisses;
+                    if (opticsShots > 0 || st.MatchKills > 0)
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
+                    }
+                    if (st.Immobile)
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF6655><b>IMMOBILE</b></color>";
+                    }
+                    if (st.MovementBlocked)
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
+                    }
+                    var unidAdv = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(st.Contacts);
+                    if (unidAdv.Found && unidAdv.Unclassified && !string.IsNullOrEmpty(unidAdv.RichTag))
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · {unidAdv.RichTag}";
+                    }
+                    if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
+                    {
+                        string ordObj = TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Objective.Trim().ToUpperInvariant());
+                        string ordTgt = !string.IsNullOrEmpty(st.StandingOrder.Target)
+                            ? $" {TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Target.Trim().ToUpperInvariant())}"
+                            : string.Empty;
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>ORD: {ordObj}{ordTgt}</b></color>";
+                    }
+                    if (TacSimGroundCombatTactics.HasPendingDetachmentOrder(st.Detachment))
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFAA44><b>ACK ORDER [Y/N]</b></color>";
+                    }
+                    if (st.Mind != null)
+                    {
+                        bool mindRom = st.Mind.IsOff || string.Equals((st.Mind.ClassWord ?? string.Empty).Trim(), "0", StringComparison.Ordinal);
+                        if (mindRom)
+                        {
+                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>MIND: ROM</b></color>";
+                        }
+                        else if (!string.IsNullOrEmpty(st.Mind.ActiveProfileName))
+                        {
+                            string profUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.Mind.ActiveProfileName.Trim().ToUpperInvariant());
+                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>MIND: {profUp}</b></color>";
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(st.MotorGoal))
+                    {
+                        string goalUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.MotorGoal.Trim().ToUpperInvariant());
+                        if (string.IsNullOrEmpty(st.MotorOutcome))
+                        {
+                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#38BDF8><b>DRIVE: {goalUp}</b></color>";
+                        }
+                        else if (string.Equals(st.MotorOutcome, "no_route", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF7766><b>NO ROUTE: {goalUp}</b></color>";
+                        }
+                    }
+                    string posLow = (st.Posture ?? string.Empty).Trim().ToLowerInvariant();
+                    if (posLow == "hold" || posLow == "guard")
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A7F3D0><b>POSTURE: {posLow.ToUpperInvariant()}</b></color>";
+                    }
+                    string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (modeLow == "hold")
+                    {
+                        string holdTxt = st.HoldControlScore > 0 ? $"HOLD {st.HoldControlScore}" : "HOLD";
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>{holdTxt}</b></color>";
+                    }
+                    else if (modeLow == "range")
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>RANGE</b></color>";
+                    }
                 }
                 if (st.Contacts != null && st.Contacts.Count > 0)
                 {
@@ -2509,7 +2532,12 @@ namespace TacSim.UI
                 string objOpticsTag = _arena.TryGetActiveObjectiveBearingDeg(out float objBrg, out float objDistM, out string objLbl)
                     ? $" · OBJ {objLbl} {objDistM:0}m ({TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(objBrg, st.HeadingDeg)})"
                     : string.Empty;
-                if (!string.IsNullOrEmpty(st.LockedDesignator))
+                if (st.IsWreck)
+                {
+                    _opticsRangefinderLabel.text = "HULL WRECKED · OPTICS OFFLINE";
+                    _opticsRangefinderLabel.color = new Color(1.0f, 0.30f, 0.24f);
+                }
+                else if (!string.IsNullOrEmpty(st.LockedDesignator))
                 {
                     ArenaContactState locked = null;
                     for (int i = 0; i < st.Contacts.Count; i++)
@@ -2598,13 +2626,19 @@ namespace TacSim.UI
                         }
                     }
                     int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                    string hitOrAmmoTag = allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%";
+                    string hitOrAmmoTag = powerCold
+                        ? "REACTOR COLD"
+                        : (powerStarting
+                            ? "REACTOR STARTING"
+                            : (allWeaponsDry ? "NO AMMO" : $"HIT {displayHitPct}%"));
                     _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · {hitOrAmmoTag}{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = allWeaponsDry
-                        ? new Color(1.0f, 0.36f, 0.26f)
-                        : (obstructed || stalePlot || staleScan
-                            ? new Color(1.0f, 0.74f, 0.24f)
-                            : (displayHitPct >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f)));
+                    _opticsRangefinderLabel.color = (powerCold || powerStarting)
+                        ? new Color(1.0f, 0.76f, 0.26f)
+                        : (allWeaponsDry
+                            ? new Color(1.0f, 0.36f, 0.26f)
+                            : (obstructed || stalePlot || staleScan
+                                ? new Color(1.0f, 0.74f, 0.24f)
+                                : (displayHitPct >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f))));
                     }
                 }
                 else
@@ -2635,9 +2669,11 @@ namespace TacSim.UI
             }
 
             float frameAlpha = opticsZoomLevel >= 2 ? 0.72f : (opticsZoomLevel == 1 ? 0.56f : 0.34f);
-            Color frameColor = obstructed
-                ? new Color(1.0f, 0.68f, 0.22f, frameAlpha)
-                : new Color(0.32f, 0.92f, 1.0f, frameAlpha);
+            Color frameColor = st.IsWreck
+                ? new Color(1.0f, 0.30f, 0.24f, frameAlpha)
+                : (obstructed
+                    ? new Color(1.0f, 0.68f, 0.22f, frameAlpha)
+                    : new Color(0.32f, 0.92f, 1.0f, frameAlpha));
             for (int i = 0; i < _opticsFrameStrokes.Count; i++)
             {
                 if (_opticsFrameStrokes[i] != null)
