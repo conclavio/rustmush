@@ -39644,5 +39644,112 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJL_LiveSpaceLockResolutionDockingLockBestAndArenaMinimapContactGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJL_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var minimap = coord.Hud.Minimap;
+                var overview = coord.Hud.TacticalOverview;
+
+                // 1. Live cockpit lock onto derelict hulk_jl overrides stale holotank locked:true on raider_jl
+                //    across Orbital Radar (header, spinal boresight, lead pip) and Tactical Overview
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_jl"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_jl"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0 },
+                        { ""id"": ""hulk_jl"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -12, ""y_km"": 8, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""hull_pct"": 95, ""delta_v_mps"": 300,
+                    ""fire"": {
+                        ""lock_id"": ""hulk_jl"",
+                        ""lock"": { ""id"": ""hulk_jl"", ""label"": ""Drifter"", ""range_m"": 14400, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_jl"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 5000 }
+                        ]
+                    }
+                }"));
+
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("LOCK DRIFTER [HULK]", minimap.HeaderText, "Orbital Radar must follow live cockpit lock onto hulk_jl");
+                StringAssert.DoesNotContain("[IN PDC]", minimap.HeaderText, "Stale raider_jl [IN PDC] must not bleed onto live hulk_jl lock");
+                Assert.IsFalse(minimap.LastSpaceMinimapSpinalOnBore, "Stale raider_jl on bore must not illuminate spinal cone when hulk_jl is locked");
+                Assert.IsFalse(minimap.LastSpaceMinimapHasLeadPip, "Stale raider_jl must not draw ballistic lead pip when hulk_jl is locked");
+
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                Assert.IsTrue(overview.IsLockBestInteractable, "Space LOCK BEST must be interactable outside docking");
+                string allBadges = overview.GetRowBadgeSnapshotForTests(0) + "|" + overview.GetRowBadgeSnapshotForTests(1);
+                StringAssert.Contains("LOCK HULK", allBadges, "Tactical Overview must badge live hulk_jl lock");
+                StringAssert.Contains("HOST", allBadges, "Stale raider_jl must revert to HOST badge once lock moves");
+
+                // 2. Active 6-DOF docking disables Tactical Overview Space LOCK BEST
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jl.1"", ""target_label"": ""Drifter"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 5000, ""vz_mmps"": 0 }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                Assert.IsFalse(overview.IsLockBestInteractable, "Active 6-DOF docking must disable Space LOCK BEST button");
+                Assert.IsFalse(overview.LockBestSpaceTarget(), "LockBestSpaceTarget must return false while docking is active");
+                space.StopDockingSession();
+
+                // 3. Ground Arena Minimap: clicking friendly/neutral/wrecked contact dots must NOT fall through to DRIVE cell
+                var arena = coord.ArenaStage;
+                var grid = TacSimTerrainDecoder.LoadStaticArena("proving_ground");
+                arena.BuildArenaTerrain(null, grid);
+                int span = System.Math.Max(1, grid.SpanCells);
+                float totalX = System.Math.Max(1, grid.Width) * span;
+                float totalY = System.Math.Max(1, grid.Height) * span;
+                int fx = grid.OriginCellX + System.Math.Max(4, (int)(totalX * 0.50f));
+                int fy = grid.OriginCellY + System.Math.Max(4, (int)(totalY * 0.50f));
+                int nx = grid.OriginCellX + System.Math.Max(4, (int)(totalX * 0.25f));
+                int ny = grid.OriginCellY + System.Math.Max(4, (int)(totalY * 0.75f));
+                int wx = grid.OriginCellX + System.Math.Max(4, (int)(totalX * 0.75f));
+                int wy = grid.OriginCellY + System.Math.Max(4, (int)(totalY * 0.25f));
+                int ox = grid.OriginCellX + System.Math.Max(2, (int)(totalX * 0.12f));
+                int oy = grid.OriginCellY + System.Math.Max(2, (int)(totalY * 0.12f));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse($@"{{
+                    ""seated"": true, ""match"": 195, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
+                    ""contacts"": [
+                        {{ ""designator"": ""R2"", ""cell"": [{fx}, {fy}], ""relation"": ""friendly"", ""friendly"": true, ""class"": ""line_tank"", ""range_m"": 150, ""bearing_deg"": 45 }},
+                        {{ ""designator"": ""N1"", ""cell"": [{nx}, {ny}], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 180, ""bearing_deg"": 315 }},
+                        {{ ""designator"": ""B9"", ""cell"": [{wx}, {wy}], ""relation"": ""hostile"", ""friendly"": false, ""reads_dead"": true, ""class"": ""line_tank"", ""range_m"": 210, ""bearing_deg"": 135 }}
+                    ]
+                }}"));
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+
+                var lockedDesigs = new System.Collections.Generic.List<string>();
+                var driveCells = new System.Collections.Generic.List<(int x, int y)>();
+                minimap.OnArenaMinimapContactClicked += d => lockedDesigs.Add(d);
+                minimap.OnArenaMinimapCellClicked += (cx, cy) => driveCells.Add((cx, cy));
+
+                UnityEngine.Vector2 CellUv(int cx, int cy) => new UnityEngine.Vector2(
+                    (cx + 0.5f - grid.OriginCellX) / totalX,
+                    (cy + 0.5f - grid.OriginCellY) / totalY);
+
+                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(fx, fy)), "Clicking friendly dot must not drive into ally");
+                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(nx, ny)), "Clicking neutral dot must not drive into neutral");
+                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(wx, wy)), "Clicking wreck dot must not drive into wreck");
+                Assert.AreEqual(0, lockedDesigs.Count);
+                Assert.AreEqual(0, driveCells.Count);
+
+                // Clicking open terrain still dispatches drive cell cleanly
+                Assert.IsTrue(minimap.HandleClickAtUv(CellUv(ox, oy)), "Open arena terrain click must still emit drive cell");
+                Assert.AreEqual(1, driveCells.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

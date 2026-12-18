@@ -3808,7 +3808,7 @@ export class TacsimStage3D {
           : typeof rec["designator"] === "string"
             ? rec["designator"].trim().toLowerCase()
             : "";
-      const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
+      const isLocked = lockedIdRaw.length > 0 ? cid === lockedIdRaw : rec["locked"] === true;
       const isTorpEntry = rec["torpedo"] === true || kind === "torpedo" || kind === "missile";
       if (isLocked && !isTorpEntry) {
         this.holotankLockedPos = new THREE.Vector3(x, y, z);

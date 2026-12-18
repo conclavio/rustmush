@@ -3167,7 +3167,9 @@ export function computeOrbitalRadarPlot(
         }
       }
     }
-    const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
+    const locked =
+      !isTorp &&
+      (lockNorm.length > 0 ? id.toLowerCase() === lockNorm : rec["locked"] === true);
     if (locked) {
       lockedBlip = { x, y, kind };
       lockedIsNonThreat = isRock || kind === "friendly" || kind === "derelict";

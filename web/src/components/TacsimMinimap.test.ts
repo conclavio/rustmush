@@ -575,4 +575,75 @@ describe("TacsimMinimap Orbital Radar", () => {
       "+tac/lock raider_je",
     );
   });
+
+  it("Wave JL: live orbitalLockId overrides stale holotank locked:true without double-locking, and Deck up/down disable at floor bounds", async () => {
+    // 1. Live orbitalLockId (hulk_jl) overrides stale locked:true on raider_jl
+    const radar = render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalYawDeg: 0,
+        orbitalLockId: "hulk_jl",
+        orbitalLeadFlightMs: 5000,
+        orbitalHolotank: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+            { id: "raider_jl", label: "Corsair", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
+            { id: "hulk_jl", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -14, y_km: 8, z_km: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(document.querySelectorAll(".mm-blip-lock")).toHaveLength(1);
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Drifter [Hulk]");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
+    expect(document.querySelector(".mm-spinal-cone")?.getAttribute("data-on-bore")).toBe("false");
+    expect(document.querySelector(".mm-lead-pip")).toBeNull();
+    radar.unmount();
+
+    // 2. Multi-deck station minimap disables Deck down on lowest deck and Deck up on highest deck
+    const multiPack = makePack();
+    multiPack.floors.set(1, { index: 1, name: "Upper", zOffsetM: 3.5, heightM: 3.5 });
+    multiPack.rooms.set("upper_hub", {
+      entryId: "upper_hub",
+      name: "Upper Hub",
+      shortDesc: "Upper",
+      desc: "Upper",
+      floorIndex: 1,
+      minX: 0,
+      minY: 0,
+      maxX: 10,
+      maxY: 10,
+      lighting: "day",
+      details: {},
+    });
+    const st = render(TacsimMinimap, {
+      props: {
+        stationPack: multiPack,
+        shipTemplate: makeShip(),
+        isAboardShip: false,
+        activeRoomEntry: "concourse",
+        activeShipCompartment: null,
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    const deckUp = screen.getByRole("button", { name: "Deck up" }) as HTMLButtonElement;
+    const deckDown = screen.getByRole("button", { name: "Deck down" }) as HTMLButtonElement;
+    expect(deckDown.disabled).toBe(true);
+    expect(deckUp.disabled).toBe(false);
+    await fireEvent.click(deckUp);
+    await tick();
+    expect(deckUp.disabled).toBe(true);
+    expect(deckDown.disabled).toBe(false);
+    st.unmount();
+  });
 });
