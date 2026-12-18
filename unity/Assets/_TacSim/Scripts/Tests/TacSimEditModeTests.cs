@@ -38435,5 +38435,119 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIX_CommandPaletteNeutralSkipDerelictTagTargetedFireAndReplayZeroDurationWreckParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIX_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var pal = coord.Hud.CommandPalette;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var sent = new System.Collections.Generic.List<string>();
+                pal.OnCommandRequested += sent.Add;
+
+                // 1. Space Command Palette: disabled hostile derelict tagged DERELICT (not HOSTILE); Fire Lasers/Railgun emit targeted IDs
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ix"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ix"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_ix"", ""label"": ""Crippled Foe"", ""kind"": ""ship"", ""relation"": ""hostile"", ""disabled"": true, ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ix"",
+                        ""lock"": { ""id"": ""raider_ix"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_ix"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_ix"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 }
+                        ]
+                    }
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var spaceTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(spaceTitles.Exists(t => t.Contains("Lock Crippled Foe") && t.Contains("DERELICT")),
+                    "Disabled hostile derelict must be tagged DERELICT before HOSTILE in Space Command Palette");
+                Assert.IsFalse(spaceTitles.Exists(t => t.Contains("Lock Crippled Foe") && t.Contains("HOSTILE")));
+
+                pal.SetQuery("Fire Lasers at Corsair");
+                sent.Clear();
+                pal.ExecuteSelected();
+                CollectionAssert.AreEqual(new[] { "+tac/beam raider_ix" }, sent, "Fire Lasers palette entry must emit targeted +tac/beam <id>");
+
+                pal.SetQuery("Fire Spinal Railgun at Corsair");
+                sent.Clear();
+                pal.ExecuteSelected();
+                CollectionAssert.AreEqual(new[] { "+tac/railgun raider_ix" }, sent, "Fire Spinal Railgun palette entry must emit targeted +tac/railgun <id>");
+                pal.SetOpen(false);
+
+                // 2. Ground Arena Command Palette skips neutral contacts for Lock/Scan targeting entries
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 233, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }],
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [6, 6], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 60, ""odds"": 95 },
+                        { ""designator"": ""B1"", ""cell"": [12, 8], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 180, ""odds"": 75 }
+                    ]
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var arenaTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Lock N1")), "Ground Command Palette must skip neutral N1");
+                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Lock B1")), "Ground Command Palette must include hostile B1");
+                pal.SetOpen(false);
+
+                // 3. Replay Command Palette guards zero-duration highlights/wrecks and surfaces Wreck jumps when duration > 0
+                arena.ResetSessionState();
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 234, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [[0, 0, 0, ""hit""]],
+                    ""destroyed"": [[0, 0]]
+                }"));
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var zeroTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(zeroTitles.Exists(t => t.Contains("Combat Highlight")), "Zero-duration replay must omit Combat Highlight jumps");
+                Assert.IsFalse(zeroTitles.Exists(t => t.Contains("Next Wreck")), "Zero-duration replay must omit Wreck jumps");
+                pal.SetOpen(false);
+
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 235, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 12000, ""outcome"": ""red"", ""reason"": ""elim"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" }],
+                    ""keyframes"": [[0, [[10, 10, 90], [20, 20, 270]]], [12000, [[10, 10, 90], [20, 20, 270]]]],
+                    ""shots"": [[5000, 0, 1, ""hit""]],
+                    ""destroyed"": [[9000, 1]]
+                }"));
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var liveReplayTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(liveReplayTitles.Exists(t => t.Contains("Jump to Next Wreck")), "Non-zero replay with wrecks must expose Jump to Next Wreck");
+                Assert.IsTrue(liveReplayTitles.Exists(t => t.Contains("Jump to Previous Wreck")), "Non-zero replay with wrecks must expose Jump to Previous Wreck");
+                pal.SetOpen(false);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

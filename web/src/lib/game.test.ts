@@ -4478,4 +4478,98 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(onlineCmds).toContain("ORDER DT:9:1:2 ALL support R1");
     expect(onlineCmds).toContain("ORDER DT:9:1:2 ALL release");
   });
+
+  it("Wave IX: Web command palette skips neutral ground targets, guards mind cooldown, exposes disarm auto-lock & detachment acks, tags disabled derelicts, falls back to cockpitContacts, and guards zero-duration replay jumps", () => {
+    const { app } = boot();
+    app.cockpit.frame = {
+      callsign: "R2",
+      wreck: false,
+      immobile: false,
+      power: "online",
+      weapons_free: true,
+      ecm: null,
+      weapons: [{ id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20 }],
+      rules: [{ slot: 3, action: "lock", text: "LOCK nearest WHEN nolock" }],
+      mind: { class: "II", core: "II", off: false, profiles: ["Line", "Hunter"], active: 0, next_switch_ms: 8000 },
+      detachment: {
+        id: "DT:9:1",
+        term: "2",
+        leader_slot: 1,
+        all_order_prefill: "ORDER DT:9:1:2 ALL ",
+        slots: [],
+        wilco_command: "WILCO DT:9:1 4",
+        negative_command: "NEGATIVE DT:9:1 4",
+        my_order: { sequence: "4", from: "R1", objective: "HOLD A", response: "wilco" },
+      },
+      contacts: [
+        { designator: "N1", class: "truck", friendly: false, relation: "neutral", reads_dead: false, range_m: 60 },
+        { designator: "B1", class: "line_tank", friendly: false, relation: "hostile", reads_dead: false, range_m: 180 },
+      ],
+    } as unknown as typeof app.cockpit.frame;
+
+    app.paletteQuery("/");
+    const gCmds = app.paletteEntries.map((e) => e.insert);
+    expect(gCmds).not.toContain("lock N1");
+    expect(gCmds).toContain("lock B1");
+    expect(gCmds).not.toContain("MIND PROFILE Hunter");
+    expect(gCmds).toContain("MIND RULE 3 OFF");
+    expect(gCmds).not.toContain("WILCO DT:9:1 4");
+    expect(gCmds).toContain("NEGATIVE DT:9:1 4");
+
+    // Space command palette: disabled hostile derelict tagged derelict before hostile, and cockpitContacts fallback blocks offensive fire & allows Hail without holotank
+    app.cockpit.frame = null;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_ix", label: "Crippled Foe", kind: "ship", relation: "hostile", disabled: true, x_km: 10, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({ seated: true, delta_v_mps: 200, emcon: "combat", fire: { mounts: [] } });
+    app.paletteQuery("/");
+    const hulkRow = app.paletteEntries.find((e) => e.insert === "+tac/lock hulk_ix");
+    expect(hulkRow?.detail).toContain("derelict");
+    expect(hulkRow?.detail).not.toContain("hostile");
+
+    app.picture.spaceHolotankData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 200,
+      emcon: "combat",
+      contacts: [{ id: "wing_ix", label: "Wingman", kind: "ship", relation: "ally", locked: true }],
+      fire: {
+        lock_id: "wing_ix",
+        lock: { id: "wing_ix", label: "Wingman", range_m: 12_000, facet: "front" },
+        mounts: [
+          { id: "laser_ix", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_ix", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    const allyCmds = app.paletteEntries.map((e) => e.insert);
+    expect(allyCmds).not.toContain("+tac/beam wing_ix");
+    expect(allyCmds).not.toContain("+tac/railgun wing_ix");
+    expect(allyCmds).not.toContain("+helm/tow wing_ix");
+    expect(allyCmds).toContain("+tac/hail wing_ix");
+
+    // Zero-duration replay suppresses highlight and wreck jumps even if shots/destroyed exist at t=0
+    app.tacsim.seatedAtBridgeHelm = false;
+    app.replay.live = false;
+    app.replay.doc = {
+      match: 235,
+      arena: "proving_ground",
+      end_ms: 0,
+      roster: [{ callsign: "R1", team: "red" }],
+      keyframes: [[0, [[10, 10, 90]]]],
+      shots: [{ t_ms: 0, shooter: 0, target: 0, weapon: "cannon", outcome: "hit" }],
+      destroyed: [{ t_ms: 0, unit: 0 }],
+    } as unknown as typeof app.replay.doc;
+    app.paletteQuery("/");
+    const zeroReplayKinds = app.paletteEntries.map((e) => e.replayAction?.kind).filter(Boolean);
+    expect(zeroReplayKinds).not.toContain("nextHit");
+    expect(zeroReplayKinds).not.toContain("nextWreck");
+  });
 });

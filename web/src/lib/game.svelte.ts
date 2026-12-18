@@ -59,7 +59,7 @@ import {
   sanitizeChatOfferProse,
   shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
-import { isFriendlyGroundContact } from "./tacsim/groundCombatTactics";
+import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
 import {
   paletteEntries,
   type PaletteCombatAction,
@@ -2917,7 +2917,7 @@ export class GameApp {
           lockedGroundContact !== null &&
           (lockedGroundContact.reads_dead === true || isFriendlyGroundContact(lockedGroundContact));
         for (const ct of groundFrame.contacts) {
-          if (isFriendlyGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
+          if (isFriendlyGroundContact(ct) || isNeutralGroundContact(ct) || ct.reads_dead || !ct.designator) continue;
           combatItems.push({
             command: `lock ${ct.designator}`,
             label: `Lock ${ct.designator}`,
@@ -2992,7 +2992,11 @@ export class GameApp {
         const mindIsRom =
           groundFrame.mind != null &&
           (groundFrame.mind.off === true || (groundFrame.mind.class ?? "").trim() === "0");
-        if (groundFrame.mind?.profiles && !mindIsRom) {
+        const mindSwitchCooling =
+          groundFrame.mind != null &&
+          typeof groundFrame.mind.next_switch_ms === "number" &&
+          groundFrame.mind.next_switch_ms > 0;
+        if (groundFrame.mind?.profiles && !mindIsRom && !mindSwitchCooling) {
           for (let pi = 0; pi < groundFrame.mind.profiles.length; pi++) {
             if (pi === groundFrame.mind.active) continue;
             const prof = groundFrame.mind.profiles[pi];
@@ -3058,14 +3062,42 @@ export class GameApp {
             keywords: "arena squad release clear orders",
           },
         );
-        const hasAutoLock = Array.isArray(groundFrame.rules) && groundFrame.rules.some((r) => r.action === "lock");
-        if (!hasAutoLock) {
+        const lockRule = Array.isArray(groundFrame.rules)
+          ? groundFrame.rules.find((r) => r.action === "lock") ?? null
+          : null;
+        if (lockRule === null) {
           combatItems.push({
             command: "LOCK nearest WHEN nolock",
             label: "Arm Auto-Lock Nearest",
             detail: "LOCK nearest WHEN nolock",
             keywords: "arena auto lock standing rule nearest",
           });
+        } else {
+          combatItems.push({
+            command: `MIND RULE ${lockRule.slot} OFF`,
+            label: "Disarm Auto-Lock Nearest",
+            detail: `MIND RULE ${lockRule.slot} OFF`,
+            keywords: "arena auto lock standing rule disarm off",
+          });
+        }
+        if (groundFrame.detachment?.my_order) {
+          const resp = (groundFrame.detachment.my_order.response ?? "").trim().toLowerCase();
+          if (resp !== "wilco" && groundFrame.detachment.wilco_command) {
+            combatItems.push({
+              command: groundFrame.detachment.wilco_command,
+              label: `Acknowledge Order (Wilco): ${groundFrame.detachment.my_order.objective}`,
+              detail: groundFrame.detachment.wilco_command,
+              keywords: "arena detachment order wilco acknowledge confirm",
+            });
+          }
+          if (resp !== "negative" && groundFrame.detachment.negative_command) {
+            combatItems.push({
+              command: groundFrame.detachment.negative_command,
+              label: `Decline Order (Negative): ${groundFrame.detachment.my_order.objective}`,
+              detail: groundFrame.detachment.negative_command,
+              keywords: "arena detachment order negative decline refuse",
+            });
+          }
         }
         if (groundFrame.ecm === "on" || groundFrame.ecm === "off") {
           const nextEcm = groundFrame.ecm === "on" ? "off" : "on";
@@ -3138,10 +3170,10 @@ export class GameApp {
             keywords: `space rock mining approach ${ct.id} ${ct.label}`,
           });
         } else {
-          const tag = ct.isHostile
-            ? "hostile"
-            : ct.isDerelict
-              ? "derelict"
+          const tag = ct.isDerelict
+            ? "derelict"
+            : ct.isHostile
+              ? "hostile"
               : ct.isFriendly
                 ? "ally"
                 : "ship";
@@ -3158,8 +3190,22 @@ export class GameApp {
       if (lockId) {
         const lockedContact =
           holo.contacts.find((c) => c.id.toLowerCase() === lockId.toLowerCase()) ?? null;
-        const lockIsDerelict = lockedContact?.isDerelict === true;
-        const lockIsFriendly = lockedContact?.isFriendly === true;
+        const lockedCockpitContact =
+          lockedContact === null
+            ? (sf.cockpitContacts?.find((c) => c.id.trim().toLowerCase() === lockId.toLowerCase()) ?? null)
+            : null;
+        const cockpitRel = (lockedCockpitContact?.relation ?? "").trim().toLowerCase();
+        const lockIsDerelict =
+          lockedContact !== null
+            ? lockedContact.isDerelict === true
+            : lockedCockpitContact?.kind === "derelict";
+        const lockIsFriendly =
+          lockedContact !== null
+            ? lockedContact.isFriendly === true
+            : cockpitRel === "friend" ||
+              cockpitRel === "friendly" ||
+              cockpitRel === "ally" ||
+              cockpitRel === "own";
         const lockNonThreat = lockIsDerelict || lockIsFriendly || lockedContact?.isRock === true;
         if (!lockNonThreat && !beamsBlocked) {
           combatItems.push({
@@ -3213,7 +3259,8 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        const lockedKnownNotDerelict = lockedContact !== null && !lockIsDerelict;
+        const lockedKnownNotDerelict =
+          (lockedContact !== null || lockedCockpitContact !== null) && !lockIsDerelict;
         if (!lockedKnownNotDerelict && !this.tacsim.spaceTowTarget) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
@@ -3377,7 +3424,7 @@ export class GameApp {
           },
         );
       }
-      if (hasReplayHighlights) {
+      if (replayEndMs > 0 && hasReplayHighlights) {
         replayItems.push(
           {
             kind: "nextHit",
@@ -3393,7 +3440,7 @@ export class GameApp {
           },
         );
       }
-      if (hasReplayWrecks) {
+      if (replayEndMs > 0 && hasReplayWrecks) {
         replayItems.push(
           {
             kind: "nextWreck",

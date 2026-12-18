@@ -512,7 +512,7 @@ namespace TacSim.UI
                         for (int i = 0; i < st.Contacts.Count; i++)
                         {
                             var ct = st.Contacts[i];
-                            if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct)) continue;
+                            if (ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct)) continue;
                             if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
                             string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
                             _allEntries.Add(new PaletteEntry(
@@ -653,12 +653,18 @@ namespace TacSim.UI
                     {
                         bool hasDuration = doc.EndMs > 0;
                         bool hasHighlights = (doc.Shots != null && doc.Shots.Count > 0) || (doc.Destroyed != null && doc.Destroyed.Count > 0);
+                        bool hasWrecks = doc.Destroyed != null && doc.Destroyed.Count > 0;
                         if (hasDuration)
                             _allEntries.Add(new PaletteEntry("REPLAY", "Restart Replay from 0:00 [R]", "Rewind tape to start and play", () => _arena.RestartReplayFromStart(), "restart rewind beginning 0:00"));
-                        if (hasHighlights)
+                        if (hasDuration && hasHighlights)
                         {
                             _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Next Combat Highlight []]", "Next hit or wreck timestamp", () => _arena.StepReplayToEvent(+1), "event kill shot next"));
                             _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Previous Combat Highlight [[]", "Previous hit or wreck timestamp", () => _arena.StepReplayToEvent(-1), "event kill shot previous back"));
+                        }
+                        if (hasDuration && hasWrecks)
+                        {
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Next Wreck [W]", "Next destroyed unit timestamp", () => _arena.StepReplayToWreck(+1), "wreck kill destroyed next"));
+                            _allEntries.Add(new PaletteEntry("REPLAY", "Jump to Previous Wreck [Shift+W]", "Previous destroyed unit timestamp", () => _arena.StepReplayToWreck(-1), "wreck kill destroyed previous"));
                         }
                         if (hasDuration)
                             _allEntries.Add(new PaletteEntry("REPLAY", "Toggle Replay Play / Pause [Space]", "Pause or resume match tape", () => _arena.ToggleReplayPlaying(), "play pause"));
@@ -724,7 +730,7 @@ namespace TacSim.UI
                     }
                     else
                     {
-                        string tag = b.IsHostile ? "HOSTILE" : (b.IsDerelict ? "DERELICT" : (b.IsFriendly ? "ALLY" : "SHIP"));
+                        string tag = b.IsDerelict ? "DERELICT" : (b.IsHostile ? "HOSTILE" : (b.IsFriendly ? "ALLY" : "SHIP"));
                         string lockCmd = $"+tac/lock {safeId}";
                         _allEntries.Add(new PaletteEntry(
                             "SPACE LOCK",
@@ -759,20 +765,22 @@ namespace TacSim.UI
                         : safeLockId;
                     if (!lockNonThreat && !beamsBlocked)
                     {
+                        string beamCmd = $"+tac/beam {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
                             "SPACE WEAPONS",
                             $"Fire Lasers at {lockLabel} [Space]",
-                            "+tac/beam",
-                            () => OnCommandRequested?.Invoke("+tac/beam"),
+                            beamCmd,
+                            () => OnCommandRequested?.Invoke(beamCmd),
                             $"beam laser fire shoot {lockLabel}"));
                     }
                     if (!lockNonThreat && !spinalBlocked)
                     {
+                        string railCmd = $"+tac/railgun {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
                             "SPACE WEAPONS",
                             $"Fire Spinal Railgun at {lockLabel} [F3]",
-                            "+tac/railgun",
-                            () => OnCommandRequested?.Invoke("+tac/railgun"),
+                            railCmd,
+                            () => OnCommandRequested?.Invoke(railCmd),
                             $"railgun spinal slug fire {lockLabel}"));
                     }
                     if (!lockNonThreat && !torpsBlocked)
