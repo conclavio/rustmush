@@ -376,7 +376,7 @@
             ? "neutral"
             : "hostile",
   );
-  const unarmedHull = $derived(Boolean(frame && frame.weapons.length === 0));
+  const unarmedHull = $derived(Boolean(frame && (frame.armed === false || frame.weapons.length === 0)));
   const allWeaponsDry = $derived(
     Boolean(
       frame &&
@@ -976,13 +976,13 @@
   }
 
   function onFireWeaponChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && allWeaponsDry)) return;
+    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
     sendFireRule();
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || (!fireRuleArmed && allWeaponsDry)) return;
+    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(raw)) {
       fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
@@ -994,7 +994,7 @@
    * shows holding fire rules; with none shown (an arming still in flight),
    * the one disarm that reaches a rule not yet given a slot. */
   function toggleFireRule(): void {
-    if (frame?.wreck || (!fireRuleArmed && (allWeaponsDry || unarmedHull))) return;
+    if (frame?.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))) return;
     if (fireRuleArmed) {
       fireRuleArmed = false;
       const slots = fireRuleSlots;
@@ -1230,7 +1230,9 @@
         if (!ev.repeat && !frame?.wreck) toggleAutoLock();
         break;
       case "autoFire":
-        if (!ev.repeat && !frame?.wreck && (fireRuleArmed || (!allWeaponsDry && !unarmedHull))) toggleFireRule();
+        if (!ev.repeat && !frame?.wreck && (fireRuleArmed || (!powerNotOnline && !allWeaponsDry && !unarmedHull))) {
+          toggleFireRule();
+        }
         break;
       case "wilco":
         if (
@@ -1269,7 +1271,7 @@
         }
         break;
       case "fireSlot":
-        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !lockedContactNonFireable) {
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !unarmedHull && !lockedContactNonFireable) {
           const w = frame?.weapons[key.slot];
           if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
@@ -1418,23 +1420,27 @@
             class="toggle wf-btn"
             class:armed={fireRuleArmed && !frame.wreck}
             aria-pressed={fireRuleArmed && !frame.wreck}
-            disabled={frame.wreck || (!fireRuleArmed && (allWeaponsDry || unarmedHull))}
+            disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))}
             title={frame.wreck
               ? "Vehicle destroyed"
               : fireRuleArmed
                 ? `FIRE ${fireRuleWeapon} OFF`
-                : unarmedHull
-                  ? "No weapons mounted"
-                  : allWeaponsDry
-                    ? "All weapons out of ammo"
-                    : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                : powerNotOnline
+                  ? powerStarting
+                    ? "Reactor starting"
+                    : "Reactor offline — click Startup"
+                  : unarmedHull
+                    ? "No weapons mounted"
+                    : allWeaponsDry
+                      ? "All weapons out of ammo"
+                      : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
             <select
               class="wf-select"
               aria-label="picture auto-fire weapon"
-              disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
+              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -1447,7 +1453,7 @@
               type="range"
               class="wf-slider"
               aria-label="picture auto-fire odds"
-              disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
+              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || allWeaponsDry || unarmedHull))}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
@@ -1667,7 +1673,9 @@
         >
         <span class="dock-metric">Lat {dockingHud.dxMm},{dockingHud.dyMm}mm</span>
         <span class="dock-metric">Att {dockingHud.pitchDeg}/{dockingHud.yawDeg}/{dockingHud.rollDeg}°</span>
-        <span class="dock-metric">Damp: {dockingHud.dampenersOn ? "Coupled" : "Free"}</span>
+        <span class="dock-metric"
+          >Damp: {spaceHullWrecked ? "Offline" : dockingHud.dampenersOn ? "Coupled" : "Free"}</span
+        >
         {#if dockingHud.touchdownEtaS !== null}
           <span class="dock-metric" aria-label="docking contact eta"
             >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span

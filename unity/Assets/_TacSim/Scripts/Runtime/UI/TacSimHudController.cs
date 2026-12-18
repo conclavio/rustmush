@@ -9257,12 +9257,17 @@ namespace TacSim.UI
                 return;
             }
             _dockingPanel.SetActive(true);
+            bool dockHullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             var gates = session.EvaluateGates();
             bool[] ok = { gates.LateralOk, gates.AttitudeOk, gates.RollOk, gates.ClosureOk, gates.RangeOk };
-            bool overSpeed = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
+            bool overSpeed = !dockHullWrecked && session.VzMmps > DockingClientSession.GateClosureMaxMmps;
             for (int i = 0; i < 5; i++)
             {
-                if (i == 3 && overSpeed)
+                if (dockHullWrecked)
+                {
+                    _gatePills[i].color = new Color(0.28f, 0.16f, 0.18f, 0.92f);
+                }
+                else if (i == 3 && overSpeed)
                 {
                     _gatePills[i].color = new Color(0.76f, 0.16f, 0.16f, 0.96f);
                 }
@@ -9276,20 +9281,29 @@ namespace TacSim.UI
 
             var sb = new StringBuilder(380);
             float remainSec = Mathf.Max(0f, (session.EffectiveMaxFrames - session.FramesStepped) / 60f);
-            string captureReadyBadge = gates.AllGreen ? " <color=#66FFAA><b>· CAPTURE READY</b></color>" : string.Empty;
-            sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN{2}]  ({3:0.0}s left)\n",
-                MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount, captureReadyBadge, remainSec);
-            string closureAlert = TacSimSpaceCombatTactics.FormatDockingClosureAlert(session.VzMmps, session.DzMm);
-            if (!string.IsNullOrEmpty(closureAlert))
+            if (dockHullWrecked)
             {
-                sb.AppendFormat("<color=#FF5544><b>[!] {0}</b></color>\n", closureAlert);
+                sb.Append("<color=#FF5544><b>HULL WRECKED · RCS OFFLINE — ABORT DOCK</b></color>\n");
+                sb.AppendFormat("Target: <b>{0}</b>   [<color=#FF5544><b>THRUSTERS OFFLINE</b></color>]  ({1:0.0}s left)\n",
+                    MushProtocol.EscapeUnityRichText(session.TargetLabel), remainSec);
             }
-            string dockGuidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
-                gates.LateralOk, gates.AttitudeOk, gates.RollOk, gates.ClosureOk, gates.AllGreen, session.VzMmps, session.DzMm);
-            if (!string.IsNullOrEmpty(dockGuidance))
+            else
             {
-                string guideCol = gates.AllGreen ? "#66FFAA" : "#77EEFF";
-                sb.AppendFormat("<color={0}><b>{1}</b></color>\n", guideCol, dockGuidance);
+                string captureReadyBadge = gates.AllGreen ? " <color=#66FFAA><b>· CAPTURE READY</b></color>" : string.Empty;
+                sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN{2}]  ({3:0.0}s left)\n",
+                    MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount, captureReadyBadge, remainSec);
+                string closureAlert = TacSimSpaceCombatTactics.FormatDockingClosureAlert(session.VzMmps, session.DzMm);
+                if (!string.IsNullOrEmpty(closureAlert))
+                {
+                    sb.AppendFormat("<color=#FF5544><b>[!] {0}</b></color>\n", closureAlert);
+                }
+                string dockGuidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                    gates.LateralOk, gates.AttitudeOk, gates.RollOk, gates.ClosureOk, gates.AllGreen, session.VzMmps, session.DzMm);
+                if (!string.IsNullOrEmpty(dockGuidance))
+                {
+                    string guideCol = gates.AllGreen ? "#66FFAA" : "#77EEFF";
+                    sb.AppendFormat("<color={0}><b>{1}</b></color>\n", guideCol, dockGuidance);
+                }
             }
             if (QuestJournal != null)
             {
@@ -9341,11 +9355,9 @@ namespace TacSim.UI
             sb.AppendFormat("Attitude: P {0:0.0} deg | Y {1:0.0} deg | R {2:0.0} deg\n",
                 session.PitchMdeg / 1000f, session.YawMdeg / 1000f, session.RollMdeg / 1000f);
             sb.AppendFormat("Dampeners [X]: <b>{0}</b>  |  Guidance Assist [G]: <b>{1}</b>\n",
-                session.DampenersOn ? "COUPLED" : "FREE", assistOn ? "ENGAGED" : "MANUAL");
+                dockHullWrecked ? "OFFLINE" : (session.DampenersOn ? "COUPLED" : "FREE"),
+                dockHullWrecked ? "OFF" : (assistOn ? "ENGAGED" : "MANUAL"));
             sb.Append("<color=#88CCFF>[WASD] Trans  [R/F] Closure  [Arrows] Pitch/Yaw  [Q/E] Roll  [Bksp] Abort</color>");
-            bool dockHullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
-            if (dockHullWrecked)
-                sb.Insert(0, "<color=#FF5544><b>HULL WRECKED · RCS OFFLINE — ABORT DOCK</b></color>\n");
             _dockingTelemetryText.text = sb.ToString();
 
             if (_dockBrakeBtn != null)

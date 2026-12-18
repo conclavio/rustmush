@@ -2545,12 +2545,17 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = "REACTOR STARTING";
                     _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
                 }
+                else if (!st.Armed)
+                {
+                    _opticsWeaponStatusLabel.text = "UNARMED HULL";
+                    _opticsWeaponStatusLabel.color = new Color(0.68f, 0.78f, 0.88f);
+                }
                 else if (st.Overheated)
                 {
                     _opticsWeaponStatusLabel.text = $"OVERHEAT {st.Heat}/{st.HeatMax}";
                     _opticsWeaponStatusLabel.color = new Color(1.0f, 0.34f, 0.22f);
                 }
-                else if (!st.WeaponsFree)
+                else if (!st.WeaponsFree && !(_arena != null && _arena.AreAllArenaWeaponsDry()))
                 {
                     _opticsWeaponStatusLabel.text = "HOLD FIRE";
                     _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);

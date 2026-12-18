@@ -2140,4 +2140,63 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).not.toHaveBeenCalledWith("+tac/beam");
     sp.unmount();
   });
+
+  it("Wave LL: PictureView disables auto-fire arming and F hotkey on cold/starting reactor (keeping disarm live) and shows Damp: Offline on wrecked 6-DOF dock", async () => {
+    // 1. Cold reactor with unarmed rule disables wf button, select, slider & blocks Shift+F
+    const cold = mount(
+      fixtureFrame({
+        power: "off",
+        wreck: false,
+        rules: [],
+      }),
+    );
+    await tick();
+    const wfControls = screen.getByLabelText("picture weapons free controls");
+    const wfBtn = wfControls.querySelector("button.wf-btn") as HTMLButtonElement;
+    const wfSel = screen.getByLabelText("picture auto-fire weapon") as HTMLSelectElement;
+    const wfSlider = screen.getByLabelText("picture auto-fire odds") as HTMLInputElement;
+    expect(wfBtn.disabled).toBe(true);
+    expect(wfBtn.title).toBe("Reactor offline — click Startup");
+    expect(wfSel.disabled).toBe(true);
+    expect(wfSlider.disabled).toBe(true);
+    cold.helm.mockClear();
+    await fireEvent.keyDown(cold.frame, { key: "F", shiftKey: true });
+    expect(cold.helm).not.toHaveBeenCalled();
+    cold.unmount();
+
+    // 2. Starting reactor with already-armed fire rule keeps disarm enabled
+    const armedBoot = mount(
+      fixtureFrame({
+        power: "starting",
+        wreck: false,
+        rules: [{ slot: 2, rule: { action: "fire" }, text: "fires ALL" }],
+      }),
+    );
+    await tick();
+    const disarmBtn = screen
+      .getByLabelText("picture weapons free controls")
+      .querySelector("button.wf-btn") as HTMLButtonElement;
+    expect(disarmBtn.disabled).toBe(false);
+    armedBoot.helm.mockClear();
+    await fireEvent.click(disarmBtn);
+    expect(armedBoot.helm).toHaveBeenCalledWith("MIND RULE 2 OFF");
+    armedBoot.unmount();
+
+    // 3. Wrecked ship 6-DOF docking HUD displays Damp: Offline instead of Coupled
+    const dock = mount(fixtureFrame());
+    await settle();
+    dock.picture.observeSpaceCockpit({ seated: true, hull_pct: 0 });
+    dock.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.ll.web",
+      target_label: "Ceres Bay 4",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 400, vz_mmps: 200, dampeners: true },
+    });
+    dock.picture.spaceMode = "docking";
+    await tick();
+    const dockHud = screen.getByLabelText("6-DOF docking alignment telemetry");
+    expect(dockHud.textContent).toContain("Damp: Offline");
+    expect(dockHud.textContent).not.toContain("Damp: Coupled");
+    dock.unmount();
+  });
 });
