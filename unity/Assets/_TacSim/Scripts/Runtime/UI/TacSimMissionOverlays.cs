@@ -1054,7 +1054,7 @@ namespace TacSim.UI
                 {
                     bool picketHullWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
                     if (_spacePicketStopBtn != null)
-                        _spacePicketStopBtn.interactable = !picketHullWrecked && _space.ThrottlePermille > 0;
+                        _spacePicketStopBtn.interactable = !picketHullWrecked && !_space.IsDockingActive && _space.ThrottlePermille > 0;
                     if (_spacePicketSubmitBtn != null)
                         _spacePicketSubmitBtn.interactable = !picketHullWrecked && !_space.IsDockingActive;
                     if (_spacePicketRunBtn != null)
@@ -3515,6 +3515,9 @@ namespace TacSim.UI
                         if (_spaceCombatBurnBtns[bi] != null) _spaceCombatBurnBtns[bi].interactable = false;
                     }
                     if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = false;
+                    if (_spaceCutThrustBtn != null) _spaceCutThrustBtn.interactable = false;
+                    if (_spaceManeuverCutThrustBtn != null) _spaceManeuverCutThrustBtn.interactable = false;
+                    if (_spacePicketStopBtn != null) _spacePicketStopBtn.interactable = false;
                     if (_spacePicketSubmitBtn != null) _spacePicketSubmitBtn.interactable = false;
                     if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = false;
                     if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = false;
@@ -3920,7 +3923,7 @@ namespace TacSim.UI
                     if (_spaceCutThrustBtn != null)
                     {
                         _spaceCutThrustBtn.gameObject.SetActive(offerCut && !hullWrecked);
-                        _spaceCutThrustBtn.interactable = !hullWrecked && _space.ThrottlePermille > 0;
+                        _spaceCutThrustBtn.interactable = !hullWrecked && !dockingActiveEarly && _space.ThrottlePermille > 0;
                     }
                     if (_spaceCriticalAlertRect != null)
                     {
@@ -3969,9 +3972,9 @@ namespace TacSim.UI
                 if (_spaceManeuverCutThrustLabel != null)
                     _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
                 if (_spaceManeuverCutThrustBtn != null)
-                    _spaceManeuverCutThrustBtn.interactable = !hullWrecked && _space.ThrottlePermille > 0;
+                    _spaceManeuverCutThrustBtn.interactable = !hullWrecked && !dockingActiveEarly && _space.ThrottlePermille > 0;
                 if (_spacePicketStopBtn != null)
-                    _spacePicketStopBtn.interactable = !hullWrecked && _space.ThrottlePermille > 0;
+                    _spacePicketStopBtn.interactable = !hullWrecked && !dockingActiveEarly && _space.ThrottlePermille > 0;
                 if (_spaceManeuverCutThrustBg != null)
                     _spaceManeuverCutThrustBg.color = (!hullWrecked && pct >= 5) ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.28f, 0.20f, 0.22f);
             }

@@ -44961,8 +44961,10 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
                 var space = coord.SpaceStage;
                 var arena = coord.ArenaStage;
+                arena.KeyboardSuspended = false;
 
                 // 1. Space 6-DOF Docking Guidance Assist drops automatically on hull wreck and outputs zero RCS thrust
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400 }"));
@@ -45056,8 +45058,10 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
                 var space = coord.SpaceStage;
                 var arena = coord.ArenaStage;
+                arena.KeyboardSuspended = false;
                 var minimap = coord.Hud.Minimap;
                 var overlays = coord.Hud.Overlays;
                 overlays.BindControllers(null, arena, space);
@@ -45129,6 +45133,93 @@ namespace TacSim.Tests
                 }"));
                 overlays.RefreshArenaHud();
                 Assert.IsFalse(overlays.IsArenaVentInteractable, "Immobile hull already holding fire must disable Vent");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveLR_SpaceCutThrustDockingAndReplayTheaterHotkeyEventFilterGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLR_Test");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                arena.KeyboardSuspended = false;
+                var overlays = coord.Hud.Overlays;
+                var replayHud = coord.Hud.ReplayHud;
+                overlays.BindControllers(null, arena, space);
+                overlays.SetHelmSeatedVisible(true);
+                replayHud.BindArena(arena);
+
+                // 1. Space Cut Thrust (critical alert), Cut 0% (maneuver), and Picket Stop disable during active 6-DOF docking
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 920, ""delta_v_mps"": 300, ""thrust_permille"": 600,
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_lr"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
+                }"));
+                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    Summary = "Customs cutter hails: heave to.",
+                    PicketActive = true,
+                });
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceAlertCutThrustInteractable, "Undocked overheated ship with thrust > 0 enables alert Cut Thrust");
+                Assert.IsTrue(overlays.IsSpaceCutThrustInteractable, "Undocked ship with thrust > 0 enables maneuver Cut 0%");
+                Assert.IsTrue(overlays.IsSpacePicketStopInteractable, "Undocked ship with thrust > 0 enables picket Stop");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.lr.1"", ""target_label"": ""Ceres Bay 10"",
+                    ""dz_mm"": 2000
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceAlertCutThrustInteractable, "Active docking must disable alert Cut Thrust");
+                Assert.IsFalse(overlays.IsSpaceCutThrustInteractable, "Active docking must disable maneuver Cut 0%");
+                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Active docking must disable picket Stop");
+
+                // New picket event arriving mid-dock must keep picket Stop disabled
+                overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    Summary = "Customs cutter repeats hail.",
+                    PicketActive = true,
+                });
+                Assert.IsFalse(overlays.IsSpacePicketStopInteractable, "Picket event during active docking must keep Stop disabled");
+                space.StopDockingSession();
+
+                // 2. Replay Theater: Home/End jump & pause, empty shot/wreck replay disables Event Filter and returns false on [ / ], and single-unit roster returns false on Tab
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 881, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 32, ""height"": 32,
+                    ""end_ms"": 20000, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [
+                        [0, [[5, 5, 90]]],
+                        [20000, [[12, 5, 90]]]
+                    ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                replayHud.RefreshView();
+                Assert.IsFalse(replayHud.IsEventFilterInteractable, "Zero-event replay must disable Event Filter button");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Tab), "Single-unit replay must return false on Tab");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.RightBracket), "Zero-event replay must return false on ]");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.LeftBracket), "Zero-event replay must return false on [");
+
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R, shiftHeld: true), "Shift+R hotkey must jump to replay end");
+                Assert.IsFalse(arena.ReplayPlaying, "Shift+R hotkey must pause playback");
+                Assert.AreEqual(20000f, arena.ReplayCursorMs, 1f);
+
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha0), "0 hotkey must jump to replay start");
+                Assert.IsFalse(arena.ReplayPlaying, "0 hotkey must pause playback");
+                Assert.AreEqual(0f, arena.ReplayCursorMs, 1f);
             }
             finally
             {

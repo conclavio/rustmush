@@ -15301,4 +15301,83 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave LR: Bridge Visor disables Heave To, Cut Burn, and alert Cut Thrust and hides Cool (0%) during active 6-DOF docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 835,
+      name: "Vesper — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#85",
+        hull_name: "Vesper",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 18, ay_mps2: 0, az_mps2: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 920,
+      delta_v_mps: 400,
+      thrust_permille: 600,
+      fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Undocked: Heave To (0%), Cool (0%), Cut Burn, and alert Cut Thrust (0%) are all active/enabled
+    expect((screen.getByRole("button", { name: "Heave To (0%)" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "cut thrust to cool ship" })).toBeTruthy();
+    expect((screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Active 6-DOF docking: disables Heave To (0%), Cut Burn, and alert Cut Thrust (0%) with docking tooltip and hides Cool (0%)
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.lr.web",
+      target_label: "Ceres Bay 10",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 2000, vz_mmps: 100 },
+    });
+    await tick();
+
+    const heaveTo = screen.getByRole("button", { name: "Heave To (0%)" }) as HTMLButtonElement;
+    const cutBurn = screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement;
+    const alertCut = screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement;
+    expect(heaveTo.disabled).toBe(true);
+    expect(heaveTo.title).toContain("6-DOF docking approach active");
+    expect(screen.queryByRole("button", { name: "cut thrust to cool ship" })).toBeNull();
+    expect(cutBurn.disabled).toBe(true);
+    expect(cutBurn.title).toContain("6-DOF docking approach active");
+    expect(alertCut.disabled).toBe(true);
+    expect(alertCut.title).toContain("6-DOF docking approach active");
+
+    onCmd.mockClear();
+    await fireEvent.click(heaveTo);
+    await fireEvent.click(cutBurn);
+    await fireEvent.click(alertCut);
+    expect(onCmd).not.toHaveBeenCalled();
+
+    deck.unmount();
+  });
 });
