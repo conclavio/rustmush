@@ -1739,4 +1739,78 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave JJ: hides ground glass overlay in space view, reflects WPN LED offline/dry/hold/ready, clears wrecked weapon armed state, and blocks asteroid rock space fire", async () => {
+    localStorage.removeItem("rustmush.cockpit_glass");
+
+    // 1. Online weapons free -> WPN LED ready (#49b6ff)
+    const ready = mount(fixtureFrame({ power: "online", weapons_free: true, wreck: false }));
+    await tick();
+    expect(screen.getByLabelText("cockpit glass overlay")).toBeTruthy();
+    const readyWpnLed = document.querySelector("circle[data-wpn-state]");
+    expect(readyWpnLed?.getAttribute("data-wpn-state")).toBe("ready");
+    expect(readyWpnLed?.getAttribute("fill")).toBe("#49b6ff");
+
+    // Switching into space holotank hides the ground armored cockpit glass overlay
+    ready.picture.observeSpaceHolotank({ ship_id: "ship.1", contacts: [] });
+    await tick();
+    expect(screen.queryByLabelText("cockpit glass overlay")).toBeNull();
+    ready.unmount();
+
+    // 2. Weapons hold -> WPN LED hold (#d99b26)
+    const hold = mount(fixtureFrame({ power: "online", weapons_free: false, wreck: false }));
+    await tick();
+    expect(document.querySelector("circle[data-wpn-state]")?.getAttribute("data-wpn-state")).toBe("hold");
+    hold.unmount();
+
+    // 3. All weapons dry -> WPN LED dry (#f05252)
+    const dryRaw = fixtureFrame({ power: "online", weapons_free: true, wreck: false });
+    dryRaw.weapons = dryRaw.weapons.map((w) => ({ ...w, ready: false, rounds: 0, rounds_max: 12 }));
+    const dry = mount(dryRaw);
+    await tick();
+    expect(document.querySelector("circle[data-wpn-state]")?.getAttribute("data-wpn-state")).toBe("dry");
+    dry.unmount();
+
+    // 4. Wrecked hull -> WPN LED offline, disabled weapon slots clear .armed and explain wrecked hull
+    const wreckRaw = fixtureFrame({ power: "online", weapons_free: true, wreck: true });
+    wreckRaw.weapons = [{ ...wreckRaw.weapons[0]!, ready: true, rounds: 10, rounds_max: 12 }];
+    wreckRaw.rules = [{ slot: 1, action: "fire" }];
+    const wreck = mount(wreckRaw);
+    await tick();
+    expect(document.querySelector("circle[data-wpn-state]")?.getAttribute("data-wpn-state")).toBe("offline");
+    const wreckWpnBtn = document.querySelector("button.wpn-slot-btn") as HTMLButtonElement;
+    expect(wreckWpnBtn.disabled).toBe(true);
+    expect(wreckWpnBtn.classList.contains("armed")).toBe(false);
+    expect(wreckWpnBtn.title).toBe("Hull wrecked — weapons offline");
+    const wreckWfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
+    expect(wreckWfBtn.classList.contains("armed")).toBe(false);
+    wreck.unmount();
+
+    // 5. Space cockpit fallback asteroid rock contact blocks offensive z/x/c while allowing r scan
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.spaceHolotankData = null;
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      contacts: [{ id: "rock_jj", label: "Ore Rock A", kind: "rock", relation: "neutral" }],
+      fire: {
+        lock_id: "rock_jj",
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
+          { id: "tube_1", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
+        ],
+      },
+    });
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    await fireEvent.keyDown(sp.frame, { key: "x" });
+    await fireEvent.keyDown(sp.frame, { key: "c" });
+    expect(sp.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(sp.frame, { key: "r" });
+    expect(sp.helm).toHaveBeenCalledWith("+tac/scan");
+    sp.unmount();
+  });
 });
