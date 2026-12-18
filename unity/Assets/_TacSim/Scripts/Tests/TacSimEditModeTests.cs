@@ -40929,5 +40929,106 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKA_CharacterSheetCombatActionsAndOverviewHeaderGuardWreckDockingAndEcm()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKA_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var sheet = coord.Hud.CharacterSheet;
+                var overview = coord.Hud.TacticalOverview;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                var spaceCmds = new List<string>();
+                sheet.OnCommandRequested += spaceCmds.Add;
+                var arenaCmds = new List<string>();
+                sheet.OnArenaActionRequested += arenaCmds.Add;
+
+                // 1. SpaceFit tab: intact hull allows scan/emcon, while wrecked hull disables all three and badges header
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 240, ""thrust_permille"": 500,
+                    ""emcon"": ""standard""
+                }"));
+                sheet.SetOpen(true);
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
+                Assert.IsTrue(sheet.IsSpaceTacScanInteractable);
+                Assert.IsTrue(sheet.IsSpaceEmconGhostInteractable);
+                Assert.IsTrue(sheet.IsSpaceEmconStandardInteractable);
+                Assert.IsTrue(sheet.ClickSpaceFitActionForTests("scan"));
+                Assert.IsTrue(sheet.ClickSpaceFitActionForTests("ghost"));
+                CollectionAssert.AreEqual(new[] { "+tac/scan", "+helm/emcon ghost" }, spaceCmds);
+                spaceCmds.Clear();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""thrust_permille"": 0,
+                    ""emcon"": ""ghost""
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
+                Assert.IsFalse(sheet.IsSpaceTacScanInteractable);
+                Assert.IsFalse(sheet.IsSpaceEmconGhostInteractable);
+                Assert.IsFalse(sheet.IsSpaceEmconStandardInteractable);
+                StringAssert.Contains("[HULL WRECKED]", sheet.SpaceFitHeaderSnapshot);
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("scan"));
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("ghost"));
+                Assert.IsFalse(sheet.ClickSpaceFitActionForTests("standard"));
+                Assert.AreEqual(0, spaceCmds.Count);
+
+                // 2. Active 6-DOF docking surfaces [DOCKING] & [0 dV] in CharacterSheet SpaceFit and hides TacticalOverview drawer
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""thrust_permille"": 0,
+                    ""emcon"": ""standard""
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.ka.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.SpaceFit);
+                StringAssert.Contains("[DOCKING]", sheet.SpaceFitHeaderSnapshot);
+                StringAssert.Contains("[0 dV]", sheet.SpaceFitHeaderSnapshot);
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsFalse(overview.IsVisible, "Tactical Overview drawer must hide cleanly during active 6-DOF docking");
+                space.StopDockingSession();
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(overview.IsVisible);
+                StringAssert.Contains("[0 dV]", overview.HeaderTextSnapshot);
+
+                // 3. GroundArena tab: no ECM disables EMCON toggle; wrecked rig disables both SCAN and EMCON and tags header
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 161, ""seated"": true, ""t_ms"": 30000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""wreck"": false, ""ecm"": null
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
+                Assert.IsTrue(sheet.IsArenaScanInteractable);
+                Assert.IsFalse(sheet.IsArenaEmconInteractable);
+                Assert.IsTrue(sheet.ClickArenaDossierActionForTests("scan"));
+                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("emcon"));
+                CollectionAssert.AreEqual(new[] { "scan" }, arenaCmds);
+                arenaCmds.Clear();
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 161, ""seated"": true, ""t_ms"": 45000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.biped_mk2"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""wreck"": true, ""ecm"": ""on""
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
+                Assert.IsFalse(sheet.IsArenaScanInteractable);
+                Assert.IsFalse(sheet.IsArenaEmconInteractable);
+                StringAssert.Contains("[WRECKED]", sheet.ArenaRigDossierSnapshot);
+                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("scan"));
+                Assert.IsFalse(sheet.ClickArenaDossierActionForTests("emcon"));
+                Assert.IsTrue(sheet.ClickArenaDossierActionForTests("status"));
+                CollectionAssert.AreEqual(new[] { "status" }, arenaCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
