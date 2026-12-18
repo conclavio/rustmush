@@ -2070,4 +2070,74 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave KU: guards unarmed hull volley/auto-fire/WPN LED, blocks immobile heading-tape click, shows starting PWR LED amber, and canonicalizes space docking weapon guard", async () => {
+    localStorage.removeItem("rustmush.cockpit_glass");
+
+    // 1. Unarmed hull: blocks g volley & F auto-fire, disables wf-btn, and dims WPN LED offline
+    const unarmed = mount(
+      fixtureFrame({
+        power: "online",
+        wreck: false,
+        rules: [],
+        weapons: [],
+      }),
+    );
+    await tick();
+    expect(document.querySelector("circle[data-wpn-state]")?.getAttribute("data-wpn-state")).toBe("offline");
+    const wfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
+    expect(wfBtn.disabled).toBe(true);
+    expect(wfBtn.title).toBe("No weapons mounted");
+    await fireEvent.keyDown(unarmed.frame, { key: "g" });
+    await fireEvent.keyDown(unarmed.frame, { key: "F", shiftKey: true });
+    expect(unarmed.helm).not.toHaveBeenCalled();
+    unarmed.unmount();
+
+    // 2. Starting reactor: canopy PWR LED displays amber starting state instead of online green
+    const starting = mount(fixtureFrame({ power: "starting", wreck: false }));
+    await tick();
+    const pwrLed = document.querySelector("circle[data-power-state]");
+    expect(pwrLed?.getAttribute("data-power-state")).toBe("starting");
+    expect(pwrLed?.getAttribute("fill")).toBe("#f0b44c");
+    starting.unmount();
+
+    // 3. Immobile hull: clicking the cockpit HUD heading tape does not issue HEADING steer orders
+    const imm = mount(fixtureFrame({ immobile: true, power: "online", wreck: false }));
+    await settle();
+    await frameTime();
+    const canvas = document.querySelector("canvas") as HTMLCanvasElement;
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1000, height: 500 }) as DOMRect;
+    await fireEvent.click(canvas, { clientX: 650, clientY: 25 });
+    expect(imm.helm).not.toHaveBeenCalled();
+    imm.unmount();
+
+    // 4. Space weapons: closed/inactive docking payload no longer blocks z/x/c in space_cockpit, while docking spaceMode blocks even without payload
+    const sp = mount(fixtureFrame());
+    await settle();
+    sp.picture.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      fire: {
+        lock: { id: "raider_1", label: "Raider", range_m: 14000, facet: "front" },
+        mounts: [
+          { id: "laser_1", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    sp.picture.spaceDockingData = { active: false, closed: true };
+    sp.picture.spaceMode = "space_cockpit";
+    await tick();
+    sp.helm.mockClear();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    expect(sp.helm).toHaveBeenCalledWith("+tac/beam");
+
+    sp.helm.mockClear();
+    sp.picture.spaceDockingData = null;
+    sp.picture.spaceMode = "docking";
+    await tick();
+    await fireEvent.keyDown(sp.frame, { key: "z" });
+    expect(sp.helm).not.toHaveBeenCalledWith("+tac/beam");
+    sp.unmount();
+  });
 });
