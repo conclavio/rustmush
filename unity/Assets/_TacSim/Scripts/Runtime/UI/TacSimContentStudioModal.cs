@@ -93,6 +93,7 @@ namespace TacSim.UI
         public TacSimHudController BoundHud => _explicitHud;
         public string InspectorSummaryText => _inspectorSummaryText != null ? _inspectorSummaryText.text : string.Empty;
         public string BannerText => _bannerText != null ? _bannerText.text : string.Empty;
+        public TacSimStationLayoutView StationLayoutView => _stationLayoutView;
 
         public event Action<ContentStudioCatalog> OnCatalogUpdated;
         public event Action<string, JsonNode> OnDocumentLoaded;
@@ -151,6 +152,7 @@ namespace TacSim.UI
         private InputField _rawJsonInput;
         private GameObject _rawJsonPanel;
         private GameObject _structuredPanel;
+        private TacSimStationLayoutView _stationLayoutView;
         private Button _undoBtn;
         private Button _redoBtn;
         private Button _checkBtn;
@@ -326,10 +328,17 @@ namespace TacSim.UI
         public void SetRawJsonVisible(bool visible)
         {
             ShowRawJson = visible;
-            if (_rawJsonPanel != null) _rawJsonPanel.SetActive(visible);
-            if (_structuredPanel != null) _structuredPanel.SetActive(!visible);
+            UpdateRightPaneVisibility();
             if (visible && _rawJsonInput != null && ActiveDocument != null)
                 _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
+        }
+
+        private void UpdateRightPaneVisibility()
+        {
+            bool showStationBlueprint = !ShowRawJson && ActiveTab == ContentStudioTab.Stations && ActiveDocument != null;
+            if (_rawJsonPanel != null) _rawJsonPanel.SetActive(ShowRawJson);
+            if (_stationLayoutView != null) _stationLayoutView.SetVisible(showStationBlueprint);
+            if (_structuredPanel != null) _structuredPanel.SetActive(!ShowRawJson && !showStationBlueprint);
         }
 
         // ---- Server RPC Requests ----
@@ -917,6 +926,11 @@ namespace TacSim.UI
             if (ActiveDocument == null) return;
             switch (ActiveTab)
             {
+                case ContentStudioTab.Stations:
+                    if (_stationLayoutView != null)
+                        _stationLayoutView.TriggerAddRoom();
+                    return;
+
                 case ContentStudioTab.Npcs:
                 {
                     var existing = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
@@ -1148,6 +1162,22 @@ namespace TacSim.UI
             SetRect(_rawJsonInput.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -32f));
             _rawJsonPanel.SetActive(false);
 
+            // Visual 2D Station Blueprint View (mounted inside rightPane when Stations tab is active)
+            _stationLayoutView = new TacSimStationLayoutView(
+                rightPane.transform,
+                _font,
+                (updatedDoc, msg) =>
+                {
+                    ApplyDocumentEdit(updatedDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
+                },
+                (roomId) =>
+                {
+                    SelectedEntryId = roomId;
+                    RefreshEntryList();
+                });
+
             _windowRoot.SetActive(false);
             RefreshAllViews();
         }
@@ -1184,6 +1214,7 @@ namespace TacSim.UI
             RefreshBanner();
             RefreshPackList();
             RefreshEntryList();
+            UpdateRightPaneVisibility();
             RefreshInspector();
             if (ShowRawJson && _rawJsonInput != null && ActiveDocument != null)
                 _rawJsonInput.SetTextWithoutNotify(ActiveDocument.ToPrettyJson());
@@ -1365,6 +1396,7 @@ namespace TacSim.UI
             {
                 switch (ActiveTab)
                 {
+                    case ContentStudioTab.Stations: _addEntryBtnLabel.text = "Add Room"; break;
                     case ContentStudioTab.Npcs: _addEntryBtnLabel.text = "Add NPC"; break;
                     case ContentStudioTab.Quests: _addEntryBtnLabel.text = "Add Quest"; break;
                     case ContentStudioTab.Corridor: _addEntryBtnLabel.text = "Add Org"; break;
@@ -1412,6 +1444,11 @@ namespace TacSim.UI
                 _inspectorTitleText.text = "No document loaded. Click Refresh or pick a pack on the left.";
                 _inspectorSummaryText.text = $"Catalog holds {Catalog.Packs.Count} packs, {Catalog.Stations.Count} stations, {Catalog.Npcs.Count} NPCs, {Catalog.Goods.Count} goods.";
                 return;
+            }
+
+            if (ActiveTab == ContentStudioTab.Stations && ActiveDocument != null && _stationLayoutView != null)
+            {
+                _stationLayoutView.Refresh(ActiveDocument, Catalog, SelectedEntryId);
             }
 
             switch (ActiveTab)

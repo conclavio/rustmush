@@ -1,0 +1,1432 @@
+<script lang="ts">
+  // Interactive 2D Multi-Deck Station Layout, NPC & Storefront Visualizer (Content Studio PR 3).
+  import type { JsonValue } from "$lib/proto";
+  import type { ContentStudioRpc } from "$lib/content/rpc";
+  import type { CatalogData } from "$lib/content/store";
+  import {
+    type Rect2D,
+    type StationBlueprint,
+    type StationOverlays,
+    type StationRoomNode,
+    type StationValidationIssue,
+    type StationVendorOverlay,
+    addStationDeck,
+    addStationExit,
+    addStationFeature,
+    addStationRoom,
+    addStationStorefrontItem,
+    buildStationOverlays,
+    castPackIdForStation,
+    extractStationBlueprint,
+    removeStationExit,
+    removeStationFeature,
+    removeStationRoom,
+    removeStationStorefrontItem,
+    snapToGrid,
+    updateStationExit,
+    updateStationRoomMeta,
+    updateStationRoomRect,
+    upsertStationNpcInCastDoc,
+    upsertStationStorefrontInLaneDoc,
+    validateStationBlueprint,
+  } from "$lib/content/station-layout-editor";
+
+  type CanvasTool = "select" | "add-room" | "connect-exit";
+  type InspectorTab = "layout" | "npcs" | "storefronts";
+
+  let {
+    documentJson,
+    catalog = null,
+    rpc = null,
+    onChange,
+    onCompanionChange,
+    onStatus,
+    onError,
+  }: {
+    documentJson: JsonValue | null;
+    catalog?: CatalogData | null;
+    rpc?: ContentStudioRpc | null;
+    onChange: (nextDoc: JsonValue) => void;
+    onCompanionChange?: (packId: string, repoPath: string, nextDoc: JsonValue) => void;
+    onStatus?: (msg: string) => void;
+    onError?: (msg: string) => void;
+  } = $props();
+
+  let activeDeck = $state<number>(1);
+  let activeTool = $state<CanvasTool>("select");
+  let inspectorTab = $state<InspectorTab>("layout");
+  let gridSize = $state<number>(5);
+  let zoom = $state<number>(1);
+  let selectedRoomId = $state<string | null>(null);
+  let connectSourceRoomId = $state<string | null>(null);
+
+  // Companion documents loaded lazily over RPC so staff can co-edit NPCs & storefronts right on the map
+  let loadedForStation = $state<string>("");
+  let castDoc = $state<JsonValue | null>(null);
+  let castRepoPath = $state<string>("");
+  let castDirty = $state<boolean>(false);
+  let laneDoc = $state<JsonValue | null>(null);
+  let laneDirty = $state<boolean>(false);
+  let companionBusy = $state<boolean>(false);
+
+  // Drag state for direct manipulation on SVG blueprint
+  let svgEl = $state<SVGSVGElement | null>(null);
+  let dragState = $state<{
+    roomId: string;
+    mode: "move" | "resize";
+    startWorldX: number;
+    startWorldY: number;
+    origRect: Rect2D;
+  } | null>(null);
+
+  // Quick-add form drafts
+  let newDeckName = $state<string>("");
+  let newDetailKey = $state<string>("");
+  let newDetailText = $state<string>("");
+  let newItemName = $state<string>("");
+  let newItemDesc = $state<string>("");
+  let newNpcName = $state<string>("");
+  let newNpcTier = $state<string>("supporting");
+  let newNpcPersona = $state<string>("");
+  let editingNpcId = $state<string | null>(null);
+  let selectedVendorIdx = $state<number | null>(null);
+  let newVendorOrg = $state<string>("");
+  let newVendorGood = $state<string>("provisions");
+  let newVendorAskPrice = $state<number>(12);
+  let newVendorStockQty = $state<number>(500);
+  let newVendorSignatory = $state<string>("");
+
+  const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
+  const overlays = $derived<StationOverlays | null>(
+    blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
+  );
+  const issues = $derived<StationValidationIssue[]>(
+    blueprint ? validateStationBlueprint(blueprint, overlays) : [],
+  );
+
+  // Keep activeDeck valid when switching stations
+  $effect(() => {
+    if (!blueprint) return;
+    if (!blueprint.decks.some((d) => d.index === activeDeck)) {
+      const preferred =
+        blueprint.decks.find((d) => d.index === 1) ?? blueprint.decks[0];
+      if (preferred) activeDeck = preferred.index;
+    }
+    if (selectedRoomId && !blueprint.rooms.some((r) => r.id === selectedRoomId)) {
+      selectedRoomId = blueprint.rooms[0]?.id ?? null;
+    } else if (!selectedRoomId && blueprint.rooms.length > 0) {
+      const deckRoom = blueprint.rooms.find((r) => r.floorIndex === activeDeck);
+      selectedRoomId = deckRoom?.id ?? blueprint.rooms[0]!.id;
+    }
+  });
+
+  // Auto-load companion cast pack and lane pack when station changes
+  $effect(() => {
+    const packId = blueprint?.packId ?? "";
+    if (!rpc || !packId || packId === loadedForStation) return;
+    loadedForStation = packId;
+    void hydrateCompanionDocs(packId);
+  });
+
+  async function hydrateCompanionDocs(stationPackId: string): Promise<void> {
+    if (!rpc) return;
+    const castId = castPackIdForStation(stationPackId);
+    const hasCast = catalog?.packs.some((p) => p.id === castId) ?? false;
+    castDoc = null;
+    castDirty = false;
+    if (hasCast) {
+      const res = await rpc.request({ op: "read", id: castId });
+      if (res.status === "document") {
+        castDoc = res.content;
+        castRepoPath = res.repo_path;
+      }
+    }
+    if (!laneDoc) {
+      const laneRes = await rpc.request({ op: "read", id: "tacsim.lane.ceres_phobos" });
+      if (laneRes.status === "document") {
+        laneDoc = laneRes.content;
+        laneDirty = false;
+      }
+    }
+  }
+
+  const deckRooms = $derived<StationRoomNode[]>(
+    blueprint ? blueprint.rooms.filter((r) => r.floorIndex === activeDeck) : [],
+  );
+  const deckFeatures = $derived(
+    blueprint ? blueprint.features.filter((f) => f.floorIndex === activeDeck) : [],
+  );
+  const selectedRoom = $derived<StationRoomNode | null>(
+    blueprint?.rooms.find((r) => r.id === selectedRoomId) ?? null,
+  );
+  const roomById = $derived<Map<string, StationRoomNode>>(
+    new Map((blueprint?.rooms ?? []).map((r) => [r.id, r])),
+  );
+
+  // Flip Y so North (higher world Y) renders toward the top of the SVG blueprint
+  function toSvgY(worldY: number): number {
+    if (!blueprint) return worldY;
+    return blueprint.bounds.maxY + blueprint.bounds.minY - worldY;
+  }
+
+  function svgPointToWorld(clientX: number, clientY: number): [number, number] | null {
+    if (!svgEl || !blueprint) return null;
+    const box = svgEl.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return null;
+    const vbW = (blueprint.bounds.maxX - blueprint.bounds.minX) / zoom;
+    const vbH = (blueprint.bounds.maxY - blueprint.bounds.minY) / zoom;
+    const cx = (blueprint.bounds.minX + blueprint.bounds.maxX) / 2;
+    const cy = (blueprint.bounds.minY + blueprint.bounds.maxY) / 2;
+    const vbX = cx - vbW / 2;
+    const vbY = cy - vbH / 2;
+    const sx = vbX + ((clientX - box.left) / box.width) * vbW;
+    const sy = vbY + ((clientY - box.top) / box.height) * vbH;
+    const worldY = blueprint.bounds.maxY + blueprint.bounds.minY - sy;
+    return [sx, worldY];
+  }
+
+  const viewBoxStr = $derived.by(() => {
+    if (!blueprint) return "0 0 140 120";
+    const w = (blueprint.bounds.maxX - blueprint.bounds.minX) / zoom;
+    const h = (blueprint.bounds.maxY - blueprint.bounds.minY) / zoom;
+    const cx = (blueprint.bounds.minX + blueprint.bounds.maxX) / 2;
+    const cy = (blueprint.bounds.minY + blueprint.bounds.maxY) / 2;
+    return `${(cx - w / 2).toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+  });
+
+  function roomFillColor(room: StationRoomNode): string {
+    if (room.markers.includes("port.dock")) return "rgba(45, 212, 191, 0.24)";
+    if (room.access === "staff" || room.access === "restricted") return "rgba(244, 63, 94, 0.22)";
+    const hasVendor = overlays?.vendors.some((v) => v.resolvedRoomId === room.id) ?? false;
+    const roles = overlays?.roomRoles[room.id] ?? [];
+    if (hasVendor || roles.includes("exchange") || roles.includes("chandlery")) {
+      return "rgba(245, 158, 11, 0.22)";
+    }
+    return "rgba(56, 189, 248, 0.16)";
+  }
+
+  function roomStrokeColor(room: StationRoomNode): string {
+    if (room.id === selectedRoomId) return "#fbbf24";
+    if (room.id === connectSourceRoomId) return "#34d399";
+    if (room.markers.includes("port.dock")) return "#2dd4bf";
+    if (room.access === "staff" || room.access === "restricted") return "#fb7185";
+    return "#38bdf8";
+  }
+
+  function handleCanvasClick(event: MouseEvent): void {
+    if (!documentJson || !blueprint || activeTool !== "add-room") return;
+    const pt = svgPointToWorld(event.clientX, event.clientY);
+    if (!pt) return;
+    const wx = snapToGrid(pt[0], gridSize);
+    const wy = snapToGrid(pt[1], gridSize);
+    const created = addStationRoom(documentJson, {
+      name: `Room ${blueprint.rooms.length + 1}`,
+      floorIndex: activeDeck,
+      rect: [wx - 15, wy - 10, wx + 15, wy + 10],
+    });
+    onChange(created.doc);
+    selectedRoomId = created.roomId;
+    activeTool = "select";
+    onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
+  }
+
+  function handleRoomClick(room: StationRoomNode, event: MouseEvent): void {
+    event.stopPropagation();
+    if (activeTool === "connect-exit" && documentJson) {
+      if (!connectSourceRoomId) {
+        connectSourceRoomId = room.id;
+        onStatus?.(`Select destination room to connect from ${room.name}.`);
+        return;
+      }
+      if (connectSourceRoomId === room.id) {
+        connectSourceRoomId = null;
+        return;
+      }
+      const created = addStationExit(documentJson, {
+        from: connectSourceRoomId,
+        to: room.id,
+      });
+      onChange(created.doc);
+      onStatus?.(`Connected ${connectSourceRoomId} <-> ${room.id} (${created.exitId}).`);
+      connectSourceRoomId = null;
+      activeTool = "select";
+      selectedRoomId = room.id;
+      return;
+    }
+    selectedRoomId = room.id;
+  }
+
+  function startRoomDrag(room: StationRoomNode, mode: "move" | "resize", event: PointerEvent): void {
+    if (activeTool !== "select") return;
+    event.stopPropagation();
+    const pt = svgPointToWorld(event.clientX, event.clientY);
+    if (!pt) return;
+    selectedRoomId = room.id;
+    dragState = {
+      roomId: room.id,
+      mode,
+      startWorldX: pt[0],
+      startWorldY: pt[1],
+      origRect: [...room.rect] as Rect2D,
+    };
+  }
+
+  function handleSvgPointerMove(event: PointerEvent): void {
+    if (!dragState || !documentJson) return;
+    const pt = svgPointToWorld(event.clientX, event.clientY);
+    if (!pt) return;
+    const dx = pt[0] - dragState.startWorldX;
+    const dy = pt[1] - dragState.startWorldY;
+    const [x0, y0, x1, y1] = dragState.origRect;
+    let nextRect: Rect2D;
+    if (dragState.mode === "move") {
+      const nx0 = snapToGrid(x0 + dx, gridSize);
+      const ny0 = snapToGrid(y0 + dy, gridSize);
+      nextRect = [nx0, ny0, nx0 + (x1 - x0), ny0 + (y1 - y0)];
+    } else {
+      const nx1 = Math.max(x0 + 5, snapToGrid(x1 + dx, gridSize));
+      const ny0 = Math.min(y1 - 5, snapToGrid(y0 + dy, gridSize));
+      nextRect = [x0, ny0, nx1, y1];
+    }
+    onChange(updateStationRoomRect(documentJson, dragState.roomId, nextRect));
+  }
+
+  function endRoomDrag(): void {
+    dragState = null;
+  }
+
+  function nudgeSelectedRoom(dx: number, dy: number, dw = 0, dh = 0): void {
+    if (!documentJson || !selectedRoom) return;
+    const [x0, y0, x1, y1] = selectedRoom.rect;
+    onChange(
+      updateStationRoomRect(documentJson, selectedRoom.id, [
+        x0 + dx,
+        y0 + dy,
+        Math.max(x0 + dx + 5, x1 + dx + dw),
+        Math.max(y0 + dy + 5, y1 + dy + dh),
+      ]),
+    );
+  }
+
+  function handleAddDeck(): void {
+    if (!documentJson) return;
+    const label = newDeckName.trim() || `Deck ${(blueprint?.decks.length ?? 0)}`;
+    onChange(addStationDeck(documentJson, { name: label, heightM: 4.5 }));
+    newDeckName = "";
+    onStatus?.(`Added deck "${label}".`);
+  }
+
+  function handleQuickFeature(kind: "counter" | "wall"): void {
+    if (!documentJson || !selectedRoom) return;
+    const [x0, y0, x1, y1] = selectedRoom.rect;
+    const midY = Math.round(((y0 + y1) / 2) * 10) / 10;
+    const line: Array<[number, number]> =
+      kind === "counter"
+        ? [
+            [x0 + 2, midY],
+            [x1 - 2, midY],
+          ]
+        : [
+            [x0, y1],
+            [x1, y1],
+          ];
+    const res = addStationFeature(documentJson, {
+      featureKind: kind,
+      room: kind === "counter" ? selectedRoom.id : undefined,
+      floorIndex: selectedRoom.floorIndex,
+      polyline: line,
+    });
+    onChange(res.doc);
+    onStatus?.(`Added ${kind} feature ${res.featureId}.`);
+  }
+
+  function handleAddDetail(): void {
+    if (!documentJson || !selectedRoom || !newDetailKey.trim()) return;
+    const nextDetails = {
+      ...selectedRoom.details,
+      [newDetailKey.trim()]: newDetailText.trim() || "Station fixture.",
+    };
+    onChange(updateStationRoomMeta(documentJson, selectedRoom.id, { details: nextDetails }));
+    newDetailKey = "";
+    newDetailText = "";
+  }
+
+  function handleRemoveDetail(key: string): void {
+    if (!documentJson || !selectedRoom) return;
+    const nextDetails = { ...selectedRoom.details };
+    delete nextDetails[key];
+    onChange(updateStationRoomMeta(documentJson, selectedRoom.id, { details: nextDetails }));
+  }
+
+  function handleAddStorefrontItem(): void {
+    if (!documentJson || !selectedRoom || !newItemName.trim()) return;
+    const res = addStationStorefrontItem(documentJson, {
+      name: newItemName,
+      desc: newItemDesc || `${newItemName} manifold serving ${selectedRoom.name}.`,
+      room: selectedRoom.id,
+    });
+    onChange(res.doc);
+    newItemName = "";
+    newItemDesc = "";
+    onStatus?.(`Added storefront manifold ${res.itemId} in ${selectedRoom.name}.`);
+  }
+
+  function handleSaveStationNpc(): void {
+    if (!blueprint || !selectedRoom || !newNpcName.trim()) return;
+    const baseCast: JsonValue =
+      castDoc ??
+      ({
+        manifest: {
+          id: castPackIdForStation(blueprint.packId),
+          kind: "campaign_seed",
+          version: 1,
+          requires: [{ id: blueprint.packId, version: 1 }],
+          digest: "0".repeat(64),
+        },
+        entries: {},
+      } as JsonValue);
+    const res = upsertStationNpcInCastDoc(baseCast, blueprint.packId, {
+      entryId: editingNpcId ?? undefined,
+      name: newNpcName,
+      room: selectedRoom.id,
+      tier: newNpcTier,
+      persona: newNpcPersona,
+      background: `Stationed at ${selectedRoom.name} in ${blueprint.name}.`,
+      speechStyle: "Direct, practical portside register.",
+      interfaces: ["help"],
+      commandRefs: ["+market"],
+    });
+    castDoc = res.doc;
+    castDirty = true;
+    const cId = castPackIdForStation(blueprint.packId);
+    onCompanionChange?.(cId, castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`, res.doc);
+    onStatus?.(`Updated ${res.entryId} in ${cId} (ready to Check & Publish).`);
+    editingNpcId = null;
+    newNpcName = "";
+    newNpcPersona = "";
+  }
+
+  async function publishCompanionPack(packId: string, doc: JsonValue | null): Promise<void> {
+    if (!rpc || !doc) return;
+    companionBusy = true;
+    const checkRes = await rpc.request({ op: "check", id: packId, content: doc, live_check: true });
+    if (checkRes.status === "error") {
+      companionBusy = false;
+      onError?.(checkRes.message);
+      return;
+    }
+    if (checkRes.status === "checked" && checkRes.refusals.length > 0) {
+      companionBusy = false;
+      onError?.(`${packId} check refused: ${checkRes.refusals.join("; ")}`);
+      return;
+    }
+    const signed = checkRes.status === "checked" && checkRes.pack ? checkRes.pack : doc;
+    const pubRes = await rpc.request({ op: "publish", id: packId, content: signed, relocate_npcs: [] });
+    companionBusy = false;
+    if (pubRes.status === "error") {
+      onError?.(pubRes.message);
+      return;
+    }
+    if (pubRes.status === "published") {
+      if (pubRes.refusals.length > 0) {
+        onError?.(`${packId} publish refused: ${pubRes.refusals.join("; ")}`);
+        return;
+      }
+      if (packId === "tacsim.lane.ceres_phobos") {
+        laneDoc = pubRes.pack ?? signed;
+        laneDirty = false;
+      } else {
+        castDoc = pubRes.pack ?? signed;
+        castDirty = false;
+      }
+      onStatus?.(pubRes.summary);
+    }
+  }
+
+  function handleSaveVendor(existing: StationVendorOverlay | null): void {
+    if (!blueprint || !overlays?.portId || !laneDoc || !selectedRoom) return;
+    const orgId = existing?.org || newVendorOrg.trim() || overlays.portOrgs[0]?.id || "freeport_exchange";
+    // Use selected room's storefront item if one exists, otherwise reference the room directly
+    const roomItem = blueprint.items.find((it) => it.room === selectedRoom.id);
+    const sfRef = existing?.storefront || `${blueprint.packId}.${roomItem ? roomItem.id : selectedRoom.id}`;
+    const sigNpc =
+      existing?.signatory ||
+      (newVendorSignatory
+        ? `${blueprint.packId}.${newVendorSignatory}`
+        : overlays.npcs[0]
+          ? `${blueprint.packId}.${overlays.npcs[0].entryId}`
+          : "");
+    const stock = existing
+      ? [...existing.stock]
+      : [{ good: newVendorGood, qty: newVendorStockQty, grade: 50, issue: 1 }];
+    const asks = existing
+      ? [...existing.asks]
+      : [{ good: newVendorGood, priceMajor: newVendorAskPrice, boards: ["exchange"] }];
+    const bids = existing ? [...existing.bids] : [];
+
+    const nextLane = upsertStationStorefrontInLaneDoc(
+      laneDoc,
+      overlays.portId,
+      existing ? existing.index : null,
+      {
+        org: orgId,
+        storefront: sfRef,
+        signatory: sigNpc,
+        stock,
+        asks,
+        bids,
+      },
+    );
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", nextLane);
+    onStatus?.(`Staged vendor "${orgId}" in lane/ceres_phobos.json.`);
+  }
+
+  function updateVendorAskPrice(vendor: StationVendorOverlay, askIdx: number, nextPrice: number): void {
+    if (!overlays?.portId || !laneDoc) return;
+    const nextAsks = vendor.asks.map((a, i) => (i === askIdx ? { ...a, priceMajor: nextPrice } : a));
+    const nextLane = upsertStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index, {
+      org: vendor.org,
+      storefront: vendor.storefront,
+      signatory: vendor.signatory,
+      agent: vendor.agent,
+      stock: vendor.stock,
+      asks: nextAsks,
+      bids: vendor.bids,
+    });
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", nextLane);
+  }
+</script>
+
+{#if !blueprint}
+  <div class="empty-state">
+    Select a station or site neighborhood pack (<code>atlas/neighborhood.*.json</code>) to open the visual layout editor.
+  </div>
+{:else}
+  <div class="station-studio">
+    <div class="toolbar">
+      <div class="deck-tabs" role="tablist" aria-label="Station decks">
+        {#each blueprint.decks as deck (deck.index)}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDeck === deck.index}
+            class="deck-btn"
+            class:active={activeDeck === deck.index}
+            onclick={() => (activeDeck = deck.index)}
+          >
+            Deck {deck.index}: {deck.name} ({deck.zOffsetM >= 0 ? "+" : ""}{deck.zOffsetM}m)
+          </button>
+        {/each}
+        <div class="inline-add">
+          <input
+            type="text"
+            placeholder="New deck name"
+            bind:value={newDeckName}
+            aria-label="New deck name"
+          />
+          <button type="button" onclick={handleAddDeck}>+ Deck</button>
+        </div>
+      </div>
+
+      <div class="tool-controls">
+        <button
+          type="button"
+          class:active={activeTool === "select"}
+          onclick={() => {
+            activeTool = "select";
+            connectSourceRoomId = null;
+          }}
+        >
+          Select / Drag
+        </button>
+        <button
+          type="button"
+          class:active={activeTool === "add-room"}
+          onclick={() => {
+            activeTool = "add-room";
+            connectSourceRoomId = null;
+          }}
+        >
+          Add Room
+        </button>
+        <button
+          type="button"
+          class:active={activeTool === "connect-exit"}
+          onclick={() => {
+            activeTool = "connect-exit";
+            connectSourceRoomId = selectedRoomId;
+          }}
+        >
+          Connect Exit
+        </button>
+        <label class="snap-picker">
+          Grid:
+          <select bind:value={gridSize}>
+            <option value={5}>5m</option>
+            <option value={1}>1m</option>
+            <option value={0}>Free</option>
+          </select>
+        </label>
+        <button type="button" onclick={() => (zoom = Math.max(0.5, zoom - 0.25))}>-</button>
+        <span class="zoom-readout">{Math.round(zoom * 100)}%</span>
+        <button type="button" onclick={() => (zoom = Math.min(2.5, zoom + 0.25))}>+</button>
+        <button type="button" onclick={() => (zoom = 1)}>Fit</button>
+      </div>
+    </div>
+
+    {#if issues.length > 0}
+      <div class="diag-strip" role="status">
+        <strong>Diagnostics ({issues.length}):</strong>
+        {#each issues.slice(0, 4) as iss, i (i)}
+          <button
+            type="button"
+            class="diag-pill"
+            class:err={iss.severity === "error"}
+            onclick={() => {
+              if (iss.focusId && roomById.has(iss.focusId)) {
+                const r = roomById.get(iss.focusId)!;
+                activeDeck = r.floorIndex;
+                selectedRoomId = r.id;
+              }
+            }}
+          >
+            [{iss.code}] {iss.message}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="workspace-split">
+      <div class="canvas-pane">
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <svg
+          bind:this={svgEl}
+          class="blueprint-svg"
+          viewBox={viewBoxStr}
+          role="img"
+          aria-label="Station 2D blueprint for {blueprint.name}"
+          onclick={handleCanvasClick}
+          onpointermove={handleSvgPointerMove}
+          onpointerup={endRoomDrag}
+          onpointerleave={endRoomDrag}
+        >
+          <defs>
+            <pattern id="bp-grid" width="10" height="10" patternUnits="userSpaceOnUse">
+              <path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="0.35" />
+            </pattern>
+          </defs>
+          <rect
+            x={blueprint.bounds.minX - 200}
+            y={blueprint.bounds.minY - 200}
+            width={blueprint.bounds.maxX - blueprint.bounds.minX + 400}
+            height={blueprint.bounds.maxY - blueprint.bounds.minY + 400}
+            fill="url(#bp-grid)"
+          />
+
+          <!-- Exits (same-deck connectors & cross-deck stair/ladder markers) -->
+          {#each blueprint.exits as ex (ex.id)}
+            {@const rFrom = roomById.get(ex.from)}
+            {@const rTo = roomById.get(ex.to)}
+            {#if rFrom && rTo && rFrom.floorIndex === activeDeck && rTo.floorIndex === activeDeck}
+              {@const fx = (rFrom.rect[0] + rFrom.rect[2]) / 2}
+              {@const fy = toSvgY((rFrom.rect[1] + rFrom.rect[3]) / 2)}
+              {@const tx = (rTo.rect[0] + rTo.rect[2]) / 2}
+              {@const ty = toSvgY((rTo.rect[1] + rTo.rect[3]) / 2)}
+              <line
+                x1={fx}
+                y1={fy}
+                x2={tx}
+                y2={ty}
+                stroke={ex.lock ? "#fb7185" : ex.portalMode === "open" ? "#34d399" : "#94a3b8"}
+                stroke-width="0.9"
+                stroke-dasharray={ex.portalMode === "open" ? "2 1.2" : undefined}
+              />
+              <circle cx={(fx + tx) / 2} cy={(fy + ty) / 2} r="1.8" fill="#0f172a" stroke="#cbd5e1" stroke-width="0.5" />
+            {/if}
+          {/each}
+
+          <!-- Rooms on active deck -->
+          {#each deckRooms as room (room.id)}
+            {@const rx = room.rect[0]}
+            {@const ry = toSvgY(room.rect[3])}
+            {@const rw = Math.max(2, room.rect[2] - room.rect[0])}
+            {@const rh = Math.max(2, room.rect[3] - room.rect[1])}
+            {@const roomNpcs = (overlays?.npcs ?? []).filter((n) => n.room === room.id)}
+            {@const roomVendors = (overlays?.vendors ?? []).filter((v) => v.resolvedRoomId === room.id)}
+            {@const roomItems = blueprint.items.filter((it) => it.room === room.id)}
+            {@const verticalExits = blueprint.exits.filter(
+              (ex) =>
+                (ex.from === room.id || ex.to === room.id) &&
+                ex.from !== "limbo" &&
+                roomById.get(ex.from)?.floorIndex !== roomById.get(ex.to)?.floorIndex,
+            )}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <g
+              class="room-group"
+              onclick={(e) => handleRoomClick(room, e)}
+              onpointerdown={(e) => startRoomDrag(room, "move", e)}
+            >
+              <rect
+                x={rx}
+                y={ry}
+                width={rw}
+                height={rh}
+                rx="0.8"
+                fill={roomFillColor(room)}
+                stroke={roomStrokeColor(room)}
+                stroke-width={room.id === selectedRoomId ? 1.4 : 0.7}
+              />
+              <text x={rx + 1.4} y={ry + 3.6} class="room-title">{room.name}</text>
+              <text x={rx + 1.4} y={ry + 6.4} class="room-sub">
+                {room.id.replace(/^room\./, "")} ({Math.round(rw)}x{Math.round(rh)}m)
+              </text>
+
+              <!-- Badges: NPC count, Storefronts/Items, Vertical stairs -->
+              {#if roomNpcs.length > 0}
+                <rect x={rx + 1.4} y={ry + rh - 4.4} width="12" height="3.2" rx="0.6" fill="#0ea5e9" />
+                <text x={rx + 2.2} y={ry + rh - 2.1} class="badge-txt">NPC {roomNpcs.length}</text>
+              {/if}
+              {#if roomVendors.length > 0 || roomItems.length > 0}
+                <rect
+                  x={rx + (roomNpcs.length > 0 ? 14.4 : 1.4)}
+                  y={ry + rh - 4.4}
+                  width="14"
+                  height="3.2"
+                  rx="0.6"
+                  fill="#d97706"
+                />
+                <text x={rx + (roomNpcs.length > 0 ? 15.2 : 2.2)} y={ry + rh - 2.1} class="badge-txt">
+                  Shop {Math.max(roomVendors.length, roomItems.length)}
+                </text>
+              {/if}
+              {#if verticalExits.length > 0}
+                <rect x={rx + rw - 11} y={ry + 1.2} width="9.8" height="3.2" rx="0.6" fill="#6366f1" />
+                <text x={rx + rw - 10.2} y={ry + 3.4} class="badge-txt">Stair</text>
+              {/if}
+
+              <!-- Southeast resize handle when selected -->
+              {#if room.id === selectedRoomId}
+                <rect
+                  x={rx + rw - 2.6}
+                  y={ry + rh - 2.6}
+                  width="2.6"
+                  height="2.6"
+                  fill="#fbbf24"
+                  class="resize-handle"
+                  onpointerdown={(e) => startRoomDrag(room, "resize", e)}
+                />
+              {/if}
+            </g>
+          {/each}
+
+          <!-- Features (walls & counters) -->
+          {#each deckFeatures as feat (feat.id)}
+            {#if feat.polyline.length >= 2}
+              <polyline
+                points={feat.polyline.map(([px, py]) => `${px},${toSvgY(py)}`).join(" ")}
+                fill="none"
+                stroke={feat.featureKind === "wall" ? "#e2e8f0" : "#f59e0b"}
+                stroke-width={feat.featureKind === "wall" ? 1.5 : 1.1}
+                stroke-dasharray={feat.featureKind === "counter" ? "1.6 0.9" : undefined}
+              />
+            {/if}
+          {/each}
+        </svg>
+
+        <div class="legend-bar">
+          <span><i class="swatch dock"></i> Dock / Berth</span>
+          <span><i class="swatch shop"></i> Storefront / Exchange</span>
+          <span><i class="swatch staff"></i> Staff / Restricted</span>
+          <span><i class="swatch room"></i> Public Room</span>
+          <span class="muted">North is Up. Drag room body to move; drag gold corner to resize.</span>
+        </div>
+      </div>
+
+      <div class="inspector-pane">
+        <div class="insp-tabs" role="tablist">
+          <button
+            type="button"
+            class:active={inspectorTab === "layout"}
+            onclick={() => (inspectorTab = "layout")}
+          >
+            Room &amp; Layout
+          </button>
+          <button
+            type="button"
+            class:active={inspectorTab === "npcs"}
+            onclick={() => (inspectorTab = "npcs")}
+          >
+            NPCs ({overlays?.npcs.length ?? 0}){castDirty ? " *" : ""}
+          </button>
+          <button
+            type="button"
+            class:active={inspectorTab === "storefronts"}
+            onclick={() => (inspectorTab = "storefronts")}
+          >
+            Storefronts ({overlays?.vendors.length ?? 0}){laneDirty ? " *" : ""}
+          </button>
+        </div>
+
+        {#if inspectorTab === "layout"}
+          {#if selectedRoom}
+            <div class="insp-section">
+              <div class="sec-head">
+                <strong>{selectedRoom.id}</strong>
+                <button
+                  type="button"
+                  class="danger-btn"
+                  onclick={() => {
+                    if (!documentJson) return;
+                    onChange(removeStationRoom(documentJson, selectedRoom.id));
+                    selectedRoomId = null;
+                  }}
+                >
+                  Delete Room
+                </button>
+              </div>
+              <label class="field">
+                <span>Name</span>
+                <input
+                  type="text"
+                  value={selectedRoom.name}
+                  oninput={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateStationRoomMeta(documentJson, selectedRoom.id, {
+                        name: (e.currentTarget as HTMLInputElement).value,
+                      }),
+                    )}
+                />
+              </label>
+              <div class="field-row">
+                <label class="field">
+                  <span>Kind</span>
+                  <select
+                    value={selectedRoom.kind}
+                    onchange={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateStationRoomMeta(documentJson, selectedRoom.id, {
+                          kind: (e.currentTarget as HTMLSelectElement).value,
+                        }),
+                      )}
+                  >
+                    <option value="indoor">indoor</option>
+                    <option value="outdoor">outdoor</option>
+                    <option value="pad">pad</option>
+                    <option value="circulation">circulation</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Access</span>
+                  <select
+                    value={selectedRoom.access}
+                    onchange={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateStationRoomMeta(documentJson, selectedRoom.id, {
+                          access: (e.currentTarget as HTMLSelectElement).value,
+                        }),
+                      )}
+                  >
+                    <option value="">public</option>
+                    <option value="staff">staff</option>
+                    <option value="restricted">restricted</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Deck</span>
+                  <select
+                    value={selectedRoom.floorIndex}
+                    onchange={(e) => {
+                      if (!documentJson) return;
+                      const fl = Number((e.currentTarget as HTMLSelectElement).value);
+                      onChange(updateStationRoomRect(documentJson, selectedRoom.id, selectedRoom.rect, fl));
+                      activeDeck = fl;
+                    }}
+                  >
+                    {#each blueprint.decks as d (d.index)}
+                      <option value={d.index}>Deck {d.index}: {d.name}</option>
+                    {/each}
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                <span>Short Description</span>
+                <input
+                  type="text"
+                  value={selectedRoom.shortDesc}
+                  oninput={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateStationRoomMeta(documentJson, selectedRoom.id, {
+                        shortDesc: (e.currentTarget as HTMLInputElement).value,
+                      }),
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>Room Description</span>
+                <textarea
+                  rows="3"
+                  value={selectedRoom.desc}
+                  oninput={(e) =>
+                    documentJson &&
+                    onChange(
+                      updateStationRoomMeta(documentJson, selectedRoom.id, {
+                        desc: (e.currentTarget as HTMLTextAreaElement).value,
+                      }),
+                    )}
+                ></textarea>
+              </label>
+              <div class="nudge-bar">
+                <span class="muted">
+                  Rect [{selectedRoom.rect.map((n) => Math.round(n)).join(", ")}]
+                </span>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, 5)}>N</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, -5)}>S</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(-5, 0)}>W</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(5, 0)}>E</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, 0, 5, 0)}>W+</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, 0, 0, 5)}>H+</button>
+              </div>
+              <div class="quick-actions">
+                <button type="button" onclick={() => handleQuickFeature("counter")}>Add Counter</button>
+                <button type="button" onclick={() => handleQuickFeature("wall")}>Add Wall</button>
+                <label class="inline-check">
+                  <input
+                    type="checkbox"
+                    checked={selectedRoom.markers.includes("port.dock")}
+                    onchange={(e) => {
+                      if (!documentJson) return;
+                      const checked = (e.currentTarget as HTMLInputElement).checked;
+                      const nextMarkers = checked
+                        ? Array.from(new Set([...selectedRoom.markers, "port.dock"]))
+                        : selectedRoom.markers.filter((m) => m !== "port.dock");
+                      onChange(updateStationRoomMeta(documentJson, selectedRoom.id, { markers: nextMarkers }));
+                    }}
+                  />
+                  <span>port.dock</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Exits touching selected room -->
+            <div class="insp-section">
+              <strong>Connected Exits</strong>
+              {#each blueprint.exits.filter((ex) => ex.from === selectedRoom.id || ex.to === selectedRoom.id) as ex (ex.id)}
+                <div class="list-row">
+                  <span>
+                    <code>{ex.id}</code> ({ex.from === selectedRoom.id ? `-> ${ex.to}` : `<- ${ex.from}`})
+                    [{ex.portalMode}{ex.dzM !== null ? ` dz ${ex.dzM}m` : ""}]
+                  </span>
+                  <div class="row-btns">
+                    <select
+                      value={ex.portalMode}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateStationExit(documentJson, ex.id, {
+                            mode: (e.currentTarget as HTMLSelectElement).value,
+                          }),
+                        )}
+                    >
+                      <option value="door">door</option>
+                      <option value="open">open</option>
+                      <option value="stair">stair</option>
+                      <option value="ladder">ladder</option>
+                      <option value="hatch">hatch</option>
+                    </select>
+                    <button
+                      type="button"
+                      class="danger-btn"
+                      onclick={() => documentJson && onChange(removeStationExit(documentJson, ex.id))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+            <!-- Room Look Details -->
+            <div class="insp-section">
+              <strong>Look Details ({Object.keys(selectedRoom.details).length})</strong>
+              {#each Object.entries(selectedRoom.details) as [key, val] (key)}
+                <div class="list-row">
+                  <span><strong>{key}:</strong> {val.slice(0, 70)}{val.length > 70 ? "..." : ""}</span>
+                  <button type="button" class="danger-btn" onclick={() => handleRemoveDetail(key)}>
+                    Remove
+                  </button>
+                </div>
+              {/each}
+              <div class="inline-add">
+                <input type="text" placeholder="Detail keyword" bind:value={newDetailKey} />
+                <input type="text" placeholder="Examine prose" bind:value={newDetailText} />
+                <button type="button" onclick={handleAddDetail}>Add Detail</button>
+              </div>
+            </div>
+
+            <!-- Features & Storefront Manifolds in Room -->
+            <div class="insp-section">
+              <strong>Storefront Manifolds ({blueprint.items.filter((it) => it.room === selectedRoom.id).length})</strong>
+              {#each blueprint.items.filter((it) => it.room === selectedRoom.id) as item (item.id)}
+                <div class="list-row">
+                  <span><code>{item.id}</code> — {item.name}</span>
+                  <button
+                    type="button"
+                    class="danger-btn"
+                    onclick={() => documentJson && onChange(removeStationStorefrontItem(documentJson, item.id))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              {/each}
+              <div class="inline-add">
+                <input type="text" placeholder="Manifold name" bind:value={newItemName} />
+                <input type="text" placeholder="Description" bind:value={newItemDesc} />
+                <button type="button" onclick={handleAddStorefrontItem}>Add Manifold</button>
+              </div>
+              {#each deckFeatures.filter((f) => f.room === selectedRoom.id) as feat (feat.id)}
+                <div class="list-row">
+                  <span>Feature <code>{feat.id}</code> ({feat.featureKind})</span>
+                  <button
+                    type="button"
+                    class="danger-btn"
+                    onclick={() => documentJson && onChange(removeStationFeature(documentJson, feat.id))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <p class="muted">Click any room on the blueprint to inspect or edit it.</p>
+          {/if}
+        {:else if inspectorTab === "npcs"}
+          <div class="insp-section">
+            <div class="sec-head">
+              <strong>Station Cast ({overlays?.castPackId})</strong>
+              {#if castDirty && castDoc && rpc}
+                <button
+                  type="button"
+                  class="primary-btn"
+                  disabled={companionBusy}
+                  onclick={() =>
+                    overlays && void publishCompanionPack(overlays.castPackId, castDoc)}
+                >
+                  {companionBusy ? "Publishing..." : "Publish Cast Pack"}
+                </button>
+              {/if}
+            </div>
+            {#each (overlays?.npcs ?? []).filter((n) => !selectedRoom || n.room === selectedRoom.id) as npc (npc.entryId)}
+              <div class="list-row">
+                <div>
+                  <strong>{npc.name}</strong> <code>{npc.entryId}</code> ({npc.tier})
+                  {#if npc.signatoryOf.length > 0}
+                    <span class="tag-pill">Signatory: {npc.signatoryOf.join(", ")}</span>
+                  {/if}
+                </div>
+                <button
+                  type="button"
+                  onclick={() => {
+                    editingNpcId = npc.entryId;
+                    newNpcName = npc.name;
+                    newNpcTier = npc.tier;
+                    newNpcPersona = npc.persona;
+                  }}
+                >
+                  Edit
+                </button>
+              </div>
+            {/each}
+
+            <h4>{editingNpcId ? `Edit ${editingNpcId}` : `Add NPC in ${selectedRoom?.name ?? "Room"}`}</h4>
+            <label class="field">
+              <span>Name</span>
+              <input type="text" placeholder="e.g. Mira Chen" bind:value={newNpcName} />
+            </label>
+            <label class="field">
+              <span>Tier</span>
+              <select bind:value={newNpcTier}>
+                <option value="minor">minor</option>
+                <option value="supporting">supporting</option>
+                <option value="major">major</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Persona</span>
+              <textarea rows="2" placeholder="Role & temperament..." bind:value={newNpcPersona}></textarea>
+            </label>
+            <button type="button" class="primary-btn" onclick={handleSaveStationNpc}>
+              {editingNpcId ? "Update NPC in Cast" : "Add NPC to Room"}
+            </button>
+          </div>
+        {:else}
+          <div class="insp-section">
+            <div class="sec-head">
+              <strong>Port Storefronts ({overlays?.portId ?? "No port linked"})</strong>
+              {#if laneDirty && laneDoc && rpc}
+                <button
+                  type="button"
+                  class="primary-btn"
+                  disabled={companionBusy}
+                  onclick={() => void publishCompanionPack("tacsim.lane.ceres_phobos", laneDoc)}
+                >
+                  {companionBusy ? "Publishing..." : "Publish Lane Pack"}
+                </button>
+              {/if}
+            </div>
+
+            {#each overlays?.vendors ?? [] as vendor (vendor.index)}
+              <div class="vendor-card" class:selected={selectedVendorIdx === vendor.index}>
+                <div class="sec-head">
+                  <strong>{vendor.org}</strong>
+                  <button
+                    type="button"
+                    onclick={() =>
+                      (selectedVendorIdx = selectedVendorIdx === vendor.index ? null : vendor.index)}
+                  >
+                    {selectedVendorIdx === vendor.index ? "Collapse" : "Edit Quotes"}
+                  </button>
+                </div>
+                <div class="muted">
+                  Storefront: <code>{vendor.storefront}</code> | Room: <code>{vendor.resolvedRoomId || "n/a"}</code>
+                </div>
+                <div class="muted">
+                  Stock: {vendor.stock.length} | Asks: {vendor.asks.length} | Bids: {vendor.bids.length}
+                </div>
+                {#if selectedVendorIdx === vendor.index}
+                  {#each vendor.asks as ask, ai (ask.good)}
+                    <div class="list-row">
+                      <span>Ask <code>{ask.good}</code></span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={ask.priceMajor}
+                        onchange={(e) =>
+                          updateVendorAskPrice(
+                            vendor,
+                            ai,
+                            Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                          )}
+                      />
+                    </div>
+                  {/each}
+                {/if}
+              </div>
+            {/each}
+
+            {#if overlays?.portId && laneDoc}
+              <h4>Add Storefront Vendor</h4>
+              <div class="field-row">
+                <label class="field">
+                  <span>Org ID</span>
+                  <input
+                    type="text"
+                    placeholder={overlays.portOrgs[0]?.id ?? "freeport_exchange"}
+                    bind:value={newVendorOrg}
+                  />
+                </label>
+                <label class="field">
+                  <span>Signatory NPC</span>
+                  <select bind:value={newVendorSignatory}>
+                    <option value="">(auto)</option>
+                    {#each overlays.npcs as npc (npc.entryId)}
+                      <option value={npc.entryId}>{npc.name} ({npc.entryId})</option>
+                    {/each}
+                  </select>
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span>Initial Good</span>
+                  <input type="text" bind:value={newVendorGood} />
+                </label>
+                <label class="field">
+                  <span>Ask (cr)</span>
+                  <input type="number" min="1" bind:value={newVendorAskPrice} />
+                </label>
+                <label class="field">
+                  <span>Stock Qty</span>
+                  <input type="number" min="0" bind:value={newVendorStockQty} />
+                </label>
+              </div>
+              <button type="button" class="primary-btn" onclick={() => handleSaveVendor(null)}>
+                Add Storefront to Selected Room
+              </button>
+            {:else}
+              <p class="muted">Load lane/ceres_phobos.json over live RPC to edit port vendors.</p>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .station-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 6px;
+  }
+  .deck-tabs,
+  .tool-controls,
+  .inline-add,
+  .quick-actions,
+  .nudge-bar,
+  .row-btns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .deck-btn,
+  .tool-controls button,
+  .insp-tabs button {
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .deck-btn.active,
+  .tool-controls button.active,
+  .insp-tabs button.active {
+    background: rgba(14, 165, 233, 0.28);
+    border-color: #38bdf8;
+    color: #f8fafc;
+  }
+  .diag-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    background: rgba(120, 53, 15, 0.35);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .diag-pill {
+    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: #fde68a;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .diag-pill.err {
+    background: rgba(244, 63, 94, 0.25);
+    border-color: rgba(244, 63, 94, 0.6);
+    color: #fecdd3;
+  }
+  .workspace-split {
+    display: grid;
+    grid-template-columns: minmax(340px, 1.4fr) minmax(300px, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .canvas-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #0b1220;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .blueprint-svg {
+    width: 100%;
+    height: 430px;
+    background: #070d18;
+    border-radius: 4px;
+    user-select: none;
+    touch-action: none;
+  }
+  .room-group {
+    cursor: grab;
+  }
+  .room-title {
+    fill: #f8fafc;
+    font-size: 3px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .room-sub {
+    fill: #94a3b8;
+    font-size: 2.2px;
+    pointer-events: none;
+  }
+  .badge-txt {
+    fill: #0f172a;
+    font-size: 2.1px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+  .resize-handle {
+    cursor: nwse-resize;
+  }
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .swatch.dock {
+    background: #2dd4bf;
+  }
+  .swatch.shop {
+    background: #f59e0b;
+  }
+  .swatch.staff {
+    background: #fb7185;
+  }
+  .swatch.room {
+    background: #38bdf8;
+  }
+  .inspector-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 6px;
+    padding: 8px;
+    max-height: 480px;
+    overflow-y: auto;
+  }
+  .insp-tabs {
+    display: flex;
+    gap: 6px;
+  }
+  .insp-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    padding-top: 6px;
+  }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    flex: 1;
+  }
+  .field-row {
+    display: flex;
+    gap: 6px;
+  }
+  .field input,
+  .field select,
+  .field textarea,
+  .inline-add input {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .list-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    padding: 3px 5px;
+    background: rgba(30, 41, 59, 0.55);
+    border-radius: 4px;
+  }
+  .vendor-card {
+    padding: 6px;
+    background: rgba(30, 41, 59, 0.6);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .vendor-card.selected {
+    border-color: #f59e0b;
+  }
+  .tag-pill {
+    display: inline-block;
+    background: rgba(245, 158, 11, 0.25);
+    color: #fde68a;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 11px;
+    margin-left: 4px;
+  }
+  .primary-btn {
+    background: #0284c7;
+    color: #f8fafc;
+    border: 1px solid #38bdf8;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .danger-btn {
+    background: rgba(225, 29, 72, 0.22);
+    color: #fecdd3;
+    border: 1px solid rgba(244, 63, 94, 0.45);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .muted {
+    color: #94a3b8;
+    font-size: 11px;
+  }
+  .zoom-readout {
+    font-size: 12px;
+    color: #cbd5e1;
+    min-width: 38px;
+    text-align: center;
+  }
+  .empty-state {
+    padding: 16px;
+    color: #94a3b8;
+    font-size: 13px;
+  }
+</style>

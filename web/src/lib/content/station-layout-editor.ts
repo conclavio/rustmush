@@ -1,0 +1,1314 @@
+// Pure DOM-free model, geometry/reachability validator, and companion cast/lane
+// mutations for the visual Station Layout & Storefront Editor (Content Studio PR 3).
+import type { JsonValue } from "../proto";
+import type { CatalogData, NpcCatalogEntry } from "./store";
+
+export type Rect2D = [number, number, number, number]; // [x0, y0, x1, y1]
+
+export interface StationDeck {
+  structureId: string;
+  index: number;
+  name: string;
+  zOffsetM: number;
+  heightM: number;
+}
+
+export interface StationRoomNode {
+  id: string;
+  name: string;
+  shortDesc: string;
+  desc: string;
+  kind: string;
+  access: string;
+  site: string;
+  structureId: string;
+  floorIndex: number;
+  rect: Rect2D;
+  hasRect: boolean;
+  markers: string[];
+  tags: string[];
+  details: Record<string, string>;
+}
+
+export interface StationExitEdge {
+  id: string;
+  from: string;
+  to: string;
+  names: string[];
+  lock: string;
+  portalMode: string;
+  dzM: number | null;
+  visibility: string;
+}
+
+export interface StationFeatureShape {
+  id: string;
+  featureKind: string;
+  room: string;
+  structureId: string;
+  floorIndex: number;
+  polyline: Array<[number, number]>;
+  blocksMovement: boolean;
+  blocksSight: boolean;
+  zRange: [number, number];
+}
+
+export interface StationStorefrontItem {
+  id: string;
+  name: string;
+  desc: string;
+  room: string;
+}
+
+export interface StationBlueprint {
+  packId: string;
+  name: string;
+  region: string;
+  setting: string;
+  primaryStructureId: string;
+  primarySiteId: string;
+  decks: StationDeck[];
+  rooms: StationRoomNode[];
+  exits: StationExitEdge[];
+  features: StationFeatureShape[];
+  items: StationStorefrontItem[];
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+export interface StationValidationIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  focusId?: string;
+}
+
+export interface StationNpcOverlay {
+  packId: string;
+  entryId: string;
+  name: string;
+  room: string;
+  tier: string;
+  role: string;
+  persona: string;
+  background: string;
+  speechStyle: string;
+  interfaces: string[];
+  commandRefs: string[];
+  codeBound: boolean;
+  signatoryOf: string[];
+}
+
+export interface VendorQuoteLine {
+  good: string;
+  priceMajor: number;
+  intake?: number;
+  boards: string[];
+}
+
+export interface VendorStockLine {
+  good: string;
+  qty: number;
+  grade: number;
+  issue: number;
+}
+
+export interface StationVendorOverlay {
+  portId: string;
+  index: number;
+  org: string;
+  storefront: string;
+  signatory: string;
+  agent: string;
+  resolvedRoomId: string;
+  resolvedItemId: string;
+  stock: VendorStockLine[];
+  asks: VendorQuoteLine[];
+  bids: VendorQuoteLine[];
+}
+
+export interface StationOverlays {
+  castPackId: string;
+  portId: string | null;
+  portRooms: Record<string, string>;
+  portOrgs: Array<{ id: string; name: string; faction: string; capitalMajor: number }>;
+  npcs: StationNpcOverlay[];
+  vendors: StationVendorOverlay[];
+  roomRoles: Record<string, string[]>;
+}
+
+function asObj(val: unknown): Record<string, unknown> | null {
+  return val && typeof val === "object" && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null;
+}
+
+function asStr(val: unknown, fallback = ""): string {
+  return typeof val === "string" ? val : fallback;
+}
+
+function asNum(val: unknown, fallback = 0): number {
+  return typeof val === "number" && Number.isFinite(val) ? val : fallback;
+}
+
+function asStrArray(val: unknown): string[] {
+  return Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : [];
+}
+
+function cloneDoc(doc: JsonValue): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+}
+
+export function snapToGrid(value: number, gridSize: number): number {
+  if (!Number.isFinite(gridSize) || gridSize <= 0) return Math.round(value * 10) / 10;
+  return Math.round(value / gridSize) * gridSize;
+}
+
+export function slugifyStationToken(raw: string, fallback = "entry"): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+export function castPackIdForStation(stationPackId: string): string {
+  const slug = stationPackId.startsWith("neighborhood.")
+    ? stationPackId.slice("neighborhood.".length)
+    : stationPackId;
+  return `tacsim.cast.${slug}`;
+}
+
+export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint | null {
+  const root = asObj(doc);
+  if (!root) return null;
+  const manifest = asObj(root.manifest);
+  const entries = asObj(root.entries);
+  if (!entries) return null;
+
+  const packId = asStr(manifest?.id, "neighborhood.custom");
+  const nbDef = asObj(asObj(entries.neighborhood)?.def);
+  const name = asStr(nbDef?.name, packId);
+  const region = asStr(nbDef?.region, "");
+  const setting = asStr(nbDef?.setting, "station");
+
+  const decks: StationDeck[] = [];
+  const rooms: StationRoomNode[] = [];
+  const exits: StationExitEdge[] = [];
+  const features: StationFeatureShape[] = [];
+  const items: StationStorefrontItem[] = [];
+
+  let primaryStructureId = "";
+  let primarySiteId = "";
+
+  for (const [entryId, rawEntry] of Object.entries(entries)) {
+    const entry = asObj(rawEntry);
+    if (!entry) continue;
+    const kind = asStr(entry.kind);
+    const def = asObj(entry.def);
+    if (!def) continue;
+
+    if (kind === "site" && !primarySiteId) {
+      primarySiteId = entryId;
+    } else if (kind === "structure") {
+      if (!primaryStructureId) primaryStructureId = entryId;
+      const floors = Array.isArray(def.floors) ? def.floors : [];
+      for (const rawFl of floors) {
+        const fl = asObj(rawFl);
+        if (!fl) continue;
+        decks.push({
+          structureId: entryId,
+          index: Math.round(asNum(fl.index, 0)),
+          name: asStr(fl.name, `Deck ${Math.round(asNum(fl.index, 0))}`),
+          zOffsetM: asNum(fl.z_offset_m, 0),
+          heightM: asNum(fl.height_m, 4.5),
+        });
+      }
+    } else if (kind === "room") {
+      const surface = asObj(def.surface);
+      const floorArr = Array.isArray(surface?.floor) ? surface.floor : null;
+      const structureId = floorArr && typeof floorArr[0] === "string" ? floorArr[0] : "";
+      const floorIndex = floorArr ? Math.round(asNum(floorArr[1], 0)) : 0;
+
+      const fp = asObj(def.footprint);
+      const rectRaw = Array.isArray(fp?.rect) ? fp.rect : null;
+      let hasRect = false;
+      let rect: Rect2D = [100, 100, 130, 125];
+      if (
+        rectRaw &&
+        rectRaw.length === 2 &&
+        Array.isArray(rectRaw[0]) &&
+        Array.isArray(rectRaw[1])
+      ) {
+        rect = [
+          asNum(rectRaw[0][0], 0),
+          asNum(rectRaw[0][1], 0),
+          asNum(rectRaw[1][0], 20),
+          asNum(rectRaw[1][1], 20),
+        ];
+        hasRect = true;
+      }
+
+      const detailsObj = asObj(def.details);
+      const details: Record<string, string> = {};
+      if (detailsObj) {
+        for (const [k, v] of Object.entries(detailsObj)) {
+          if (typeof v === "string") details[k] = v;
+        }
+      }
+
+      rooms.push({
+        id: entryId,
+        name: asStr(def.name, entryId),
+        shortDesc: asStr(def.short_desc),
+        desc: asStr(def.desc),
+        kind: asStr(def.kind, "indoor"),
+        access: asStr(def.access),
+        site: asStr(def.site),
+        structureId,
+        floorIndex,
+        rect,
+        hasRect,
+        markers: asStrArray(def.markers),
+        tags: asStrArray(def.tags),
+        details,
+      });
+    } else if (kind === "exit") {
+      const portal = asObj(def.portal);
+      exits.push({
+        id: entryId,
+        from: asStr(def.from),
+        to: asStr(def.to),
+        names: asStrArray(def.names),
+        lock: asStr(def.lock),
+        portalMode: asStr(portal?.mode, "door"),
+        dzM: typeof portal?.dz_m === "number" ? portal.dz_m : null,
+        visibility: asStr(portal?.visibility),
+      });
+    } else if (kind === "feature") {
+      const surface = asObj(def.surface);
+      const floorArr = Array.isArray(surface?.floor) ? surface.floor : null;
+      const structureId = floorArr && typeof floorArr[0] === "string" ? floorArr[0] : "";
+      const floorIndex = floorArr ? Math.round(asNum(floorArr[1], 0)) : 0;
+      const polyRaw = Array.isArray(def.polyline) ? def.polyline : [];
+      const polyline: Array<[number, number]> = [];
+      for (const pt of polyRaw) {
+        if (Array.isArray(pt) && pt.length >= 2) {
+          polyline.push([asNum(pt[0], 0), asNum(pt[1], 0)]);
+        }
+      }
+      const blocks = asObj(def.blocks);
+      const zr = Array.isArray(def.z_range) ? def.z_range : [0, 2];
+      features.push({
+        id: entryId,
+        featureKind: asStr(def.feature_kind, "wall"),
+        room: asStr(def.room),
+        structureId,
+        floorIndex,
+        polyline,
+        blocksMovement: blocks?.movement === true,
+        blocksSight: blocks?.sight === true,
+        zRange: [asNum(zr[0], 0), asNum(zr[1], 2)],
+      });
+    } else if (kind === "item") {
+      items.push({
+        id: entryId,
+        name: asStr(def.name, entryId),
+        desc: asStr(def.desc),
+        room: asStr(def.room),
+      });
+    }
+  }
+
+  decks.sort((a, b) => a.index - b.index);
+  rooms.sort((a, b) => a.id.localeCompare(b.id));
+  exits.sort((a, b) => a.id.localeCompare(b.id));
+  features.sort((a, b) => a.id.localeCompare(b.id));
+  items.sort((a, b) => a.id.localeCompare(b.id));
+
+  // Ensure rooms without explicit rects still get deterministic non-overlapping fallback positions
+  let fallbackIndex = 0;
+  for (const r of rooms) {
+    if (!r.hasRect) {
+      const col = fallbackIndex % 3;
+      const row = Math.floor(fallbackIndex / 3);
+      r.rect = [100 + col * 35, 100 + row * 30, 130 + col * 35, 125 + row * 30];
+      fallbackIndex++;
+    }
+  }
+
+  // Synthesize deck 0 if station has rooms but no structure entry (e.g., surface mining pad)
+  if (decks.length === 0) {
+    const floorSet = new Set<number>(rooms.map((r) => r.floorIndex));
+    if (floorSet.size === 0) floorSet.add(0);
+    for (const idx of Array.from(floorSet).sort((a, b) => a - b)) {
+      decks.push({
+        structureId: primaryStructureId,
+        index: idx,
+        name: idx === 0 ? "Surface / Deck 0" : `Deck ${idx}`,
+        zOffsetM: idx * 5,
+        heightM: 4.5,
+      });
+    }
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const r of rooms) {
+    minX = Math.min(minX, r.rect[0], r.rect[2]);
+    minY = Math.min(minY, r.rect[1], r.rect[3]);
+    maxX = Math.max(maxX, r.rect[0], r.rect[2]);
+    maxY = Math.max(maxY, r.rect[1], r.rect[3]);
+  }
+  for (const f of features) {
+    for (const [px, py] of f.polyline) {
+      minX = Math.min(minX, px);
+      minY = Math.min(minY, py);
+      maxX = Math.max(maxX, px);
+      maxY = Math.max(maxY, py);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 90;
+    minY = 90;
+    maxX = 220;
+    maxY = 200;
+  }
+
+  return {
+    packId,
+    name,
+    region,
+    setting,
+    primaryStructureId,
+    primarySiteId,
+    decks,
+    rooms,
+    exits,
+    features,
+    items,
+    bounds: { minX: minX - 15, minY: minY - 15, maxX: maxX + 15, maxY: maxY + 15 },
+  };
+}
+
+function stripStationPrefix(ref: string, stationPackId: string): string {
+  const prefix = `${stationPackId}.`;
+  return ref.startsWith(prefix) ? ref.slice(prefix.length) : ref;
+}
+
+export function buildStationOverlays(
+  blueprint: StationBlueprint,
+  catalog: CatalogData | null,
+  castDoc: JsonValue | null,
+  laneDoc: JsonValue | null,
+): StationOverlays {
+  const castPackId = castPackIdForStation(blueprint.packId);
+  const itemRoomById = new Map<string, string>();
+  for (const it of blueprint.items) {
+    itemRoomById.set(it.id, it.room);
+  }
+  const roomIdSet = new Set<string>(blueprint.rooms.map((r) => r.id));
+
+  let portId: string | null = null;
+  const portRooms: Record<string, string> = {};
+  const portOrgs: Array<{ id: string; name: string; faction: string; capitalMajor: number }> = [];
+  const vendors: StationVendorOverlay[] = [];
+  const roomRoles: Record<string, string[]> = {};
+  const signatoryByNpcId = new Map<string, string[]>();
+
+  // Extract live port details from laneDoc if loaded; fallback to catalog.ports
+  const laneEntries = asObj(asObj(laneDoc)?.entries);
+  if (laneEntries) {
+    for (const [entryId, rawEntry] of Object.entries(laneEntries)) {
+      const entry = asObj(rawEntry);
+      if (asStr(entry?.kind) !== "port") continue;
+      const def = asObj(entry?.def);
+      if (!def || asStr(def.area) !== blueprint.packId) continue;
+
+      portId = entryId;
+      const roomsMap = asObj(def.rooms);
+      if (roomsMap) {
+        for (const [role, fullRef] of Object.entries(roomsMap)) {
+          if (typeof fullRef !== "string") continue;
+          const localRoom = stripStationPrefix(fullRef, blueprint.packId);
+          portRooms[role] = localRoom;
+          if (!roomRoles[localRoom]) roomRoles[localRoom] = [];
+          roomRoles[localRoom].push(role);
+        }
+      }
+      const gallery = asStr(def.gallery);
+      if (gallery) {
+        const localGallery = stripStationPrefix(gallery, blueprint.packId);
+        if (!roomRoles[localGallery]) roomRoles[localGallery] = [];
+        if (!roomRoles[localGallery].includes("gallery")) roomRoles[localGallery].push("gallery");
+      }
+
+      const orgsArr = Array.isArray(def.orgs) ? def.orgs : [];
+      for (const rawOrg of orgsArr) {
+        const org = asObj(rawOrg);
+        if (!org) continue;
+        portOrgs.push({
+          id: asStr(org.id),
+          name: asStr(org.name, asStr(org.id)),
+          faction: asStr(org.faction),
+          capitalMajor: asNum(org.capital_major, 0),
+        });
+      }
+
+      const vendorsArr = Array.isArray(def.vendors) ? def.vendors : [];
+      vendorsArr.forEach((rawV, index) => {
+        const v = asObj(rawV);
+        if (!v) return;
+        const org = asStr(v.org);
+        const storefront = asStr(v.storefront);
+        const signatory = asStr(v.signatory);
+        const agent = asStr(v.agent);
+        const strippedSf = stripStationPrefix(storefront, blueprint.packId);
+        let resolvedItemId = "";
+        let resolvedRoomId = "";
+        if (itemRoomById.has(strippedSf)) {
+          resolvedItemId = strippedSf;
+          resolvedRoomId = itemRoomById.get(strippedSf) ?? "";
+        } else if (roomIdSet.has(strippedSf)) {
+          resolvedRoomId = strippedSf;
+        }
+        const sigNpcId = stripStationPrefix(signatory, blueprint.packId);
+        if (sigNpcId) {
+          const list = signatoryByNpcId.get(sigNpcId) ?? [];
+          list.push(org);
+          signatoryByNpcId.set(sigNpcId, list);
+        }
+
+        const stock: VendorStockLine[] = (Array.isArray(v.stock) ? v.stock : [])
+          .map((raw) => asObj(raw))
+          .filter((x): x is Record<string, unknown> => x !== null)
+          .map((s) => ({
+            good: asStr(s.good),
+            qty: asNum(s.qty, 0),
+            grade: asNum(s.grade, 50),
+            issue: asNum(s.issue, 1),
+          }));
+        const asks: VendorQuoteLine[] = (Array.isArray(v.asks) ? v.asks : [])
+          .map((raw) => asObj(raw))
+          .filter((x): x is Record<string, unknown> => x !== null)
+          .map((a) => ({
+            good: asStr(a.good),
+            priceMajor: asNum(a.price_major, 0),
+            boards: asStrArray(a.boards),
+          }));
+        const bids: VendorQuoteLine[] = (Array.isArray(v.bids) ? v.bids : [])
+          .map((raw) => asObj(raw))
+          .filter((x): x is Record<string, unknown> => x !== null)
+          .map((b) => ({
+            good: asStr(b.good),
+            priceMajor: asNum(b.price_major, 0),
+            intake: typeof b.intake === "number" ? b.intake : undefined,
+            boards: asStrArray(b.boards),
+          }));
+
+        vendors.push({
+          portId: entryId,
+          index,
+          org,
+          storefront,
+          signatory,
+          agent,
+          resolvedRoomId,
+          resolvedItemId,
+          stock,
+          asks,
+          bids,
+        });
+      });
+      break;
+    }
+  } else if (catalog) {
+    const port = catalog.ports.find((p) => p.area === blueprint.packId);
+    if (port) {
+      portId = port.id;
+      for (const [role, fullRef] of Object.entries(port.rooms)) {
+        const localRoom = stripStationPrefix(fullRef, blueprint.packId);
+        portRooms[role] = localRoom;
+        if (!roomRoles[localRoom]) roomRoles[localRoom] = [];
+        roomRoles[localRoom].push(role);
+      }
+    }
+  }
+
+  // Build NPC list from live castDoc first, then merge any additional crew/passenger/quest NPCs from catalog
+  const npcs: StationNpcOverlay[] = [];
+  const seenKey = new Set<string>();
+  const catalogCodeBound = new Set<string>(
+    (catalog?.npcs ?? [])
+      .filter((n) => n.code_bound)
+      .map((n) => `${n.pack_id}:${n.entry_id}`),
+  );
+
+  const castEntries = asObj(asObj(castDoc)?.entries);
+  if (castEntries) {
+    for (const [entryId, rawEntry] of Object.entries(castEntries)) {
+      const entry = asObj(rawEntry);
+      if (asStr(entry?.kind) !== "npc") continue;
+      const def = asObj(entry?.def);
+      if (!def) continue;
+      const profile = asObj(def.profile);
+      seenKey.add(`${castPackId}:${entryId}`);
+      npcs.push({
+        packId: castPackId,
+        entryId,
+        name: asStr(def.name, entryId),
+        room: asStr(def.room),
+        tier: asStr(def.tier, "minor"),
+        role: "station",
+        persona: asStr(profile?.persona),
+        background: asStr(profile?.background),
+        speechStyle: asStr(profile?.speech_style),
+        interfaces: asStrArray(profile?.interfaces),
+        commandRefs: asStrArray(profile?.command_refs),
+        codeBound: catalogCodeBound.has(`${castPackId}:${entryId}`),
+        signatoryOf: signatoryByNpcId.get(entryId) ?? [],
+      });
+    }
+  }
+
+  if (catalog) {
+    for (const n of catalog.npcs as NpcCatalogEntry[]) {
+      if (n.room_pack !== blueprint.packId) continue;
+      const key = `${n.pack_id}:${n.entry_id}`;
+      if (seenKey.has(key)) continue;
+      seenKey.add(key);
+      npcs.push({
+        packId: n.pack_id,
+        entryId: n.entry_id,
+        name: n.name,
+        room: n.room,
+        tier: n.tier,
+        role: n.role,
+        persona: "",
+        background: "",
+        speechStyle: "",
+        interfaces: [...n.interfaces],
+        commandRefs: [...n.command_refs],
+        codeBound: n.code_bound,
+        signatoryOf: signatoryByNpcId.get(n.entry_id) ?? [],
+      });
+    }
+  }
+
+  npcs.sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    castPackId,
+    portId,
+    portRooms,
+    portOrgs,
+    npcs,
+    vendors,
+    roomRoles,
+  };
+}
+
+/** Validate station layout geometry, exit connectivity, items, and port/storefront cross-refs. */
+export function validateStationBlueprint(
+  blueprint: StationBlueprint,
+  overlays?: StationOverlays | null,
+): StationValidationIssue[] {
+  const issues: StationValidationIssue[] = [];
+  const roomById = new Map<string, StationRoomNode>();
+  for (const r of blueprint.rooms) {
+    roomById.set(r.id, r);
+    const [x0, y0, x1, y1] = r.rect;
+    if (x1 <= x0 || y1 <= y0) {
+      issues.push({
+        severity: "error",
+        code: "degenerate_rect",
+        message: `Room ${r.id} has non-positive dimensions (${x0},${y0} to ${x1},${y1}).`,
+        focusId: r.id,
+      });
+    }
+  }
+
+  // Same-deck strict interior overlap check (touching edges are valid shared walls)
+  for (let i = 0; i < blueprint.rooms.length; i++) {
+    const a = blueprint.rooms[i]!;
+    if (!a.hasRect) continue;
+    for (let j = i + 1; j < blueprint.rooms.length; j++) {
+      const b = blueprint.rooms[j]!;
+      if (!b.hasRect || a.floorIndex !== b.floorIndex) continue;
+      const overlapX = Math.min(a.rect[2], b.rect[2]) - Math.max(a.rect[0], b.rect[0]);
+      const overlapY = Math.min(a.rect[3], b.rect[3]) - Math.max(a.rect[1], b.rect[1]);
+      if (overlapX > 0.01 && overlapY > 0.01) {
+        issues.push({
+          severity: "warning",
+          code: "room_overlap",
+          message: `Deck ${a.floorIndex}: ${a.name} (${a.id}) overlaps ${b.name} (${b.id}) by ${overlapX.toFixed(1)}m x ${overlapY.toFixed(1)}m.`,
+          focusId: a.id,
+        });
+      }
+    }
+  }
+
+  // Exit endpoint validation + undirected adjacency graph for BFS reachability
+  const adj = new Map<string, Set<string>>();
+  for (const r of blueprint.rooms) adj.set(r.id, new Set<string>());
+
+  let limboEntry: string | null = null;
+  for (const ex of blueprint.exits) {
+    if (ex.from === "limbo") {
+      if (!roomById.has(ex.to)) {
+        issues.push({
+          severity: "error",
+          code: "dangling_exit",
+          message: `Exit ${ex.id} from limbo targets unknown room ${ex.to}.`,
+          focusId: ex.id,
+        });
+      } else {
+        limboEntry = ex.to;
+      }
+      continue;
+    }
+    const hasFrom = roomById.has(ex.from);
+    const hasTo = roomById.has(ex.to);
+    if (!hasFrom || !hasTo) {
+      issues.push({
+        severity: "error",
+        code: "dangling_exit",
+        message: `Exit ${ex.id} links ${ex.from} -> ${ex.to}, but ${!hasFrom ? ex.from : ex.to} does not exist.`,
+        focusId: ex.id,
+      });
+      continue;
+    }
+    adj.get(ex.from)?.add(ex.to);
+    adj.get(ex.to)?.add(ex.from);
+  }
+
+  // BFS connectivity from dock room / limbo target / first room
+  if (blueprint.rooms.length > 1) {
+    const startRoom =
+      blueprint.rooms.find((r) => r.markers.includes("port.dock"))?.id ??
+      limboEntry ??
+      blueprint.rooms[0]!.id;
+    const visited = new Set<string>([startRoom]);
+    const queue: string[] = [startRoom];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const next of adj.get(cur) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    for (const r of blueprint.rooms) {
+      if (!visited.has(r.id)) {
+        issues.push({
+          severity: "warning",
+          code: "unreachable_room",
+          message: `Room ${r.name} (${r.id}) is not reachable from ${startRoom} via station exits.`,
+          focusId: r.id,
+        });
+      }
+    }
+  }
+
+  // Storefront manifold item room validation
+  const itemIds = new Set<string>(blueprint.items.map((it) => it.id));
+  for (const item of blueprint.items) {
+    if (!roomById.has(item.room)) {
+      issues.push({
+        severity: "error",
+        code: "dangling_item_room",
+        message: `Storefront manifold ${item.id} references unknown room ${item.room}.`,
+        focusId: item.id,
+      });
+    }
+  }
+
+  // Cross-pack port rooms / storefront / NPC signatory checks
+  if (overlays) {
+    for (const [role, localRoom] of Object.entries(overlays.portRooms)) {
+      if (!roomById.has(localRoom)) {
+        issues.push({
+          severity: "error",
+          code: "dangling_port_room",
+          message: `Port role "${role}" points to missing room ${localRoom}.`,
+        });
+      }
+    }
+    const npcIds = new Set<string>(overlays.npcs.map((n) => n.entryId));
+    for (const v of overlays.vendors) {
+      const sf = stripStationPrefix(v.storefront, blueprint.packId);
+      if (sf && sf !== "clerk" && !itemIds.has(sf) && !roomById.has(sf)) {
+        issues.push({
+          severity: "error",
+          code: "dangling_storefront",
+          message: `Vendor "${v.org}" storefront "${v.storefront}" does not match any station item or room.`,
+        });
+      }
+      if (v.signatory) {
+        const sigNpc = stripStationPrefix(v.signatory, blueprint.packId);
+        if (overlays.npcs.length > 0 && !npcIds.has(sigNpc)) {
+          issues.push({
+            severity: "warning",
+            code: "missing_signatory",
+            message: `Vendor "${v.org}" signatory "${sigNpc}" was not found in station cast.`,
+          });
+        }
+      }
+    }
+  }
+
+  return issues;
+}
+
+// ---------------------------------------------------------------------------
+// Immutable Neighborhood Mutations
+// ---------------------------------------------------------------------------
+
+export function addStationDeck(
+  doc: JsonValue,
+  params: { name: string; heightM?: number },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+
+  let structEntry: Record<string, unknown> | null = null;
+  for (const val of Object.values(entries)) {
+    const obj = asObj(val);
+    if (asStr(obj?.kind) === "structure") {
+      structEntry = obj;
+      break;
+    }
+  }
+
+  if (!structEntry) {
+    const slug = slugifyStationToken(asStr(asObj(next.manifest)?.id, "station"), "station");
+    const structId = `structure.${slug}`;
+    structEntry = {
+      kind: "structure",
+      def: {
+        floors: [{ index: 0, name: "Deck 0", height_m: 4.5, z_offset_m: 0 }],
+        footprint: [
+          [100, 100],
+          [210, 100],
+          [210, 190],
+          [100, 190],
+        ],
+      },
+    };
+    entries[structId] = structEntry;
+  }
+
+  const def = (asObj(structEntry.def) ?? {}) as Record<string, unknown>;
+  structEntry.def = def;
+  const floors = Array.isArray(def.floors) ? (def.floors as Array<Record<string, unknown>>) : [];
+  let maxIndex = -1;
+  let topZ = 0;
+  for (const fl of floors) {
+    const idx = Math.round(asNum(fl.index, 0));
+    if (idx > maxIndex) maxIndex = idx;
+    const zTop = asNum(fl.z_offset_m, 0) + asNum(fl.height_m, 4.5);
+    if (zTop > topZ) topZ = zTop;
+  }
+  const heightM = params.heightM && params.heightM > 0 ? params.heightM : 4.5;
+  floors.push({
+    index: maxIndex + 1,
+    name: params.name.trim() || `Deck ${maxIndex + 1}`,
+    height_m: heightM,
+    z_offset_m: Math.round(topZ * 10) / 10,
+  });
+  def.floors = floors;
+  return next as JsonValue;
+}
+
+export function addStationRoom(
+  doc: JsonValue,
+  params: {
+    id?: string;
+    name: string;
+    shortDesc?: string;
+    desc?: string;
+    kind?: string;
+    access?: string;
+    floorIndex: number;
+    rect: Rect2D;
+    markers?: string[];
+  },
+): { doc: JsonValue; roomId: string } {
+  const next = cloneDoc(doc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+  const bp = extractStationBlueprint(doc);
+
+  let baseId = params.id?.trim()
+    ? params.id.trim().startsWith("room.")
+      ? params.id.trim()
+      : `room.${slugifyStationToken(params.id.trim(), "chamber")}`
+    : `room.${slugifyStationToken(params.name, "chamber")}`;
+  let roomId = baseId;
+  let suffix = 2;
+  while (roomId in entries) {
+    roomId = `${baseId}_${suffix}`;
+    suffix++;
+  }
+
+  const [x0, y0, x1, y1] = params.rect;
+  const rx0 = Math.min(x0, x1);
+  const ry0 = Math.min(y0, y1);
+  const rx1 = Math.max(x0, x1);
+  const ry1 = Math.max(y0, y1);
+
+  const def: Record<string, unknown> = {
+    name: params.name.trim() || "New Compartment",
+    short_desc:
+      params.shortDesc?.trim() || "A newly commissioned station compartment with fresh bulkhead paint.",
+    desc:
+      params.desc?.trim() ||
+      "Clean deck plates run between bolted service panels and bright wayfinding strips. The air smells faintly of fresh sealant and recycled coolant.",
+    kind: params.kind || "indoor",
+    footprint: {
+      rect: [
+        [rx0, ry0],
+        [rx1, ry1],
+      ],
+    },
+    details: {},
+  };
+  if (params.access?.trim()) def.access = params.access.trim();
+  if (params.markers && params.markers.length > 0) def.markers = [...params.markers];
+  if (bp?.primarySiteId) def.site = bp.primarySiteId;
+  if (bp?.primaryStructureId) {
+    def.surface = { floor: [bp.primaryStructureId, params.floorIndex] };
+  }
+
+  entries[roomId] = { kind: "room", def };
+  return { doc: next as JsonValue, roomId };
+}
+
+export function updateStationRoomRect(
+  doc: JsonValue,
+  roomId: string,
+  rect: Rect2D,
+  floorIndex?: number,
+): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  const entry = asObj(entries?.[roomId]);
+  const def = asObj(entry?.def);
+  if (!def) return doc;
+
+  const rx0 = Math.min(rect[0], rect[2]);
+  const ry0 = Math.min(rect[1], rect[3]);
+  const rx1 = Math.max(rx0 + 2, Math.max(rect[0], rect[2]));
+  const ry1 = Math.max(ry0 + 2, Math.max(rect[1], rect[3]));
+
+  const fp = asObj(def.footprint) ?? {};
+  fp.rect = [
+    [rx0, ry0],
+    [rx1, ry1],
+  ];
+  def.footprint = fp;
+
+  if (typeof floorIndex === "number") {
+    const surface = asObj(def.surface) ?? {};
+    const existingFloor = Array.isArray(surface.floor) ? surface.floor : null;
+    const structureId =
+      existingFloor && typeof existingFloor[0] === "string"
+        ? existingFloor[0]
+        : extractStationBlueprint(doc)?.primaryStructureId ?? "";
+    if (structureId) {
+      surface.floor = [structureId, floorIndex];
+      def.surface = surface;
+    }
+  }
+
+  return next as JsonValue;
+}
+
+export function updateStationRoomMeta(
+  doc: JsonValue,
+  roomId: string,
+  patch: {
+    name?: string;
+    shortDesc?: string;
+    desc?: string;
+    kind?: string;
+    access?: string;
+    markers?: string[];
+    details?: Record<string, string>;
+  },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  const entry = asObj(entries?.[roomId]);
+  const def = asObj(entry?.def);
+  if (!def) return doc;
+
+  if (patch.name !== undefined) def.name = patch.name;
+  if (patch.shortDesc !== undefined) def.short_desc = patch.shortDesc;
+  if (patch.desc !== undefined) def.desc = patch.desc;
+  if (patch.kind !== undefined) def.kind = patch.kind;
+  if (patch.access !== undefined) {
+    if (patch.access.trim()) def.access = patch.access.trim();
+    else delete def.access;
+  }
+  if (patch.markers !== undefined) {
+    if (patch.markers.length > 0) def.markers = [...patch.markers];
+    else delete def.markers;
+  }
+  if (patch.details !== undefined) {
+    def.details = { ...patch.details };
+  }
+  return next as JsonValue;
+}
+
+export function removeStationRoom(doc: JsonValue, roomId: string): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries || !(roomId in entries)) return doc;
+  delete entries[roomId];
+  // Remove exits referencing the deleted room so no dangling portals remain
+  for (const [key, raw] of Object.entries(entries)) {
+    const entry = asObj(raw);
+    if (asStr(entry?.kind) !== "exit") continue;
+    const def = asObj(entry?.def);
+    if (asStr(def?.from) === roomId || asStr(def?.to) === roomId) {
+      delete entries[key];
+    }
+  }
+  return next as JsonValue;
+}
+
+export function addStationExit(
+  doc: JsonValue,
+  params: {
+    from: string;
+    to: string;
+    forwardName?: string;
+    reverseName?: string;
+    mode?: string;
+    lock?: string;
+    visibility?: string;
+  },
+): { doc: JsonValue; exitId: string } {
+  const next = cloneDoc(doc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+  const bp = extractStationBlueprint(doc);
+
+  const fromRoom = bp?.rooms.find((r) => r.id === params.from);
+  const toRoom = bp?.rooms.find((r) => r.id === params.to);
+
+  const fromSlug = slugifyStationToken(params.from.replace(/^room\./, ""), "a");
+  const toSlug = slugifyStationToken(params.to.replace(/^room\./, ""), "b");
+  let baseId = `exit.${fromSlug}_${toSlug}`;
+  let exitId = baseId;
+  let suffix = 2;
+  while (exitId in entries) {
+    exitId = `${baseId}_${suffix}`;
+    suffix++;
+  }
+
+  let dzM: number | null = null;
+  if (fromRoom && toRoom && fromRoom.floorIndex !== toRoom.floorIndex && bp) {
+    const fromDeck = bp.decks.find((d) => d.index === fromRoom.floorIndex);
+    const toDeck = bp.decks.find((d) => d.index === toRoom.floorIndex);
+    if (fromDeck && toDeck) {
+      dzM = Math.round((toDeck.zOffsetM - fromDeck.zOffsetM) * 10) / 10;
+    }
+  }
+
+  const mode =
+    params.mode || (dzM !== null ? (Math.abs(dzM) >= 4 ? "stair" : "ladder") : "door");
+  const fwdLabel =
+    params.forwardName?.trim() ||
+    `${toRoom?.name ?? params.to} <${toSlug.slice(0, 1).toUpperCase()}>;${toSlug}`;
+  const revLabel =
+    params.reverseName?.trim() ||
+    `${fromRoom?.name ?? params.from} <${fromSlug.slice(0, 1).toUpperCase()}>;${fromSlug}`;
+
+  const portal: Record<string, unknown> = { mode };
+  if (dzM !== null) portal.dz_m = dzM;
+  if (params.visibility?.trim()) portal.visibility = params.visibility.trim();
+
+  const def: Record<string, unknown> = {
+    from: params.from,
+    to: params.to,
+    names: [fwdLabel, revLabel],
+    portal,
+  };
+  if (params.lock?.trim()) def.lock = params.lock.trim();
+
+  entries[exitId] = { kind: "exit", def };
+  return { doc: next as JsonValue, exitId };
+}
+
+export function updateStationExit(
+  doc: JsonValue,
+  exitId: string,
+  patch: {
+    mode?: string;
+    lock?: string;
+    visibility?: string;
+    names?: string[];
+  },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  const entry = asObj(entries?.[exitId]);
+  const def = asObj(entry?.def);
+  if (!def) return doc;
+  const portal = asObj(def.portal) ?? {};
+  if (patch.mode !== undefined) portal.mode = patch.mode;
+  if (patch.visibility !== undefined) {
+    if (patch.visibility.trim()) portal.visibility = patch.visibility.trim();
+    else delete portal.visibility;
+  }
+  def.portal = portal;
+  if (patch.lock !== undefined) {
+    if (patch.lock.trim()) def.lock = patch.lock.trim();
+    else delete def.lock;
+  }
+  if (patch.names !== undefined) {
+    def.names = patch.names.filter((s) => s.trim().length > 0);
+  }
+  return next as JsonValue;
+}
+
+export function removeStationExit(doc: JsonValue, exitId: string): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries || !(exitId in entries)) return doc;
+  delete entries[exitId];
+  return next as JsonValue;
+}
+
+export function addStationFeature(
+  doc: JsonValue,
+  params: {
+    featureKind: "wall" | "counter" | string;
+    room?: string;
+    floorIndex: number;
+    polyline: Array<[number, number]>;
+    blocksMovement?: boolean;
+    blocksSight?: boolean;
+  },
+): { doc: JsonValue; featureId: string } {
+  const next = cloneDoc(doc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+  const bp = extractStationBlueprint(doc);
+
+  const kindSlug = slugifyStationToken(params.featureKind, "feature");
+  const roomSlug = params.room ? slugifyStationToken(params.room.replace(/^room\./, ""), "r") : "deck";
+  let baseId = `feature.${kindSlug}_${roomSlug}`;
+  let featureId = baseId;
+  let suffix = 2;
+  while (featureId in entries) {
+    featureId = `${baseId}_${suffix}`;
+    suffix++;
+  }
+
+  const isWall = params.featureKind === "wall";
+  const def: Record<string, unknown> = {
+    feature_kind: params.featureKind,
+    polyline: params.polyline.map(([x, y]) => [x, y]),
+    blocks: {
+      movement: params.blocksMovement ?? isWall,
+      sight: params.blocksSight ?? isWall,
+    },
+    z_range: isWall ? [0, 4.5] : [0, 1.1],
+  };
+  if (params.room) def.room = params.room;
+  if (bp?.primaryStructureId) {
+    def.surface = { floor: [bp.primaryStructureId, params.floorIndex] };
+  }
+  entries[featureId] = { kind: "feature", def };
+  return { doc: next as JsonValue, featureId };
+}
+
+export function removeStationFeature(doc: JsonValue, featureId: string): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries || !(featureId in entries)) return doc;
+  delete entries[featureId];
+  return next as JsonValue;
+}
+
+export function addStationStorefrontItem(
+  doc: JsonValue,
+  params: { id?: string; name: string; desc: string; room: string },
+): { doc: JsonValue; itemId: string } {
+  const next = cloneDoc(doc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+
+  const baseId = params.id?.trim()
+    ? params.id.trim().startsWith("item.")
+      ? params.id.trim()
+      : `item.${slugifyStationToken(params.id.trim(), "storefront")}`
+    : `item.${slugifyStationToken(params.name, "storefront")}`;
+  let itemId = baseId;
+  let suffix = 2;
+  while (itemId in entries) {
+    itemId = `${baseId}_${suffix}`;
+    suffix++;
+  }
+
+  entries[itemId] = {
+    kind: "item",
+    def: {
+      name: params.name.trim() || "Storefront Manifold",
+      desc: params.desc.trim() || "Tagged cargo manifold feeding the public board.",
+      room: params.room,
+    },
+  };
+  return { doc: next as JsonValue, itemId };
+}
+
+export function removeStationStorefrontItem(doc: JsonValue, itemId: string): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries || !(itemId in entries)) return doc;
+  delete entries[itemId];
+  return next as JsonValue;
+}
+
+// ---------------------------------------------------------------------------
+// Companion Cast (`cast/<station>.json`) & Lane (`lane/ceres_phobos.json`) Edits
+// ---------------------------------------------------------------------------
+
+export function upsertStationNpcInCastDoc(
+  castDoc: JsonValue,
+  stationPackId: string,
+  params: {
+    entryId?: string;
+    name: string;
+    room: string;
+    tier: string;
+    persona: string;
+    background: string;
+    speechStyle: string;
+    interfaces: string[];
+    commandRefs: string[];
+  },
+): { doc: JsonValue; entryId: string } {
+  const next = cloneDoc(castDoc);
+  const entries = (asObj(next.entries) ?? {}) as Record<string, unknown>;
+  next.entries = entries;
+
+  let entryId = params.entryId?.trim() ?? "";
+  if (!entryId) {
+    const base = `npc.${slugifyStationToken(params.name, "clerk")}`;
+    entryId = base;
+    let suffix = 2;
+    while (entryId in entries) {
+      entryId = `${base}_${suffix}`;
+      suffix++;
+    }
+  } else if (!entryId.startsWith("npc.")) {
+    entryId = `npc.${slugifyStationToken(entryId, "clerk")}`;
+  }
+
+  const existing = asObj(asObj(entries[entryId])?.def);
+  const existingProfile = asObj(existing?.profile) ?? {};
+
+  const profile: Record<string, unknown> = {
+    ...existingProfile,
+    persona: params.persona.trim() || "Practical station specialist who keeps the ledger moving.",
+    background:
+      params.background.trim() || "Assigned to the station desk and familiar with port traffic.",
+    speech_style: params.speechStyle.trim() || "Concise, direct dockside register.",
+    knows: Array.isArray(existingProfile.knows)
+      ? existingProfile.knows
+      : ["Station berth procedures and local desk postings."],
+    does_not_know: Array.isArray(existingProfile.does_not_know)
+      ? existingProfile.does_not_know
+      : ["Unpublished council deliberations."],
+    fallback: Array.isArray(existingProfile.fallback)
+      ? existingProfile.fallback
+      : ["Check the public board for current figures."],
+  };
+  if (params.interfaces.length > 0) profile.interfaces = [...params.interfaces];
+  else delete profile.interfaces;
+  if (params.commandRefs.length > 0) profile.command_refs = [...params.commandRefs];
+  else delete profile.command_refs;
+
+  const def: Record<string, unknown> = {
+    ...(existing ?? {}),
+    name: params.name.trim() || "Station Clerk",
+    room_pack: stationPackId,
+    room: params.room,
+    tier: params.tier || "supporting",
+    profile,
+  };
+  if (!Array.isArray(def.tags)) def.tags = ["corridor_trade"];
+
+  entries[entryId] = { kind: "npc", def };
+  return { doc: next as JsonValue, entryId };
+}
+
+export function upsertStationStorefrontInLaneDoc(
+  laneDoc: JsonValue,
+  portId: string,
+  vendorIndex: number | null,
+  params: {
+    org: string;
+    storefront: string;
+    signatory: string;
+    agent?: string;
+    stock: VendorStockLine[];
+    asks: VendorQuoteLine[];
+    bids: VendorQuoteLine[];
+  },
+): JsonValue {
+  const next = cloneDoc(laneDoc);
+  const entries = asObj(next.entries);
+  const portEntry = asObj(entries?.[portId]);
+  const def = asObj(portEntry?.def);
+  if (!def) return laneDoc;
+
+  const vendors = Array.isArray(def.vendors) ? [...(def.vendors as Array<Record<string, unknown>>)] : [];
+  const existing =
+    vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length
+      ? asObj(vendors[vendorIndex]) ?? {}
+      : {};
+
+  const updated: Record<string, unknown> = {
+    ...existing,
+    org: params.org.trim(),
+    storefront: params.storefront.trim(),
+    agent: params.agent?.trim() || asStr(existing.agent, `${portId}.clerk`),
+    signatory: params.signatory.trim(),
+    stock: params.stock.map((s) => ({
+      good: s.good,
+      qty: s.qty,
+      grade: s.grade,
+      issue: s.issue,
+    })),
+    asks: params.asks.map((a) => {
+      const row: Record<string, unknown> = { good: a.good, price_major: a.priceMajor };
+      if (a.boards.length > 0) row.boards = [...a.boards];
+      return row;
+    }),
+    bids: params.bids.map((b) => {
+      const row: Record<string, unknown> = {
+        good: b.good,
+        price_major: b.priceMajor,
+        intake: b.intake ?? 100,
+      };
+      if (b.boards.length > 0) row.boards = [...b.boards];
+      return row;
+    }),
+  };
+
+  if (vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length) {
+    vendors[vendorIndex] = updated;
+  } else {
+    vendors.push(updated);
+  }
+  def.vendors = vendors;
+  return next as JsonValue;
+}
