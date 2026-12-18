@@ -104,12 +104,17 @@ namespace TacSim.UI
         // Space Fit tab
         private Text _spaceFitHeaderText;
         private Text _spaceMountsText;
+        private Button _spaceTacScanBtn;
+        private Button _spaceEmconGhostBtn;
+        private Button _spaceEmconStdBtn;
 
         // Ground & Arena tab
         private Text _surfaceRigText;
         private Text _arenaRigText;
         private GameObject _standardGroundActionsRow;
         private GameObject _arenaRigActionsRow;
+        private Button _arenaScanBtn;
+        private Button _arenaEmconBtn;
 
         // Ruleset Sheet, Vitals & Tactical Unit Chassis tab (`*.sheet`, `*.vitals`, `*.unit`)
         private Text _rulesetSheetText;
@@ -186,8 +191,14 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+coop/release");
             return true;
         }
+        public string SpaceFitHeaderSnapshot => _spaceFitHeaderText != null ? _spaceFitHeaderText.text : string.Empty;
         public string SpaceMountsSnapshot => _spaceMountsText != null ? _spaceMountsText.text : string.Empty;
+        public bool IsSpaceTacScanInteractable => _spaceTacScanBtn != null && _spaceTacScanBtn.interactable;
+        public bool IsSpaceEmconGhostInteractable => _spaceEmconGhostBtn != null && _spaceEmconGhostBtn.interactable;
+        public bool IsSpaceEmconStandardInteractable => _spaceEmconStdBtn != null && _spaceEmconStdBtn.interactable;
         public string ArenaRigDossierSnapshot => _arenaRigText != null ? _arenaRigText.text : string.Empty;
+        public bool IsArenaScanInteractable => _arenaScanBtn != null && _arenaScanBtn.interactable;
+        public bool IsArenaEmconInteractable => _arenaEmconBtn != null && _arenaEmconBtn.interactable;
         public string RulesetSheetSnapshot => _rulesetSheetText != null ? _rulesetSheetText.text : string.Empty;
         public string UnitChassisSnapshot => _unitChassisText != null ? _unitChassisText.text : string.Empty;
 
@@ -818,14 +829,37 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "TAC SCAN (+tac/scan)", new Color(0.16f, 0.46f, 0.40f), () => OnCommandRequested?.Invoke("+tac/scan"));
-            CreateButton(actRow.transform, "EMCON GHOST", new Color(0.18f, 0.28f, 0.46f), () => OnCommandRequested?.Invoke("+helm/emcon ghost"));
-            CreateButton(actRow.transform, "EMCON STANDARD", new Color(0.16f, 0.36f, 0.42f), () => OnCommandRequested?.Invoke("+helm/emcon standard"));
+            _spaceTacScanBtn = CreateButton(actRow.transform, "TAC SCAN (+tac/scan)", new Color(0.16f, 0.46f, 0.40f), () => DispatchSpaceFitAction("scan"));
+            _spaceEmconGhostBtn = CreateButton(actRow.transform, "EMCON GHOST", new Color(0.18f, 0.28f, 0.46f), () => DispatchSpaceFitAction("ghost"));
+            _spaceEmconStdBtn = CreateButton(actRow.transform, "EMCON STANDARD", new Color(0.16f, 0.36f, 0.42f), () => DispatchSpaceFitAction("standard"));
             CreateButton(actRow.transform, "SOLAR CHART [M]", new Color(0.22f, 0.34f, 0.56f), () =>
             {
                 SetOpen(false);
                 OnOpenSolarChartRequested?.Invoke();
             });
+        }
+
+        public bool ClickSpaceFitActionForTests(string actionKey) => DispatchSpaceFitAction(actionKey);
+
+        private bool DispatchSpaceFitAction(string actionKey)
+        {
+            if (_space != null && _space.IsHullWrecked)
+                return false;
+            string k = (actionKey ?? string.Empty).Trim().ToLowerInvariant();
+            switch (k)
+            {
+                case "scan":
+                    OnCommandRequested?.Invoke("+tac/scan");
+                    return true;
+                case "ghost":
+                    OnCommandRequested?.Invoke("+helm/emcon ghost");
+                    return true;
+                case "standard":
+                    OnCommandRequested?.Invoke("+helm/emcon standard");
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private void BuildGroundArenaTab(Transform parent)
@@ -866,8 +900,8 @@ namespace TacSim.UI
             ahlg.childControlHeight = true;
             ahlg.childForceExpandWidth = true;
 
-            CreateButton(_arenaRigActionsRow.transform, "SCAN SECTOR", new Color(0.14f, 0.44f, 0.52f), () => DispatchArenaDossierAction("scan"));
-            CreateButton(_arenaRigActionsRow.transform, "EMCON TOGGLE", new Color(0.32f, 0.24f, 0.50f), () => DispatchArenaDossierAction("emcon"));
+            _arenaScanBtn = CreateButton(_arenaRigActionsRow.transform, "SCAN SECTOR", new Color(0.14f, 0.44f, 0.52f), () => DispatchArenaDossierAction("scan"));
+            _arenaEmconBtn = CreateButton(_arenaRigActionsRow.transform, "EMCON TOGGLE", new Color(0.32f, 0.24f, 0.50f), () => DispatchArenaDossierAction("emcon"));
             CreateButton(_arenaRigActionsRow.transform, "MIND CARD", new Color(0.16f, 0.42f, 0.36f), () => DispatchArenaDossierAction("mind_card"));
             CreateButton(_arenaRigActionsRow.transform, "STATUS", new Color(0.46f, 0.22f, 0.22f), () => DispatchArenaDossierAction("status"));
             CreateButton(_arenaRigActionsRow.transform, "MATCH HISTORY", new Color(0.24f, 0.34f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
@@ -879,12 +913,15 @@ namespace TacSim.UI
         private bool DispatchArenaDossierAction(string actionKey)
         {
             string k = (actionKey ?? string.Empty).Trim().ToLowerInvariant();
+            bool arenaWreck = _arena?.State != null && _arena.State.IsWreck;
             switch (k)
             {
                 case "scan":
+                    if (arenaWreck) return false;
                     OnArenaActionRequested?.Invoke("scan");
                     return true;
                 case "emcon":
+                    if (arenaWreck || (_arena?.State != null && !_arena.State.HasEcm)) return false;
                     bool silent = _arena?.State != null && _arena.State.EmconSilent;
                     OnArenaActionRequested?.Invoke(silent ? "emcon on" : "emcon off");
                     return true;
@@ -1665,6 +1702,13 @@ namespace TacSim.UI
                 return;
             }
 
+            bool hullWrecked = _space.IsHullWrecked;
+            bool dockingActive = _space.IsDockingActive;
+            bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+            ApplyActionButtonState(_spaceTacScanBtn, !hullWrecked, new Color(0.16f, 0.46f, 0.40f));
+            ApplyActionButtonState(_spaceEmconGhostBtn, !hullWrecked, new Color(0.18f, 0.28f, 0.46f));
+            ApplyActionButtonState(_spaceEmconStdBtn, !hullWrecked, new Color(0.16f, 0.36f, 0.42f));
+
             string emcon = string.IsNullOrEmpty(_space.EmconPosture) ? "STANDARD" : _space.EmconPosture.ToUpperInvariant();
             int throttlePct = Mathf.RoundToInt(Mathf.Clamp01(_space.ThrottlePermille / 1000f) * 100f);
             string lockStr = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
@@ -1673,8 +1717,13 @@ namespace TacSim.UI
                     ? $"<color=#FFCC55>ASTEROID {MushProtocol.EscapeUnityRichText(_space.SelectedRockId)}</color>"
                     : "NONE");
 
+            string statusTags =
+                (hullWrecked ? "   <color=#FF6655><b>[HULL WRECKED]</b></color>" : string.Empty) +
+                (dockingActive ? "   <color=#66DDFF><b>[DOCKING]</b></color>" : string.Empty) +
+                (!hullWrecked && dryDv ? "   <color=#FFBB44><b>[0 dV]</b></color>" : string.Empty);
+
             _spaceFitHeaderText.text =
-                $"TORCH: <b>{throttlePct}%</b>   |   EMCON: <b>{MushProtocol.EscapeUnityRichText(emcon)}</b>   |   CONTACTS: <b>{_space.RadarBlips.Count}</b>   |   TORPEDOES: <b>{_space.LiveTorpedoCount}</b>\n" +
+                $"TORCH: <b>{throttlePct}%</b>   |   EMCON: <b>{MushProtocol.EscapeUnityRichText(emcon)}</b>   |   CONTACTS: <b>{_space.RadarBlips.Count}</b>   |   TORPEDOES: <b>{_space.LiveTorpedoCount}</b>{statusTags}\n" +
                 $"HELD LOCK / TARGET: {lockStr}";
 
             var sb = new StringBuilder(512);
@@ -1741,10 +1790,17 @@ namespace TacSim.UI
             if (_standardGroundActionsRow != null) _standardGroundActionsRow.SetActive(!arenaLive);
             if (_arenaRigActionsRow != null) _arenaRigActionsRow.SetActive(arenaLive);
 
+            bool arenaWreck = _arena?.State != null && _arena.State.IsWreck;
+            bool arenaHasEcm = _arena?.State != null && _arena.State.HasEcm;
+            ApplyActionButtonState(_arenaScanBtn, !arenaWreck, new Color(0.14f, 0.44f, 0.52f));
+            ApplyActionButtonState(_arenaEmconBtn, !arenaWreck && arenaHasEcm, new Color(0.32f, 0.24f, 0.50f));
+
             if (_arenaRigText != null)
             {
                 var sb = new StringBuilder(640);
-                sb.AppendLine("<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>");
+                sb.AppendLine(arenaWreck
+                    ? "<color=#FF6655><b>OOC SIMULATOR COMBAT RIG [WRECKED]</b></color>"
+                    : "<color=#FF7766><b>OOC SIMULATOR COMBAT RIG</b></color>");
                 if (_arena != null && _arena.State != null)
                 {
                     var st = _arena.State;
@@ -1825,6 +1881,15 @@ namespace TacSim.UI
                 }
                 _arenaRigText.text = sb.ToString();
             }
+        }
+
+        private static void ApplyActionButtonState(Button btn, bool enabled, Color activeColor)
+        {
+            if (btn == null) return;
+            btn.interactable = enabled;
+            var img = btn.GetComponent<Image>();
+            if (img != null)
+                img.color = enabled ? activeColor : new Color(0.18f, 0.22f, 0.28f, 0.85f);
         }
 
         private static string FormatStageLabel(TacSimActiveStage stage)

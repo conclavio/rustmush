@@ -13942,4 +13942,135 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KA: Bridge Visor tactical advisories, slew/thrust buttons, contacts strip, and cruise dock guard hull wreck and 6-DOF docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 805,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_ka",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        {
+          id: "raider_ka",
+          label: "Corsair",
+          kind: "ship",
+          relation: "hostile",
+          locked: true,
+          x_km: 18,
+          y_km: 18,
+          z_km: 0,
+          bearing_deg: 45,
+          pitch_deg: 0,
+        },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 400,
+      thrust_permille: 500,
+      emcon: "ghost",
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 320,
+      prograde_bearing_deg: 90,
+      prograde_pitch_deg: 0,
+      fire: {
+        lock_id: "raider_ka",
+        lock: { id: "raider_ka", label: "Corsair", range_m: 25_000, facet: "bow" },
+        mounts: [
+          { id: "beam_1", family: "laser", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    // 1. Active 6-DOF docking surfaces Docking badge in contacts strip & focus pill, and disables slew/thrust buttons
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.ka.web",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    expect(screen.getByLabelText("orbital contacts docking active badge").textContent?.trim()).toBe("Docking");
+    expect(screen.getByRole("button", { name: "Align Pro" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Flip Retro" })).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("slew nose to locked target")).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "50%" })).toHaveProperty("disabled", true);
+    const actionBar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    expect(actionBar.textContent).toContain("6-DOF Docking Active");
+
+    // 2. Wrecked ship hull disables EMCON advisory button, slew, thrust, and combat alert actions; surfaces Hull Wrecked badge
+    app.picture.spaceDockingData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 100,
+      thrust_permille: 500,
+      heat_pct: 95,
+      emcon: "ghost",
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 320,
+      prograde_bearing_deg: 90,
+      prograde_pitch_deg: 0,
+      fire: {
+        lock_id: "raider_ka",
+        lock: { id: "raider_ka", label: "Corsair", range_m: 25_000, facet: "bow" },
+        mounts: [
+          { id: "beam_1", family: "laser", state: "down", ready_in_ms: 0 },
+        ],
+      },
+    });
+    await tick();
+
+    expect(screen.getByLabelText("orbital contacts hull wrecked badge").textContent?.trim()).toBe("Hull Wrecked");
+    expect(actionBar.textContent).toContain("Hull Wrecked · Drive Offline");
+    expect(screen.getByRole("button", { name: "Align Pro" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Flip Retro" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "50%" })).toHaveProperty("disabled", true);
+    const emconAdvBtn = screen.getByLabelText("space emcon posture advisory").nextElementSibling as HTMLButtonElement;
+    expect(emconAdvBtn.disabled).toBe(true);
+    const alertsBar = screen.getByLabelText("critical ship combat alerts");
+    const alertBtns = within(alertsBar).queryAllByRole("button") as HTMLButtonElement[];
+    for (const ab of alertBtns) {
+      expect(ab.disabled).toBe(true);
+    }
+
+    // 3. Orbital Cruise view when wrecked disables 60 Hz Dock slot and badges Bridge Visor slot Wrecked
+    app.tacsim.orbitalCruiseView = true;
+    await tick();
+    const cruiseBar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    const cruiseDockBtn = within(cruiseBar).getByRole("button", { name: /60 Hz Dock/i }) as HTMLButtonElement;
+    expect(cruiseDockBtn.disabled).toBe(true);
+    const cruiseVisorBtn = within(cruiseBar).getByRole("button", { name: /Bridge Visor/i }) as HTMLButtonElement;
+    expect(cruiseVisorBtn.textContent).toContain("Wrecked");
+
+    deck.unmount();
+  });
 });
