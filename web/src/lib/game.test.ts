@@ -4611,4 +4611,101 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(cmds).not.toContain("+tac/scan");
     expect(cmds).not.toContain("+helm/match raider_jp");
   });
+
+  it("Wave JX: Command Palette blocks neutral ground fire, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
+    const { app } = boot();
+
+    // 1. Ground Arena: locked neutral contact suppresses Fire Main Weapon & Volley All Weapons
+    app.cockpit.frame = {
+      seated: true,
+      match: 241,
+      callsign: "R1",
+      cell: [10, 10],
+      power: "online",
+      blocked: false,
+      wreck: false,
+      immobile: false,
+      speed_kph: 0,
+      heading_deg: 0,
+      heat: { heat: 10, max: 100, overheated: false },
+      receiver: null,
+      ecm: null,
+      tempo: "engaged",
+      mode: "skirmish",
+      scope: "clear",
+      lock_designator: "N1",
+      lock_range_m: 140,
+      lock_percent: 88,
+      sections: [],
+      weapons: [
+        { id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20, percent: 88, heat_per_shot: 20, bands_cm: [15_000], armed: null },
+      ],
+      rules: [],
+      contacts: [
+        {
+          designator: "N1",
+          alias: null,
+          class: "truck",
+          bearing_deg: 0,
+          relative_deg: 0,
+          band: "close",
+          range_m: 140,
+          age_ms: 0,
+          age_s: 0,
+          moving: false,
+          cell: [10, 24],
+          friendly: false,
+          relation: "neutral",
+          party: null,
+          condition: null,
+          aspect: "front",
+          reads_dead: false,
+          odds: [],
+          fatal: null,
+        },
+      ],
+      scan_tables: [],
+      notices: [],
+      catchup: null,
+      t_ms: 1000,
+      order: null,
+      odds_floor_permille: 0,
+      armed: true,
+      mind: null,
+      unit_type: "tacsim.unit.line_tank",
+      weapons_free: true,
+      max_speed_kph: 50,
+      reverse_kph: 20,
+      campaign: null,
+      ground: [],
+      rig: null,
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const groundCmds = app.paletteEntries.map((e) => e.insert);
+    expect(groundCmds).not.toContain("fire");
+    expect(groundCmds).not.toContain("fire all");
+
+    // 2. Wrecked ship during active 6-DOF docking: omits brake/dampener RCS commands, keeps Abort 6-DOF Docking
+    app.cockpit.frame = null;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
+    app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 0, delta_v_mps: 200, fire: { mounts: [] } });
+    app.picture.spaceMode = "docking";
+    app.picture.spaceDockingData = { active: true, dz_mm: 800, vz_mmps: 1050, dampeners_on: true };
+    app.paletteQuery("/");
+    const dockCmds = app.paletteEntries.map((e) => e.insert);
+    expect(dockCmds).not.toContain("+helm/dock DOCK CLOSURE REVERSE");
+    expect(dockCmds).not.toContain("+helm/dock DOCK DAMPENERS TOGGLE");
+    expect(dockCmds).toContain("+helm/dock abort");
+
+    // 3. Wrecked ship at orbital helm holding a bridge station: keeps Vacate Bridge Station while suppressing Claim/combat
+    app.picture.spaceMode = null;
+    app.picture.spaceDockingData = null;
+    app.tacsim.spaceBridgeSeat = "tactical";
+    app.paletteQuery("/");
+    const seatCmds = app.paletteEntries.map((e) => e.insert);
+    expect(seatCmds).not.toContain("+helm/station helm");
+    expect(seatCmds).not.toContain("+tac/scan");
+    expect(seatCmds).toContain("+helm/station off");
+  });
 });

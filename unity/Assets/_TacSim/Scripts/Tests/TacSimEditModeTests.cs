@@ -40674,5 +40674,99 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJX_CommandPaletteGuardsSpaceWreckDockingMindCooldownAndAddsDetachmentAck()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJX_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var pal = coord.Hud.CommandPalette;
+                var arenaCmds = new List<string>();
+                pal.OnArenaActionRequested += arenaCmds.Add;
+
+                // 1. Ground Arena: mind profile switch cooling down omits Switch Mind Profile,
+                //    while pending detachment order surfaces Acknowledge (Wilco) and Decline (Negative)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 240, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": true,
+                    ""mind"": { ""class"": ""II"", ""core"": ""II"", ""off"": false, ""profiles"": [""Line"", ""Hunter""], ""active"": 0, ""next_switch_ms"": 9500 },
+                    ""detachment"": {
+                        ""id"": ""12"", ""revision"": ""1"", ""term"": ""1"", ""leader_slot"": 2,
+                        ""all_order_prefill"": ""ORDER DT:12:1:1 ALL "",
+                        ""my_order"": { ""sequence"": ""4"", ""from"": ""Lead"", ""objective"": ""Hold Ridge"", ""response"": null },
+                        ""wilco_command"": ""WILCO DT:12:1 4"",
+                        ""negative_command"": ""NEGATIVE DT:12:1 4"",
+                        ""slots"": [
+                            { ""slot"": 2, ""callsign"": ""R2"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:12:1:1 2 "" }
+                        ]
+                    },
+                    ""contacts"": [{ ""designator"": ""B1"", ""cell"": [20, 20], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 200 }]
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var groundTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(groundTitles.Contains("Switch Mind Profile: Hunter"), "Cooling mind profile switch must be omitted from palette");
+                Assert.IsTrue(groundTitles.Contains("Acknowledge Order (Wilco): Hold Ridge"));
+                Assert.IsTrue(groundTitles.Contains("Decline Order (Negative): Hold Ridge"));
+
+                pal.SetQuery("acknowledge order");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "WILCO DT:12:1 4" }, arenaCmds);
+
+                // 2. Space Helm wrecked: suppresses locks, weapons, maneuvers, scan, PDC, EMCON, Claim Station;
+                //    keeps Vacate Bridge Station when seated at a station
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_jx"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_jx"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""thrust_permille"": 500, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_jx"", ""lock"": { ""id"": ""raider_jx"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""bow"" },
+                        ""mounts"": [{ ""id"": ""laser_jx"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                coord.Hud.Overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var spaceWreckTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(spaceWreckTitles.Contains("Tactical Sensor Scan [R]"));
+                Assert.IsFalse(spaceWreckTitles.Contains("Decouple Inertial Flight [U]"));
+                Assert.IsFalse(spaceWreckTitles.Contains("PDC Auto Mode [Shift+P]"));
+                Assert.IsFalse(spaceWreckTitles.Contains("Claim Bridge Station: Helm"));
+                Assert.IsTrue(spaceWreckTitles.Contains("Vacate Bridge Station"), "Wrecked ship must still allow vacating held bridge station");
+
+                // 3. Wrecked ship during active 6-DOF docking: omits RCS brake/dampener/assist and keeps ONLY Abort 6-DOF Docking
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.jx.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 900, ""vz_mmps"": 1050 }
+                }"));
+                pal.SetOpen(false);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var dockWreckTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(dockWreckTitles.Contains("Emergency Closure Brake [F]"));
+                Assert.IsFalse(dockWreckTitles.Contains("Toggle Docking Dampeners [X]"));
+                Assert.IsFalse(dockWreckTitles.Contains("Enable Guidance Assist [G]"));
+                Assert.IsTrue(dockWreckTitles.Contains("Abort 6-DOF Docking [Backspace]"));
+                space.StopDockingSession();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

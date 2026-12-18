@@ -557,7 +557,9 @@ namespace TacSim.UI
 
                         bool mindIsRom = st.Mind != null &&
                             (st.Mind.IsOff || string.Equals(st.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
-                        if (st.Mind != null && !mindIsRom && st.Mind.Profiles != null)
+                        bool mindSwitchCooling = st.Mind != null &&
+                            st.Mind.NextSwitchMs.HasValue && st.Mind.NextSwitchMs.Value > 0L;
+                        if (st.Mind != null && !mindIsRom && !mindSwitchCooling && st.Mind.Profiles != null)
                         {
                             for (int i = 0; i < st.Mind.Profiles.Count; i++)
                             {
@@ -605,6 +607,35 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry("ARENA SQUAD", $"Squad Support ({safeSupportTarget})", supCmd, () => OnArenaActionRequested?.Invoke(supCmd), $"squad escort support protect {safeSupportTarget}"));
                         }
                         _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Release Orders", releaseCmd, () => OnArenaActionRequested?.Invoke(releaseCmd), "squad release clear orders"));
+                        if (st.Detachment?.MyOrder != null)
+                        {
+                            string resp = (st.Detachment.MyOrder.Response ?? string.Empty).Trim();
+                            string objLbl = !string.IsNullOrEmpty(st.Detachment.MyOrder.Objective)
+                                ? st.Detachment.MyOrder.Objective
+                                : "Order";
+                            if (!string.Equals(resp, "wilco", StringComparison.OrdinalIgnoreCase) &&
+                                !string.IsNullOrEmpty(st.Detachment.WilcoCommand))
+                            {
+                                string wilcoCmd = st.Detachment.WilcoCommand;
+                                _allEntries.Add(new PaletteEntry(
+                                    "ARENA ORDER",
+                                    $"Acknowledge Order (Wilco): {objLbl}",
+                                    wilcoCmd,
+                                    () => OnArenaActionRequested?.Invoke(wilcoCmd),
+                                    $"arena detachment order wilco acknowledge confirm {objLbl}"));
+                            }
+                            if (!string.Equals(resp, "negative", StringComparison.OrdinalIgnoreCase) &&
+                                !string.IsNullOrEmpty(st.Detachment.NegativeCommand))
+                            {
+                                string negCmd = st.Detachment.NegativeCommand;
+                                _allEntries.Add(new PaletteEntry(
+                                    "ARENA ORDER",
+                                    $"Decline Order (Negative): {objLbl}",
+                                    negCmd,
+                                    () => OnArenaActionRequested?.Invoke(negCmd),
+                                    $"arena detachment order negative decline refuse {objLbl}"));
+                            }
+                        }
                     }
 
                     _allEntries.Add(new PaletteEntry("ARENA", "Cycle Gunner Optics (1x / 2.5x / 4x) [Q]", "Zoom gunner sights", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom sniper reticle sight"));
@@ -679,29 +710,36 @@ namespace TacSim.UI
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive)
             {
                 var dockSession = _space.ActiveDockingSession;
-                bool overSpeed = dockSession != null && dockSession.VzMmps > DockingClientSession.GateClosureMaxMmps;
-                if (overSpeed)
+                bool spaceWrecked = _space.IsHullWrecked;
+                if (!spaceWrecked)
                 {
-                    _allEntries.Add(new PaletteEntry(
-                        "DOCKING",
-                        "Emergency Closure Brake [F]",
-                        $"Over-speed {dockSession.VzMmps} mm/s — brake immediately",
-                        () => _space.TriggerDockingBrakePulse(),
-                        "dock brake emergency overspeed slow reverse closure"));
-                }
-                string dampDetail = dockSession != null
-                    ? (dockSession.DampenersOn ? "Currently COUPLED — release RCS dampeners" : "Currently FREE — couple RCS dampeners")
-                    : "Stabilize 6-DOF translation & rotation";
-                _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", dampDetail, () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
-                _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist [G]" : "Enable Guidance Assist [G]", "Toggle 6-DOF docking guidance assist", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: true, keyBackspaceDown: false), "dock guidance assist auto"));
-                if (!overSpeed)
-                {
-                    _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
+                    bool overSpeed = dockSession != null && dockSession.VzMmps > DockingClientSession.GateClosureMaxMmps;
+                    if (overSpeed)
+                    {
+                        _allEntries.Add(new PaletteEntry(
+                            "DOCKING",
+                            "Emergency Closure Brake [F]",
+                            $"Over-speed {dockSession.VzMmps} mm/s — brake immediately",
+                            () => _space.TriggerDockingBrakePulse(),
+                            "dock brake emergency overspeed slow reverse closure"));
+                    }
+                    string dampDetail = dockSession != null
+                        ? (dockSession.DampenersOn ? "Currently COUPLED — release RCS dampeners" : "Currently FREE — couple RCS dampeners")
+                        : "Stabilize 6-DOF translation & rotation";
+                    _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", dampDetail, () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
+                    _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist [G]" : "Enable Guidance Assist [G]", "Toggle 6-DOF docking guidance assist", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: true, keyBackspaceDown: false), "dock guidance assist auto"));
+                    if (!overSpeed)
+                    {
+                        _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
+                    }
                 }
                 _allEntries.Add(new PaletteEntry("DOCKING", "Abort 6-DOF Docking [Backspace]", "+helm/dock abort", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true), "dock abort cancel exit"));
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && !_space.IsDockingActive)
             {
+                bool spaceWrecked = _space.IsHullWrecked;
+                if (!spaceWrecked)
+                {
                 bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
                 bool beamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
                 bool torpsBlocked = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts).IsBlocked;
@@ -901,14 +939,16 @@ namespace TacSim.UI
                         () => OnCommandRequested?.Invoke(seatCmd),
                         $"bridge station seat claim {tok} {seatSpecs[si].title.ToLowerInvariant()}"));
                 }
-                if (!string.IsNullOrEmpty(curSeat))
+                }
+                string activeSeat = (_space.ActiveBridgeSeat ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(activeSeat))
                 {
                     _allEntries.Add(new PaletteEntry(
                         "BRIDGE SEAT",
                         "Vacate Bridge Station",
                         "+helm/station off",
                         () => OnCommandRequested?.Invoke("+helm/station off"),
-                        $"bridge station seat vacate leave off {curSeat}"));
+                        $"bridge station seat vacate leave off {activeSeat}"));
                 }
             }
 
