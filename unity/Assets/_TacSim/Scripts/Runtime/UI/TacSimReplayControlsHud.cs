@@ -119,6 +119,7 @@ namespace TacSim.UI
         private Text _topGunLabel;
         private int _lastTopGunIdx = -1;
         private float _copiedAarUntil;
+        private readonly Button[] _teamFilterBtns = new Button[3];
         private readonly Image[] _teamFilterBtnImages = new Image[3];
         private readonly Text[] _teamFilterBtnLabels = new Text[3];
         private ReplayRosterTeamFilter _teamFilter = ReplayRosterTeamFilter.All;
@@ -221,6 +222,11 @@ namespace TacSim.UI
         public bool IsReplayBack10Interactable => _back10Btn != null && _back10Btn.interactable;
         public bool IsReplayFwd10Interactable => _fwd10Btn != null && _fwd10Btn.interactable;
         public bool IsReplayJumpEndInteractable => _jumpEndBtn != null && _jumpEndBtn.interactable;
+        public bool IsReplayPlayPauseInteractable => _playPauseBtn != null && _playPauseBtn.interactable;
+        public bool IsReplaySpeedInteractable => _speedBtn != null && _speedBtn.interactable;
+        public bool IsReplayTopGunInteractable => _topGunBtn != null && _topGunBtn.interactable;
+        public bool IsReplayTeamFilterInteractableForTests(int index) =>
+            index >= 0 && index < _teamFilterBtns.Length && _teamFilterBtns[index] != null && _teamFilterBtns[index].interactable;
         public void ClickPrevEventForTests()
         {
             _arena?.StepReplayToEvent(-1);
@@ -308,6 +314,7 @@ namespace TacSim.UI
                 var fb = CreateBtn(filterRow.transform, filterLabels[f], new Color(0.14f, 0.24f, 0.34f), () => SetRosterTeamFilter(captured));
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 9;
+                _teamFilterBtns[f] = fb;
                 _teamFilterBtnImages[f] = fb.GetComponent<Image>();
                 _teamFilterBtnLabels[f] = fl;
             }
@@ -749,8 +756,9 @@ namespace TacSim.UI
                     _scrubberFill.rectTransform.anchorMax = new Vector2(0f, 1f);
             }
 
+            bool hasDuration = !isLive && doc != null && doc.EndMs > 0;
             bool atStart = !isLive && doc != null && _arena.ReplayCursorMs <= 0.5f;
-            bool atEnd = !isLive && doc != null && doc.EndMs > 0 && _arena.ReplayCursorMs >= doc.EndMs - 0.5f;
+            bool atEnd = !isLive && doc != null && (!hasDuration || _arena.ReplayCursorMs >= doc.EndMs - 0.5f);
             if (_restartBtn != null) _restartBtn.interactable = !isLive && doc != null && !atStart;
             if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null && !atEnd;
             if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null && !atStart;
@@ -764,8 +772,8 @@ namespace TacSim.UI
             RefreshKeysLegendVisuals(isLive);
             if (_back10Btn != null) _back10Btn.interactable = !isLive && doc != null && !atStart;
             if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null && !atEnd;
-            if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
-            if (_speedBtn != null) _speedBtn.interactable = !isLive && doc != null;
+            if (_playPauseBtn != null) _playPauseBtn.interactable = hasDuration;
+            if (_speedBtn != null) _speedBtn.interactable = hasDuration;
             if (_copyAarBtn != null) _copyAarBtn.interactable = !isLive && doc != null;
             if (_eventFilterBtn != null) _eventFilterBtn.gameObject.SetActive(!isLive && doc != null);
             if (_copyAarLabel != null)
@@ -788,10 +796,10 @@ namespace TacSim.UI
             if (_topGunBtn != null)
             {
                 bool hasTopGun = !isLive && doc != null && topGunIdx >= 0 && topGunIdx < doc.Roster.Count;
-                _topGunBtn.interactable = hasTopGun;
+                bool following = hasTopGun && _arena != null && _arena.ReplayFocusUnitIndex == topGunIdx;
+                _topGunBtn.interactable = hasTopGun && !following;
                 if (_topGunLabel != null)
                     _topGunLabel.text = hasTopGun ? $"MVP: {doc.Roster[topGunIdx].Callsign}" : "TOP GUN";
-                bool following = hasTopGun && _arena != null && _arena.ReplayFocusUnitIndex == topGunIdx;
                 IsReplayFollowingTopGunSnapshot = following;
                 if (_topGunBg != null)
                 {
@@ -963,6 +971,9 @@ namespace TacSim.UI
             if (_teamFilterBtnLabels[0] != null) _teamFilterBtnLabels[0].text = $"ALL ({total})";
             if (_teamFilterBtnLabels[1] != null) _teamFilterBtnLabels[1].text = $"RED ({redCount})";
             if (_teamFilterBtnLabels[2] != null) _teamFilterBtnLabels[2].text = $"BLUE ({blueCount})";
+            if (_teamFilterBtns[0] != null) _teamFilterBtns[0].interactable = total > 0 || _teamFilter == ReplayRosterTeamFilter.All;
+            if (_teamFilterBtns[1] != null) _teamFilterBtns[1].interactable = redCount > 0 || _teamFilter == ReplayRosterTeamFilter.Red;
+            if (_teamFilterBtns[2] != null) _teamFilterBtns[2].interactable = blueCount > 0 || _teamFilter == ReplayRosterTeamFilter.Blue;
             for (int i = 0; i < total && shown < _rosterPool.Count; i++)
             {
                 var r = doc.Roster[i];

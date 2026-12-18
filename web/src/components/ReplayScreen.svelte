@@ -220,7 +220,7 @@
     } else if (ev.key === "ArrowRight" && !live) {
       ev.preventDefault();
       jumpDeltaMs(ev.shiftKey ? 1_000 : 5_000);
-    } else if ((ev.key === "<" || ev.key === ">") && !live) {
+    } else if ((ev.key === "<" || ev.key === ">") && !live && doc !== null && doc.end_ms > 0) {
       ev.preventDefault();
       const idx = SPEED_PRESETS.indexOf(playbackSpeed as (typeof SPEED_PRESETS)[number]);
       const base = idx >= 0 ? idx : 1;
@@ -465,6 +465,10 @@
   }
 
   function togglePlay(): void {
+    if (app.replay.endMs <= 0) {
+      app.replay.playing = false;
+      return;
+    }
     if (app.replay.playing) {
       app.replay.playing = false;
       return;
@@ -660,6 +664,7 @@
               type="button"
               class="ctrl-btn"
               aria-label="reset zoom"
+              disabled={zoomPermille === 1000}
               onclick={zoomReset}>{Math.round(zoomPermille / 10)}%</button
             >
             <button
@@ -744,6 +749,7 @@
             class="play"
             aria-pressed={app.replay.playing}
             aria-label={app.replay.playing ? "pause" : "play"}
+            disabled={doc.end_ms <= 0}
             onclick={togglePlay}>{app.replay.playing ? "pause" : "play"}</button
           >
           <button
@@ -753,6 +759,7 @@
             aria-pressed={playbackSpeed !== 1}
             aria-label="playback speed"
             title="Cycle playback speed (0.5x, 1x, 2x, 4x)"
+            disabled={doc.end_ms <= 0}
             onclick={cyclePlaybackSpeed}>{playbackSpeed}x</button
           >
           <button
@@ -795,6 +802,7 @@
             min="0"
             max={doc.end_ms}
             step="100"
+            disabled={doc.end_ms <= 0}
             value={app.replay.cursorMs}
             oninput={onScrub}
           />
@@ -885,8 +893,11 @@
                 class="sc-topgun"
                 class:following={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
                 aria-pressed={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
+                disabled={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
                 aria-label="focus top gun unit"
-                title="Follow Top Gun unit"
+                title={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus
+                  ? "Already following Top Gun unit"
+                  : "Follow Top Gun unit"}
                 onclick={() => {
                   if (topGunFocusIdx !== null) {
                     app.replay.focus = topGunFocusIdx;
@@ -926,6 +937,7 @@
                 class="ctrl-btn"
                 class:active={teamFilter === side}
                 aria-pressed={teamFilter === side}
+                disabled={side !== "all" && unitTeamCounts[side] === 0 && teamFilter !== side}
                 aria-label={`Filter ${side} units`}
                 onclick={() => (teamFilter = side)}
                 >{side} ({unitTeamCounts[side]})</button
