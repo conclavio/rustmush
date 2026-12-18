@@ -3898,5 +3898,105 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMR_SolarMapOrbitalMiningClustersDossierOreEconomicsAndAutopilot()
+        {
+            var rootGo = new GameObject("WaveMRSolarClustersTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.SolarMap.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#995"", ""hull_name"": ""Belt Prospector"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true },
+                            { ""id"": ""pallas"", ""label"": ""Pallas"", ""r_au"": 2.77 },
+                            { ""id"": ""titan"", ""label"": ""Titan"", ""r_au"": 9.5 }
+                        ],
+                        ""routes"": []
+                    }
+                }")));
+
+                // 1. Ranks Kirkwood 3:1 Gap first (Open Claims M-TYPE Strategic Ore 820cr/t, 80t free = ~65600cr hold)
+                StringAssert.StartsWith("[BELT] Kirkwood 3:1 Gap (Frontier · S / M / C · Strategic Ore 820cr/t · ~65600cr hold)", hud.SolarMap.OrbitalClustersSummarySnapshot);
+                StringAssert.Contains("[BELT] Ceres Halo (Core · C / S / C", hud.SolarMap.OrbitalClustersSummarySnapshot);
+
+                // 2. Selecting Kirkwood populates cluster dossier; while docked at berth, Autopilot disables with BELT: UNDOCK FIRST
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                StringAssert.Contains("[ORBITAL CLUSTER] KIRKWOOD 3:1 GAP", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Strategic Ore", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("820cr/t", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Full Hold (80t): ~<b>65600cr</b>", hud.SolarMap.DossierSnapshot);
+                Assert.IsTrue(hud.SolarMap.IsClusterAutopilotVisible);
+                Assert.IsFalse(hud.SolarMap.IsClusterAutopilotInteractable);
+                Assert.AreEqual("BELT: UNDOCK FIRST", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+
+                // 3. Undocked in space enables Autopilot and emits +helm/autopilot kirkwood_gap_3_1
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#995"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                Assert.IsTrue(hud.SolarMap.IsClusterAutopilotInteractable);
+                Assert.AreEqual("AUTOPILOT: KIRKWOOD 3:1 GAP", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+                Assert.IsTrue(hud.SolarMap.TriggerClusterAutopilotForTests());
+                CollectionAssert.Contains(emitted, "+helm/autopilot kirkwood_gap_3_1");
+
+                // 4. Wrecked hull disables Cluster Autopilot
+                var spaceGo = new GameObject("WaveMRSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
+                Assert.IsFalse(hud.SolarMap.IsClusterAutopilotInteractable);
+                Assert.AreEqual("BELT: HULL WRECKED", hud.SolarMap.ClusterAutopilotButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -1227,4 +1227,92 @@ describe("ChartScreen quest destination guidance", () => {
       rB.unmount();
     }
   });
+
+  it("Wave MR: Solar Chart renders Orbital Asteroid Mining Clusters ranked by live ore bids with guarded +helm/autopilot launch", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    const bulletins = {
+      publishedIcDay: 41,
+      publishedIcSecs: 3_542_400,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        strategic_ore: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 82_000, bestBidText: "820.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        carbon_ore: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 6_500, bestBidText: "65.00cr", bidQty: 300, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+        ],
+      },
+    };
+    const stowage = {
+      cargoKg: 20_000,
+      cargoMaxKg: 100_000,
+      cargoL: 20_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+
+    const makeClusterApp = (opts: { docked?: boolean; hullPct?: number }) => {
+      const submit = vi.fn();
+      const app = {
+        chart,
+        quests,
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: true,
+          selectedDestination: "stickney",
+          goodsById: new Map(),
+          spaceFire: { hullPct: opts.hullPct ?? 100 },
+          ambient: { port: opts.docked ? "ceres" : "", docked: Boolean(opts.docked), settledPad: false, ownStowage: stowage },
+          trade: {
+            hullId: "#995",
+            hullPort: opts.docked ? "ceres" : "",
+            creditsMinor: 100_000,
+            stowage,
+            marketBulletins: bulletins,
+            voyage: null,
+            asks: [],
+          },
+        },
+        submit,
+        focusComposer: vi.fn(),
+      } as unknown as GameApp;
+      return { app, submit };
+    };
+
+    // 1. Undocked in free-flight: Kirkwood 3:1 Gap ranks #1 (Strategic Ore 820cr/t, ~65600cr hold) and clicking Autopilot submits +helm/autopilot kirkwood_gap_3_1
+    const spaceFlight = makeClusterApp({ docked: false });
+    const r1 = render(ChartScreen, { props: { app: spaceFlight.app } });
+    const panel = screen.getByLabelText("orbital asteroid mining clusters");
+    const items = [...panel.querySelectorAll("li.cluster-item")];
+    expect(items.length).toBe(4);
+    expect(items[0]?.textContent).toContain("Kirkwood 3:1 Gap");
+    expect(items[0]?.textContent).toContain("Strategic Ore 820cr/t @ Stickney Yards · ~65600cr hold (80t)");
+    const apBtn = screen.getByRole("button", { name: "Autopilot to Kirkwood 3:1 Gap" }) as HTMLButtonElement;
+    expect(apBtn.disabled).toBe(false);
+    await fireEvent.click(apBtn);
+    expect(spaceFlight.submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+    r1.unmount();
+
+    // 2. Docked at berth disables Autopilot with Undock First hint
+    const docked = makeClusterApp({ docked: true });
+    const r2 = render(ChartScreen, { props: { app: docked.app } });
+    const dockedBtn = screen.getByRole("button", { name: "Autopilot to Kirkwood 3:1 Gap" }) as HTMLButtonElement;
+    expect(dockedBtn.disabled).toBe(true);
+    expect(dockedBtn.textContent).toContain("Undock First");
+    r2.unmount();
+
+    // 3. Wrecked hull disables Autopilot
+    const wrecked = makeClusterApp({ docked: false, hullPct: 0 });
+    const r3 = render(ChartScreen, { props: { app: wrecked.app } });
+    const wreckedBtn = screen.getByRole("button", { name: "Autopilot to Kirkwood 3:1 Gap" }) as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    r3.unmount();
+  });
 });

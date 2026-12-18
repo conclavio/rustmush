@@ -2302,6 +2302,100 @@ namespace TacSim.World
             return opts;
         }
 
+        public struct OrbitalMiningClusterSummary
+        {
+            public string ClusterId;
+            public string Label;
+            public string Zone;
+            public string TenureSummary;
+            public string AnchorBody;
+            public string RockComposition;
+            public bool HasMType;
+            public bool IsSyndicateHeld;
+            public string TopOreLabel;
+            public long TopBidMinor;
+            public string BestPortLabel;
+            public int FreeHoldTonnes;
+            public long EstFullHoldMinor;
+            public string AutopilotCommand;
+        }
+
+        /// <summary>
+        /// Wave MR: Evaluates the 4 canonical orbital asteroid mining clusters
+        /// (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins
+        /// and ship hold capacity, ranking highest-value open clusters first.
+        /// </summary>
+        public List<OrbitalMiningClusterSummary> EvaluateOrbitalMiningClusters()
+        {
+            var defs = new (string id, string label, string zone, string tenure, string anchor, string comp, string[] spectrals, bool syndicate)[]
+            {
+                ("ceres_halo", "Ceres Halo", "Core", "Patrolled Commons", "ceres", "C / S / C", new[] { "C-TYPE", "S-TYPE" }, false),
+                ("kirkwood_gap_3_1", "Kirkwood 3:1 Gap", "Frontier", "Open Claims", "ceres", "S / M / C", new[] { "S-TYPE", "M-TYPE", "C-TYPE" }, false),
+                ("pallas_inclined_belt", "Pallas Inclined Belt", "Frontier", "Syndicate + Open", "pallas", "S / M / S", new[] { "S-TYPE", "M-TYPE" }, true),
+                ("saturn_b_ring_edge", "Saturn B-Ring Edge", "Frontier", "Open Claims", "titan", "C / C / S", new[] { "C-TYPE", "S-TYPE" }, false)
+            };
+
+            int freeHold = HoldMassLimitTonnes > 0
+                ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes)
+                : 100;
+            int estTonnes = freeHold > 0 ? freeHold : 100;
+
+            var list = new List<OrbitalMiningClusterSummary>(defs.Length);
+            for (int i = 0; i < defs.Length; i++)
+            {
+                var d = defs[i];
+                string topOre = "Metal Ore";
+                long topBid = 0;
+                string bestPort = "Ceres Freeport";
+                bool hasM = false;
+                for (int si = 0; si < d.spectrals.Length; si++)
+                {
+                    if (string.Equals(d.spectrals[si], "M-TYPE", StringComparison.OrdinalIgnoreCase))
+                        hasM = true;
+                    var opts = GetSpectralOreFamilyOptions(d.spectrals[si]);
+                    for (int oi = 0; oi < opts.Count; oi++)
+                    {
+                        if (opts[oi].BestBidMinor > topBid)
+                        {
+                            topBid = opts[oi].BestBidMinor;
+                            topOre = opts[oi].OreLabel;
+                            bestPort = opts[oi].BestPortLabel;
+                        }
+                    }
+                }
+                list.Add(new OrbitalMiningClusterSummary
+                {
+                    ClusterId = d.id,
+                    Label = d.label,
+                    Zone = d.zone,
+                    TenureSummary = d.tenure,
+                    AnchorBody = d.anchor,
+                    RockComposition = d.comp,
+                    HasMType = hasM,
+                    IsSyndicateHeld = d.syndicate,
+                    TopOreLabel = topOre,
+                    TopBidMinor = topBid,
+                    BestPortLabel = bestPort,
+                    FreeHoldTonnes = estTonnes,
+                    EstFullHoldMinor = topBid * estTonnes,
+                    AutopilotCommand = $"+helm/autopilot {d.id}"
+                });
+            }
+
+            list.Sort((a, b) =>
+            {
+                int bCmp = b.TopBidMinor.CompareTo(a.TopBidMinor);
+                if (bCmp != 0) return bCmp;
+                int sCmp = a.IsSyndicateHeld.CompareTo(b.IsSyndicateHeld);
+                if (sCmp != 0) return sCmp;
+                int zCmp = string.Equals(b.Zone, "Core", StringComparison.OrdinalIgnoreCase)
+                    .CompareTo(string.Equals(a.Zone, "Core", StringComparison.OrdinalIgnoreCase));
+                if (zCmp != 0) return zCmp;
+                return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+            });
+            return list;
+        }
+
         /// <summary>
         /// Wave MD: Maps an asteroid spectral class (<c>C-TYPE</c>, <c>S-TYPE</c>, <c>M-TYPE</c>) to
         /// its conserved ore families and highest public port market bid (preferring live Daily Port
