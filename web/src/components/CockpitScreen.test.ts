@@ -4430,5 +4430,94 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("map locked target").textContent).toBe("Lock R2 [Ally]");
     expect(screen.getByLabelText("map locked target").getAttribute("data-relation")).toBe("friendly");
   });
+
+  it("Wave JI: clears active/ready highlights on disabled Volley, Face Target, Flank, Intercept, Drive Obj, and Drive Hold buttons", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+
+    // 1. Neutral lock clears Volley .ready-volley and Flank/Break active state while disabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      heading_deg: 45,
+      lock_designator: "N1",
+      contacts: [
+        {
+          designator: "N1",
+          party: "N",
+          class: "truck",
+          friendly: false,
+          relation: "neutral",
+          reads_dead: false,
+          range_m: 120,
+          band: "close",
+          bearing_deg: 90,
+          relative_deg: 45,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 80, p_permille: 800 }],
+          cell: [18, 10],
+        },
+      ],
+    });
+    await tick();
+    const volleyBtn = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyBtn.disabled).toBe(true);
+    expect(volleyBtn.classList.contains("ready-volley")).toBe(false);
+    const flankL = screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement;
+    expect(flankL.disabled).toBe(true);
+    expect(flankL.classList.contains("active")).toBe(false);
+    expect(flankL.getAttribute("aria-pressed")).toBe("false");
+
+    // 2. Cold reactor + active HOLD motor clears Face Target, Drive Hold, and Intercept active/pressed state while disabled
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "off",
+      immobile: false,
+      heading_deg: 90,
+      lock_designator: "B1",
+      motor: { goal: "HOLD", outcome: null },
+      contacts: [
+        {
+          designator: "B1",
+          party: "B",
+          class: "line_tank",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 140,
+          band: "close",
+          bearing_deg: 90,
+          relative_deg: 0,
+          aspect: "front",
+          moving: false,
+          age_s: 0,
+          age_ms: 0,
+          condition: null,
+          fatal: [],
+          odds: [{ weapon: "cannon", percent: 75, p_permille: 750 }],
+          cell: [18, 10],
+        },
+      ],
+    });
+    await tick();
+    const faceBtn = screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement;
+    expect(faceBtn.disabled).toBe(true);
+    expect(faceBtn.classList.contains("active")).toBe(false);
+    expect(faceBtn.getAttribute("aria-pressed")).toBe("false");
+    const holdBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
+    expect(holdBtn.disabled).toBe(true);
+    expect(holdBtn.classList.contains("active")).toBe(false);
+    expect(holdBtn.getAttribute("aria-pressed")).toBe("false");
+    const interceptBtn = screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement;
+    expect(interceptBtn.disabled).toBe(true);
+    expect(interceptBtn.title).toContain("Reactor offline");
+  });
 });
 

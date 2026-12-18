@@ -2343,7 +2343,7 @@ namespace TacSim.UI
                         string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
                         if (TacSimGroundCombatTactics.IsFriendlyContact(ct))
                             liveAllies++;
-                        else if (rel == "hostile" || (rel != "neutral" && rel != "unknown"))
+                        else if (rel == "hostile" || (!TacSimGroundCombatTactics.IsNeutralContact(ct) && rel != "unknown"))
                             liveHostiles++;
                     }
                     if (liveHostiles > 0)
@@ -2555,7 +2555,7 @@ namespace TacSim.UI
                     {
                         var hc = st.Contacts[hi];
                         if (hc == null || hc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(hc) ||
-                            string.Equals(hc.Relation, "neutral", StringComparison.OrdinalIgnoreCase) ||
+                            TacSimGroundCombatTactics.IsNeutralContact(hc) ||
                             string.IsNullOrEmpty(hc.Designator)) continue;
                         if (nearestHostile == null || hc.RangeM < nearestHostile.RangeM)
                             nearestHostile = hc;

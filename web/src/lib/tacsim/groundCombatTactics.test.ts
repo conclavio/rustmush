@@ -1966,4 +1966,36 @@ describe("groundCombatTactics", () => {
     expect(visor?.rangefinderLabel).toContain("Neutral · Tab Next");
     expect(visor?.rangefinderLabel).not.toContain("Hit 94%");
   });
+
+  it("Wave JI: evaluateGroundForceBalance excludes civilian/noncombatant/unaligned neutral contacts from hostile count", () => {
+    const contacts = [
+      {
+        designator: "C1",
+        class: "truck",
+        friendly: false,
+        relation: "civilian",
+        reads_dead: false,
+        range_m: 90,
+        bearing_deg: 45,
+        relative_deg: 45,
+        aspect: "front",
+        condition: null,
+        odds: [],
+      },
+      {
+        designator: "U1",
+        class: "crawler",
+        friendly: false,
+        relation: "unaligned",
+        reads_dead: false,
+        range_m: 140,
+        bearing_deg: 120,
+        relative_deg: 120,
+        aspect: "front",
+        condition: null,
+        odds: [],
+      },
+    ] as unknown as CockpitFrame["contacts"];
+    expect(evaluateGroundForceBalance(contacts, false)).toBeNull();
+  });
 });

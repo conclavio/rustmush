@@ -39361,5 +39361,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJI_OpticsCivilianNeutralIffAndWeaponBestSuppressionOnNonHostileLocks()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJI_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                // 1. Civilian / noncombatant contacts must NOT count as hostiles in Optics force balance or NEAREST lock cue
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 180, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20, ""heat"": 8, ""bands"": [100, 300, 600] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""C1"", ""cell"": [12, 10], ""relation"": ""civilian"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 80, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, arenaOpticsZoomLevel: 1);
+                StringAssert.DoesNotContain("1v1", brackets.GunnerOpticsModeSnapshot, "Civilian contact must not inflate Optics force balance");
+                StringAssert.DoesNotContain("NEAREST C1", brackets.GunnerOpticsRangefinderSnapshot, "Civilian contact must not be recommended as NEAREST lock target");
+
+                // 2. Locking a civilian/friendly/wrecked contact suppresses [BEST] weapon crown & ArenaBestWeaponSlotIdSnapshot
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 180, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""C1"", ""lock_range_m"": 80,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20, ""heat"": 8, ""bands"": [100, 300, 600] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""C1"", ""cell"": [12, 10], ""relation"": ""civilian"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 80, ""bearing_deg"": 90 },
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 180, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual(string.Empty, overlays.ArenaBestWeaponSlotIdSnapshot, "Non-hostile lock must suppress ArenaBestWeaponSlotIdSnapshot");
+                StringAssert.DoesNotContain("[BEST]", overlays.ArenaWeaponReadoutSnapshot, "Non-hostile lock must not stamp [BEST] on weapons");
+
+                // 3. Switching lock to live hostile B1 restores [BEST] weapon crown
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 180, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20, ""heat"": 8, ""bands"": [100, 300, 600] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""C1"", ""cell"": [12, 10], ""relation"": ""civilian"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 80, ""bearing_deg"": 90 },
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 180, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("cannon", overlays.ArenaBestWeaponSlotIdSnapshot, "Live hostile lock must restore ArenaBestWeaponSlotIdSnapshot");
+                StringAssert.Contains("[BEST]", overlays.ArenaWeaponReadoutSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

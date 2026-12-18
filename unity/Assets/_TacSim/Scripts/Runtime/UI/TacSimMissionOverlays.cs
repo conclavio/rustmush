@@ -6581,13 +6581,23 @@ namespace TacSim.UI
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{impactTag}{wpnPart}{sectionsLine}";
 
+            ArenaContactState lockedFireCt = null;
+            bool hasLockedFireCt = !string.IsNullOrEmpty(s.LockedDesignator) &&
+                _arena != null &&
+                _arena.TryGetLockedContact(out lockedFireCt) &&
+                lockedFireCt != null;
+            bool lockedTargetWrecked = hasLockedFireCt && lockedFireCt.IsWreck;
+            bool lockedTargetFriendly = hasLockedFireCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedFireCt);
+            bool lockedTargetNeutral = hasLockedFireCt && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedFireCt);
+            bool suppressWeaponBest = lockedTargetWrecked || lockedTargetFriendly || lockedTargetNeutral;
+
             float? lockRangeForFit = null;
-            if (!string.IsNullOrEmpty(s.LockedDesignator))
+            if (!suppressWeaponBest && !string.IsNullOrEmpty(s.LockedDesignator))
             {
                 if (s.LockRangeM > 0.5f)
                     lockRangeForFit = s.LockRangeM;
-                else if (_arena != null && _arena.TryGetLockedContact(out var lc) && lc != null)
-                    lockRangeForFit = lc.RangeM;
+                else if (hasLockedFireCt)
+                    lockRangeForFit = lockedFireCt.RangeM;
             }
 
             // Update visual thermal & volley heat projection bar
@@ -6621,7 +6631,9 @@ namespace TacSim.UI
                 _arenaHeatBarLabel.text = $"HEAT {thermal.Current}/{thermal.Max} ({thermal.Percent}%){stateTag}{volleyNote}";
             }
 
-            var bestLockWpn = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
+            var bestLockWpn = suppressWeaponBest
+                ? default
+                : TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
             ArenaBestWeaponSlotIdSnapshot = bestLockWpn.Found ? (bestLockWpn.WeaponId ?? string.Empty) : string.Empty;
             if (s.Weapons.Count > 0)
             {
@@ -6659,14 +6671,6 @@ namespace TacSim.UI
             }
 
             var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
-            ArenaContactState lockedFireCt = null;
-            bool hasLockedFireCt = !string.IsNullOrEmpty(s.LockedDesignator) &&
-                _arena != null &&
-                _arena.TryGetLockedContact(out lockedFireCt) &&
-                lockedFireCt != null;
-            bool lockedTargetWrecked = hasLockedFireCt && lockedFireCt.IsWreck;
-            bool lockedTargetFriendly = hasLockedFireCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedFireCt);
-            bool lockedTargetNeutral = hasLockedFireCt && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedFireCt);
 
             bool powerOff = IsArenaPowerOff(s);
             bool powerStarting = IsArenaPowerStarting(s);
