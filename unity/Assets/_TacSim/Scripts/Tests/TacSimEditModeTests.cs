@@ -42316,5 +42316,128 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKP_CharacterSheetGuardsColdArenaWeaponsWreckedSpaceMountsAndShipSailPrompts()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKP_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var sheet = coord.Hud.CharacterSheet;
+                var arena = coord.ArenaStage;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var journal = coord.Hud.QuestJournal;
+                sheet.SetOpen(true);
+
+                // 1. Cold & Starting & Wrecked Arena rig suppresses stale lock/weapon hit % and RDY
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
+                    ]
+                }"));
+                sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
+                sheet.RefreshContents();
+                StringAssert.Contains("[COLD]", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("OFFLINE", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain(": RDY", sheet.ArenaRigDossierSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""starting"", ""wreck"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
+                    ]
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("[BOOT]", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("STARTING", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
+                    ]
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("[WRECKED]", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("cannon: WRECKED", sheet.ArenaRigDossierSnapshot);
+                StringAssert.DoesNotContain("82%", sheet.ArenaRigDossierSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 260, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 82,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 10, ""hit_percent"": 82, ""max_range_m"": 400 }
+                    ]
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("82% hit", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("cannon: RDY", sheet.ArenaRigDossierSnapshot);
+                StringAssert.Contains("Hit 82%", sheet.ArenaRigDossierSnapshot);
+
+                // 2. Wrecked space hull marks mounts WRECKED, omits DMG@LOCK, badges Ship Identity [HULL WRECKED], and hides +ship/plan
+                journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1, ""active"": [], ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 3"" }
+                    ]
+                }")));
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 20000, ""stores_days"": 10, ""items"": [] } }
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300,
+                    ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("READY", sheet.SpaceMountsSnapshot);
+                StringAssert.Contains("DMG@LOCK 24", sheet.SpaceMountsSnapshot);
+                StringAssert.Contains("+ship/plan stickney", sheet.PilotSummarySnapshot);
+                StringAssert.Contains("+ship/plan stickney", sheet.ShipOrdersSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0,
+                    ""fire"": { ""mounts"": [ { ""id"": ""l1"", ""family"": ""laser"", ""state"": ""ready"", ""damage"": 24 } ] }
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("WRECKED", sheet.SpaceMountsSnapshot);
+                StringAssert.DoesNotContain("READY", sheet.SpaceMountsSnapshot);
+                StringAssert.DoesNotContain("DMG@LOCK 24", sheet.SpaceMountsSnapshot);
+                StringAssert.Contains("[HULL WRECKED]", sheet.ShipIdentitySnapshot);
+                StringAssert.DoesNotContain("+ship/plan stickney", sheet.PilotSummarySnapshot);
+                StringAssert.DoesNotContain("+ship/plan stickney", sheet.ShipOrdersSnapshot);
+
+                // 3. Active 6-DOF docking badges Ship Identity [DOCKING] and hides +ship/plan
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 85, ""delta_v_mps"": 300 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kp.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
+                }"));
+                sheet.RefreshContents();
+                StringAssert.Contains("[DOCKING]", sheet.ShipIdentitySnapshot);
+                StringAssert.DoesNotContain("+ship/plan stickney", sheet.PilotSummarySnapshot);
+                StringAssert.DoesNotContain("+ship/plan stickney", sheet.ShipOrdersSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

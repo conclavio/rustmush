@@ -545,4 +545,107 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(vcVoy.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
     rVoy.unmount();
   });
+
+  it("Wave KP: badges Hull Wrecked / Docking Active and suppresses ashore/sail CTAs when wrecked, docking, or under way", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [],
+      available: [],
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+    });
+
+    const chartFrame = {
+      chart: {
+        vantage: { body: "ceres", port: "ceres" },
+        routes: [
+          {
+            to: "Stickney Yards",
+            venue: "stickney",
+            body: "phobos",
+            loaded: { burn_t: 50, crew_days: 5, total_s: 356_451 },
+            empty: { burn_t: 45, crew_days: 5, total_s: 356_451 },
+          },
+        ],
+      },
+    };
+
+    const makeApp = (opts: {
+      hullPct?: number;
+      docking?: boolean;
+      voyage?: { status: "under_way" | "departing"; destination: string } | null;
+    }) =>
+      ({
+        sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+        quests,
+        chart: { frame: chartFrame },
+        picture: {
+          spaceMode: opts.docking ? "docking" : "cockpit",
+          spaceDockingData: opts.docking ? { active: true, target_label: "Ceres Bay 2" } : null,
+        },
+        tacsim: {
+          isAboardShip: true,
+          selectedDestination: "stickney",
+          spaceFire: typeof opts.hullPct === "number" ? { hullPct: opts.hullPct } : null,
+          ambient: {
+            ownHullName: "Drift Kestrel",
+            port: "ceres",
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 0,
+              cargoMaxKg: 100_000,
+              propellantKg: 55_000,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays: 0,
+              cargoLines: [],
+            },
+          },
+          trade: {
+            hullId: "#107",
+            hullName: "Drift Kestrel",
+            hullPort: "ceres",
+            voyage: opts.voyage ?? null,
+          },
+        },
+        refreshSheet: vi.fn(),
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Docked healthy with 0d stores -> Check Supplies + Step Ashore (+ship/leave) + Sail CTA
+    const rDocked = render(SheetPanel, { props: { app: makeApp({ hullPct: 90 }) } });
+    expect(screen.getByLabelText("sheet vessel corridor telemetry").textContent).toContain("Check Supplies");
+    expect(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sail → Stickney Yards/ })).toBeTruthy();
+    rDocked.unmount();
+
+    // 2. Hull wrecked -> Hull Wrecked badge (.warn, not .ready) & suppresses Step Ashore / Sail CTAs
+    const rWreck = render(SheetPanel, { props: { app: makeApp({ hullPct: 0 }) } });
+    const vcWreck = screen.getByLabelText("sheet vessel corridor telemetry");
+    expect(vcWreck.textContent).toContain("Hull Wrecked");
+    expect(vcWreck.classList.contains("warn")).toBe(true);
+    expect(vcWreck.classList.contains("ready")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/ })).toBeNull();
+    expect(screen.getByLabelText("sheet next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    rWreck.unmount();
+
+    // 3. Active 6-DOF docking -> Docking Active badge & suppresses Step Ashore / Sail CTAs
+    const rDock = render(SheetPanel, { props: { app: makeApp({ hullPct: 90, docking: true }) } });
+    const vcDock = screen.getByLabelText("sheet vessel corridor telemetry");
+    expect(vcDock.textContent).toContain("Docking Active");
+    expect(vcDock.classList.contains("ready")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/ })).toBeNull();
+    expect(screen.getByLabelText("sheet next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    rDock.unmount();
+
+    // 4. Under way -> Under Way badge & suppresses Step Ashore CTA / ashore hint
+    const rVoy = render(SheetPanel, {
+      props: { app: makeApp({ hullPct: 90, voyage: { status: "under_way", destination: "Stickney Yards" } }) },
+    });
+    expect(screen.getByLabelText("sheet vessel corridor telemetry").textContent).toContain("Under Way");
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+    expect(screen.getByLabelText("sheet next guided sailing preflight").textContent).not.toContain("Step ashore (+ship/leave)");
+    rVoy.unmount();
+  });
 });

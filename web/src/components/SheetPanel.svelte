@@ -94,8 +94,29 @@
         )
       : null,
   );
+  const aboardDockingActive = $derived.by(() => {
+    if (!app.tacsim?.isAboardShip) return false;
+    if (app.picture?.spaceMode === "docking") return true;
+    const dock = app.picture?.spaceDockingData;
+    if (dock === null || typeof dock !== "object") return false;
+    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
+    return rec.active !== false && rec.closed !== true && rec.refused !== true;
+  });
+  const aboardHullWrecked = $derived(
+    Boolean(
+      app.tacsim?.isAboardShip &&
+        typeof app.tacsim?.spaceFire?.hullPct === "number" &&
+        Number.isFinite(app.tacsim.spaceFire.hullPct) &&
+        app.tacsim.spaceFire.hullPct <= 0,
+    ),
+  );
+  const aboardUnderWay = $derived(
+    Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
+  );
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   const trackedRestockNeed = $derived(
-    trackedQuest && trackedPreflight && !trackedPreflight.ready
+    trackedQuest && trackedPreflight && !trackedPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort)
       : null,
   );
@@ -110,13 +131,16 @@
       : null,
   );
   const nextOfferRestockNeed = $derived(
-    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.ready
+    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
       : null,
   );
-  const suggestedAction = $derived(
-    trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null,
-  );
+  const suggestedAction = $derived.by(() => {
+    const raw = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null;
+    if (!raw) return null;
+    if (aboardSailBlocked && raw.command.trim().startsWith("+ship/plan ")) return null;
+    return raw;
+  });
   const trackedRecoverRigFirst = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const otherReadyHere = $derived(
     (app.quests?.active ?? []).filter(
@@ -397,16 +421,20 @@
       {#if vesselCorridorTelemetry}
         <section
           class="block vessel-corridor"
-          class:ready={vesselCorridorTelemetry.mode === "docked" && vesselCorridorTelemetry.ready}
-          class:warn={vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.ready}
-          class:voyage={vesselCorridorTelemetry.mode === "voyage"}
+          class:ready={!aboardSailBlocked && vesselCorridorTelemetry.mode === "docked" && vesselCorridorTelemetry.ready}
+          class:warn={aboardHullWrecked || (!aboardDockingActive && vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.ready)}
+          class:voyage={!aboardHullWrecked && (aboardDockingActive || vesselCorridorTelemetry.mode === "voyage")}
           aria-label="sheet vessel corridor telemetry"
         >
           <div class="vc-head">
             <h3>
               {vesselCorridorTelemetry.hullName || "Charter Hull"}
               <span class="vc-badge">
-                {#if vesselCorridorTelemetry.mode === "voyage"}
+                {#if aboardHullWrecked}
+                  Hull Wrecked
+                {:else if aboardDockingActive}
+                  Docking Active
+                {:else if vesselCorridorTelemetry.mode === "voyage"}
                   Under Way
                 {:else if vesselCorridorTelemetry.ready}
                   Corridor Ready
@@ -667,9 +695,9 @@
                 {nextOfferProvOk ? " ✓" : " ✗"} Provisions {#if nextOfferRoute && nextOfferRoute.needStoresD > 0}{nextOfferPreflight.provisionsDays}/{nextOfferRoute.needStoresD}d{#if !nextOfferProvOk}{" "}(+{nextOfferRoute.needStoresD - nextOfferPreflight.provisionsDays}d){/if}{:else}{nextOfferPreflight.provisionsDays}d{/if} → {nextOfferDest.portLabel}{#if nextOfferRoute?.realEta}{" "}· {nextOfferRoute.realEta}{#if nextOfferRoute.transitDays}{" "}(~{nextOfferRoute.transitDays}d){/if}{/if}{#if nextOfferRoute?.cargoPayout}{" "}· Cargo ~{Math.floor(nextOfferRoute.cargoPayout.estGrossMinor / 100)}cr{/if}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
               </div>
             {/if}
-            {#if nextOfferDest}
+            {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked)}
               <div class="qsum-actions">
-                {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked}
                   <button
                     type="button"
                     class="qsum-action-btn step"
@@ -678,13 +706,15 @@
                     Step Ashore (+ship/leave)
                   </button>
                 {/if}
-                <button
-                  type="button"
-                  class="qsum-action-btn step"
-                  onclick={() => app.focusComposer?.(`+ship/plan ${nextOfferDest.portId}`)}
-                >
-                  Sail → {nextOfferDest.portLabel} (+ship/plan {nextOfferDest.portId})
-                </button>
+                {#if nextOfferDest && !aboardSailBlocked}
+                  <button
+                    type="button"
+                    class="qsum-action-btn step"
+                    onclick={() => app.focusComposer?.(`+ship/plan ${nextOfferDest.portId}`)}
+                  >
+                    Sail → {nextOfferDest.portLabel} (+ship/plan {nextOfferDest.portId})
+                  </button>
+                {/if}
               </div>
             {/if}
           {:else if guidedTour?.allDone}
