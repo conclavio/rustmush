@@ -1716,4 +1716,59 @@ describe("QuarryScreen's side pane", () => {
     expect(stoppingBtn.textContent).toContain("Stopping... (2/5)");
     r3.unmount();
   });
+
+  it("Wave MW: Site Map exposes In Bay Launch Rig control (+tv/N launch go) and grounded Dump Spoil control (+tv/N dump go)", async () => {
+    const makeRigApp = (rigSpec: Record<string, unknown>, readings: Record<string, unknown>[]) => {
+      const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+      rawSite.site.family = "strategic";
+      rawSite.site.addressed = 1;
+      rawSite.site.rigs = [rigSpec];
+      rawSite.site.readings = readings;
+      const quarry = new QuarryStore();
+      quarry.applySite(rawSite, Date.now());
+      const focusComposer = vi.fn();
+      const app = {
+        quarry,
+        focusComposer,
+        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: 100 },
+          ambient: { docked: true, settledPad: true },
+          trade: { venueId: "ceres", voyage: null },
+          miningClaimLines: [],
+        },
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. Rig cradled in Vehicle Bay (cell: null) -> shows In Bay + Launch Rig #1 prefilling +tv/1 launch go and hides Auto-Fill Plan
+    const bay = makeRigApp(
+      { slot: 1, mark: "#1", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "1  #1  in bay", run: null, queued: null, plan: null },
+      [{ target: "A", cell: [3, 3], m: 30, dir: "NE", line: "A  30m NE  strategic_ore rich pocket" }],
+    );
+    const r1 = render(QuarryScreen, { props: { app: bay.app } });
+    const autoGroup1 = screen.getByRole("group", { name: "surface automation controls" });
+    const launchBtn = autoGroup1.querySelector("button.sp-auto-btn.launch") as HTMLButtonElement;
+    expect(launchBtn.textContent).toContain("Launch Rig #1");
+    expect(autoGroup1.querySelector("button.sp-auto-btn.ready")).toBeNull();
+    await fireEvent.click(launchBtn);
+    expect(bay.focusComposer).toHaveBeenCalledWith("+tv/1 launch go");
+    r1.unmount();
+
+    // 2. Rig deployed on ground with 4/6t hopper -> shows Dump Spoil (4t) prefilling +tv/1 dump go
+    const ground = makeRigApp(
+      { slot: 1, mark: "#1", cell: [3, 3], charge_pct: 80, hopper: "4 of 6 t", act: null, leg: null, line: "1  #1  bat 80%  hopper 4 of 6 t", run: null, queued: null, plan: null },
+      [],
+    );
+    const r2 = render(QuarryScreen, { props: { app: ground.app } });
+    const autoGroup2 = screen.getByRole("group", { name: "surface automation controls" });
+    expect(autoGroup2.querySelector("button.sp-auto-btn.launch")).toBeNull();
+    const dumpBtn = autoGroup2.querySelector("button.sp-auto-btn.dump") as HTMLButtonElement;
+    expect(dumpBtn.textContent).toContain("Dump Spoil (4t)");
+    await fireEvent.click(dumpBtn);
+    expect(ground.focusComposer).toHaveBeenCalledWith("+tv/1 dump go");
+    r2.unmount();
+  });
 });

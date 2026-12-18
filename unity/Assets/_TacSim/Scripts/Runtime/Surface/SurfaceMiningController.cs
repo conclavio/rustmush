@@ -1182,12 +1182,14 @@ namespace TacSim.Surface
                         HasActivePlan = mPlan.IsObject && (!string.IsNullOrEmpty(ActivePlanSummary) || ActivePlanSteps > 0);
                         ActiveQueuedSummary = matchedRig.Str("queued", string.Empty).Trim();
                         ApplyRigRowNode(matchedRig);
-                        if (TerrainGrid != null && matchedRig["cell"].IsArray && matchedRig["cell"].AsArray().Count >= 2)
+                        if (matchedRig["cell"].IsArray && matchedRig["cell"].AsArray().Count >= 2)
                         {
                             var rc = matchedRig["cell"].AsArray();
                             AuthoritativeSiteCellX = rc[0].AsInt(AuthoritativeSiteCellX);
                             AuthoritativeSiteCellY = rc[1].AsInt(AuthoritativeSiteCellY);
-                            UpdateRoverTargetFromSiteCell(AuthoritativeSiteCellX, AuthoritativeSiteCellY, matchedRig["leg"]);
+                            RigOnGround = true;
+                            if (TerrainGrid != null)
+                                UpdateRoverTargetFromSiteCell(AuthoritativeSiteCellX, AuthoritativeSiteCellY, matchedRig["leg"]);
                             positionedFromRigRow = true;
                         }
                         else if (matchedRig.ContainsKey("cell") && matchedRig["cell"].IsNull)

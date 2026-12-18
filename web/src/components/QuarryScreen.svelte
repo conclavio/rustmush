@@ -460,6 +460,7 @@
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     return block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
   });
+  const activeRigInBay = $derived(Boolean(activeSurfaceRig && activeSurfaceRig.cell === null));
   const autoFillPlanTargets = $derived.by((): string[] => {
     if (q.mode === "ground" || !block) return [];
     const out: string[] = [];
@@ -811,11 +812,32 @@
             </button>
             {#if status}
               <div class="rig-vitals-strip">
+                {#if r.cell === null}
+                  <span class="rig-pill bay">In Bay</span>
+                  <button
+                    type="button"
+                    class="mini-pin-btn launch"
+                    title={`Prefill ${rigPrefill(r.slot, "launch go")}`}
+                    onclick={() => prefill(rigPrefill(r.slot, "launch go"))}
+                  >
+                    Launch
+                  </button>
+                {/if}
                 <span class="rig-pill" class:warn={status.isLowBattery}>Bat {status.chargePct}%</span>
                 {#if status.hopperCapT > 0}
                   <span class="rig-pill" class:full={status.isHopperFull}>
                     Hopper {status.hopperLoadedT}/{status.hopperCapT}t
                   </span>
+                {/if}
+                {#if r.cell !== null && status.hopperLoadedT > 0}
+                  <button
+                    type="button"
+                    class="mini-pin-btn warn"
+                    title={`Prefill ${rigPrefill(r.slot, "dump go")}`}
+                    onclick={() => prefill(rigPrefill(r.slot, "dump go"))}
+                  >
+                    Dump
+                  </button>
                 {/if}
                 {#if status.isHopperFull}
                   <button
@@ -1255,8 +1277,18 @@
               Drive Top Value ({topValueSurfaceReading.market.oreLabel} · {Math.round(topValueSurfaceReading.market.bestBidMinor / 100)}cr/t)
             </button>
           {/if}
-          {#if activeSurfaceRig?.plan || activeSurfaceRig?.run || autoFillPlanCommand}
+          {#if activeSurfaceRig?.plan || activeSurfaceRig?.run || (!activeRigInBay && autoFillPlanCommand) || activeRigInBay || (!activeRigInBay && surfacePipeline.hopperT > 0)}
             <div class="sp-auto-ops" role="group" aria-label="surface automation controls">
+              {#if activeRigInBay}
+                <button
+                  type="button"
+                  class="sp-auto-btn launch"
+                  title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "launch go")}`}
+                  onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "launch go"))}
+                >
+                  Launch Rig #{surfacePipeline.rigSlot}
+                </button>
+              {/if}
               {#if activeSurfaceRig?.plan}
                 <button
                   type="button"
@@ -1266,7 +1298,7 @@
                 >
                   {activeSurfaceRig.plan.state === "ended" ? "Strike Plan" : "Clear Plan"} ({activeSurfaceRig.plan.step}/{activeSurfaceRig.plan.steps})
                 </button>
-              {:else if autoFillPlanCommand}
+              {:else if !activeRigInBay && autoFillPlanCommand}
                 <button
                   type="button"
                   class="sp-auto-btn ready"
@@ -1294,6 +1326,16 @@
                   }}
                 >
                   {activeSurfaceRig.run.stop ? "Stopping..." : "Stop Run"} ({activeSurfaceRig.run.k}/{activeSurfaceRig.run.cycles})
+                </button>
+              {/if}
+              {#if !activeRigInBay && surfacePipeline.hopperT > 0}
+                <button
+                  type="button"
+                  class="sp-auto-btn dump"
+                  title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "dump go")}`}
+                  onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "dump go"))}
+                >
+                  Dump Spoil ({surfacePipeline.hopperT}t)
                 </button>
               {/if}
             </div>
@@ -2371,6 +2413,21 @@
     border-color: rgba(248, 113, 113, 0.7);
     background: rgba(127, 29, 29, 0.84);
     color: #fee2e2;
+  }
+  .sp-auto-btn.launch,
+  .mini-pin-btn.launch {
+    border-color: rgba(52, 211, 153, 0.78);
+    background: rgba(6, 95, 70, 0.9);
+    color: #ecfdf5;
+  }
+  .sp-auto-btn.dump {
+    border-color: rgba(249, 115, 22, 0.65);
+    background: rgba(124, 45, 18, 0.84);
+    color: #ffedd5;
+  }
+  .rig-pill.bay {
+    background: rgba(30, 58, 138, 0.75);
+    color: #dbeafe;
   }
   .sp-auto-btn:disabled {
     opacity: 0.48;
