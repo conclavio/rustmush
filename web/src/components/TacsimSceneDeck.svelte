@@ -1315,9 +1315,19 @@
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
   );
+  const lockedOrbitalRole = $derived.by((): "derelict" | "friendly" | null => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    if (!match) return null;
+    if (match.isDerelict === true) return "derelict";
+    if (match.isFriendly === true) return "friendly";
+    return null;
+  });
+  const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const orbitalLeadFlightMs = $derived(pickBestBallisticFlightMs(app.tacsim.spaceFire.mounts));
   const orbitalLeadPip = $derived.by(() => {
-    if (!orbitalLeadFlightMs) return null;
+    if (!orbitalLeadFlightMs || lockedOrbitalNonThreat) return null;
     const plot = computeOrbitalRadarPlot(
       app.picture?.spaceHolotankData,
       app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
@@ -1444,16 +1454,6 @@
       computeProgradeAngleDeg(yaw, pitch, orbitalLeadPip.bearingDeg, orbitalLeadPip.pitchDeg) <= 5
     );
   });
-  const lockedOrbitalRole = $derived.by((): "derelict" | "friendly" | null => {
-    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
-    if (!lid) return null;
-    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    if (!match) return null;
-    if (match.isDerelict === true) return "derelict";
-    if (match.isFriendly === true) return "friendly";
-    return null;
-  });
-  const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const spaceFireSolution = $derived(
     evaluateSpaceEngagementSolution(app.tacsim.spaceFire, lockedOrbitalNonThreat),
   );
@@ -2452,11 +2452,15 @@
                     class:warn={spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
+                  {@const burnCutIdle =
+                    app.tacsim.spaceFire.thrustPermille !== null &&
+                    app.tacsim.spaceFire.thrustPermille <= 0}
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    title="+helm/thrust 0"
+                    disabled={burnCutIdle}
+                    title={burnCutIdle ? "Throttle already at 0%" : "+helm/thrust 0"}
                     onclick={() => onCmd("+helm/thrust 0")}>Cut Burn</button
                   >
                 {/if}

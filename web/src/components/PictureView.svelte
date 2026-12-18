@@ -106,6 +106,7 @@
     summarizeTorpedoInventory,
   } from "$lib/tacsim/space-fire";
   import {
+    computeCompactOddsFloorPct,
     evaluateGroundVisorArmorQuads,
     evaluateGroundVisorObjective,
     evaluateGroundVisorOwnVitals,
@@ -114,6 +115,7 @@
     extractIncomingHullImpact,
     formatClockPosition,
     isFriendlyGroundContact,
+    isGroundPowerNotOnline,
   } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
@@ -334,6 +336,9 @@
     ),
   );
   const lockedContactNonFireable = $derived(lockedContactWrecked || lockedContactFriendly);
+  const compactOddsFloorPct = $derived(computeCompactOddsFloorPct(frame?.odds_floor_permille));
+  const powerNotOnline = $derived(isGroundPowerNotOnline(frame?.power));
+  const powerStarting = $derived((frame?.power ?? "").trim().toLowerCase() === "starting");
   const powerCold = $derived.by(() => {
     const pwr = ((frame?.power as string | undefined) ?? "").trim().toLowerCase();
     return pwr === "off" || pwr === "offline";
@@ -808,6 +813,7 @@
    * holding it, by number and never a guessed one. An arming still in flight
    * has no slot yet, so nothing is sent for it. */
   function toggleAutoLock(): void {
+    if (frame?.wreck) return;
     if (autoLockArmed) {
       autoLockArmed = false;
       const slot = lockRuleSlot;
@@ -853,6 +859,7 @@
 
   let fireRuleWeapon = $state("ALL");
   let fireRuleOdds = $state(60);
+  const effectiveFireRuleOdds = $derived(Math.max(10, compactOddsFloorPct, fireRuleOdds));
   let fireRuleArmed = $state(false);
 
   // A new frame: what the keys assumed gives way to what it says. The rules'
@@ -886,27 +893,36 @@
       if (fireRuleWeapon !== "ALL" && !f.weapons.some((w) => w.id === fireRuleWeapon)) {
         fireRuleWeapon = "ALL";
       }
+      const floor = computeCompactOddsFloorPct(f.odds_floor_permille);
+      if (floor > 0 && fireRuleOdds < floor) {
+        fireRuleOdds = floor;
+      }
     });
   });
 
   function sendFireRule(): void {
+    if (frame?.wreck) return;
     fireRuleArmed = true;
+    const clampedOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(fireRuleOdds)));
+    fireRuleOdds = clampedOdds;
     if ((gateAssumed ?? frame?.weapons_free) === false) {
       app.helm("FIRE FREE");
       gateAssumed = true;
     }
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`);
+    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
   }
 
   function onFireWeaponChange(ev: Event): void {
+    if (frame?.wreck) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
     sendFireRule();
   }
 
   function onFireOddsChange(ev: Event): void {
+    if (frame?.wreck) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(raw)) {
-      fireRuleOdds = Math.max(10, Math.min(100, Math.round(raw)));
+      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
     }
     sendFireRule();
   }
@@ -915,6 +931,7 @@
    * shows holding fire rules; with none shown (an arming still in flight),
    * the one disarm that reaches a rule not yet given a slot. */
   function toggleFireRule(): void {
+    if (frame?.wreck) return;
     if (fireRuleArmed) {
       fireRuleArmed = false;
       const slots = fireRuleSlots;
@@ -947,7 +964,16 @@
   }
 
   function onCanvasPointerDown(ev: PointerEvent): void {
-    if (viewKind !== "cockpit" || !active || frame === null) return;
+    if (
+      viewKind !== "cockpit" ||
+      !active ||
+      frame === null ||
+      frame.wreck ||
+      frame.immobile ||
+      powerNotOnline
+    ) {
+      return;
+    }
     const coords = canvasNormCoords(ev);
     if (!coords) return;
     if (coords.normX >= 0.88 && coords.normY >= 0.24 && coords.normY <= 0.78) {
@@ -1104,10 +1130,10 @@
         break;
       case "speed":
         // A held key's repeats step on, coalesced by the window.
-        if (!frame?.wreck && !frame?.immobile) stepSpeed(key.dir);
+        if (!frame?.wreck && !frame?.immobile && !powerNotOnline) stepSpeed(key.dir);
         break;
       case "allStop":
-        if (!ev.repeat && !frame?.wreck && !frame?.immobile) allStop();
+        if (!ev.repeat && !frame?.wreck && !frame?.immobile && !powerNotOnline) allStop();
         break;
       case "view":
         if (!ev.repeat) app.picture.kind = nextPictureKind(app.picture.kind);
@@ -1149,6 +1175,7 @@
         if (
           !ev.repeat &&
           !frame?.wreck &&
+          !powerNotOnline &&
           !lockedContactNonFireable &&
           !(
             frame &&
@@ -1161,7 +1188,7 @@
         }
         break;
       case "fireSlot":
-        if (!ev.repeat && !frame?.wreck && !lockedContactNonFireable) {
+        if (!ev.repeat && !frame?.wreck && !powerNotOnline && !lockedContactNonFireable) {
           const w = frame?.weapons[key.slot];
           if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
@@ -1207,6 +1234,7 @@
         coords.normY >= 0.01 &&
         coords.normY <= 0.15
       ) {
+        if (powerNotOnline) return;
         const now = Date.now();
         const camMdeg = wrap360Mdeg(shownHeadingMdeg(now) + app.picture.lookMdeg);
         const rel = Math.max(-1, Math.min(1, (coords.normX - 0.5) / 0.3));
@@ -1241,7 +1269,15 @@
   }
 
   function onCanvasDblClick(ev: MouseEvent): void {
-    if ((viewKind !== "iso25d" && viewKind !== "overhead") || !active || frame?.wreck || frame?.immobile) return;
+    if (
+      (viewKind !== "iso25d" && viewKind !== "overhead") ||
+      !active ||
+      frame?.wreck ||
+      frame?.immobile ||
+      powerNotOnline
+    ) {
+      return;
+    }
     const coords = canvasNormCoords(ev);
     if (!coords) return;
     if (frame !== null) {
@@ -1303,7 +1339,7 @@
               ? `FIRE ${fireRuleWeapon} OFF`
               : allWeaponsDry
                 ? "All weapons out of ammo"
-                : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
+                : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
             onclick={toggleFireRule}
           >{gateWord(gateAssumed ?? frame.weapons_free)}</button>
           {#if frame.weapons.length > 0}
@@ -1324,14 +1360,14 @@
               class="wf-slider"
               aria-label="picture auto-fire odds"
               disabled={frame.wreck}
-              min="10"
+              min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
-              value={fireRuleOdds}
+              value={effectiveFireRuleOdds}
               oninput={onFireOddsChange}
               onchange={onFireOddsChange}
             />
-            <span class="readout wf-odds">&gt;={fireRuleOdds}%</span>
+            <span class="readout wf-odds">&gt;={effectiveFireRuleOdds}%</span>
           {/if}
         </span>
         {#if frame.weapons.length > 0}
@@ -1343,20 +1379,24 @@
               <button
                 type="button"
                 class="toggle zoom-btn wpn-slot-btn"
-                class:armed={w.ready && !isDry && !lockedContactNonFireable}
+                class:armed={w.ready && !isDry && !powerNotOnline && !lockedContactNonFireable}
                 class:danger={isDry}
-                disabled={frame.wreck || isDry || lockedContactNonFireable}
+                disabled={frame.wreck || powerNotOnline || isDry || lockedContactNonFireable}
                 data-dry={isDry ? "true" : "false"}
                 data-cycling={isCycling ? "true" : "false"}
-                title={isDry
-                  ? `${w.id} is out of ammo`
-                  : lockedContactWrecked
-                    ? "Locked target is wrecked"
-                    : lockedContactFriendly
-                      ? "Friendly target locked — fire blocked"
-                      : isCycling
-                        ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
-                        : `Fire ${w.id} (Shift+${idx + 1})`}
+                title={powerNotOnline
+                  ? powerStarting
+                    ? "Reactor starting"
+                    : "Reactor offline — click Startup"
+                  : isDry
+                    ? `${w.id} is out of ammo`
+                    : lockedContactWrecked
+                      ? "Locked target is wrecked"
+                      : lockedContactFriendly
+                        ? "Friendly target locked — fire blocked"
+                        : isCycling
+                          ? `Fire ${w.id} (Shift+${idx + 1}, cycling ${cdSec}s)`
+                          : `Fire ${w.id} (Shift+${idx + 1})`}
                 onclick={() => {
                   tacsimAudio.playForCommand(`FIRE ${w.id}`);
                   app.helm(`FIRE ${w.id}`);

@@ -372,6 +372,8 @@ namespace TacSim.UI
             return true;
         }
         public string SpaceLeadNoseButtonLabelSnapshot => _spaceLeadNoseLabel != null ? _spaceLeadNoseLabel.text : string.Empty;
+        public bool IsSpaceLeadNoseInteractableForTests => _spaceLeadNoseBtn != null && _spaceLeadNoseBtn.interactable;
+        public string SpaceAlphaStrikeLabelSnapshot => _spaceAlphaStrikeLabel != null ? _spaceAlphaStrikeLabel.text : string.Empty;
         public bool ClickSpaceLeadNoseForTests()
         {
             if (_spaceLeadNoseBtn == null || !_spaceLeadNoseBtn.interactable || _space == null) return false;
@@ -3273,7 +3275,7 @@ namespace TacSim.UI
             if (_spaceSlewLockBtn != null)
             {
                 string slewCmd = string.Empty;
-                bool showSlew = hasLockForEmcon &&
+                bool showSlew = hasThreatLockForEmcon &&
                     _space.TryGetLockedContactBearingPitchDeg(out int slewBrg, out int slewPit) &&
                     TacSimSpaceCombatTactics.TryBuildLockSlewCommand(_space.ShipYawDeg, _space.ShipPitchDeg, slewBrg, slewPit, out slewCmd);
                 _boundSpaceSlewLockCmd = showSlew ? slewCmd : string.Empty;
@@ -3581,7 +3583,7 @@ namespace TacSim.UI
             if (_spaceDoctrineSilentBg != null)
                 _spaceDoctrineSilentBg.color = silentRunLive ? new Color(0.14f, 0.54f, 0.68f) : new Color(0.14f, 0.28f, 0.42f);
 
-            bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out _);
+            bool lockIsNonThreatForAlpha = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelictForAlpha);
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotBtn != null)
                 _spaceBeamSlotBtn.interactable = !beamReadiness.IsBlocked && !lockIsNonThreatForAlpha;
@@ -3679,7 +3681,10 @@ namespace TacSim.UI
             }
             if (_spaceAimNoseLabel != null)
                 _spaceAimNoseLabel.text = hasAim ? $"AIM {aimBrg:000}° {(aimPit >= 0 ? "+" : "")}{aimPit}°" : "AIM NOSE";
-            bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float leadFlightSec);
+            int leadBrg = 0;
+            int leadPit = 0;
+            float leadFlightSec = 0f;
+            bool hasLead = !lockIsNonThreatForAlpha && _space.TryGetLockedBallisticLeadDeg(out leadBrg, out leadPit, out leadFlightSec);
             bool leadAligned = hasLead && TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(_space.ShipYawDeg, _space.ShipPitchDeg, leadBrg, leadPit) <= 5;
             IsSpaceLeadNoseAligned = leadAligned;
             if (_spaceLeadNoseBtn != null)
@@ -3697,7 +3702,11 @@ namespace TacSim.UI
             if (_spaceAlphaStrikeBtn != null)
                 _spaceAlphaStrikeBtn.interactable = hasLock && !lockIsNonThreatForAlpha && alphaSummary.ReadyOffensiveCount > 0;
             if (_spaceAlphaStrikeLabel != null)
-                _spaceAlphaStrikeLabel.text = alphaSummary.ButtonLabel;
+            {
+                _spaceAlphaStrikeLabel.text = lockIsNonThreatForAlpha
+                    ? (lockIsDerelictForAlpha ? "HULK LOCKED" : "ALLY LOCKED")
+                    : alphaSummary.ButtonLabel;
+            }
             if (_spaceHailLockBtn != null)
                 _spaceHailLockBtn.interactable = hasLock;
             if (_spaceClearLockBtn != null)

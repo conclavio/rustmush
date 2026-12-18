@@ -1553,4 +1553,55 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dampBtn.title).toContain("Dampeners free");
     sp.unmount();
   });
+
+  it("Wave IC: PictureView enforces Compact odds floor and blocks weapon slots & motion hotkeys when power is offline or starting", async () => {
+    const floorRaw = fixtureFrame({
+      power: "online",
+      odds_floor_permille: 700,
+      rules: [],
+    });
+    const mFloor = mount(floorRaw);
+    await tick();
+
+    const slider = screen.getByLabelText("picture auto-fire odds") as HTMLInputElement;
+    expect(Number(slider.min)).toBe(70);
+    expect(document.querySelector(".wf-odds")?.textContent).toBe(">=70%");
+
+    const wfBtn = document.querySelector("button.wf-btn") as HTMLButtonElement;
+    await fireEvent.click(wfBtn);
+    expect(mFloor.helm).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 70");
+    mFloor.unmount();
+
+    const coldRaw = fixtureFrame({
+      power: "off",
+      immobile: false,
+    });
+    const mCold = mount(coldRaw);
+    await tick();
+
+    const coldBtns = [...document.querySelectorAll("button.wpn-slot-btn")] as HTMLButtonElement[];
+    expect(coldBtns.length).toBeGreaterThan(0);
+    for (const b of coldBtns) {
+      expect(b.disabled).toBe(true);
+      expect(b.title).toContain("Reactor offline");
+    }
+    mCold.helm.mockClear();
+    await fireEvent.keyDown(mCold.frame, { key: "g" });
+    await fireEvent.keyDown(mCold.frame, { key: "!", shiftKey: true });
+    await fireEvent.keyDown(mCold.frame, { key: "w" });
+    await fireEvent.keyDown(mCold.frame, { key: "x" });
+    expect(mCold.helm).not.toHaveBeenCalled();
+    mCold.unmount();
+
+    const bootRaw = fixtureFrame({
+      power: "starting",
+      immobile: false,
+    });
+    const mBoot = mount(bootRaw);
+    await tick();
+    const bootBtn = document.querySelector("button.wpn-slot-btn") as HTMLButtonElement;
+    expect(bootBtn.disabled).toBe(true);
+    expect(bootBtn.title).toContain("Reactor starting");
+    mBoot.unmount();
+  });
 });

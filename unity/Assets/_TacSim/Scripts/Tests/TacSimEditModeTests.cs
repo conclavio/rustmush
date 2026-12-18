@@ -36665,5 +36665,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIC_SpaceNonThreatBallisticLeadSlewAlphaBadgesAndHotbarParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIC_SpaceNonThreatLeadAndBadgesTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                coord.Player.IsSeatedAtHelm = true;
+                overlays.SetHelmSeatedVisible(true);
+
+                // 1. Moving hostile off-bore: LEAD NOSE, SLEW LOCK, and ALPHA STRIKE active
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ic"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_ic"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 10, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.6, ""vz_kms"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ic"",
+                        ""lock"": { ""id"": ""raider_ic"", ""label"": ""Corsair"", ""range_m"": 22360, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 8, ""rounds_max"": 12, ""flight_ms"": 4000 },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceLeadNoseInteractableForTests, "Moving hostile must enable LEAD NOSE");
+                Assert.IsTrue(overlays.IsSpaceSlewLockButtonVisible, "Off-bore hostile must show SLEW LOCK");
+                StringAssert.Contains("ALPHA", overlays.SpaceAlphaStrikeLabelSnapshot);
+
+                // 2. Moving friendly ship: LEAD NOSE disabled, SLEW LOCK hidden, Alpha says ALLY LOCKED
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_ic"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""ally_ic"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""locked"": true, ""x_km"": 20, ""y_km"": 10, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.6, ""vz_kms"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""ally_ic"",
+                        ""lock"": { ""id"": ""ally_ic"", ""label"": ""Escort"", ""range_m"": 22360, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 8, ""rounds_max"": 12, ""flight_ms"": 4000 },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Locked friendly must disable ballistic LEAD NOSE");
+                Assert.AreEqual("LEAD NOSE", overlays.SpaceLeadNoseButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Locked friendly must hide SLEW LOCK");
+                Assert.AreEqual("ALLY LOCKED", overlays.SpaceAlphaStrikeLabelSnapshot);
+
+                // 3. Salvage derelict: Alpha says HULK LOCKED
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_ic"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_ic"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""emcon"": ""standard"",
+                    ""fire"": {
+                        ""lock_id"": ""hulk_ic"",
+                        ""lock"": { ""id"": ""hulk_ic"", ""label"": ""Drifter"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""beam_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 8, ""rounds_max"": 12, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("HULK LOCKED", overlays.SpaceAlphaStrikeLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

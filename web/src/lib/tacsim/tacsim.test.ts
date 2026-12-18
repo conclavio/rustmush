@@ -12465,4 +12465,86 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IC: Space Bridge suppresses ballistic Lead Nose on non-threat locks and disables Cut Burn at zero throttle", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 794,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "raider_ic",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 20, ay_mps2: 0, az_mps2: 0 },
+        { id: "raider_ic", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.6, vz_kms: 0 },
+        { id: "ally_ic", label: "Escort", kind: "ship", relation: "friendly", x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.6, vz_kms: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 400,
+      throttle_permille: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_ic",
+        lock: { id: "raider_ic", label: "Corsair", range_m: 20_000, facet: "front" },
+        mounts: [
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 12, flight_ms: 4000 },
+        ],
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Moving hostile renders ballistic Lead Nose
+    expect(screen.getByLabelText("slew nose to ballistic lead solution")).toBeTruthy();
+
+    // Cut Burn disables at 0% throttle and enables when thrust > 0
+    const cutBurnBtn = screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement;
+    expect(cutBurnBtn.disabled).toBe(true);
+
+    // Switching lock to moving friendly suppresses ballistic Lead Nose while keeping Aim Nose, and thrust=500 enables Cut Burn
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 400,
+      throttle_permille: 500,
+      emcon: "combat",
+      fire: {
+        lock_id: "ally_ic",
+        lock: { id: "ally_ic", label: "Escort", range_m: 20_000, facet: "front" },
+        mounts: [
+          { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 12, flight_ms: 4000 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.queryByLabelText("slew nose to ballistic lead solution")).toBeNull();
+    expect(screen.getByRole("button", { name: /Aim Nose/i })).toBeTruthy();
+    expect(cutBurnBtn.disabled).toBe(false);
+
+    deck.unmount();
+  });
 });
