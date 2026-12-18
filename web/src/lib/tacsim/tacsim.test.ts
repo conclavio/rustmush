@@ -15871,4 +15871,119 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MF: Orbital Bridge Visor displays live mined ore hold fill, best return port payout, and guarded 1-click Plan Return", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 940,
+      name: "Ore Hauler — Bridge",
+      desc: "Bridge deck in asteroid cluster.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#940",
+        hull_name: "Ore Hauler",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 31,
+        published_ic_secs: 2_678_400,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 85_000, best_bid_text: "850.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+          ],
+          metal_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 7_000, best_bid_text: "70.00cr", bid_qty: 200, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#940",
+        hull_name: "Ore Hauler",
+        docked: false,
+        stowage: {
+          cargo_kg: 80_000,
+          cargo_limit_kg: 86_000,
+          tank_kg: 45_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [
+            { good: "tacsim:strategic_ore", label: "Strategic Ore", qty: 20, unit: "t", mass_kg: 20_000, cost_source: "mined" },
+            { good: "tacsim:metal_ore", label: "Metal Ore", qty: 60, unit: "t", mass_kg: 60_000, cost_source: "mined" },
+          ],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.940", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Shows hold fill (80/86t 93%), ore breakdown, Stickney Yards best return (~20600cr), and clickable +ship/plan stickney
+    const strip = screen.getByLabelText("orbital ore hold return telemetry");
+    expect(strip.textContent).toContain("Ore Hold 80/86t (93%)");
+    expect(strip.textContent).toContain("20t Strategic Ore, 60t Metal Ore");
+    expect(strip.textContent).toContain("Best Return: Stickney Yards (~20600cr)");
+    const planBtn = strip.querySelector("button.or-plan-btn") as HTMLButtonElement;
+    expect(planBtn).toBeTruthy();
+    expect(planBtn.disabled).toBe(false);
+    expect(planBtn.textContent).toContain("Plan Return → Stickney Yards");
+    await fireEvent.click(planBtn);
+    expect(onCmd).toHaveBeenCalledWith("+ship/plan stickney");
+
+    // 2. 0 dV disables Plan Return
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 0,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+    await tick();
+    expect((screen.getByLabelText("orbital ore hold return telemetry").querySelector("button.or-plan-btn") as HTMLButtonElement).disabled).toBe(true);
+
+    // 3. Wrecked hull disables Plan Return
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+    await tick();
+    const wreckBtn = screen.getByLabelText("orbital ore hold return telemetry").querySelector("button.or-plan-btn") as HTMLButtonElement;
+    expect(wreckBtn.disabled).toBe(true);
+    expect(wreckBtn.textContent).toContain("Hull Wrecked");
+
+    deck.unmount();
+  });
 });

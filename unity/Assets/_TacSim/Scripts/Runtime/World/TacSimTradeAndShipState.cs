@@ -2261,6 +2261,163 @@ namespace TacSim.World
             return list;
         }
 
+        public struct OrbitalOreHoldReturnSummary
+        {
+            public int OreTonnes;
+            public int HoldUsedTonnes;
+            public int HoldMaxTonnes;
+            public int HoldFillPercent;
+            public bool IsHoldNearlyFull;
+            public bool IsHoldFull;
+            public string OreSummary;
+            public string BestPortId;
+            public string BestPortLabel;
+            public long EstGrossMinor;
+            public bool IsLiveBulletin;
+            public string PlanCommand;
+        }
+
+        private static readonly string[] CanonicalOreSlugs =
+        {
+            "strategic_ore",
+            "metal_ore",
+            "carbon_ore",
+            "ice_ore"
+        };
+
+        private static readonly string[] DefaultReturnPorts =
+        {
+            "ceres",
+            "stickney",
+            "vesta",
+            "lagrange",
+            "tycho"
+        };
+
+        /// <summary>
+        /// Wave MF: Evaluates mined ore lots currently stowed in the ship's cargo hold across all
+        /// corridor ports (preferring live Daily Port Bulletins over corridor reference bids) to
+        /// surface hold fill telemetry, best return port payout, and a 1-click `+ship/plan` command.
+        /// </summary>
+        public bool TryEvaluateOrbitalOreHoldReturn(out OrbitalOreHoldReturnSummary summary)
+        {
+            summary = default;
+            if (CargoLots == null || CargoLots.Count == 0) return false;
+
+            var oreQty = new Dictionary<string, int>(StringComparer.Ordinal);
+            int totalOreT = 0;
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
+                string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                if (Array.IndexOf(CanonicalOreSlugs, slug) < 0) continue;
+                oreQty[slug] = (oreQty.TryGetValue(slug, out int cur) ? cur : 0) + lot.Quantity;
+                totalOreT += lot.Quantity;
+            }
+            if (totalOreT <= 0) return false;
+
+            var candidatePorts = new List<string>(DefaultReturnPorts);
+            foreach (var kv in oreQty)
+            {
+                var quotes = GetBulletinQuotesForGood(kv.Key);
+                if (quotes == null) continue;
+                for (int q = 0; q < quotes.Count; q++)
+                {
+                    var bq = quotes[q];
+                    if (bq == null) continue;
+                    string pid = (!string.IsNullOrEmpty(bq.PortId) ? bq.PortId : bq.Venue ?? string.Empty).Trim().ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(pid) && !candidatePorts.Contains(pid))
+                        candidatePorts.Add(pid);
+                }
+            }
+
+            string bestPortId = string.Empty;
+            string bestPortLabel = string.Empty;
+            long bestGross = 0L;
+            bool bestIsLive = false;
+
+            for (int p = 0; p < candidatePorts.Count; p++)
+            {
+                string pid = candidatePorts[p];
+                bool isStickney = pid == "stickney" || pid.Contains("stickney") || pid == "phobos";
+                bool isCeres = pid == "ceres" || pid.Contains("ceres") || pid.Contains("freeport");
+                long gross = 0L;
+                bool anyLive = false;
+                string label = FormatArrivalPortDisplayName(pid);
+
+                foreach (var kv in oreQty)
+                {
+                    long bid = 0L;
+                    if (TryFindBulletinBidForPort(pid, kv.Key, out long bBid, out string bPortLbl) && bBid > 0L)
+                    {
+                        bid = bBid;
+                        anyLive = true;
+                        if (!string.IsNullOrEmpty(bPortLbl)) label = bPortLbl;
+                    }
+                    else
+                    {
+                        bid = ResolveDestinationBidMinor(pid, kv.Key, isStickney, isCeres, out string refLbl);
+                        if (!string.IsNullOrEmpty(refLbl) && !anyLive) label = refLbl;
+                    }
+                    if (bid > 0L)
+                        gross += bid * kv.Value;
+                }
+
+                if (gross > bestGross || (gross == bestGross && gross > 0L && anyLive && !bestIsLive))
+                {
+                    bestGross = gross;
+                    bestPortId = pid;
+                    bestPortLabel = label;
+                    bestIsLive = anyLive;
+                }
+            }
+            if (bestGross <= 0L || string.IsNullOrEmpty(bestPortId)) return false;
+
+            var parts = new List<(string text, long weight)>(oreQty.Count);
+            foreach (var kv in oreQty)
+            {
+                string oreName = kv.Key == "strategic_ore" ? "Strategic Ore"
+                    : kv.Key == "metal_ore" ? "Metal Ore"
+                    : kv.Key == "carbon_ore" ? "Carbon Ore"
+                    : "Ice Ore";
+                long unitRef = kv.Key == "strategic_ore" ? 70000L
+                    : kv.Key == "metal_ore" ? 7000L
+                    : kv.Key == "carbon_ore" ? 6000L
+                    : 3500L;
+                parts.Add(($"{kv.Value}t {oreName}", unitRef * kv.Value));
+            }
+            parts.Sort((a, b) => b.weight.CompareTo(a.weight));
+            string oreSummary = parts.Count == 1
+                ? parts[0].text
+                : $"{parts[0].text}, {parts[1].text}";
+
+            int maxT = Math.Max(0, HoldMassLimitTonnes);
+            int usedT = Math.Max(totalOreT, Math.Max(0, HoldMassTonnes));
+            int fillPct = maxT > 0 ? Math.Min(100, (int)Math.Round(usedT * 100.0 / maxT)) : 0;
+            string planCmd = MushProtocol.TryValidateSafeCommandToken(bestPortId, out string safePort)
+                ? $"+ship/plan {safePort}"
+                : string.Empty;
+
+            summary = new OrbitalOreHoldReturnSummary
+            {
+                OreTonnes = totalOreT,
+                HoldUsedTonnes = usedT,
+                HoldMaxTonnes = maxT,
+                HoldFillPercent = fillPct,
+                IsHoldNearlyFull = maxT > 0 && fillPct >= 85,
+                IsHoldFull = maxT > 0 && usedT >= maxT,
+                OreSummary = oreSummary,
+                BestPortId = bestPortId,
+                BestPortLabel = bestPortLabel,
+                EstGrossMinor = bestGross,
+                IsLiveBulletin = bestIsLive,
+                PlanCommand = planCmd
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

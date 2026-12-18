@@ -4306,3 +4306,160 @@ export function evaluateWorksRecipeMargin(
     holdProgressText: allReady ? "Inputs Ready" : firstShortfall,
   };
 }
+
+// ── Wave MF: Space Asteroid Mining Ore Hold Return-Port Valuation ────────────
+
+export interface OrbitalOreHoldReturnSummary {
+  oreTonnes: number;
+  holdUsedTonnes: number;
+  holdMaxTonnes: number;
+  holdFillPercent: number;
+  isHoldNearlyFull: boolean;
+  isHoldFull: boolean;
+  oreSummary: string;
+  bestPortId: string;
+  bestPortLabel: string;
+  estGrossMinor: number;
+  isLiveBulletin: boolean;
+  planCommand: string;
+}
+
+const CANONICAL_ORE_SLUGS = new Set(["strategic_ore", "metal_ore", "carbon_ore", "ice_ore"]);
+const DEFAULT_RETURN_PORTS = ["ceres", "stickney", "vesta", "lagrange", "tycho"] as const;
+const ORE_REF_BID_BY_PORT: Record<string, Record<string, { minor: number; portLabel: string }>> = {
+  stickney: {
+    strategic_ore: { minor: 70_000, portLabel: "Stickney Yards" },
+    carbon_ore: { minor: 6_000, portLabel: "Stickney Yards" },
+  },
+  ceres: {
+    strategic_ore: { minor: 60_000, portLabel: "Ceres Freeport" },
+    metal_ore: { minor: 7_000, portLabel: "Ceres Freeport" },
+    carbon_ore: { minor: 5_000, portLabel: "Ceres Freeport" },
+    ice_ore: { minor: 3_500, portLabel: "Ceres Freeport" },
+  },
+};
+
+const ORE_DISPLAY_NAMES: Record<string, { label: string; refMinor: number }> = {
+  strategic_ore: { label: "Strategic Ore", refMinor: 70_000 },
+  metal_ore: { label: "Metal Ore", refMinor: 7_000 },
+  carbon_ore: { label: "Carbon Ore", refMinor: 6_000 },
+  ice_ore: { label: "Ice Ore", refMinor: 3_500 },
+};
+
+/**
+ * Wave MF: Evaluates mined ore lots currently stowed in the ship's cargo hold across all
+ * corridor ports (preferring live Daily Port Bulletins over corridor reference bids) to show
+ * hold fill progress, best return port payout, and a 1-click `+ship/plan <port>` command.
+ */
+export function evaluateOrbitalOreHoldReturn(
+  stowage: StowageSnapshot | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+): OrbitalOreHoldReturnSummary | null {
+  if (!stowage || !Array.isArray(stowage.cargoLines) || stowage.cargoLines.length === 0) {
+    return null;
+  }
+
+  const oreQty = new Map<string, number>();
+  let totalOreT = 0;
+  for (const line of stowage.cargoLines) {
+    if (!line || line.qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!CANONICAL_ORE_SLUGS.has(slug)) continue;
+    oreQty.set(slug, (oreQty.get(slug) ?? 0) + line.qty);
+    totalOreT += line.qty;
+  }
+  if (totalOreT <= 0) return null;
+
+  const candidatePorts = new Set<string>(DEFAULT_RETURN_PORTS);
+  for (const slug of oreQty.keys()) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    for (const q of quotes ?? []) {
+      const pid = (q.portId || q.venue || "").trim().toLowerCase();
+      if (pid && /^[a-z0-9_-]+$/.test(pid)) candidatePorts.add(pid);
+    }
+  }
+
+  let bestPortId = "";
+  let bestPortLabel = "";
+  let bestGross = 0;
+  let bestIsLive = false;
+
+  for (const pid of candidatePorts) {
+    let gross = 0;
+    let anyLive = false;
+    let portLabel =
+      pid === "stickney"
+        ? "Stickney Yards"
+        : pid === "ceres"
+          ? "Ceres Freeport"
+          : titleCaseGoodSlug(pid);
+
+    for (const [slug, qty] of oreQty.entries()) {
+      const quotes =
+        trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+      let bid = 0;
+      for (const q of quotes ?? []) {
+        const qPid = (q.portId || q.venue || "").trim().toLowerCase();
+        if (qPid === pid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+          if (q.bestBidMinor > bid) {
+            bid = q.bestBidMinor;
+            if (q.portName) portLabel = q.portName;
+            anyLive = true;
+          }
+        }
+      }
+      if (bid <= 0) {
+        const ref = ORE_REF_BID_BY_PORT[pid]?.[slug];
+        if (ref) {
+          bid = ref.minor;
+          if (!anyLive) portLabel = ref.portLabel;
+        }
+      }
+      if (bid > 0) gross += bid * qty;
+    }
+
+    if (gross > bestGross || (gross === bestGross && gross > 0 && anyLive && !bestIsLive)) {
+      bestGross = gross;
+      bestPortId = pid;
+      bestPortLabel = portLabel;
+      bestIsLive = anyLive;
+    }
+  }
+  if (bestGross <= 0 || !bestPortId) return null;
+
+  const breakdown = [...oreQty.entries()]
+    .map(([slug, qty]) => {
+      const info = ORE_DISPLAY_NAMES[slug] ?? { label: titleCaseGoodSlug(slug), refMinor: 5_000 };
+      return { text: `${qty}t ${info.label}`, weight: qty * info.refMinor };
+    })
+    .sort((a, b) => b.weight - a.weight);
+  const oreSummary =
+    breakdown.length === 1 ? breakdown[0]!.text : `${breakdown[0]!.text}, ${breakdown[1]!.text}`;
+
+  const holdMaxTonnes =
+    typeof stowage.cargoMaxKg === "number" && stowage.cargoMaxKg > 0
+      ? Math.round(stowage.cargoMaxKg / 1000)
+      : 0;
+  const holdUsedTonnes = Math.max(
+    totalOreT,
+    Math.floor(Math.max(0, stowage.cargoKg ?? 0) / 1000),
+  );
+  const holdFillPercent =
+    holdMaxTonnes > 0 ? Math.min(100, Math.round((holdUsedTonnes * 100) / holdMaxTonnes)) : 0;
+
+  return {
+    oreTonnes: totalOreT,
+    holdUsedTonnes,
+    holdMaxTonnes,
+    holdFillPercent,
+    isHoldNearlyFull: holdMaxTonnes > 0 && holdFillPercent >= 85,
+    isHoldFull: holdMaxTonnes > 0 && holdUsedTonnes >= holdMaxTonnes,
+    oreSummary,
+    bestPortId,
+    bestPortLabel,
+    estGrossMinor: bestGross,
+    isLiveBulletin: bestIsLive,
+    planCommand: `+ship/plan ${bestPortId}`,
+  };
+}

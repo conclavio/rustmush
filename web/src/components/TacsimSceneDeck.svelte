@@ -107,6 +107,7 @@
     computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
     estimateDestinationCargoPayout,
+    evaluateOrbitalOreHoldReturn,
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
@@ -1919,6 +1920,20 @@
     const freeT = Math.max(0, maxT - usedT);
     return { usedT, maxT, freeT, isFull: freeT <= 0 };
   });
+  const orbitalOreReturn = $derived.by(() => {
+    const inClusterOrFlight =
+      orbitalClusterRocks.length > 0 ||
+      Boolean(orbitalCollar) ||
+      (!app.tacsim.ambient?.docked && showOrbitalCruise3D);
+    if (!inClusterOrFlight) return null;
+    const st =
+      app.tacsim.ambient?.ownStowage ??
+      app.tacsim.ambient?.stowage ??
+      app.tacsim.trade?.stowage ??
+      null;
+    if (!st) return null;
+    return evaluateOrbitalOreHoldReturn(st, app.tacsim.trade);
+  });
   const bestReadyMountId = $derived(
     pickBestReadySpaceMountId(
       app.tacsim.spaceFire.mounts,
@@ -2623,6 +2638,58 @@
                 {/if}
               </button>
             {/each}
+          </div>
+        {/if}
+
+        {#if orbitalOreReturn}
+          <div
+            class="ore-return-strip"
+            class:nearly-full={orbitalOreReturn.isHoldNearlyFull}
+            role="status"
+            aria-label="orbital ore hold return telemetry"
+          >
+            <span class="or-badge" class:full={orbitalOreReturn.isHoldNearlyFull}>
+              {#if orbitalOreReturn.holdMaxTonnes > 0}
+                {orbitalOreReturn.isHoldFull ? "Hold Full" : "Ore Hold"} {orbitalOreReturn.holdUsedTonnes}/{orbitalOreReturn.holdMaxTonnes}t ({orbitalOreReturn.holdFillPercent}%)
+              {:else}
+                Ore Hold {orbitalOreReturn.oreTonnes}t
+              {/if}
+            </span>
+            <span class="or-cargo">{orbitalOreReturn.oreSummary}</span>
+            <span class="or-payout">
+              Best Return: <strong>{orbitalOreReturn.bestPortLabel}</strong> (~{Math.round(orbitalOreReturn.estGrossMinor / 100)}cr)
+            </span>
+            <button
+              type="button"
+              class="or-plan-btn"
+              class:ready={orbitalOreReturn.isHoldNearlyFull}
+              disabled={spaceHullWrecked || dockingActive || isUnderWay || spaceBurnDry}
+              title={spaceHullWrecked
+                ? "Hull wrecked — drive offline"
+                : dockingActive
+                  ? "6-DOF docking active — abort dock first"
+                  : isUnderWay
+                    ? "Voyage already under way"
+                    : spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : orbitalOreReturn.planCommand}
+              onclick={() => {
+                if (!spaceHullWrecked && !dockingActive && !isUnderWay && !spaceBurnDry) {
+                  app.tacsim.selectedDestination = orbitalOreReturn.bestPortId;
+                  onCmd(orbitalOreReturn.planCommand);
+                }
+              }}
+            >
+              {spaceHullWrecked
+                ? "Hull Wrecked"
+                : dockingActive
+                  ? "Docking Active"
+                  : isUnderWay
+                    ? "Under Way"
+                    : spaceBurnDry
+                      ? "0 dV"
+                      : `Plan Return → ${orbitalOreReturn.bestPortLabel}`}
+            </button>
           </div>
         {/if}
 
@@ -6863,6 +6930,68 @@
     color: #dbeafe;
     font-size: 0.66rem;
     font-weight: 700;
+  }
+
+  .ore-return-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.3rem 0.72rem;
+    border-bottom: 1px solid rgb(56 189 248 / 32%);
+    background: rgb(7 18 30 / 92%);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .ore-return-strip.nearly-full {
+    border-bottom-color: rgb(52 211 153 / 58%);
+    background: rgb(7 32 24 / 92%);
+  }
+
+  .or-badge {
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid rgb(56 189 248 / 50%);
+    background: rgb(14 44 68 / 88%);
+    color: #bae6fd;
+    font-weight: 700;
+  }
+
+  .or-badge.full {
+    border-color: rgb(52 211 153 / 72%);
+    background: rgb(6 78 59 / 88%);
+    color: #6ee7b7;
+  }
+
+  .or-cargo {
+    color: #e2e8f0;
+  }
+
+  .or-payout {
+    color: #fde68a;
+  }
+
+  .or-plan-btn {
+    margin-left: auto;
+    padding: 0.16rem 0.56rem;
+    border-radius: 4px;
+    border: 1px solid rgb(56 189 248 / 65%);
+    background: rgb(14 96 130 / 90%);
+    color: #f0f9ff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .or-plan-btn.ready {
+    border-color: rgb(52 211 153 / 78%);
+    background: rgb(12 108 70 / 92%);
+  }
+
+  .or-plan-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
   }
 
   .cr-state.matched {
