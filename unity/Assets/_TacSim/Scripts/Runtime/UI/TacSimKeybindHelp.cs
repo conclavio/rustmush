@@ -18,6 +18,8 @@ namespace TacSim.UI
 
         private static readonly string[] DefaultLabels = { "Ship Status", "Quests", "Credits", "Tac Scan" };
         private static readonly string[] DefaultCommands = { "+ship", "+quest", "+credit", "+tac/scan" };
+        private static readonly string[] NavalPresetLabels = { "Tac Scan", "PDC Auto", "EMCON Combat", "Cut Thrust" };
+        private static readonly string[] NavalPresetCommands = { "+tac/scan", "+tac/pdc auto", "+helm/emcon combat", "+helm/thrust 0" };
         private static readonly string[] ArenaPresetLabels = { "Sensor Scan", "EMCON Toggle", "Squad Engage", "All Stop" };
         private static readonly string[] ArenaPresetCommands = { "scan", "emcon", "order all engage", "speed 0" };
 
@@ -108,11 +110,11 @@ namespace TacSim.UI
             string spaceCardBody =
                 "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
                 "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
-                "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[F2]</b> Torp  <b>[F3]</b> Railgun\n" +
+                "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
                 "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
                 "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
-                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [G] Assist";
+                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [X] Damp  [G] Assist  [Bksp] Abort";
             SpaceKeybindCardSnapshot = spaceCardBody;
             BuildKeybindCard(
                 grid.transform,
@@ -126,7 +128,7 @@ namespace TacSim.UI
                 "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F]</b> Hold/Free   <b>[Tab]</b> Cycle\n" +
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
                 "<b>[Y]</b> Detachment Wilco   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
-                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Event  [R] 0:00  [1–6/Tab] Unit";
+                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(
                 grid.transform,
@@ -137,16 +139,19 @@ namespace TacSim.UI
             // Bottom: 4 Persistent Custom Macros (F5-F8)
             var macroBox = CreatePanel(_modalRoot.transform, "CustomMacrosPanel", new Vector2(0f, 0f), new Vector2(1f, 0.43f), new Vector2(16f, 14f), new Vector2(-16f, -4f), new Color(0.05f, 0.09f, 0.15f, 0.94f));
             var mHdr = CreateText(macroBox.transform, "CUSTOM QUICK-MACRO HOTKEYS (F5 – F8)", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.84f, 0.42f));
-            SetRect(mHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.46f, 1f), new Vector2(14f, -30f), new Vector2(0f, -6f));
+            SetRect(mHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.43f, 1f), new Vector2(14f, -30f), new Vector2(0f, -6f));
 
             var spacePresetBtn = CreateButton(macroBox.transform, "SPACE PRESET", new Color(0.18f, 0.30f, 0.46f), () => ApplySpaceMacroPreset(persist: true));
-            SetRect(spacePresetBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-416f, -30f), new Vector2(-288f, -6f));
+            SetRect(spacePresetBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-500f, -30f), new Vector2(-384f, -6f));
+
+            var navalPresetBtn = CreateButton(macroBox.transform, "NAVAL COMBAT", new Color(0.16f, 0.42f, 0.56f), () => ApplyNavalCombatMacroPreset(persist: true));
+            SetRect(navalPresetBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-376f, -30f), new Vector2(-260f, -6f));
 
             var arenaPresetBtn = CreateButton(macroBox.transform, "ARENA PRESET", new Color(0.48f, 0.24f, 0.16f), () => ApplyArenaMacroPreset(persist: true));
-            SetRect(arenaPresetBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-280f, -30f), new Vector2(-152f, -6f));
+            SetRect(arenaPresetBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-252f, -30f), new Vector2(-136f, -6f));
 
             var saveBtn = CreateButton(macroBox.transform, "SAVE MACROS", new Color(0.14f, 0.48f, 0.38f), SaveMacrosFromInputs);
-            SetRect(saveBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-144f, -30f), new Vector2(-12f, -6f));
+            SetRect(saveBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-128f, -30f), new Vector2(-12f, -6f));
 
             for (int i = 0; i < MacroSlotCount; i++)
             {
@@ -252,6 +257,14 @@ namespace TacSim.UI
                 SetMacroSlot(i, DefaultLabels[i], DefaultCommands[i], persist);
             if (_saveStatusText != null)
                 _saveStatusText.text = "Restored Space & Trade F5–F8 macro preset (+ship / +quest / +credit / +tac/scan).";
+        }
+
+        public void ApplyNavalCombatMacroPreset(bool persist = true)
+        {
+            for (int i = 0; i < MacroSlotCount; i++)
+                SetMacroSlot(i, NavalPresetLabels[i], NavalPresetCommands[i], persist);
+            if (_saveStatusText != null)
+                _saveStatusText.text = "Loaded Naval Combat F5–F8 macro preset (scan / PDC auto / EMCON combat / cut thrust).";
         }
 
         public bool TriggerMacroSlot(int index)

@@ -1749,6 +1749,11 @@
       sendTacCmd(orbitalTargetCommand(next.target));
       return;
     }
+    if (dockingActive && ev.key === "Backspace" && !ev.repeat) {
+      ev.preventDefault();
+      onCmd("+helm/dock abort");
+      return;
+    }
     if (showTacticalStrip && !dockingActive && !ev.repeat) {
       const aimCmd =
         orbitalLeadPip?.command ??
@@ -2882,9 +2887,9 @@
 
             {#if showSpaceKeys}
               <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
-                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look</span>
+                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>Ctrl+K</kbd> Palette</span>
                 <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>z</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach</span>
-                <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners</span>
+                <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners · <kbd>Backspace</kbd> Abort</span>
               </div>
             {/if}
 

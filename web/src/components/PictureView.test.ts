@@ -1179,4 +1179,21 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.frame.getAttribute("aria-label")).toContain("6-DOF docking view");
     sp.unmount();
   });
+
+  it("Wave GL: Backspace aborts active 6-DOF docking cleanly", async () => {
+    const dock = mount(fixtureFrame());
+    await settle();
+    dock.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.gl.1",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 1800, vz_mmps: 250 },
+    });
+    dock.picture.spaceMode = "docking";
+    await tick();
+    dock.helm.mockClear();
+    await fireEvent.keyDown(dock.frame, { key: "Backspace" });
+    expect(dock.helm).toHaveBeenCalledWith("+helm/dock abort");
+    dock.unmount();
+  });
 });
