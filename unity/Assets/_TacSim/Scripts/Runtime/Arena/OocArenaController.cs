@@ -3512,27 +3512,33 @@ namespace TacSim.Arena
             OnArenaStateUpdated?.Invoke();
         }
 
+        public bool IsRadarPulseVfxActive => _radarPulseRing != null && _radarPulseRing.gameObject.activeSelf;
+
         public void ExecuteCockpitAction(string verbLine)
         {
             if (string.IsNullOrWhiteSpace(verbLine) || MushProtocol.ContainsControlChars(verbLine)) return;
             string trimmed = verbLine.Trim();
             string low = trimmed.ToLowerInvariant();
+            bool wrecked = State != null && State.IsWreck;
 
             if (low.StartsWith("fire", StringComparison.Ordinal))
             {
-                PlayerRig?.PlayWeaponRecoil();
-                if (!low.StartsWith("fire hold", StringComparison.Ordinal) &&
-                    !low.StartsWith("fire free", StringComparison.Ordinal) &&
-                    low.IndexOf(" when ", StringComparison.Ordinal) < 0 &&
-                    !low.EndsWith(" off", StringComparison.Ordinal))
+                if (!wrecked)
                 {
-                    bool isLaser = low.IndexOf("laser", StringComparison.Ordinal) >= 0;
-                    TriggerPlayerMuzzleFlash(isLaser);
+                    PlayerRig?.PlayWeaponRecoil();
+                    if (!low.StartsWith("fire hold", StringComparison.Ordinal) &&
+                        !low.StartsWith("fire free", StringComparison.Ordinal) &&
+                        low.IndexOf(" when ", StringComparison.Ordinal) < 0 &&
+                        !low.EndsWith(" off", StringComparison.Ordinal))
+                    {
+                        bool isLaser = low.IndexOf("laser", StringComparison.Ordinal) >= 0;
+                        TriggerPlayerMuzzleFlash(isLaser);
+                    }
                 }
             }
             else if (low == "scan")
             {
-                TriggerRadarPulseVfx();
+                if (!wrecked) TriggerRadarPulseVfx();
             }
             else if (low.StartsWith("scan ", StringComparison.Ordinal))
             {
@@ -3540,7 +3546,7 @@ namespace TacSim.Arena
                 if (!MushProtocol.TryValidateSafeCommandToken(target, out string safeTarget))
                     return;
                 trimmed = $"scan {safeTarget}";
-                TriggerRadarPulseVfx();
+                if (!wrecked) TriggerRadarPulseVfx();
             }
             else if (low == "stop" || low == "speed 0")
             {

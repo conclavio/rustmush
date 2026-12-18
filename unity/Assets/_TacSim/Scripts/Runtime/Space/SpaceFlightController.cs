@@ -3814,7 +3814,7 @@ namespace TacSim.Space
             }
 
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive)
+            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive && !IsHullWrecked)
             {
                 Camera cam = Camera.main;
                 if (cam != null && Vector3.Distance(cam.transform.position, OrbitalStageOrigin) < 280f)
@@ -3826,18 +3826,28 @@ namespace TacSim.Space
                         {
                             if (kv.Value != null && (hit.transform == kv.Value || hit.transform.IsChildOf(kv.Value)))
                             {
-                                if (!MushProtocol.TryValidateSafeCommandToken(kv.Key, out string safeKey))
-                                    break;
-                                bool isRock = _knownRockIds.Contains(kv.Key);
-                                if (isRock) SelectedRockId = safeKey;
-                                else LockedContactId = safeKey;
-                                OnOrbitalTargetClicked?.Invoke(safeKey, isRock);
+                                TryHandleOrbital3DClick(kv.Key);
                                 break;
                             }
                         }
                     }
                 }
             }
+        }
+
+        public bool TryHandleOrbital3DClick(string targetKey)
+        {
+            if (IsDockingActive || IsHullWrecked || string.IsNullOrWhiteSpace(targetKey))
+                return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(targetKey, out string safeKey))
+                return false;
+            bool isRock = _knownRockIds.Contains(targetKey);
+            if (isRock && HasDeltaV && DeltaVMps <= 0)
+                return false;
+            if (isRock) SelectedRockId = safeKey;
+            else LockedContactId = safeKey;
+            OnOrbitalTargetClicked?.Invoke(safeKey, isRock);
+            return true;
         }
 
         public bool TriggerDockingBrakePulse()

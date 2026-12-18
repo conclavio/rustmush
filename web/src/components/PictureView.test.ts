@@ -1933,4 +1933,27 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).toHaveBeenCalledWith("+helm/dock abort");
     sp.unmount();
   });
+
+  it("Wave KC: wrecked ground cockpit picture header shows Vehicle destroyed tooltip on weapons-free toggle and clears dry weapon slot danger class", async () => {
+    const raw = fixtureFrame();
+    raw.wreck = true;
+    raw.weapons = [
+      { ...raw.weapons[0]!, id: "cannon", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 12, armed: null },
+    ];
+    const mounted = mount(raw);
+    await tick();
+
+    const wfControls = screen.getByLabelText("picture weapons free controls");
+    const wfBtn = wfControls.querySelector("button.wf-btn") as HTMLButtonElement;
+    expect(wfBtn.disabled).toBe(true);
+    expect(wfBtn.title).toBe("Vehicle destroyed");
+
+    const wpnSlots = screen.getByLabelText("weapon quick-fire slots");
+    const slotBtn = wpnSlots.querySelector("button.wpn-slot-btn") as HTMLButtonElement;
+    expect(slotBtn.disabled).toBe(true);
+    expect(slotBtn.classList.contains("danger")).toBe(false);
+    expect(slotBtn.title).toBe("Hull wrecked — weapons offline");
+
+    mounted.unmount();
+  });
 });
