@@ -38249,5 +38249,69 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIU_ArenaRingsWreckColdCleanupAndSpaceSessionResetVfx()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIU_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // 1. Ground Arena: online ECM + ready gun displays green weapon envelope & violet ECM jammer ring
+                var arena = coord.ArenaStage;
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Online chassis with ready gun must show weapon envelope ring");
+                Assert.IsTrue(arena.IsEcmJammerRingVisible, "Online chassis with active ECM must show ECM jammer ring");
+                Assert.Greater(arena.WeaponEnvelopeRingColorForTests.g, 0.85f, "Online ready weapon envelope must tint green");
+
+                // Cold reactor suppresses ECM jammer ring and shifts weapon envelope ring to muted amber
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""off"",
+                    ""ecm"": ""on"", ""wreck"": false, ""immobile"": false, ""speed_kph"": 24,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsEcmJammerRingVisible, "Cold reactor must suppress 3D ECM jammer ring");
+                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Cold reactor keeps weapon envelope visible in caution amber");
+                Assert.Greater(arena.WeaponEnvelopeRingColorForTests.r, 0.90f, "Cold reactor weapon envelope must tint caution amber");
+                Assert.Less(arena.WeaponEnvelopeRingColorForTests.b, 0.35f, "Cold reactor weapon envelope must tint caution amber");
+
+                // Wrecked chassis must disable BOTH weapon envelope ring and ECM jammer ring
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 230, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""ecm"": ""on"", ""wreck"": true, ""immobile"": true,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 10, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000] }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsWeaponEnvelopeRingVisible, "Wrecked chassis must hide 3D weapon envelope ring");
+                Assert.IsFalse(arena.IsEcmJammerRingVisible, "Wrecked chassis must hide 3D ECM jammer ring");
+
+                // 2. Space ResetSessionState clears active naval beam & PDC defense ring flash cleanly
+                var space = coord.SpaceStage;
+                space.TriggerNavalWeaponVfx("beam");
+                space.TriggerNavalWeaponVfx("pdc");
+                Assert.IsTrue(space.IsActiveNavalBeamVfxVisible, "Beam trigger must show naval beam VFX");
+                Assert.IsTrue(space.IsPdcDefenseRingActive, "PDC flash trigger must show PDC defense ring");
+
+                space.ResetSessionState();
+                Assert.IsFalse(space.IsActiveNavalBeamVfxVisible, "ResetSessionState must clear active naval beam VFX");
+                Assert.IsFalse(space.IsPdcDefenseRingActive, "ResetSessionState must clear PDC defense ring flash");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

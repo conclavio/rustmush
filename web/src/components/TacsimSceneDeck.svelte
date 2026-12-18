@@ -2775,7 +2775,10 @@
                             ? "Offensive beam lasers too hot"
                             : "Offensive beam lasers offline"
                       : "Fire beam laser"}
-                  onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button
+                  onclick={() => {
+                    const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
+                    sendTacCmd(lockId ? `+tac/beam ${lockId}` : "+tac/beam");
+                  }}>Fire Beam</button
                 >
                 {#if spaceBeamReadiness.badgeLabel}
                   <span
@@ -2803,7 +2806,10 @@
                             ? "Target past railgun reach"
                             : "Spinal railgun offline"
                         : "Fire spinal railgun"}
-                  onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button
+                  onclick={() => {
+                    const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
+                    sendTacCmd(lockId ? `+tac/railgun ${lockId}` : "+tac/railgun");
+                  }}>Fire Railgun</button
                 >
                 {#if spaceSpinalInventory.badgeLabel}
                   <span
@@ -2938,17 +2944,23 @@
                     >Lead Nose ({String(orbitalLeadPip.bearingDeg).padStart(3, "0")}° {orbitalLeadPip.pitchDeg >= 0 ? `+${orbitalLeadPip.pitchDeg}` : orbitalLeadPip.pitchDeg}° · {orbitalLeadPip.flightSec}s)</button
                   >
                 {/if}
-                {#if orbitalHolotankSummary.contacts.some((c) => !c.isRock)}
+                {#if orbitalHolotankSummary.contacts.length > 0}
+                  {@const curOrbitalId =
+                    app.tacsim.spaceFire.lock?.id ??
+                    app.tacsim.spaceFire.lockId ??
+                    app.tacsim.spaceFire.mining?.approachingRock ??
+                    app.tacsim.spaceFire.mining?.matchedRock ??
+                    lastCycledOrbitalId}
                   {@const nextOrbitalTarget = pickNextOrbitalTarget(
                     app.picture.spaceHolotankData,
-                    app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId,
+                    curOrbitalId,
                     1,
                     spaceBurnDry,
                   )}
                   {@const canCycleNextOrbital = Boolean(
                     nextOrbitalTarget &&
-                      (nextOrbitalTarget.target.id !== app.tacsim.spaceFire.lockId ||
-                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock).length > 1),
+                      (nextOrbitalTarget.target.id !== curOrbitalId ||
+                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock || !spaceBurnDry).length > 1),
                   )}
                   <button
                     type="button"
@@ -2960,10 +2972,9 @@
                       ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
                       : "No other orbital target to lock"}
                     onclick={() => {
-                      const curId = app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId;
                       const next = pickNextOrbitalTarget(
                         app.picture.spaceHolotankData,
-                        curId,
+                        curOrbitalId,
                         1,
                         spaceBurnDry,
                       );
@@ -2999,8 +3010,8 @@
 
             {#if showSpaceKeys}
               <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
-                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>Ctrl+K</kbd> Palette</span>
-                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>z</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach</span>
+                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>Tab</kbd> Target · <kbd>Z</kbd> Holo Zoom · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>Ctrl+K</kbd> Palette</span>
+                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach</span>
                 <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners · <kbd>Backspace</kbd> Abort</span>
               </div>
             {/if}

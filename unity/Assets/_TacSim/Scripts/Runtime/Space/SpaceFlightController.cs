@@ -1945,6 +1945,14 @@ namespace TacSim.Space
             if (_burnVectorTip != null) _burnVectorTip.gameObject.SetActive(false);
             if (_ballisticLeadLine != null) _ballisticLeadLine.enabled = false;
             if (_ballisticLeadPip != null) _ballisticLeadPip.gameObject.SetActive(false);
+            _beamExpireTime = 0f;
+            if (_activeBeamRenderer != null)
+                _activeBeamRenderer.enabled = false;
+            if (_activeBeamEndGlow != null)
+                _activeBeamEndGlow.gameObject.SetActive(false);
+            _pdcFlashExpireTime = 0f;
+            if (_pdcDefenseRing != null)
+                _pdcDefenseRing.enabled = false;
             _torpProgress = -1f;
             if (_activeTorpedoVisual != null)
                 _activeTorpedoVisual.gameObject.SetActive(false);
@@ -1975,6 +1983,7 @@ namespace TacSim.Space
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = Quaternion.identity;
             UpdateDrivePlume();
+            SyncPdcDefenseRingVisual(0f);
             SyncLockedAspectIndicator();
             SyncOrbitalTacticalVisuals();
             OnSpaceTelemetryChanged?.Invoke();
@@ -3364,6 +3373,7 @@ namespace TacSim.Space
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
+            SyncPdcDefenseRingVisual(0f);
             SyncLockedAspectIndicator();
             SyncOrbitalTacticalVisuals();
             OnSpaceTelemetryChanged?.Invoke();

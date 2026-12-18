@@ -4011,7 +4011,7 @@ namespace TacSim.Arena
         private void SyncPlayerDustPlume(float headingDeg)
         {
             if (_playerDustRoot == null) return;
-            bool active = PlayerRig?.Root != null && !State.IsWreck && Mathf.Abs(State.SpeedKph) > 4f;
+            bool active = PlayerRig?.Root != null && !State.IsWreck && !State.Immobile && !IsPowerNotOnline && Mathf.Abs(State.SpeedKph) > 4f;
             if (_playerDustRoot.gameObject.activeSelf != active)
                 _playerDustRoot.gameObject.SetActive(active);
             if (!active) return;
@@ -4069,6 +4069,8 @@ namespace TacSim.Arena
                 if (_driveCourseLine != null) _driveCourseLine.enabled = false;
                 if (_playerHeadingLine != null) _playerHeadingLine.enabled = false;
                 if (_playerTurretAimLine != null) _playerTurretAimLine.enabled = false;
+                if (_weaponEnvelopeRing != null) _weaponEnvelopeRing.enabled = false;
+                if (_ecmJammerRing != null) _ecmJammerRing.enabled = false;
                 return;
             }
 
@@ -4185,9 +4187,11 @@ namespace TacSim.Arena
                     bool ringDry = ringWpn.RoundsMax > 0 && ringWpn.Rounds <= 0;
                     Color wCol = (ringDry || State.Overheated)
                         ? new Color(0.94f, 0.28f, 0.24f, 0.24f)
-                        : (ringWpn.Ready
-                            ? new Color(0.45f, 0.94f, 0.56f, 0.30f)
-                            : new Color(0.95f, 0.78f, 0.28f, 0.24f));
+                        : (IsPowerNotOnline
+                            ? new Color(0.95f, 0.72f, 0.24f, 0.22f)
+                            : (ringWpn.Ready
+                                ? new Color(0.45f, 0.94f, 0.56f, 0.30f)
+                                : new Color(0.95f, 0.78f, 0.28f, 0.24f)));
                     _weaponEnvelopeRing.startColor = wCol;
                     _weaponEnvelopeRing.endColor = wCol;
                     _weaponEnvelopeRing.positionCount = WpnSegs;
@@ -4209,7 +4213,7 @@ namespace TacSim.Arena
 
             if (_ecmJammerRing != null)
             {
-                if (ShowArenaTacticalRings && State.IsEcmJammingActive)
+                if (ShowArenaTacticalRings && !IsPowerNotOnline && State.IsEcmJammingActive)
                 {
                     const int EcmSegs = 36;
                     float pulse = 1.0f + 0.03f * Mathf.Sin(Time.unscaledTime * 4.5f);
