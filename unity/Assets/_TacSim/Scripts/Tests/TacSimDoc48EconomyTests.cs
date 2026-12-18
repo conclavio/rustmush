@@ -3047,5 +3047,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMH_PortLockerValuationArrearsAlertAndCommodityFilter()
+        {
+            var rootGo = new GameObject("WaveMHLockerValuationTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.InventoryModal.OnTransferCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 32, ""published_ic_secs"": 2764800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 120, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#960"", ""hull_name"": ""Vault Trader"", ""docked"": true,
+                        ""stowage"": {
+                            ""vault_id"": 401, ""cargo_kg"": 15000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good_id"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000 },
+                                { ""good_id"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""quantity"": 5, ""unit"": ""t"", ""mass_kg"": 5000 }
+                            ]
+                        }
+                    },
+                    ""locker"": {
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 501,
+                        ""mass_kg"": 14000, ""mass_limit_kg"": 20000,
+                        ""volume_l"": 6000, ""volume_limit_l"": 40000,
+                        ""rate_minor"": 1400, ""rate_text"": ""14.00cr"",
+                        ""arrears_minor"": 4200, ""arrears_text"": ""42.00cr"",
+                        ""items"": [
+                            { ""good_id"": ""tacsim:metals"", ""label"": ""Metals"", ""quantity"": 10, ""unit"": ""t"", ""mass_kg"": 10000 },
+                            { ""good_id"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""quantity"": 4, ""unit"": ""t"", ""mass_kg"": 4000 }
+                        ]
+                    }
+                }"));
+
+                hud.InventoryModal.SetOpen(true);
+                hud.InventoryModal.SetLockerViewOpen(true);
+
+                // 1. Total locker valuation: 10*310 + 4*65 = 3,100 + 260 = 3,360cr (Best: Stickney Yards) + Arrears alert
+                Assert.IsTrue(hud.InventoryModal.HasLockerArrearsWarning);
+                StringAssert.Contains("Est. Value ~3360cr", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.Contains("Best: Stickney Yards", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.Contains("[ARREARS DUE: 42.00cr]", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.Contains("Metals · 10 t · ~3100cr @ Stickney Yards", hud.InventoryModal.LockerVaultRowsSnapshot);
+                StringAssert.Contains("Carbon Ore · 4 t · ~260cr @ Ceres Freeport", hud.InventoryModal.LockerVaultRowsSnapshot);
+
+                // 2. Check Debts button dispatches +debts
+                Assert.IsTrue(hud.InventoryModal.TriggerLockerCheckDebtsForTests());
+                CollectionAssert.Contains(emitted, "+debts");
+
+                // 3. Dual-pane filter narrows both Ship Hold and Port Locker lists to matching commodities
+                Assert.AreEqual(2, hud.InventoryModal.VisibleLockerFilteredHoldCount);
+                Assert.AreEqual(2, hud.InventoryModal.VisibleLockerFilteredVaultCount);
+                hud.InventoryModal.SetLockerSearchQuery("ore");
+                Assert.AreEqual(1, hud.InventoryModal.VisibleLockerFilteredHoldCount);
+                Assert.AreEqual(1, hud.InventoryModal.VisibleLockerFilteredVaultCount);
+                StringAssert.Contains("Carbon Ore", hud.InventoryModal.LockerVaultRowsSnapshot);
+                StringAssert.DoesNotContain("Metals", hud.InventoryModal.LockerVaultRowsSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

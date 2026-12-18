@@ -237,7 +237,9 @@ namespace TacSim.World
         public long PortLockerVolumeL { get; private set; }
         public long PortLockerVolumeLimitL { get; private set; } = 40000;
         public string PortLockerRateText { get; private set; } = "0.00cr";
+        public long PortLockerRateMinor { get; private set; }
         public string PortLockerArrearsText { get; private set; } = "0.00cr";
+        public long PortLockerArrearsMinor { get; private set; }
         public List<HoldCargoLot> PortLockerItems { get; } = new List<HoldCargoLot>();
         public Dictionary<string, List<PortBulletinQuote>> BulletinByGood { get; } =
             new Dictionary<string, List<PortBulletinQuote>>(StringComparer.OrdinalIgnoreCase);
@@ -2418,6 +2420,120 @@ namespace TacSim.World
             return true;
         }
 
+        public struct PortLockerLotValuation
+        {
+            public string GoodId;
+            public string GoodSlug;
+            public long UnitBidMinor;
+            public long EstValueMinor;
+            public string BestPortName;
+        }
+
+        public struct PortLockerValuationSummary
+        {
+            public int LotCount;
+            public int TotalTonnes;
+            public long TotalEstValueMinor;
+            public string BestPortLabel;
+            public long BestPortPayoutMinor;
+            public bool HasArrears;
+            public long ArrearsMinor;
+            public string ArrearsText;
+            public Dictionary<string, PortLockerLotValuation> ByGoodId;
+        }
+
+        private static long ParseMinorFromCreditText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0L;
+            var m = Regex.Match(text.Replace(",", string.Empty), @"(\d+(?:\.\d+)?)");
+            if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v > 0.0)
+                return (long)Math.Round(v * 100.0);
+            return 0L;
+        }
+
+        /// <summary>
+        /// Wave MH: Evaluates stowed Port Locker lots against live Daily Port Bulletins (falling
+        /// back to local bids and corridor reference bids) to surface total locker market value,
+        /// per-lot resale hints, best sell port, and storage arrears urgency.
+        /// </summary>
+        public PortLockerValuationSummary EvaluatePortLockerValuation()
+        {
+            var byGood = new Dictionary<string, PortLockerLotValuation>(StringComparer.OrdinalIgnoreCase);
+            long totalEst = 0L;
+            int totalQty = 0;
+            var portTotals = new Dictionary<string, (string label, long minor)>(StringComparer.OrdinalIgnoreCase);
+
+            if (PortLockerItems != null)
+            {
+                for (int i = 0; i < PortLockerItems.Count; i++)
+                {
+                    var lot = PortLockerItems[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    totalQty += lot.Quantity;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+
+                    long unitBid = ResolveWorksOutputBestSellMinor(slug, out string portName);
+                    if (unitBid <= 0L)
+                    {
+                        if (TryResolveWashFamilyOreMarket(slug, out var oreQ))
+                        {
+                            unitBid = oreQ.BestBidMinor;
+                            portName = oreQ.BestPortLabel;
+                        }
+                    }
+                    if (unitBid <= 0L) continue;
+
+                    long lotVal = unitBid * lot.Quantity;
+                    totalEst += lotVal;
+                    if (!string.IsNullOrEmpty(portName))
+                    {
+                        if (portTotals.TryGetValue(portName, out var prev))
+                            portTotals[portName] = (prev.label, prev.minor + lotVal);
+                        else
+                            portTotals[portName] = (portName, lotVal);
+                    }
+                    byGood[lot.GoodId] = new PortLockerLotValuation
+                    {
+                        GoodId = lot.GoodId,
+                        GoodSlug = slug,
+                        UnitBidMinor = unitBid,
+                        EstValueMinor = lotVal,
+                        BestPortName = portName
+                    };
+                }
+            }
+
+            string bestPort = string.Empty;
+            long bestPortMinor = 0L;
+            foreach (var kv in portTotals)
+            {
+                if (kv.Value.minor > bestPortMinor)
+                {
+                    bestPortMinor = kv.Value.minor;
+                    bestPort = kv.Value.label;
+                }
+            }
+
+            long arrearsMinor = PortLockerArrearsMinor > 0L
+                ? PortLockerArrearsMinor
+                : ParseMinorFromCreditText(PortLockerArrearsText);
+
+            return new PortLockerValuationSummary
+            {
+                LotCount = PortLockerItems != null ? PortLockerItems.Count : 0,
+                TotalTonnes = totalQty,
+                TotalEstValueMinor = totalEst,
+                BestPortLabel = bestPort,
+                BestPortPayoutMinor = bestPortMinor,
+                HasArrears = arrearsMinor > 0L,
+                ArrearsMinor = arrearsMinor,
+                ArrearsText = !string.IsNullOrEmpty(PortLockerArrearsText) ? PortLockerArrearsText : "0.00cr",
+                ByGoodId = byGood
+            };
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
@@ -2607,7 +2723,9 @@ namespace TacSim.World
             PortLockerVolumeL = 0;
             PortLockerVolumeLimitL = 40000;
             PortLockerRateText = "0.00cr";
+            PortLockerRateMinor = 0;
             PortLockerArrearsText = "0.00cr";
+            PortLockerArrearsMinor = 0;
             PortLockerItems.Clear();
             BulletinByGood.Clear();
             BulletinPublishedIcDay = 0;
@@ -3110,7 +3228,9 @@ namespace TacSim.World
                 PortLockerVolumeL = Math.Max(0L, lockerObj.Long("volume_l", 0));
                 PortLockerVolumeLimitL = Math.Max(1L, lockerObj.Long("volume_limit_l", 40000));
                 PortLockerRateText = lockerObj.Str("rate_text", "0.00cr");
+                PortLockerRateMinor = Math.Max(0L, lockerObj.Long("rate_minor", 0));
                 PortLockerArrearsText = lockerObj.Str("arrears_text", "0.00cr");
+                PortLockerArrearsMinor = Math.Max(0L, lockerObj.Long("arrears_minor", 0));
                 PortLockerItems.Clear();
                 var lkItems = lockerObj["items"].AsArray();
                 if (lkItems != null)

@@ -95,6 +95,7 @@
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
+    evaluatePortLockerValuation,
     evaluateSailingTripEconomics,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
@@ -192,6 +193,7 @@
   let invSortMode = $state<InventorySortMode>("default");
   let invSubView = $state<"hold" | "locker">("hold");
   let lockerTransferQty = $state<number | "all">(1);
+  let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
 
   function copySimReceipt(receipt: string): void {
@@ -234,6 +236,7 @@
       invSearchQuery = "";
       invSortMode = "default";
       invSubView = "hold";
+      lockerSearchQuery = "";
     } else if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
@@ -6878,6 +6881,24 @@
           {@const lk = trade.locker ?? null}
           {@const lkMassPct = lk ? Math.min(100, Math.round((lk.massKg / Math.max(1, lk.massLimitKg)) * 100)) : 0}
           {@const lkVolPct = lk ? Math.min(100, Math.round((lk.volumeL / Math.max(1, lk.volumeLimitL)) * 100)) : 0}
+          {@const lkVal = evaluatePortLockerValuation(lk, trade)}
+          {@const lkQ = lockerSearchQuery.trim().toLowerCase()}
+          {@const filteredHoldItems = lkQ
+            ? st.cargoLines.filter(
+                (item) =>
+                  item.label.toLowerCase().includes(lkQ) ||
+                  item.good.toLowerCase().includes(lkQ),
+              )
+            : st.cargoLines}
+          {@const filteredLockerItems = lk
+            ? lkQ
+              ? lk.items.filter(
+                  (item) =>
+                    item.label.toLowerCase().includes(lkQ) ||
+                    item.good.toLowerCase().includes(lkQ),
+                )
+              : lk.items
+            : []}
           <section class="locker-transfer-deck" aria-label="ship hold and port locker transfer">
             <div class="locker-head">
               <div class="locker-head-meta">
@@ -6892,6 +6913,13 @@
               </div>
               <div class="act-row">
                 {#if lk?.open}
+                  <input
+                    type="search"
+                    class="locker-filter-input"
+                    aria-label="filter port locker and hold"
+                    placeholder="Filter hold & locker..."
+                    bind:value={lockerSearchQuery}
+                  />
                   <span class="muted">Move Qty:</span>
                   {#each [1, 5, "all"] as const as q (q)}
                     <button
@@ -6918,6 +6946,37 @@
               </div>
             </div>
             {#if lk?.open}
+              {#if lkVal.totalEstValueMinor > 0 || lkVal.hasArrears}
+                <div
+                  class="locker-valuation-bar"
+                  class:arrears={lkVal.hasArrears}
+                  role="status"
+                  aria-label="port locker valuation and arrears"
+                >
+                  <div class="locker-val-metrics">
+                    {#if lkVal.totalEstValueMinor > 0}
+                      <span>
+                        Est. Locker Value: <strong>{formatMinorCredits(lkVal.totalEstValueMinor)}</strong>
+                      </span>
+                      {#if lkVal.bestPortLabel}
+                        <span class="muted">Best Sell: <strong>{lkVal.bestPortLabel}</strong></span>
+                      {/if}
+                    {/if}
+                    {#if lkVal.hasArrears}
+                      <span class="locker-arrears-pill">Arrears Due: {lkVal.arrearsText}</span>
+                    {/if}
+                  </div>
+                  {#if lkVal.hasArrears}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      onclick={() => onCmd("+debts")}
+                    >
+                      Check Debts (+debts)
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               {#if st.charterLocked}
                 <div class="locker-charter-note" role="status">
                   Chartered hull cargo must be sold from your hold (buy out your hull to stash cargo into a port locker; loading from locker into hold is always allowed).
@@ -6925,11 +6984,11 @@
               {/if}
               <div class="locker-dual-panes">
                 <div class="locker-pane" aria-label="ship hold transfer list">
-                  <h4>Ship Hold ({st.cargoLines.length} {st.cargoLines.length === 1 ? "lot" : "lots"})</h4>
-                  {#if st.cargoLines.length === 0}
-                    <p class="muted sailing-empty-hint">Cargo hold is empty.</p>
+                  <h4>Ship Hold ({filteredHoldItems.length} {filteredHoldItems.length === 1 ? "lot" : "lots"})</h4>
+                  {#if filteredHoldItems.length === 0}
+                    <p class="muted sailing-empty-hint">{lkQ ? "No matching hold lots." : "Cargo hold is empty."}</p>
                   {:else}
-                    {#each st.cargoLines as item (`lk-hold-${item.good}`)}
+                    {#each filteredHoldItems as item (`lk-hold-${item.good}`)}
                       {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(st.vaultId, lk.vaultId, item.good, moveQty)}
                       <div class="locker-row">
@@ -6956,17 +7015,20 @@
                   {/if}
                 </div>
                 <div class="locker-pane" aria-label="port locker transfer list">
-                  <h4>Port Locker ({lk.items.length} {lk.items.length === 1 ? "lot" : "lots"})</h4>
-                  {#if lk.items.length === 0}
-                    <p class="muted sailing-empty-hint">Port locker is empty.</p>
+                  <h4>Port Locker ({filteredLockerItems.length} {filteredLockerItems.length === 1 ? "lot" : "lots"})</h4>
+                  {#if filteredLockerItems.length === 0}
+                    <p class="muted sailing-empty-hint">{lkQ ? "No matching locker lots." : "Port locker is empty."}</p>
                   {:else}
-                    {#each lk.items as item (`lk-vault-${item.good}`)}
+                    {#each filteredLockerItems as item (`lk-vault-${item.good}`)}
                       {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(lk.vaultId, st.vaultId, item.good, moveQty)}
+                      {@const lotVal = lkVal.byGood.get(item.good)}
                       <div class="locker-row">
                         <div class="locker-row-meta">
                           <strong>{item.label}</strong>
-                          <span class="muted">{item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t)</span>
+                          <span class="muted">
+                            {item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t){#if lotVal && lotVal.estValueMinor > 0}{" "}· ~{formatMinorCredits(lotVal.estValueMinor)}{#if lotVal.bestPortName}{" "}@ {lotVal.bestPortName}{/if}{/if}
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -9982,6 +10044,52 @@
     background: rgba(92, 56, 12, 0.42);
     color: #fde68a;
     font-size: 0.77rem;
+  }
+
+  .locker-filter-input {
+    width: 10.5rem;
+    padding: 0.22rem 0.48rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    background: rgba(8, 18, 32, 0.92);
+    color: #e2e8f0;
+    font-size: 0.76rem;
+  }
+
+  .locker-valuation-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.36rem 0.6rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    background: rgba(8, 40, 32, 0.56);
+    font-size: 0.76rem;
+  }
+
+  .locker-valuation-bar.arrears {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(74, 20, 24, 0.58);
+  }
+
+  .locker-val-metrics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .locker-arrears-pill {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid rgba(248, 113, 113, 0.68);
+    background: rgba(127, 29, 29, 0.65);
+    color: #fecaca;
   }
 
   .locker-dual-panes {

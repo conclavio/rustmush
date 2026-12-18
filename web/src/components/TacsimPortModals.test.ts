@@ -5764,4 +5764,106 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("Wave MH: Port Locker displays market valuation, per-lot resale hints, arrears alert with Check Debts CTA, and dual-pane commodity filter", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 15_000,
+      cargoMaxKg: 100_000,
+      cargoL: 6_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "volatiles", label: "Volatiles", qty: 5, unit: "t", massKg: 5_000 },
+      ],
+    });
+    app.tacsim.trade.stowage.vaultId = 401;
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.portName = "Ceres Freeport";
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 32,
+      publishedIcSecs: 2_764_800,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 31_000,
+            bestBidText: "310.00cr",
+            bidQty: 120,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        carbon_ore: [
+          {
+            venue: "ceres",
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            bestBidMinor: 6_500,
+            bestBidText: "65.00cr",
+            bidQty: 250,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: true,
+          },
+        ],
+      },
+    };
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 501,
+      massKg: 14_000,
+      massLimitKg: 20_000,
+      volumeL: 6_000,
+      volumeLimitL: 40_000,
+      rateMinor: 1_400,
+      rateText: "14.00cr",
+      arrearsMinor: 4_200,
+      arrearsText: "42.00cr",
+      items: [
+        { good: "metals", label: "Metals", qty: 10, unit: "t", massKg: 10_000, volumeL: 4_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 4, unit: "t", massKg: 4_000, volumeL: 2_000 },
+      ],
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: /Port Locker/i }));
+
+    // 1. Valuation banner shows total est. locker value (3,360.00 Cr), Best Sell (Stickney Yards), and Arrears Due (42.00cr) + Check Debts button
+    const valBar = screen.getByRole("status", { name: "port locker valuation and arrears" });
+    expect(valBar.textContent).toContain("Est. Locker Value: 3,360.00 Cr");
+    expect(valBar.textContent).toContain("Best Sell: Stickney Yards");
+    expect(valBar.textContent).toContain("Arrears Due: 42.00cr");
+    await fireEvent.click(within(valBar).getByRole("button", { name: "Check Debts (+debts)" }));
+    expect(onCmd).toHaveBeenCalledWith("+debts");
+
+    // 2. Per-lot resale values appear in Port Locker list
+    const lockerList = screen.getByLabelText("port locker transfer list");
+    expect(lockerList.textContent).toContain("~3,100.00 Cr @ Stickney Yards");
+    expect(lockerList.textContent).toContain("~260.00 Cr @ Ceres Freeport");
+
+    // 3. Dual-pane commodity filter narrows both Ship Hold and Port Locker lists
+    const filterInput = screen.getByLabelText("filter port locker and hold") as HTMLInputElement;
+    await fireEvent.input(filterInput, { target: { value: "ore" } });
+    const holdList = screen.getByLabelText("ship hold transfer list");
+    expect(holdList.textContent).toContain("Metal Ore");
+    expect(holdList.textContent).not.toContain("Volatiles");
+    expect(lockerList.textContent).toContain("Carbon Ore");
+    expect(lockerList.textContent).not.toContain("Metals");
+
+    r.unmount();
+  });
 });
