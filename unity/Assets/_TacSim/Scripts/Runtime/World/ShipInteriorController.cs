@@ -2342,6 +2342,7 @@ namespace TacSim.World
             bool renderedAny = false;
             int plottedContacts = 0;
             int plottedHostiles = 0;
+            int plottedDerelicts = 0;
             int plottedInboundTorps = 0;
             int plottedOutboundTorps = 0;
             int minInboundTtiS = -1;
@@ -2409,7 +2410,9 @@ namespace TacSim.World
                         if (!string.IsNullOrEmpty(rawId)) _holoContactLocalPositions[rawId] = blipPos;
                         if (!string.IsNullOrEmpty(cid)) _holoContactLocalPositions[cid] = blipPos;
                         plottedContacts++;
-                        if (isHostileShip)
+                        if (isDerelict)
+                            plottedDerelicts++;
+                        else if (isHostileShip)
                             plottedHostiles++;
                         if (isLocked && !hasLockedBlip)
                         {
@@ -2579,19 +2582,30 @@ namespace TacSim.World
                 var sb = new System.Text.StringBuilder();
                 sb.Append($"HOLOTANK LIVE — {plottedContacts} CONTACTS");
                 if (plottedHostiles > 0) sb.Append($" ({plottedHostiles} HOSTILE)");
+                if (plottedDerelicts > 0) sb.Append($" · {plottedDerelicts} {(plottedDerelicts == 1 ? "HULK" : "HULKS")}");
                 if (!string.IsNullOrEmpty(lockedLabel))
                 {
                     sb.Append($" · LOCK {lockedLabel}");
-                    if (lockedInPdc) sb.Append(" [IN PDC]");
+                    bool isBannerDerelict = string.Equals(lockedKind, "derelict", StringComparison.OrdinalIgnoreCase);
+                    bool isBannerRock = string.Equals(lockedKind, "asteroid", StringComparison.OrdinalIgnoreCase) ||
+                                        string.Equals(lockedKind, "rock", StringComparison.OrdinalIgnoreCase);
+                    if (isBannerDerelict) sb.Append(" [HULK]");
+                    else if (isBannerRock) sb.Append(" [ROCK]");
+                    else if (lockedIsFriendly) sb.Append(" [ALLY]");
+                    else if (lockedInPdc) sb.Append(" [IN PDC]");
                 }
                 if (plottedInboundTorps > 0)
                 {
                     sb.Append($" · {plottedInboundTorps} INBOUND TORPS");
                     if (minInboundTtiS >= 0) sb.Append($" (T-{minInboundTtiS}s)");
                 }
-                else if (plottedOutboundTorps > 0)
+                if (plottedOutboundTorps > 0)
                 {
                     sb.Append($" · {plottedOutboundTorps} OUTBOUND SALVO");
+                }
+                if (pdcIntrusion)
+                {
+                    sb.Append(" [PDC ALERT]");
                 }
                 Color statusCol = (pdcIntrusion || plottedInboundTorps > 0)
                     ? new Color(1.0f, 0.36f, 0.28f, 0.98f)

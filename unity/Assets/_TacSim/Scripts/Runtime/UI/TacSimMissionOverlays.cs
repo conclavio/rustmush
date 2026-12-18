@@ -6827,6 +6827,11 @@ namespace TacSim.UI
                 slot1Badge = "Ally";
                 slot1Color = new Color(0.42f, 0.78f, 1f, 0.96f);
             }
+            else if (lockedTargetNeutral)
+            {
+                slot1Badge = "Neutral";
+                slot1Color = new Color(0.66f, 0.81f, 0.90f, 0.96f);
+            }
             else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
             {
                 slot1Badge = "Dry";

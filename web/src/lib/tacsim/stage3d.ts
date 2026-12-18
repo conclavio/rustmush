@@ -3764,6 +3764,7 @@ export class TacsimStage3D {
     let plottedOutboundTorps = 0;
     let minInboundTtiS: number | null = null;
     let lockedContactLabel = "";
+    let lockedContactRole: "derelict" | "friendly" | "rock" | null = null;
     let lockedContactInPdc = false;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
@@ -3807,10 +3808,11 @@ export class TacsimStage3D {
             ? rec["designator"].trim().toLowerCase()
             : "";
       const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
-      if (isLocked && !(rec["torpedo"] === true || kind === "torpedo" || kind === "missile")) {
+      const isTorpEntry = rec["torpedo"] === true || kind === "torpedo" || kind === "missile";
+      if (isLocked && !isTorpEntry) {
         this.holotankLockedPos = new THREE.Vector3(x, y, z);
       }
-      if (isLocked && !lockedContactLabel) {
+      if (isLocked && !isTorpEntry && !lockedContactLabel) {
         const rawLbl =
           typeof rec["label"] === "string" && rec["label"].trim().length > 0
             ? rec["label"].trim()
@@ -3820,8 +3822,11 @@ export class TacsimStage3D {
                 ? rec["id"].trim()
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
-        const isNonThreat =
-          isDerelictRec || kind === "asteroid" || kind === "rock" || isFriendlyRec;
+        const isRockKind = kind === "asteroid" || kind === "rock";
+        if (isDerelictRec) lockedContactRole = "derelict";
+        else if (isRockKind) lockedContactRole = "rock";
+        else if (isFriendlyRec) lockedContactRole = "friendly";
+        const isNonThreat = isDerelictRec || isRockKind || isFriendlyRec;
         if (!isNonThreat && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           lockedContactInPdc = true;
         }
@@ -4130,9 +4135,17 @@ export class TacsimStage3D {
 
     const foeTag = plottedHostiles > 0 ? ` (${plottedHostiles} ${plottedHostiles === 1 ? "Foe" : "Foes"})` : "";
     const hulkTag = plottedDerelicts > 0 ? ` · ${plottedDerelicts} ${plottedDerelicts === 1 ? "Hulk" : "Hulks"}` : "";
-    const lockTag = lockedContactLabel
-      ? ` · Lock ${lockedContactLabel}${lockedContactInPdc ? " [In PDC]" : ""}`
-      : "";
+    const lockRoleSuffix =
+      lockedContactRole === "derelict"
+        ? " [Hulk]"
+        : lockedContactRole === "friendly"
+          ? " [Ally]"
+          : lockedContactRole === "rock"
+            ? " [Rock]"
+            : lockedContactInPdc
+              ? " [In PDC]"
+              : "";
+    const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}${lockRoleSuffix}` : "";
     const torpSplit =
       plottedInboundTorps > 0 && plottedOutboundTorps > 0
         ? ` (${plottedInboundTorps} In/${plottedOutboundTorps} Out)`

@@ -534,4 +534,45 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(screen.getByLabelText("orbital radar locked target").textContent).not.toContain("[In PDC]");
     expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).toBe("Vein Alpha");
   });
+
+  it("Wave JE: Orbital Radar tooltips explain docking lockouts and 0 dV rock blocks on blips and ballistic lead pip", async () => {
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalLockId: "raider_je",
+      orbitalLeadFlightMs: 5000,
+      orbitalHolotank: {
+        range_km: 100,
+        lock: "raider_je",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "raider_je", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
+        ],
+        rocks: [{ id: "ore_je", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
+      },
+      onCmd: vi.fn(),
+    };
+
+    const view = render(TacsimMinimap, { props: { ...baseProps, orbitalDockingActive: true, orbitalDryDv: false } });
+    await tick();
+    expect(screen.getByRole("button", { name: "Lock Corsair" }).querySelector("title")?.textContent).toBe(
+      "6-DOF docking approach active — abort dock first",
+    );
+    expect(
+      screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }).querySelector("title")?.textContent,
+    ).toBe("6-DOF docking approach active — abort dock first");
+
+    await view.rerender({ ...baseProps, orbitalDockingActive: false, orbitalDryDv: true });
+    await tick();
+    expect(screen.getByRole("button", { name: "Approach Silicate" }).querySelector("title")?.textContent).toBe(
+      "Out of propellant (0 m/s dV)",
+    );
+    expect(screen.getByRole("button", { name: "Lock Corsair" }).querySelector("title")?.textContent).toBe(
+      "+tac/lock raider_je",
+    );
+  });
 });

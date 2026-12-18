@@ -13188,4 +13188,70 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JE: 3D holotank status banner tags locked derelicts [Hulk], friendlies [Ally], and rocks [Rock] without [In PDC]", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const baseSync = {
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+      };
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          lock: "hulk_je",
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            { id: "hulk_je", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 8, y_km: 0, z_km: 0 },
+          ],
+        },
+      });
+      let statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("Lock Drifter [Hulk]");
+      expect(statusText).not.toContain("[In PDC]");
+
+      stage.syncWorldState({
+        ...baseSync,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          lock: "ally_je",
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            { id: "ally_je", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 6, y_km: 0, z_km: 0 },
+          ],
+        },
+      });
+      statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("Lock Escort [Ally]");
+      expect(statusText).not.toContain("[In PDC]");
+    } finally {
+      stage.dispose();
+    }
+  });
 });
