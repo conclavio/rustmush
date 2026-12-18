@@ -4929,6 +4929,14 @@ namespace TacSim.Core
                 else LogDisconnectedCommandNotice();
                 return;
             }
+            if (cmd == "space:mine_status")
+            {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                if (Audio != null) Audio.PlayUiClick();
+                if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/status");
+                else LogDisconnectedCommandNotice();
+                return;
+            }
             if (cmd.StartsWith("space:rock:", StringComparison.OrdinalIgnoreCase))
             {
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;

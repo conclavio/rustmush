@@ -4322,6 +4322,8 @@ export interface OrbitalOreHoldReturnSummary {
   estGrossMinor: number;
   isLiveBulletin: boolean;
   planCommand: string;
+  splitBonusMinor: number;
+  splitPortSummary: string | null;
 }
 
 const CANONICAL_ORE_SLUGS = new Set(["strategic_ore", "metal_ore", "carbon_ore", "ice_ore"]);
@@ -4448,6 +4450,59 @@ export function evaluateOrbitalOreHoldReturn(
   const holdFillPercent =
     holdMaxTonnes > 0 ? Math.min(100, Math.round((holdUsedTonnes * 100) / holdMaxTonnes)) : 0;
 
+  // Wave MY: Check if splitting 2+ distinct ores across their individual best ports earns extra credits
+  let splitBonusMinor = 0;
+  let splitPortSummary: string | null = null;
+  if (oreQty.size >= 2) {
+    let splitGross = 0;
+    const splitPortLabels: string[] = [];
+    for (const [slug, qty] of oreQty.entries()) {
+      let slugBestBid = 0;
+      let slugBestLabel = "";
+      for (const pid of candidatePorts) {
+        const quotes =
+          trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+        let bid = 0;
+        let portLabel =
+          pid === "stickney"
+            ? "Stickney Yards"
+            : pid === "ceres"
+              ? "Ceres Freeport"
+              : titleCaseGoodSlug(pid);
+        for (const q of quotes ?? []) {
+          const qPid = (q.portId || q.venue || "").trim().toLowerCase();
+          if (qPid === pid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+            if (q.bestBidMinor > bid) {
+              bid = q.bestBidMinor;
+              if (q.portName) portLabel = q.portName;
+            }
+          }
+        }
+        if (bid <= 0) {
+          const ref = ORE_REF_BID_BY_PORT[pid]?.[slug];
+          if (ref) {
+            bid = ref.minor;
+            portLabel = ref.portLabel;
+          }
+        }
+        if (bid > slugBestBid) {
+          slugBestBid = bid;
+          slugBestLabel = portLabel;
+        }
+      }
+      if (slugBestBid > 0) {
+        splitGross += slugBestBid * qty;
+        if (slugBestLabel && !splitPortLabels.includes(slugBestLabel)) {
+          splitPortLabels.push(slugBestLabel);
+        }
+      }
+    }
+    if (splitPortLabels.length >= 2 && splitGross > bestGross) {
+      splitBonusMinor = splitGross - bestGross;
+      splitPortSummary = `Split Bonus: +${Math.round(splitBonusMinor / 100)}cr (${splitPortLabels[0]} + ${splitPortLabels[1]})`;
+    }
+  }
+
   return {
     oreTonnes: totalOreT,
     holdUsedTonnes,
@@ -4461,6 +4516,8 @@ export function evaluateOrbitalOreHoldReturn(
     estGrossMinor: bestGross,
     isLiveBulletin: bestIsLive,
     planCommand: `+ship/plan ${bestPortId}`,
+    splitBonusMinor,
+    splitPortSummary,
   };
 }
 
