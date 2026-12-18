@@ -3798,6 +3798,8 @@ export class TacsimStage3D {
           relLow === "ally" ||
           relLow === "own");
       const kind = typeof rec["kind"] === "string" ? rec["kind"].toLowerCase() : "ship";
+      const isDerelictRec =
+        kind === "derelict" || rec["derelict"] === true || rec["disabled"] === true;
       const cid =
         typeof rec["id"] === "string"
           ? rec["id"].trim().toLowerCase()
@@ -3819,7 +3821,7 @@ export class TacsimStage3D {
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
         const isNonThreat =
-          kind === "derelict" || kind === "asteroid" || kind === "rock" || isFriendlyRec;
+          isDerelictRec || kind === "asteroid" || kind === "rock" || isFriendlyRec;
         if (!isNonThreat && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           lockedContactInPdc = true;
         }
@@ -3857,7 +3859,7 @@ export class TacsimStage3D {
       } else {
         const isFriendlyShip = isFriendlyRec;
         const col =
-          kind === "derelict"
+          isDerelictRec
             ? 0x34d399
             : kind === "asteroid" || kind === "rock"
               ? 0xffc844
@@ -3902,7 +3904,7 @@ export class TacsimStage3D {
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
           }
-          const leadNonThreat = kind === "derelict" || isFriendlyRec;
+          const leadNonThreat = isDerelictRec || isFriendlyRec;
           if (
             isLocked &&
             !leadNonThreat &&
@@ -3975,7 +3977,7 @@ export class TacsimStage3D {
           if (dist > 0.01) {
             let tetherHex = 0xff4455;
             let tetherState = "locked";
-            if (kind === "derelict") {
+            if (isDerelictRec) {
               tetherHex = 0x34d399;
               tetherState = "derelict";
             } else if (kind === "asteroid" || kind === "rock") {
@@ -4008,7 +4010,7 @@ export class TacsimStage3D {
             this.holotankContactsGroup!.add(tether);
           }
         }
-        if (kind === "derelict") {
+        if (isDerelictRec) {
           plottedDerelicts += 1;
         } else if (isHostileRec && kind !== "asteroid" && kind !== "rock") {
           plottedHostiles += 1;

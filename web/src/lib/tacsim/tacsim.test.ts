@@ -12682,4 +12682,176 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IU: Fire Beam/Railgun target locked ID, Next Target works in rock clusters, Keys ? documents Tab/Z, and 3D Holo-Tank classifies disabled derelicts", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 795,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_iu", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 250,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_iu",
+        lock: { id: "raider_iu", label: "Corsair", range_m: 12000, facet: "front" },
+        mounts: [
+          { id: "laser_iu", family: "laser", mode: "offense", state: "ready" },
+          { id: "rail_iu", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
+        ],
+      },
+    });
+
+    const sent: string[] = [];
+    const onCmd = vi.fn((cmd: string) => sent.push(cmd));
+    const helmSpy = vi.spyOn(app, "helm").mockImplementation((cmd: string) => {
+      sent.push(cmd);
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Fire Beam and Fire Railgun emit targeted commands with locked ID
+    sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Fire Beam" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Fire Railgun" }));
+    expect(sent).toContain("+tac/beam raider_iu");
+    expect(sent).toContain("+tac/railgun raider_iu");
+
+    // 2. Keys ? strip accurately lists Tab/Z Holo Zoom and does not list z as Beam fire
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    const keysText = screen.getByLabelText("space combat keyboard shortcuts").textContent ?? "";
+    expect(keysText).toContain("Tab Target");
+    expect(keysText).toContain("Z Holo Zoom");
+    expect(keysText).toContain("Space/F1 Beam");
+    expect(keysText).not.toContain("Space/z/F1 Beam");
+
+    // 3. Rock-only asteroid cluster still exposes enabled Next Target when dV > 0
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", label: "Rock A", kind: "rock", x_km: 5, y_km: 0, z_km: 0 },
+        { id: "B", label: "Rock B", kind: "rock", x_km: 8, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 250,
+      emcon: "standard",
+      mining: { approaching_rock: "A" },
+      fire: {
+        lock_id: null,
+        lock: null,
+        mounts: [{ id: "laser_iu", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    await tick();
+    const nextRockBtn = screen.getByRole("button", { name: "cycle next orbital target" }) as HTMLButtonElement;
+    expect(nextRockBtn.disabled).toBe(false);
+    sent.length = 0;
+    await fireEvent.click(nextRockBtn);
+    expect(sent).toContain("+helm/approach B");
+
+    helmSpy.mockRestore();
+    deck.unmount();
+
+    // 4. Bridge 3D Holo-Tank classifies kind:"ship", disabled:true as derelict (emerald blip, derelict tether, no lead pip)
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+    });
+    try {
+      const intern = stage as unknown as {
+        holotankContactsGroup: {
+          children: Array<{ userData: Record<string, unknown> }>;
+        } | null;
+        holotankStatusBanner: { lastText: string } | null;
+      };
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        roomRevision: 1,
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        stowageCargoKg: 0,
+        holotankLockSolution: "weapons_hot",
+        holotankLeadFlightMs: 5000,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          lock: "disabled_foe",
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            {
+              id: "disabled_foe",
+              label: "Crippled Raider",
+              kind: "ship",
+              relation: "hostile",
+              disabled: true,
+              locked: true,
+              x_km: 8,
+              y_km: 0,
+              z_km: 0,
+              vx_kms: 1.5,
+              vy_kms: 0,
+              vz_kms: 0,
+            },
+          ],
+        },
+      });
+      const children = intern.holotankContactsGroup?.children ?? [];
+      const blip = children.find((c) => c.userData["holoKind"] === "contact");
+      expect(blip?.userData["holoColorHex"]).toBe(0x34d399);
+      const tether = children.find((c) => c.userData["holoKind"] === "lock_tether");
+      expect(tether?.userData["tetherState"]).toBe("derelict");
+      expect(children.some((c) => c.userData["holoKind"] === "ballistic_lead_pip")).toBe(false);
+      expect(intern.holotankStatusBanner?.lastText).not.toContain("[IN PDC]");
+    } finally {
+      stage.dispose();
+    }
+  });
 });
