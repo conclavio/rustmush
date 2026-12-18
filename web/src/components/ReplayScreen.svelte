@@ -203,9 +203,17 @@
     } else if (ev.key === " " && !live) {
       ev.preventDefault();
       togglePlay();
-    } else if ((ev.key === "r" || ev.key === "R") && !live) {
+    } else if (ev.key === "r" && !live) {
       ev.preventDefault();
       app.replay.seek(0);
+    } else if ((ev.key === "0" || ev.key === "Home") && !live && doc !== null) {
+      ev.preventDefault();
+      app.replay.playing = false;
+      app.replay.seek(0);
+    } else if ((ev.key === "End" || (ev.key === "R" && ev.shiftKey)) && !live && doc !== null) {
+      ev.preventDefault();
+      app.replay.playing = false;
+      app.replay.seek(doc.end_ms);
     } else if (ev.key === "ArrowLeft" && !live) {
       ev.preventDefault();
       jumpDeltaMs(ev.shiftKey ? -1_000 : -5_000);
@@ -827,6 +835,7 @@
             <span><kbd>[</kbd>/<kbd>]</kbd> Prev/Next Hit</span>
             <span><kbd>w</kbd>/<kbd>W</kbd> Next/Prev Wreck</span>
             <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s (Shift ±1s)</span>
+            <span><kbd>0</kbd>/<kbd>Home</kbd> Start · <kbd>Shift+R</kbd>/<kbd>End</kbd> End</span>
             <span><kbd>&lt;</kbd>/<kbd>&gt;</kbd> Speed</span>
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>
@@ -839,14 +848,17 @@
         {#if scorecard && scorecard.pins.length > 0}
           <div class="pin-track" aria-label="combat timeline markers">
             {#each scorecard.pins as pin, pIdx (pIdx)}
+              {@const pinActive = Math.abs(app.replay.cursorMs - pin.tMs) <= 250}
               <button
                 type="button"
                 class="timeline-pin"
                 class:wreck={pin.kind === "wreck"}
+                class:active={pinActive}
+                aria-current={pinActive ? "step" : undefined}
                 style="left: {pin.fracPct}%"
                 aria-label={`Jump to ${pin.label}`}
                 title={pin.label}
-                onclick={() => app.replay.seek(pin.tMs)}
+                onclick={() => seekToReplayEvent(pin.tMs)}
               ></button>
             {/each}
           </div>
@@ -876,7 +888,10 @@
                 aria-label="focus top gun unit"
                 title="Follow Top Gun unit"
                 onclick={() => {
-                  if (topGunFocusIdx !== null) app.replay.focus = topGunFocusIdx;
+                  if (topGunFocusIdx !== null) {
+                    app.replay.focus = topGunFocusIdx;
+                    localReplay?.forget();
+                  }
                 }}>Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</button
               >
             {/if}
@@ -927,7 +942,10 @@
                 class="unit"
                 class:focus={i === app.replay.focus}
                 aria-pressed={i === app.replay.focus}
-                onclick={() => (app.replay.focus = i)}>{row.callsign}</button
+                onclick={() => {
+                  app.replay.focus = i;
+                  localReplay?.forget();
+                }}>{row.callsign}</button
               >
               <span class="side" data-side={row.side}>{row.side}</span>
               {#if uStat && uStat.shots > 0}
@@ -973,7 +991,13 @@
             >
           {/each}
           {#if shotRows.length === 0}
-            <p class="muted">No shots yet.</p>
+            <p class="muted">
+              {shotFilter === "hits"
+                ? "No hits yet."
+                : shotFilter === "focus"
+                  ? "No shots for focused unit yet."
+                  : "No shots yet."}
+            </p>
           {/if}
         </section>
 
@@ -1108,6 +1132,12 @@
   .timeline-pin.wreck {
     background: #f87171;
     width: 8px;
+  }
+
+  .timeline-pin.active {
+    outline: 2px solid #fff8dc;
+    outline-offset: 1px;
+    z-index: 2;
   }
 
   .scorecard-strip {

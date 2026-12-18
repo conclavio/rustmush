@@ -143,6 +143,9 @@ namespace TacSim.UI
                 : string.Empty;
         public ReplayEventFilter ActiveEventFilter => _eventFilter;
         public string EventFilterButtonSnapshot => _eventFilterBtnLabel != null ? _eventFilterBtnLabel.text : string.Empty;
+        public bool IsEventFilterButtonVisible => _eventFilterBtn != null && _eventFilterBtn.gameObject.activeSelf;
+        public string ReplayEventFeedEmptyTextSnapshot =>
+            _eventFeedText != null && _eventFeedText.gameObject.activeSelf ? (_eventFeedText.text ?? string.Empty) : string.Empty;
         public void CycleEventFilter()
         {
             _eventFilter = (ReplayEventFilter)(((int)_eventFilter + 1) % 3);
@@ -572,7 +575,7 @@ namespace TacSim.UI
             {
                 _keysLegendText.text = isLive
                     ? "TAB/Shift+TAB Unit  ·  1–6 Unit  ·  V Camera  ·  Q Optics  ·  ESC Stop Live Watch"
-                    : "SPC Play/Pause  ·  [ / ] Hit  ·  W/Shift+W Wreck  ·  ←/→ KF (Shift ±1s)  ·  - / + Speed  ·  R Restart  ·  1–6/TAB Unit  ·  V Cam  ·  ESC Close";
+                    : "SPC Play/Pause  ·  [ / ] Hit  ·  W/Shift+W Wreck  ·  ←/→ KF (Shift ±1s)  ·  - / + Speed  ·  0/R Start · Shift+R End  ·  1–6/TAB Unit  ·  V Cam  ·  ESC Close";
             }
         }
 
@@ -764,6 +767,7 @@ namespace TacSim.UI
             if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
             if (_speedBtn != null) _speedBtn.interactable = !isLive && doc != null;
             if (_copyAarBtn != null) _copyAarBtn.interactable = !isLive && doc != null;
+            if (_eventFilterBtn != null) _eventFilterBtn.gameObject.SetActive(!isLive && doc != null);
             if (_copyAarLabel != null)
                 _copyAarLabel.text = _copiedAarUntil > 0f && Time.unscaledTime < _copiedAarUntil ? "COPIED" : "COPY AAR";
 
@@ -1157,7 +1161,13 @@ namespace TacSim.UI
             if (_eventFeedText.gameObject.activeSelf != (shown == 0))
                 _eventFeedText.gameObject.SetActive(shown == 0);
             if (shown == 0)
-                _eventFeedText.text = "No shots or wrecks up to current timestamp. Click events here to seek directly.";
+            {
+                _eventFeedText.text = _eventFilter == ReplayEventFilter.HitsOnly
+                    ? "No hits or wrecks up to current timestamp."
+                    : (_eventFilter == ReplayEventFilter.FocusUnit
+                        ? "No events for focused unit up to current timestamp."
+                        : "No shots or wrecks up to current timestamp. Click events here to seek directly.");
+            }
             if (_eventFilterBtnLabel != null)
             {
                 string modeLabel = _eventFilter == ReplayEventFilter.HitsOnly

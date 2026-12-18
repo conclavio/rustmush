@@ -34700,5 +34700,91 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHG_ReplayHomeEndKeysFilterEmptyMessagesAndLiveObserverFilterHide()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHG_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var replayHud = coord.Hud.ReplayHud;
+
+                // 1. Replay document with misses only (0 hits, 0 wrecks): verify Home/End keys and filter-accurate empty text
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 116, ""mode"": ""skirmish"", ""arena"": ""proving_ground"",
+                    ""cell_cm"": 1000, ""width"": 40, ""height"": 40, ""end_ms"": 18000,
+                    ""outcome"": ""red"", ""reason"": ""timeout"",
+                    ""roster"": [
+                        { ""callsign"": ""RA"", ""team"": ""red"" },
+                        { ""callsign"": ""BA"", ""team"": ""blue"" },
+                        { ""callsign"": ""BB"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [20, 10, 270], [25, 15, 270]]],
+                        [18000, [[14, 10, 90], [18, 10, 270], [22, 14, 270]]]
+                    ],
+                    ""shots"": [
+                        [4000, 0, 1, ""miss""]
+                    ],
+                    ""destroyed"": []
+                }"));
+                arena.SeekReplayMs(5000f);
+                arena.ReplayPlaying = true;
+                replayHud.RefreshView();
+
+                Assert.IsTrue(replayHud.IsEventFilterButtonVisible, "Event filter button must show in replay mode");
+                // Shift+R pauses playback and jumps to end_ms
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R, shiftHeld: true));
+                Assert.IsFalse(arena.ReplayPlaying, "Shift+R must pause replay playback at end");
+                Assert.AreEqual(18000f, arena.ReplayCursorMs, 0.5f);
+
+                // Alpha0 pauses playback and jumps to 0
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha0));
+                Assert.IsFalse(arena.ReplayPlaying, "Alpha0 must pause replay playback at start");
+                Assert.AreEqual(0f, arena.ReplayCursorMs, 0.5f);
+
+                // Filter to HitsOnly at 5000ms (1 miss exists, 0 hits): shows hits-specific empty message
+                arena.SeekReplayMs(5000f);
+                replayHud.CycleEventFilter();
+                Assert.AreEqual(TacSim.UI.ReplayEventFilter.HitsOnly, replayHud.ActiveEventFilter);
+                StringAssert.Contains("No hits or wrecks", replayHud.ReplayEventFeedEmptyTextSnapshot);
+
+                // Filter to FocusUnit while focused on BB (index 2, zero shots): shows focus-specific empty message
+                arena.SelectReplayFocusUnit(2);
+                replayHud.CycleEventFilter();
+                Assert.AreEqual(TacSim.UI.ReplayEventFilter.FocusUnit, replayHud.ActiveEventFilter);
+                StringAssert.Contains("No events for focused unit", replayHud.ReplayEventFeedEmptyTextSnapshot);
+
+                // Keys legend documents Shift+R End
+                replayHud.ToggleReplayKeysLegend();
+                StringAssert.Contains("Shift+R End", replayHud.ReplayKeysLegendText);
+
+                // 2. Live Observer mode hides event filter button and refuses Alpha0 / Shift+R keys
+                arena.HandleObserverPanelFrame(JsonNode.Parse(@"{
+                    ""watching"": true, ""match"": 78, ""now_ms"": 4000, ""tempo"": ""Brisk"", ""floor_ms"": 1000,
+                    ""cell_cm"": 1000, ""width"": 64, ""height"": 64, ""in_flight"": 1,
+                    ""units"": [
+                        [""R1"", ""R"", 12, 14, 90, 501, ""p""],
+                        [""B1"", ""B"", 38, 22, 270, 502, ""pm""]
+                    ]
+                }"));
+                replayHud.RefreshView();
+                Assert.IsFalse(replayHud.IsEventFilterButtonVisible,
+                    "Live Observer must hide replay event filter button");
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha0));
+                Assert.IsFalse(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.R, shiftHeld: true));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
