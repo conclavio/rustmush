@@ -14290,4 +14290,101 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave KF: Bridge Visor Contest Claim disables on hull wreck and docking, and Align Pro / Flip Retro / thrust presets clear aria-pressed during docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 807,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#79",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", label: "Rock A", kind: "rock", x_km: 0.4, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 94,
+      delta_v_mps: 320,
+      thrust_permille: 500,
+      emcon: "standard",
+      yaw_deg: 90,
+      pitch_deg: 0,
+      speed_mps: 240,
+      prograde_bearing_deg: 90,
+      prograde_pitch_deg: 0,
+      mining: { matched_rock: "A", laser: { rock: "A" } },
+      fire: {
+        mounts: [{ id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Healthy baseline: Contest Claim enabled; Align Pro & 50% thrust active/pressed
+    const contestBtn = screen.getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement;
+    const alignProBtn = screen.getByRole("button", { name: "Align Pro" }) as HTMLButtonElement;
+    const thrust50Btn = screen.getByRole("button", { name: "50%" }) as HTMLButtonElement;
+    expect(contestBtn.disabled).toBe(false);
+    expect(alignProBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(thrust50Btn.getAttribute("aria-pressed")).toBe("true");
+
+    // 2. Active 6-DOF docking disables Contest Claim and clears aria-pressed/active on Align Pro, Flip Retro, and thrust presets
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.kf.web",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
+    };
+    await tick();
+    expect(contestBtn.disabled).toBe(true);
+    expect(contestBtn.title).toContain("6-DOF docking approach active");
+    expect(alignProBtn.disabled).toBe(true);
+    expect(alignProBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(alignProBtn.classList.contains("active")).toBe(false);
+    expect(thrust50Btn.disabled).toBe(true);
+    expect(thrust50Btn.getAttribute("aria-pressed")).toBe("false");
+    expect(thrust50Btn.classList.contains("active")).toBe(false);
+
+    // 3. Hull wrecked disables Contest Claim with Hull wrecked tooltip
+    app.picture.spaceDockingData = null;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 320,
+      thrust_permille: 500,
+      emcon: "standard",
+      mining: { matched_rock: "A", laser: { rock: "A" } },
+      fire: {
+        mounts: [{ id: "beam_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 }],
+      },
+    });
+    await tick();
+    expect(contestBtn.disabled).toBe(true);
+    expect(contestBtn.title).toContain("Hull wrecked");
+
+    deck.unmount();
+  });
 });

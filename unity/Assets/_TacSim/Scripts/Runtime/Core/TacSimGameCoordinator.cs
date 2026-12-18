@@ -4762,6 +4762,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_ping")
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayRadarScanPing();
                 SetCameraMode(CameraRigMode.OrbitalExterior);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/ping");
@@ -4814,6 +4815,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_stake")
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string stakeRock))
                 {
@@ -4828,6 +4830,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_contest")
             {
+                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string contestRock))
                 {
@@ -4876,6 +4879,8 @@ namespace TacSim.Core
                 string suffix = cmd.Substring("helm:thrust:".Length).Trim();
                 if (suffix.IndexOf(' ') < 0 && int.TryParse(suffix, out int permille) && permille >= 0 && permille <= 1000)
                 {
+                    if (SpaceStage != null && (SpaceStage.IsHullWrecked || (SpaceStage.IsDockingActive && permille > 0)))
+                        return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.SetLocalHelmPreview(SpaceStage.ShipYawDeg, SpaceStage.ShipPitchDeg, permille);
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
