@@ -1586,12 +1586,22 @@
   let lastLiveTorpedoCount = 0;
   let lastInPdcTorpCount = 0;
   let wasSpaceVitalsCritical = false;
+  let spaceImpactHitmarker = $state<"hit" | "kill" | null>(null);
+  let spaceImpactTimer: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
     const pulse = app.tacsim.lastSpaceCombatPulse;
     if (!pulse || pulse.seq === lastTriggeredSpacePulseSeq) return;
     lastTriggeredSpacePulseSeq = pulse.seq;
-    stage?.triggerOrbitalWeaponPulse(pulse.kind);
+    stage?.triggerOrbitalWeaponPulse(pulse.kind, Boolean(pulse.isKill));
+    if (pulse.kind === "impact") {
+      spaceImpactHitmarker = pulse.isKill ? "kill" : "hit";
+      if (spaceImpactTimer !== null) clearTimeout(spaceImpactTimer);
+      spaceImpactTimer = setTimeout(() => {
+        spaceImpactHitmarker = null;
+        spaceImpactTimer = null;
+      }, pulse.isKill ? 1400 : 850);
+    }
   });
 
   $effect(() => {
@@ -2493,6 +2503,17 @@
               </div>
             {/if}
 
+            {#if spaceImpactHitmarker}
+              <div
+                class="space-impact-hitmarker"
+                data-hitmarker={spaceImpactHitmarker}
+                role="status"
+                aria-label="space naval impact hitmarker"
+              >
+                {spaceImpactHitmarker === "kill" ? "Target Disabled" : "Direct Hit"}
+              </div>
+            {/if}
+
             {#if spaceCombatAlerts.length > 0}
               <div class="space-alerts-bar" role="status" aria-label="critical ship combat alerts">
                 {#each spaceCombatAlerts as alert (alert.id)}
@@ -2500,9 +2521,15 @@
                     <strong>{alert.label}</strong>
                     <span>{alert.detail}</span>
                     {#if alert.actionLabel && alert.actionCommand}
+                      {@const alertCutIdle =
+                        alert.actionCommand === "+helm/thrust 0" &&
+                        app.tacsim.spaceFire.thrustPermille !== null &&
+                        app.tacsim.spaceFire.thrustPermille <= 0}
                       <button
                         type="button"
                         class="qbtn"
+                        disabled={alertCutIdle}
+                        title={alertCutIdle ? "Throttle already at 0%" : alert.actionCommand}
                         onclick={() => onCmd(alert.actionCommand!)}>{alert.actionLabel}</button
                       >
                     {/if}
@@ -4642,6 +4669,27 @@
     flex-wrap: wrap;
     gap: 0.32rem;
     align-items: center;
+  }
+
+  .space-impact-hitmarker {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.55rem;
+    border-radius: 5px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border: 1px solid #f97316;
+    background: rgba(124, 45, 18, 0.88);
+    color: #ffedd5;
+  }
+
+  .space-impact-hitmarker[data-hitmarker="kill"] {
+    border-color: #34d399;
+    background: rgba(6, 78, 59, 0.9);
+    color: #d1fae5;
   }
 
   .space-alert-pill {

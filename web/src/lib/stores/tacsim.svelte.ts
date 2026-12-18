@@ -321,7 +321,11 @@ export class TacsimPortStore {
   spaceAutopilotDest = $state<string | null>(null);
   /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
   spaceBridgeSeat = $state<string | null>(null);
-  lastSpaceCombatPulse = $state<{ seq: number; kind: "beam" | "railgun" | "torpedo" | "pdc" } | null>(null);
+  lastSpaceCombatPulse = $state<{
+    seq: number;
+    kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact";
+    isKill?: boolean;
+  } | null>(null);
   #spaceCombatSeq = 0;
 
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
@@ -885,9 +889,13 @@ export class TacsimPortStore {
         spaceEv.kind === "beam" ||
         spaceEv.kind === "railgun" ||
         spaceEv.kind === "torpedo" ||
-        spaceEv.kind === "pdc"
+        spaceEv.kind === "pdc" ||
+        spaceEv.kind === "impact"
       ) {
-        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind };
+        const isKill =
+          spaceEv.kind === "impact" &&
+          /\b(disabled|derelict|destroyed|hulk)\b/i.test(spaceEv.summary);
+        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
       }
     }
     if (this.activeModal !== null && trimmed.length > 0) {
