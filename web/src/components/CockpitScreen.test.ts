@@ -4817,5 +4817,74 @@ describe("interactive cockpit controls", () => {
     await fireEvent.input(slider, { target: { value: "20" } });
     expect(helmSpy).not.toHaveBeenCalled();
   });
+
+  it("Wave KL: Ground Target Dossier hides Hit/Best/Kill Shot and clears ready/overheat on cold reactor & wreck, and shows contextual tooltips", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const baseContact = Array.isArray(raw.contacts) ? (raw.contacts[0] as Record<string, unknown>) : {};
+    const baseWeapon = Array.isArray(raw.weapons) ? (raw.weapons[0] as Record<string, unknown>) : {};
+    const contactWithCrit = {
+      ...baseContact,
+      designator: "B1",
+      relation: "hostile",
+      friendly: false,
+      reads_dead: false,
+      cell: [14, 10],
+      bearing_deg: 90,
+      range_m: 180,
+      fatal: ["engine"],
+      condition: { table: 0, letters: "rgggg", age_ms: 0 },
+      odds: [{ weapon: "cannon", p_permille: 740, percent: 74 }],
+    };
+
+    // 1. Cold reactor: hides Hit %, Best, and Kill Shot; clears ready/overheat on weapon chip & Fire Best; tooltips explain reactor offline
+    cockpit.applyFrame({
+      ...raw,
+      power: "off",
+      wreck: false,
+      lock_designator: "B1",
+      lock_percent: 74,
+      heat: { heat: 95, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20, heat_per_shot: 20 }],
+      contacts: [contactWithCrit],
+    });
+    await tick();
+
+    expect(document.querySelector(".dossier-odds")).toBeNull();
+    expect(document.querySelector(".dossier-best")).toBeNull();
+    expect(document.querySelector(".dossier-vital-crit")).toBeNull();
+    const coldChip = document.querySelector(".wpn-odds-chip") as HTMLButtonElement | null;
+    expect(coldChip?.classList.contains("ready")).toBe(false);
+    const coldFireBest = screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement;
+    expect(coldFireBest.disabled).toBe(true);
+    expect(coldFireBest.classList.contains("overheat-risk")).toBe(false);
+    expect(coldFireBest.getAttribute("data-ready")).toBe("false");
+    expect(coldFireBest.title).toContain("Reactor offline");
+    expect((screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement).title).toContain("Reactor offline");
+    expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).title).toContain("Reactor offline");
+    expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).title).toContain("Reactor offline");
+
+    // 2. Wrecked rig: hides Hit % and shows Vehicle destroyed tooltips on dossier fire & maneuver controls
+    cockpit.applyFrame({
+      ...raw,
+      power: "online",
+      wreck: true,
+      lock_designator: "B1",
+      lock_percent: 74,
+      heat: { heat: 95, max: 100, overheated: false },
+      weapons: [{ ...baseWeapon, id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20, heat_per_shot: 20 }],
+      contacts: [contactWithCrit],
+    });
+    await tick();
+
+    expect(document.querySelector(".dossier-odds")).toBeNull();
+    expect((screen.getByRole("button", { name: "Fire cannon" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Fire Locked" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Face Target" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Flank L" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Break" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Evade Break" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).title).toBe("Vehicle destroyed");
+  });
 });
 

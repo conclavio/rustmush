@@ -41977,5 +41977,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKL_TacticalOverviewSuppressesWreckPdcColdArenaOddsAndTagsDockingHeader()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKL_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+                var overview = coord.Hud.TacticalOverview;
+
+                // 1. Space Orbital Overview: [PDC] badge shows when healthy, clears when ship hull is wrecked, and header tags [DOCKING] during active 6-DOF docking
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 18, ""lock"": ""raider_kl"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_kl"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[PDC]", overview.FirstRowDistanceText);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kl.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vz_mmps"": 0 }
+                }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsFalse(overview.IsVisible, "Orbital Overview drawer hides during active 6-DOF docking");
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("DOCK", coord.Hud.UnitFrames.PlayerCrestText);
+                Assert.AreEqual("RCS DOCKING", coord.Hud.UnitFrames.PlayerBar1Text);
+                StringAssert.Contains("6-DOF DOCKING", coord.Hud.UnitFrames.PlayerSubtitleText);
+
+                space.StopDockingSession();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 200, ""fire"": { ""lock_id"": ""raider_kl"", ""mounts"": [] } }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.DoesNotContain("[PDC]", overview.FirstRowDistanceText, "Wrecked ship must suppress [PDC] tag in Orbital Overview");
+                StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot);
+
+                // 2. Ground Arena Tactical Overview: cold/starting reactor suppresses hit odds % badge (falls back to FOE) and restores % when online
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 256, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""off"", ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.AreEqual("FOE", overview.GetRowBadgeSnapshotForTests(0), "Cold reactor must not show hit odds % badge in Arena Overview");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 256, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ]
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.AreEqual("82%", overview.GetRowBadgeSnapshotForTests(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
