@@ -966,11 +966,24 @@
       slots.push({
         id: "helm.dock",
         label: `${dockTargetMatchesQuest ? "[Q] " : ""}60 Hz Dock (${app.tacsim.dockTarget})`,
-        title: "Open 60 Hz docking approach",
+        title: dockingActive ? "60 Hz docking approach already active" : "Open 60 Hz docking approach",
         extraClass: dockTargetMatchesQuest ? "quest-dock" : undefined,
         tone: dockTargetMatchesQuest ? "quest" : "default",
-        onTrigger: () => handleAction("ui:dock_destination"),
+        badge: dockingActive ? "Live" : undefined,
+        disabled: dockingActive,
+        onTrigger: () => {
+          if (!dockingActive) handleAction("ui:dock_destination");
+        },
       });
+      if (dockingActive) {
+        slots.push({
+          id: "helm.dock_abort",
+          label: "Abort 60 Hz Dock",
+          title: "+helm/dock abort",
+          tone: "danger",
+          onTrigger: () => onCmd("+helm/dock abort"),
+        });
+      }
       const totalMounts = app.tacsim.spaceFire.mounts.length;
       const readyMounts = app.tacsim.spaceFire.mounts.filter(
         (m) =>
@@ -986,6 +999,30 @@
         app.tacsim.spaceFire.mounts.every(
           (m) => m.state === "down" || m.state === "empty" || (m.rounds !== null && m.rounds <= 0),
         );
+      const allMountsHot =
+        totalMounts > 0 &&
+        !allMountsDown &&
+        !allMountsDry &&
+        app.tacsim.spaceFire.mounts.every((m) => m.state === "down" || m.state === "too_hot") &&
+        app.tacsim.spaceFire.mounts.some((m) => m.state === "too_hot");
+      const allMountsDefense =
+        totalMounts > 0 &&
+        !allMountsDown &&
+        !allMountsDry &&
+        !allMountsHot &&
+        app.tacsim.spaceFire.mounts.every(
+          (m) => m.state === "down" || (m.family === "laser" && m.mode === "defense"),
+        ) &&
+        app.tacsim.spaceFire.mounts.some((m) => m.family === "laser" && m.mode === "defense");
+      const allMountsPastReach =
+        totalMounts > 0 &&
+        readyMounts === 0 &&
+        !allMountsDown &&
+        !allMountsDry &&
+        !allMountsHot &&
+        !allMountsDefense &&
+        app.tacsim.spaceFire.mounts.every((m) => m.state === "down" || m.state === "past_reach") &&
+        app.tacsim.spaceFire.mounts.some((m) => m.state === "past_reach");
       slots.push({
         id: "helm.tactical",
         label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
@@ -994,7 +1031,7 @@
         tone:
           combinedTorpedoThreat.count > 0 || allMountsDown
             ? "danger"
-            : allMountsDry
+            : allMountsDry || allMountsHot || allMountsPastReach
               ? "warn"
               : "default",
         badge:
@@ -1006,9 +1043,15 @@
               ? "Down"
               : allMountsDry
                 ? "Dry"
-                : totalMounts > 0
-                  ? `${readyMounts}/${totalMounts}`
-                  : undefined,
+                : allMountsHot
+                  ? "Hot"
+                  : allMountsDefense
+                    ? "PDC"
+                    : allMountsPastReach
+                      ? "Range"
+                      : totalMounts > 0
+                        ? `${readyMounts}/${totalMounts}`
+                        : undefined,
         cooldownFrac: totalMounts > 0 ? (totalMounts - readyMounts) / totalMounts : 0,
         onTrigger: () => (tacticalExpanded = !tacticalExpanded),
       });
@@ -3707,15 +3750,26 @@
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
                 {#if combinedTorpedoThreat.count > 0 || app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                  {@const lockTitle =
+                    app.tacsim.spaceFire.lock?.label ??
+                    app.tacsim.spaceFire.lock?.id ??
+                    app.tacsim.spaceFire.lockId}
+                  {@const cruiseNonThreatLock =
+                    combinedTorpedoThreat.count === 0 && lockedOrbitalNonThreat}
                   <span
                     class="ot-threat-badge"
                     class:critical={combinedTorpedoThreat.count > 0}
+                    data-lock-role={combinedTorpedoThreat.count > 0 ? "torpedo" : (lockedOrbitalRole ?? "hostile")}
                     aria-label="orbital transit combat alert"
                   >
                     {#if combinedTorpedoThreat.count > 0}
                       Incoming Torp ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null} · T-{combinedTorpedoThreat.minTtiS}s{/if}
+                    {:else if lockedOrbitalRole === "derelict"}
+                      Hulk: {lockTitle}
+                    {:else if lockedOrbitalRole === "friendly"}
+                      Ally: {lockTitle}
                     {:else}
-                      Locked: {app.tacsim.spaceFire.lock?.label ?? app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+                      Locked: {lockTitle}
                     {/if}
                   </span>
                   <button
@@ -3724,7 +3778,7 @@
                     aria-label="switch to bridge combat visor"
                     onclick={() => (app.tacsim.orbitalCruiseView = false)}
                   >
-                    Battle Stations
+                    {cruiseNonThreatLock ? "Bridge Visor" : "Battle Stations"}
                   </button>
                 {/if}
               </div>

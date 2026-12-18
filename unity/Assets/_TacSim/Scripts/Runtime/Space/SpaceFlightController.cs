@@ -3760,6 +3760,32 @@ namespace TacSim.Space
             return true;
         }
 
+        public bool TriggerDockingDampenerToggle()
+        {
+            if (ActiveDockingSession == null) return false;
+            _pendingDampenerToggle = true;
+            if (!Application.isPlaying)
+            {
+                ActiveDockingSession.Step60Fps(new DockingControlInput { ToggleDampeners = true });
+                SyncBowDockingCameraPose();
+            }
+            return true;
+        }
+
+        public bool TriggerDockingAssistToggle()
+        {
+            if (ActiveDockingSession == null) return false;
+            GuidanceAssistEnabled = !GuidanceAssistEnabled;
+            return true;
+        }
+
+        public bool TriggerDockingAbort()
+        {
+            if (ActiveDockingSession == null) return false;
+            _pendingAbort = true;
+            return true;
+        }
+
         public bool ProcessDockingHotkeys(bool keyXDown, bool keyGDown, bool keyBackspaceDown)
         {
             if (KeyboardSuspended || ActiveDockingSession == null)

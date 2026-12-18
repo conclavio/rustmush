@@ -12938,4 +12938,119 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IY: Space Helm action bar badges Hot/PDC/Range tactical states, swaps Dock to Abort during docking, and classifies Orbital Cruise non-threat locks", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 794,
+      name: "Phoenix — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Phoenix",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = false;
+
+    // 1. Overheated mounts badge Tactical slot "Hot" (not "0/1")
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 880,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        mounts: [{ id: "laser_hot", family: "laser", mode: "offense", state: "too_hot" }],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("Hot");
+
+    // 2. Defense-only lasers badge Tactical slot "PDC"
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        mounts: [{ id: "laser_def", family: "laser", mode: "defense", state: "ready" }],
+      },
+    });
+    await tick();
+    expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("PDC");
+
+    // 3. Past-reach mounts badge Tactical slot "Range"
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      emcon: "combat",
+      fire: {
+        mounts: [{ id: "rail_far", family: "spinal", state: "past_reach", rounds: 6, rounds_max: 8 }],
+      },
+    });
+    await tick();
+    expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("Range");
+
+    // 4. Active 6-DOF docking disables 60 Hz Dock with "Live" badge and exposes Abort 60 Hz Dock (+helm/dock abort)
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.iy.web",
+      target_label: "Ceres Bay 2",
+    };
+    await tick();
+    const liveDockBtn = screen.getByRole("button", { name: /60 Hz Dock \(/i }) as HTMLButtonElement;
+    expect(liveDockBtn.disabled).toBe(true);
+    expect(liveDockBtn.textContent).toContain("Live");
+    const abortDockBtn = screen.getByRole("button", { name: /Abort 60 Hz Dock/i });
+    onCmd.mockClear();
+    await fireEvent.click(abortDockBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/dock abort");
+
+    // 5. Orbital Cruise HUD labels locked derelict as Hulk + Bridge Visor (not Battle Stations)
+    app.picture.spaceDockingData = null;
+    app.tacsim.orbitalCruiseView = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      lock: "hulk_iy",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_iy", label: "Drift Hulk", kind: "derelict", relation: "neutral", locked: true, x_km: 14, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 300,
+      emcon: "standard",
+      fire: {
+        lock_id: "hulk_iy",
+        lock: { id: "hulk_iy", label: "Drift Hulk", range_m: 14000, facet: "front" },
+        mounts: [],
+      },
+    });
+    await tick();
+    const cruiseAlert = screen.getByLabelText("orbital transit combat alert");
+    expect(cruiseAlert.textContent).toContain("Hulk: Drift Hulk");
+    expect(cruiseAlert.getAttribute("data-lock-role")).toBe("derelict");
+    expect(screen.getByLabelText("switch to bridge combat visor").textContent?.trim()).toBe("Bridge Visor");
+
+    deck.unmount();
+  });
 });

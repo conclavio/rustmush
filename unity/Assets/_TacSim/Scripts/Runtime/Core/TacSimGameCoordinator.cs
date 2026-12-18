@@ -2350,10 +2350,10 @@ namespace TacSim.Core
                             "BRAKE",
                             () => SpaceStage.TriggerDockingBrakePulse(),
                             dock.DampenersOn ? "DAMP ON" : "DAMP OFF",
-                            () => SpaceStage.ProcessDockingHotkeys(true, false, false),
+                            () => SpaceStage.TriggerDockingDampenerToggle(),
                             "ABORT",
-                            () => SpaceStage.ProcessDockingHotkeys(false, false, true),
-                            action1Interactable: true,
+                            () => SpaceStage.TriggerDockingAbort(),
+                            action1Interactable: dock.VzMmps > 0,
                             action2Interactable: true,
                             action3Interactable: true);
                     }
@@ -4661,6 +4661,19 @@ namespace TacSim.Core
                 Hud?.SyncHelmBarMode();
                 return;
             }
+            if (cmd == "ui:dock_brake" || cmd == "ui:dock_dampeners" || cmd == "ui:dock_assist" || cmd == "ui:dock_abort")
+            {
+                if (SpaceStage != null && SpaceStage.IsDockingActive)
+                {
+                    if (Audio != null) Audio.PlayUiClick();
+                    if (cmd == "ui:dock_brake") SpaceStage.TriggerDockingBrakePulse();
+                    else if (cmd == "ui:dock_dampeners") SpaceStage.TriggerDockingDampenerToggle();
+                    else if (cmd == "ui:dock_assist") SpaceStage.TriggerDockingAssistToggle();
+                    else SpaceStage.TriggerDockingAbort();
+                    Hud?.UpdateDockingHud(SpaceStage.ActiveDockingSession, SpaceStage.GuidanceAssistEnabled);
+                }
+                return;
+            }
             if (cmd.StartsWith("ui:", StringComparison.OrdinalIgnoreCase))
             {
                 // Never forward internal client-side ui:* shortcuts to the MUSH server
@@ -4831,7 +4844,7 @@ namespace TacSim.Core
                 {
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.SetLocalHelmPreview(SpaceStage.ShipYawDeg, SpaceStage.ShipPitchDeg, permille);
-                    Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture);
+                    Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     if (_ws != null && _ws.IsConnected)
                     {
                         FlushPendingRoomMovesBeforeAction();
@@ -4987,8 +5000,8 @@ namespace TacSim.Core
             }
             _stageDirector?.ApplySoundscapeForCamera(targetCam, isAboardShip: true);
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Hud.UpdateVoyageTransitBar(TradeState, targetCam == CameraRigMode.OrbitalExterior || targetCam == CameraRigMode.OrbitalTacticalHigh, Time.unscaledTime);
-            Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture);
+            Hud.UpdateVoyageTransitBar(TradeState, targetCam == CameraRigMode.OrbitalExterior || targetCam == CameraRigMode.OrbitalTacticalHigh, Time.unscaledTime, SpaceStage);
+            Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
 
             if (_ws != null && _ws.IsConnected)
                 _ws.SendLine("+helm/station command");
@@ -5174,6 +5187,8 @@ namespace TacSim.Core
                 Hud?.AppendLogLine($"<color=#FF8866>[DOCKING CLOSED]</color> Session ended ({MushProtocol.EscapeUnityRichText(norm)}).");
                 CameraRig?.SetMode(seatedAtHelm ? CameraRigMode.OrbitalExterior : CameraRigMode.ThirdPersonWalk);
             }
+            if (SpaceStage != null)
+                Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
         }
 
         private void HandleDockingAborted()
@@ -5183,6 +5198,8 @@ namespace TacSim.Core
                 _ws.SendLine("+helm/dock abort");
             bool seatedAtHelm = Player != null && Player.IsSeatedAtHelm;
             CameraRig?.SetMode(seatedAtHelm ? CameraRigMode.OrbitalExterior : CameraRigMode.ThirdPersonWalk);
+            if (SpaceStage != null)
+                Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
         }
 
         private void HandleServerRoomView(MushRoomView rv)
@@ -6198,11 +6215,12 @@ namespace TacSim.Core
                             2.2f);
                     }
                     RefreshOrbitalReadout();
+                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     break;
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
-                    Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture);
+                    Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;
                 case "space.docking":
@@ -6347,6 +6365,7 @@ namespace TacSim.Core
             {
                 if (SpaceStage.IsDockingActive)
                     SpaceStage.StartDockingFromFeed(data);
+                Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 return;
             }
 
@@ -6360,6 +6379,7 @@ namespace TacSim.Core
                 return;
 
             SpaceStage.StartDockingFromFeed(data);
+            Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
             if (SpaceStage.IsDockingActive)
             {
                 CameraRig?.SetMode(CameraRigMode.BowDockingCollar);

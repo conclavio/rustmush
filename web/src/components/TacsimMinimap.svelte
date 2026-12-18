@@ -218,9 +218,11 @@
                 ? " [Hulk]"
                 : lockedBlipMeta.kind === "friendly"
                   ? " [Ally]"
-                  : orbitalRadarPlot.lockedInPdc
-                    ? " [In PDC]"
-                    : ""}
+                  : lockedBlipMeta.kind === "rock"
+                    ? " [Rock]"
+                    : orbitalRadarPlot.lockedInPdc
+                      ? " [In PDC]"
+                      : ""}
             <span
               class="mm-lock-hdr"
               data-lock-kind={lockedBlipMeta.kind}
@@ -242,6 +244,8 @@
           <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
         {/if}{#if orbitalDryDv}
           <span class="mm-dv-alert">[0 dV]</span>
+        {/if}{#if orbitalDockingActive}
+          <span class="mm-dock-hdr">[Docking]</span>
         {/if}{#if orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
@@ -475,7 +479,7 @@
                     y={blip.y + 3}
                     class="mm-blip-lbl"
                     class:locked={blip.locked}
-                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag && blip.kind !== "derelict" && blip.kind !== "friendly"}{" "}[{lockedStrikeBandTag}]{/if}</text>
+                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag && blip.kind !== "derelict" && blip.kind !== "friendly" && blip.kind !== "rock"}{" "}[{lockedStrikeBandTag}]{/if}</text>
                 {/if}
               </g>
             {:else}
@@ -940,6 +944,12 @@
 
   .mm-dv-alert {
     color: #fb923c;
+    margin-left: 0.25rem;
+    font-weight: 800;
+  }
+
+  .mm-dock-hdr {
+    color: #5eead4;
     margin-left: 0.25rem;
     font-weight: 800;
   }

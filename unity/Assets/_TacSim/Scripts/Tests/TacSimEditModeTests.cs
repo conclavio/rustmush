@@ -38549,5 +38549,82 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIY_UnityHelmOpsDryDvTargetGuardsAndDockingHudActionButtons()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIYHelmAndDockingTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                // 1. Helm OPS/TAC bar reflects 0% throttle, 0 dV, and missing lock/rock guards
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 0, ""thrust_permille"": 0, ""emcon"": ""combat""
+                }"));
+                coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
+                StringAssert.Contains("0 dV", coord.Hud.HelmStatusSnapshot);
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% throttle cut button must disable when throttle is already 0%");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("35%"), "35% torch button must disable at 0 dV");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("100%"), "100% torch button must disable at 0 dV");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("prograde"), "PROGRADE must disable at 0 dV");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
+
+                // 2. With propellant & active throttle but no lock/rock, torch presets enable while INTERCEPT/MATCH stay guarded
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
+                }"));
+                coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% button must enable while burning");
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must stay disabled without a locked target");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"), "MATCH must stay disabled without a lock or selected rock");
+
+                // Locking a target unlocks INTERCEPT and MATCH
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_iy"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_iy"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
+
+                // 3. Active 6-DOF docking switches helm Dock button to ABORT DOCK and powers 4 interactive docking HUD buttons (even while KeyboardSuspended is true)
+                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.iy.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 650 }
+                }"));
+                coord.SpaceStage.KeyboardSuspended = true;
+                coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
+                coord.Hud.UpdateDockingHud(coord.SpaceStage.ActiveDockingSession, coord.SpaceStage.GuidanceAssistEnabled);
+                Assert.AreEqual("ABORT DOCK", coord.Hud.GetHelmOpsButtonLabelForTests("dock"));
+                sent.Clear();
+                coord.Hud.ClickHelmOpsButtonForTests("dock");
+                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, sent);
+
+                Assert.IsTrue(coord.Hud.GetDockingButtonInteractableForTests("brake"), "BRAKE must be interactable when Vz > 0");
+                Assert.AreEqual("ASSIST: OFF", coord.Hud.GetDockingButtonLabelForTests("assist"));
+                coord.Hud.ClickDockingButtonForTests("assist");
+                Assert.IsTrue(coord.SpaceStage.GuidanceAssistEnabled, "ASSIST button must toggle GuidanceAssist even when KeyboardSuspended");
+                Assert.AreEqual("ASSIST: ON", coord.Hud.GetDockingButtonLabelForTests("assist"));
+                coord.Hud.ClickDockingButtonForTests("damp");
+                Assert.IsTrue(coord.SpaceStage.HasPendingDampenerToggle, "DAMP button must request dampener toggle even when KeyboardSuspended");
+                coord.Hud.ClickDockingButtonForTests("abort");
+                Assert.IsTrue(coord.SpaceStage.HasPendingDockingAbort, "ABORT button must request abort even when KeyboardSuspended");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
