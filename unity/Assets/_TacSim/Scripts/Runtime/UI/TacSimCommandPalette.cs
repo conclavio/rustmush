@@ -494,7 +494,7 @@ namespace TacSim.UI
                         bool powerNotOnline = _arena.IsPowerNotOnline;
                         bool hasLockedArenaCt = _arena.TryGetLockedContact(out var lockedArenaCt) && lockedArenaCt != null;
                         bool lockedNonFireable = hasLockedArenaCt &&
-                            (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt));
+                            (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedArenaCt));
                         string squadPrefix = (st.Detachment != null && !string.IsNullOrEmpty(st.Detachment.AllOrderPrefill))
                             ? st.Detachment.AllOrderPrefill
                             : "order all ";
@@ -614,7 +614,7 @@ namespace TacSim.UI
                         bool powerNotOnline = _arena.IsPowerNotOnline;
                         bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedCmdCt) &&
                             lockedCmdCt != null &&
-                            (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt));
+                            (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
                         if (!allWeaponsDry && !lockedNonFireable && !powerNotOnline)
                         {

@@ -13053,4 +13053,86 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave JC: Bridge Visor flips Dock Lock/Derelict to Abort Dock during 6-DOF docking, disables empty contact filter tabs, and disables already-locked Lock Hostile", async () => {
+    const app = new GameApp({
+      url: "ws://local/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 795,
+      name: "Dray — Bridge",
+      desc: "Seated at the orbital helm.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#78",
+        hull_name: "Dray",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_jc",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_jc", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+        { id: "hulk_jc", label: "Drift Hulk", kind: "derelict", relation: "neutral", x_km: 14, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_jc",
+        lock: { id: "raider_jc", label: "Corsair", range_m: 10000, facet: "front" },
+        mounts: [],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Empty Rocks (0) filter tab disables while populated Hostiles (1) and Ships (2) remain enabled
+    expect((screen.getByRole("button", { name: "Rocks" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Hostiles" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Ships" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // 2. Lock Hostile disables when nearest hostile Corsair is already locked
+    const lockHostileBtn = screen.getByRole("button", { name: "Lock Hostile (Corsair)" }) as HTMLButtonElement;
+    expect(lockHostileBtn.disabled).toBe(true);
+    expect(lockHostileBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // 3. Active 6-DOF docking flips Dock Lock & Dock Derelict to enabled Abort Dock (+helm/dock abort even at 0 dV)
+    //    and disables Approach/Match buttons
+    app.picture.spaceDockingData = {
+      active: true,
+      session_id: "dock.jc.1",
+      target_label: "Drift Hulk",
+    };
+    await tick();
+    expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Approach Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Match Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    const abortBtns = screen.getAllByRole("button", { name: "Abort Dock" }) as HTMLButtonElement[];
+    expect(abortBtns.length).toBe(2);
+    expect(abortBtns[0]!.disabled).toBe(false);
+    expect(abortBtns[1]!.disabled).toBe(false);
+    onCmd.mockClear();
+    await fireEvent.click(abortBtns[0]!);
+    expect(onCmd).toHaveBeenCalledWith("+helm/dock abort");
+
+    deck.unmount();
+  });
 });

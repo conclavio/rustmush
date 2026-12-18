@@ -4560,4 +4560,72 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("sim replay 45");
     expect(app.tacsim.closeModal).toHaveBeenCalled();
   });
+
+  it("Wave JC: Simulator Console exposes aria-pressed across chassis/mode/class/doctrine/scope and renders Red vs Blue roster tally", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sim");
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      simulator: {
+        isShipSim: false,
+        rigName: null,
+        hullName: "Dray",
+        relayDelayS: 0,
+        relaySummary: null,
+        activeDrill: null,
+        myTeam: "red",
+        myUnit: "line_tank",
+        maxPods: 6,
+        maxAiPerSide: 6,
+        matchState: "forming",
+        aiFill: 2,
+        slots: [
+          { team: "red", index: 1, pilotName: "Nick", unit: "tacsim.unit.line_tank", seated: true },
+          { team: "red", index: 2, pilotName: "AI-1", unit: "tacsim.unit.scout_tank", seated: false },
+          { team: "blue", index: 1, pilotName: "AI-2", unit: "tacsim.unit.heavy_tank", seated: false },
+        ],
+        tournaments: [
+          {
+            id: "gunnery",
+            title: "Gunnery Drill",
+            summary: "1v3 target range",
+            mode: "skirmish",
+            playerUnit: "line_tank",
+            enemyCount: 3,
+            targetS: 120,
+            myBestScore: 840,
+            myBestRank: 1,
+            myBestMedal: "Gold",
+            leaderboard: [],
+          },
+        ],
+        lastDebrief: null,
+      },
+    };
+    render(TacsimPortModals, { props: { app, onCmd } });
+
+    expect(screen.getByLabelText("simulator roster tally").textContent).toBe("Red 2 vs Blue 1");
+    expect(screen.getByRole("button", { name: "Line Tank" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "skirmish" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "hold" }).getAttribute("aria-pressed")).toBe("false");
+
+    const aiRow = screen.getByRole("group", { name: "simulator ai fill and core class" });
+    const classIBtn = within(aiRow).getByRole("button", { name: "Class I" });
+    expect(classIBtn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(classIBtn);
+    expect(classIBtn.getAttribute("aria-pressed")).toBe("true");
+
+    const mindRow = screen.getByRole("group", { name: "simulator doctrine mind profile" });
+    expect(within(mindRow).getByRole("button", { name: "AI Fill" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(mindRow).getByRole("button", { name: "My Slot" }).getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "Hunter" }));
+    expect(within(mindRow).getByRole("button", { name: "Hunter" }).getAttribute("aria-pressed")).toBe("true");
+
+    const scopeRow = screen.getByRole("group", { name: "tournament scope filter" });
+    expect(within(scopeRow).getByRole("button", { name: "ALL HULLS" }).getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(within(scopeRow).getByRole("button", { name: "THIS HULL" }));
+    expect(within(scopeRow).getByRole("button", { name: "THIS HULL" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(scopeRow).getByRole("button", { name: "ALL HULLS" }).getAttribute("aria-pressed")).toBe("false");
+  });
 });

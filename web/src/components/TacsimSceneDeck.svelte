@@ -2431,35 +2431,43 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : `+helm/approach ${nearestDerelictOrbital.id}`}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/approach ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/approach ${nearestDerelictOrbital.id}`)}
                     >Approach Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : `+helm/match ${nearestDerelictOrbital.id}`}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/match ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/match ${nearestDerelictOrbital.id}`)}
                     >Match Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : `+helm/dock ${nearestDerelictOrbital.id}`}
-                    onclick={() => onCmd(`+helm/dock ${nearestDerelictOrbital.id}`)}
-                    >Dock Derelict</button
+                    class:danger={dockingActive}
+                    disabled={!dockingActive && spaceBurnDry}
+                    data-dry-dv={!dockingActive && spaceBurnDry ? "true" : undefined}
+                    title={dockingActive
+                      ? "+helm/dock abort"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/dock ${nearestDerelictOrbital.id}`}
+                    onclick={() =>
+                      onCmd(dockingActive ? "+helm/dock abort" : `+helm/dock ${nearestDerelictOrbital.id}`)}
+                    >{dockingActive ? "Abort Dock" : "Dock Derelict"}</button
                   >
                   <button
                     type="button"
@@ -3334,27 +3342,42 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/approach ${lockTarget}`}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/approach ${lockTarget}`}
                     onclick={() => onCmd(`+helm/approach ${lockTarget}`)}>Approach Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="match velocity with locked target"
-                    disabled={spaceBurnDry}
+                    disabled={spaceBurnDry || dockingActive}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/match ${lockTarget}`}
+                    title={dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/match ${lockTarget}`}
                     onclick={() => onCmd(`+helm/match ${lockTarget}`)}>Match Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={spaceBurnDry}
-                    data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/dock ${lockTarget}`}
-                    onclick={() => onCmd(`+helm/dock ${lockTarget}`)}>Dock Lock</button
+                    class:danger={dockingActive}
+                    disabled={!dockingActive && spaceBurnDry}
+                    data-dry-dv={!dockingActive && spaceBurnDry ? "true" : undefined}
+                    title={dockingActive
+                      ? "+helm/dock abort"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : `+helm/dock ${lockTarget}`}
+                    onclick={() =>
+                      onCmd(dockingActive ? "+helm/dock abort" : `+helm/dock ${lockTarget}`)}
+                    >{dockingActive ? "Abort Dock" : "Dock Lock"}</button
                   >
                   <button
                     type="button"
@@ -3392,12 +3415,16 @@
                   <span class="sv-pill warn" aria-label="propellant exhausted warning">0 dV</span>
                 {/if}
                 {#each ["all", "hostile", "ships", "rocks"] as const as cf (cf)}
+                  {@const filterEmpty =
+                    cf !== "all" && orbitalContactCounts[cf] === 0 && orbitalContactFilter !== cf}
                   <button
                     type="button"
                     class="qbtn"
                     class:active={orbitalContactFilter === cf}
                     aria-pressed={orbitalContactFilter === cf}
                     aria-label={cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}
+                    disabled={filterEmpty}
+                    title={filterEmpty ? "No matching contacts in bubble" : undefined}
                     onclick={() => (orbitalContactFilter = cf)}
                     >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)} ({orbitalContactCounts[cf]})</button
                   >
@@ -3431,6 +3458,10 @@
                     class="qbtn danger"
                     class:active={nearestHostileLocked}
                     aria-pressed={nearestHostileLocked}
+                    disabled={nearestHostileLocked}
+                    title={nearestHostileLocked
+                      ? "Already locked on nearest hostile"
+                      : `+tac/lock ${nearestHostileOrbital.id}`}
                     onclick={() => sendTacCmd(`+tac/lock ${nearestHostileOrbital.id}`)}
                     >Lock Hostile ({nearestHostileOrbital.label})</button
                   >

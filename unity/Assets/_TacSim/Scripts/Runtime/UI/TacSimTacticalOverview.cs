@@ -30,6 +30,7 @@ namespace TacSim.UI
         public readonly bool IsRock;
         public readonly bool IsDerelict;
         public readonly bool IsFriendly;
+        public readonly bool IsNeutral;
         public readonly bool IsQuestTarget;
         public readonly int SurfaceCellX;
         public readonly int SurfaceCellY;
@@ -49,7 +50,8 @@ namespace TacSim.UI
             bool isQuestTarget = false,
             bool isDerelict = false,
             int spectatorRosterIndex = -1,
-            bool isFriendly = false)
+            bool isFriendly = false,
+            bool isNeutral = false)
         {
             Id = id ?? string.Empty;
             DisplayName = displayName ?? string.Empty;
@@ -61,6 +63,7 @@ namespace TacSim.UI
             IsRock = isRock;
             IsDerelict = isDerelict;
             IsFriendly = isFriendly;
+            IsNeutral = isNeutral;
             IsQuestTarget = isQuestTarget;
             SurfaceCellX = surfaceCellX;
             SurfaceCellY = surfaceCellY;
@@ -400,7 +403,7 @@ namespace TacSim.UI
             {
                 var ct = st.Contacts[i];
                 if (ct == null || ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) ||
-                    string.Equals(ct.Relation, "neutral", StringComparison.OrdinalIgnoreCase) ||
+                    TacSimGroundCombatTactics.IsNeutralContact(ct) ||
                     string.IsNullOrEmpty(ct.Designator)) continue;
                 if (best == null ||
                     ct.HitOddsPct > best.HitOddsPct ||
@@ -643,21 +646,25 @@ namespace TacSim.UI
                         if (ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                         string cRel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
                         bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-                        if (ActiveFilter == TacticalOverviewFilter.Primary && isFriendly) continue;
+                        bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
+                        bool isNonHostile = isFriendly || isNeutral;
+                        if (ActiveFilter == TacticalOverviewFilter.Primary && isNonHostile) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !isFriendly) continue;
 
                         bool isLocked = string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
-                        bool isUnknown = !isFriendly && cRel == "unknown";
+                        bool isUnknown = !isNonHostile && cRel == "unknown";
                         Color col = isFriendly
                             ? (isLocked ? new Color(0.36f, 0.86f, 1.0f) : new Color(0.30f, 0.90f, 0.68f))
-                            : (isLocked
-                                ? new Color(1.0f, 0.30f, 0.22f)
-                                : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f)));
-                        string oddsTag = !isFriendly && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isUnknown ? "UNID" : "FOE"));
-                        string aspectTag = !isFriendly && !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
+                            : (isNeutral
+                                ? (isLocked ? new Color(0.68f, 0.84f, 0.94f) : new Color(0.58f, 0.74f, 0.86f))
+                                : (isLocked
+                                    ? new Color(1.0f, 0.30f, 0.22f)
+                                    : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f))));
+                        string oddsTag = !isNonHostile && ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (isFriendly ? "ALLY" : (isNeutral ? "NEUT" : (isUnknown ? "UNID" : "FOE")));
+                        string aspectTag = !isNonHostile && !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
                             ? $" [{ct.Aspect.ToUpperInvariant()}]"
                             : string.Empty;
-                        string dmgTag = !isFriendly
+                        string dmgTag = !isNonHostile
                             ? (string.Equals(ct.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase)
                                 ? " CRIT"
                                 : (string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase) ? " SCAR" : string.Empty))
@@ -667,19 +674,20 @@ namespace TacSim.UI
                         string arcTag = !string.IsNullOrEmpty(arcWord) && !string.Equals(arcWord, "AHEAD", StringComparison.Ordinal)
                             ? $" [{arcWord}]"
                             : string.Empty;
-                        string staleTag = ct.AgeMs >= 10000 ? $" [STALE {ct.AgeMs / 1000}s]" : string.Empty;
+                        string staleTag = !isNonHostile && ct.AgeMs >= 10000 ? $" [STALE {ct.AgeMs / 1000}s]" : string.Empty;
                         float sortKey = _sortArenaByOdds
-                            ? (isFriendly ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
+                            ? (isNonHostile ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
                             : ct.RangeM;
                         _entries.Add(new OverviewRowEntry(
                             ct.Designator,
                             $"{ct.Designator} {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}{arcTag}{aspectTag}{dmgTag}{moveDot}{staleTag}",
                             $"{ct.RangeM:0}m",
                             sortKey,
-                            isLocked && !isFriendly ? "LOCK" : oddsTag,
+                            isLocked && !isNonHostile ? "LOCK" : oddsTag,
                             col,
                             isLocked: isLocked,
-                            isFriendly: isFriendly));
+                            isFriendly: isFriendly,
+                            isNeutral: isNeutral));
                     }
                     break;
                 }
@@ -790,9 +798,10 @@ namespace TacSim.UI
                     var ct = contacts[i];
                     if (ct == null || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
                     bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
+                    bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
                     totalLive++;
                     if (isFriendly) allyLive++;
-                    else hostileLive++;
+                    else if (!isNeutral) hostileLive++;
                 }
                 if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalLive})";
                 if (_filterLabels[1] != null) _filterLabels[1].text = $"FOES ({hostileLive})";
@@ -872,7 +881,9 @@ namespace TacSim.UI
                             ? new Color(0.08f, 0.28f, 0.22f, 0.96f)
                             : (e.IsFriendly
                                 ? new Color(0.08f, 0.24f, 0.36f, 0.96f)
-                                : new Color(0.32f, 0.14f, 0.14f, 0.96f)))
+                                : (e.IsNeutral
+                                    ? new Color(0.18f, 0.30f, 0.38f, 0.96f)
+                                    : new Color(0.32f, 0.14f, 0.14f, 0.96f))))
                         : (e.IsQuestTarget
                             ? new Color(0.24f, 0.19f, 0.06f, 0.96f)
                             : new Color(0.06f, 0.12f, 0.19f, 0.92f));
@@ -880,7 +891,7 @@ namespace TacSim.UI
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
                     if (row.RowBtn != null)
                         row.RowBtn.interactable = !arenaWreck &&
-                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && e.IsFriendly) &&
+                            !(stage == TacSimActiveStage.SimulatorArena && !isSpectator && (e.IsFriendly || e.IsNeutral)) &&
                             !(stage == TacSimActiveStage.ShipHelmSeated && e.IsRock && spaceDryDv);
                     if (row.ActBtn != null)
                     {
@@ -929,7 +940,7 @@ namespace TacSim.UI
                     OnArenaSpectatorUnitSelected?.Invoke(e.SpectatorRosterIndex);
                     return;
                 }
-                if (_arena?.State?.IsWreck == true || e.IsFriendly) return;
+                if (_arena?.State?.IsWreck == true || e.IsFriendly || e.IsNeutral) return;
                 OnArenaContactLockClicked?.Invoke(e.Id);
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)

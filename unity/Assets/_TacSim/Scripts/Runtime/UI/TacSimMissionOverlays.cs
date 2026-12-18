@@ -6605,6 +6605,7 @@ namespace TacSim.UI
                 lockedFireCt != null;
             bool lockedTargetWrecked = hasLockedFireCt && lockedFireCt.IsWreck;
             bool lockedTargetFriendly = hasLockedFireCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedFireCt);
+            bool lockedTargetNeutral = hasLockedFireCt && !lockedTargetFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedFireCt);
 
             bool powerOff = IsArenaPowerOff(s);
             bool powerStarting = IsArenaPowerStarting(s);
@@ -6628,6 +6629,10 @@ namespace TacSim.UI
                 else if (lockedTargetFriendly)
                 {
                     lockTxt = "FRIENDLY LOCKED [TAB]";
+                }
+                else if (lockedTargetNeutral)
+                {
+                    lockTxt = "NEUTRAL LOCKED [TAB]";
                 }
                 else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
                 {
@@ -6681,7 +6686,7 @@ namespace TacSim.UI
             bool canMoveChassis = !s.IsWreck && !s.Immobile && !powerNotOnline;
             bool canSteerChassis = !s.IsWreck && !powerNotOnline;
             bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator) && !lockedTargetWrecked;
-            bool hasHostileLock = hasTacticalLock && !lockedTargetFriendly;
+            bool hasHostileLock = hasTacticalLock && !lockedTargetFriendly && !lockedTargetNeutral;
             if (_mobRevBtn != null) _mobRevBtn.interactable = canMoveChassis;
             if (_mobHalfBtn != null) _mobHalfBtn.interactable = canMoveChassis;
             if (_mobMaxBtn != null) _mobMaxBtn.interactable = canMoveChassis;
@@ -7102,7 +7107,7 @@ namespace TacSim.UI
                         var ct = s.Contacts[ci];
                         if (ct != null && string.Equals(ct.Designator, safeFeedDesig, StringComparison.OrdinalIgnoreCase))
                         {
-                            skipFeedTarget = ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct);
+                            skipFeedTarget = ct.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(ct) || TacSimGroundCombatTactics.IsNeutralContact(ct);
                             break;
                         }
                     }
@@ -7492,7 +7497,8 @@ namespace TacSim.UI
             if (!_targetInspectCard.activeSelf) _targetInspectCard.SetActive(true);
 
             bool targetIsFriendly = TacSimGroundCombatTactics.IsFriendlyContact(ct);
-            bool suppressOffensive = ct.IsWreck || targetIsFriendly;
+            bool targetIsNeutral = !targetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(ct);
+            bool suppressOffensive = ct.IsWreck || targetIsFriendly || targetIsNeutral;
             string safeDesig = MushProtocol.EscapeUnityRichText(ct.Designator ?? string.Empty);
             string safeClass = MushProtocol.EscapeUnityRichText((ct.ClassLabel ?? "unit").ToUpperInvariant());
             string aspectUpper = (ct.Aspect ?? "front").ToUpperInvariant();
@@ -7522,7 +7528,9 @@ namespace TacSim.UI
             var sb = new StringBuilder(240);
             string lockHeader = targetIsFriendly && !ct.IsWreck
                 ? $"<color=#66CCFF><b>LOCK {safeDesig} [ALLY]</b></color>"
-                : $"<color=#FFEE66><b>LOCK {safeDesig}</b></color>";
+                : (targetIsNeutral && !ct.IsWreck
+                    ? $"<color=#A8CEE4><b>LOCK {safeDesig} [NEUT]</b></color>"
+                    : $"<color=#FFEE66><b>LOCK {safeDesig}</b></color>");
             sb.Append($"{lockHeader} [{safeClass}] {moveTag}\n");
             sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge} ({clockBadge})</b></color>  |  ASPECT: {aspectBadge}{coverAndLosTag}  <color=#88A0B8>({ageTag})</color>\n");
 
@@ -7576,6 +7584,10 @@ namespace TacSim.UI
             {
                 sb.Append($"STATUS: <color=#66CCFF><b>FRIENDLY UNIT</b></color>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
             }
+            else if (targetIsNeutral)
+            {
+                sb.Append($"STATUS: <color=#A8CEE4><b>NEUTRAL UNIT</b></color>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
+            }
             else
             {
                 sb.Append($"HIT ODDS: <b>{s.LockHitPercent}%</b>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
@@ -7604,7 +7616,7 @@ namespace TacSim.UI
                 sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
             }
             int plotAgeSec = ct.AgeMs / 1000;
-            if (!ct.IsWreck && plotAgeSec >= 8)
+            if (!suppressOffensive && plotAgeSec >= 8)
             {
                 sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
             }
@@ -7643,6 +7655,8 @@ namespace TacSim.UI
                     _targetFireBestLabel.text = "WRECK";
                 else if (targetIsFriendly)
                     _targetFireBestLabel.text = "ALLY";
+                else if (targetIsNeutral)
+                    _targetFireBestLabel.text = "NEUT";
                 else if (powerOff)
                     _targetFireBestLabel.text = "COLD";
                 else if (powerStarting)
@@ -7910,7 +7924,8 @@ namespace TacSim.UI
                 lockedWreckCt != null;
             bool lockedTargetIsWreck = hasLockedDeckCt && lockedWreckCt.IsWreck;
             bool lockedTargetIsFriendly = hasLockedDeckCt && TacSimGroundCombatTactics.IsFriendlyContact(lockedWreckCt);
-            bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly;
+            bool lockedTargetIsNeutral = hasLockedDeckCt && !lockedTargetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedWreckCt);
+            bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly || lockedTargetIsNeutral;
             if (_fireMainBtn != null)
                 _fireMainBtn.interactable = !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
@@ -8266,8 +8281,8 @@ namespace TacSim.UI
 
             _sortedContactsScratch.Sort((a, b) =>
             {
-                int ba = a.IsWreck ? 2 : (TacSimGroundCombatTactics.IsFriendlyContact(a) ? 1 : 0);
-                int bb = b.IsWreck ? 2 : (TacSimGroundCombatTactics.IsFriendlyContact(b) ? 1 : 0);
+                int ba = a.IsWreck ? 2 : ((TacSimGroundCombatTactics.IsFriendlyContact(a) || TacSimGroundCombatTactics.IsNeutralContact(a)) ? 1 : 0);
+                int bb = b.IsWreck ? 2 : ((TacSimGroundCombatTactics.IsFriendlyContact(b) || TacSimGroundCombatTactics.IsNeutralContact(b)) ? 1 : 0);
                 int cmp = ba.CompareTo(bb);
                 if (cmp != 0) return cmp;
                 if (ba == 0)
@@ -8283,8 +8298,9 @@ namespace TacSim.UI
             int allyContactsCount = 0;
             for (int ci = 0; ci < totalContactsCount; ci++)
             {
-                if (TacSimGroundCombatTactics.IsFriendlyContact(_sortedContactsScratch[ci])) allyContactsCount++;
-                else hostileContactsCount++;
+                var sc = _sortedContactsScratch[ci];
+                if (TacSimGroundCombatTactics.IsFriendlyContact(sc)) allyContactsCount++;
+                else if (!TacSimGroundCombatTactics.IsNeutralContact(sc)) hostileContactsCount++;
             }
             if (_arenaContactFilterLabel != null)
             {
@@ -8297,7 +8313,7 @@ namespace TacSim.UI
             for (int i = 0; i < _sortedContactsScratch.Count; i++)
             {
                 var c = _sortedContactsScratch[i];
-                if (!TacSimGroundCombatTactics.IsFriendlyContact(c) && !c.IsWreck)
+                if (!TacSimGroundCombatTactics.IsFriendlyContact(c) && !TacSimGroundCombatTactics.IsNeutralContact(c) && !c.IsWreck)
                 {
                     bestHostile = c;
                     break;
@@ -8326,14 +8342,17 @@ namespace TacSim.UI
             {
                 var c = _sortedContactsScratch[idx];
                 bool isFriendly = TacSimGroundCombatTactics.IsFriendlyContact(c);
-                if (_arenaContactFilterMode == 1 && isFriendly) continue;
+                bool isNeutral = !isFriendly && TacSimGroundCombatTactics.IsNeutralContact(c);
+                bool isNonHostile = isFriendly || isNeutral;
+                if (_arenaContactFilterMode == 1 && isNonHostile) continue;
                 if (_arenaContactFilterMode == 2 && !isFriendly) continue;
                 int i = shown;
                 shown++;
                 bool isLocked = string.Equals(s.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
                 Color rowBg = c.IsWreck ? new Color(0.18f, 0.16f, 0.16f, 0.85f)
-                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f))
+                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : (isNeutral ? new Color(0.22f, 0.36f, 0.46f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f)))
                             : isFriendly ? new Color(0.10f, 0.24f, 0.36f, 0.90f)
+                            : isNeutral ? new Color(0.14f, 0.22f, 0.28f, 0.90f)
                             : new Color(0.42f, 0.14f, 0.16f, 0.92f);
 
                 string safeDesig = MushProtocol.EscapeUnityRichText(c.Designator ?? string.Empty);
@@ -8342,7 +8361,7 @@ namespace TacSim.UI
                 string moveMark = (!c.IsWreck && c.Moving) ? " ▶" : string.Empty;
 
                 string aspectBadge = string.Empty;
-                if (!isFriendly && !c.IsWreck && !string.IsNullOrEmpty(c.Aspect))
+                if (!isNonHostile && !c.IsWreck && !string.IsNullOrEmpty(c.Aspect))
                 {
                     string aspUp = c.Aspect.Trim().ToUpperInvariant();
                     if (aspUp == "REAR")
@@ -8359,19 +8378,21 @@ namespace TacSim.UI
                     bandBadge = $" <color=#88CCEE>{MushProtocol.EscapeUnityRichText(bShort)}</color>";
                 }
 
-                string odds = (!isFriendly && !c.IsWreck) ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
+                string odds = (!isNonHostile && !c.IsWreck)
+                    ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>"
+                    : (isNeutral && !c.IsWreck ? " <color=#A8CEE4>[NEUT]</color>" : string.Empty);
                 int brgDeg = ((Mathf.RoundToInt(c.BearingDeg) % 360) + 360) % 360;
                 string clockTag = !c.IsWreck
                     ? $" ({TacSimGroundCombatTactics.FormatClockPosition(c.BearingDeg, s.HeadingDeg)})"
                     : string.Empty;
-                string staleBadge = (!c.IsWreck && c.AgeMs >= 10000)
+                string staleBadge = (!c.IsWreck && !isNonHostile && c.AgeMs >= 10000)
                     ? $" <color=#FFAA44><b>[STALE {c.AgeMs / 1000}s]</b></color>"
                     : string.Empty;
                 string label = $"{(isLocked ? "<color=#FFEE55>>> </color>" : "")}<b>{safeDesig}</b>{moveMark} [{safeClass}] {(int)c.RangeM}m {brgDeg:000}°{clockTag}{bandBadge}{aspectBadge} {safeHealth}{staleBadge}{odds}";
 
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;
-                slot.CanLock = !s.IsWreck && !isFriendly && !c.IsWreck;
+                slot.CanLock = !s.IsWreck && !isNonHostile && !c.IsWreck;
                 if (slot.Button != null) slot.Button.interactable = slot.CanLock;
                 if (slot.Background != null) slot.Background.color = rowBg;
                 if (slot.Label != null) slot.Label.text = label;

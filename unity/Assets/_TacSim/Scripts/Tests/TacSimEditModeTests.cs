@@ -38835,5 +38835,93 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJC_UnityGroundNeutralIffUnitFramePaletteOverviewOverlaysAndForceBalance()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJCGroundNeutralIffTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var frames = coord.Hud.UnitFrames;
+                var overview = coord.Hud.TacticalOverview;
+                var pal = coord.Hud.CommandPalette;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 313, ""unit_type"": ""tacsim.unit.line_tank"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""seated"": true, ""wreck"": false, ""power"": ""online"",
+                    ""cell"": [10, 10], ""heading_deg"": 90, ""speed_kph"": 20, ""max_speed_kph"": 60,
+                    ""lock_designator"": ""N1"", ""lock_range_m"": 60, ""lock_percent"": 88,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 88, ""heat_per_shot"": 15, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [16, 10], ""relation"": ""civilian"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 60, ""bearing_deg"": 90, ""age_ms"": 14000, ""aspect"": ""rear"", ""odds"": 88 },
+                        { ""designator"": ""B1"", ""cell"": [22, 10], ""relation"": ""hostile"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 120, ""bearing_deg"": 90, ""aspect"": ""front"", ""odds"": 72 },
+                        { ""designator"": ""R2"", ""cell"": [8, 10], ""relation"": ""friendly"", ""friendly"": true, ""class"": ""scout"", ""range_m"": 40, ""bearing_deg"": 270, ""aspect"": ""front"" }
+                    ]
+                }"));
+
+                // 1. Ground Target Unit Frame: NEUT crest, [NEUT] title, NEUTRAL CONTACT bar, FIRE/VOLLEY hidden, SCAN preserved
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                Assert.AreEqual("NEUT", frames.TargetCrestText);
+                StringAssert.Contains("[NEUT]", frames.TargetTitleText);
+                Assert.AreEqual("NEUTRAL CONTACT", frames.TargetBarText);
+                Assert.AreEqual(string.Empty, frames.TargetAction1Label, "FIRE button must be hidden on neutral lock");
+                Assert.AreEqual("SCAN", frames.TargetAction2Label, "SCAN button must stay available on neutral lock");
+                Assert.AreEqual(string.Empty, frames.TargetAction3Label, "VOLLEY button must be hidden on neutral lock");
+
+                // 2. Command Palette suppresses Fire Main Weapon and Volley All Weapons while locked on neutral
+                pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                pal.SetOpen(true);
+                pal.SetQuery(string.Empty);
+                var arenaTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must hide Fire Main Weapon in palette");
+                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must hide Volley All Weapons in palette");
+
+                // 3. Tactical Overview excludes civilian/neutral from FOES count, tags [NEUT], and disables click-to-lock while keeping SCAN
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.AreEqual("ALL (3)", overview.GetFilterTabLabelForTests(0));
+                Assert.AreEqual("FOES (1)", overview.GetFilterTabLabelForTests(1), "Civilian/neutral must not inflate FOES count");
+                Assert.AreEqual("ALLY (1)", overview.GetFilterTabLabelForTests(2));
+                int neutRowIdx = -1;
+                for (int ri = 0; ri < overview.VisibleRowCount; ri++)
+                {
+                    if (overview.GetRowLabelSnapshotForTests(ri).Contains("N1"))
+                    {
+                        neutRowIdx = ri;
+                        break;
+                    }
+                }
+                Assert.GreaterOrEqual(neutRowIdx, 0, "Expected neutral contact N1 row in ALL overview");
+                StringAssert.Contains("[NEUT]", overview.GetRowLabelSnapshotForTests(neutRowIdx));
+                Assert.IsFalse(overview.GetRowPrimaryInteractableForTests(neutRowIdx), "Neutral overview row must disable primary lock click");
+                Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(neutRowIdx), "Neutral overview row must keep secondary SCAN click");
+
+                // 4. Mission Overlays: Hull Fire label, Fire/Volley/Maneuvers/Squad Engage/Fire Best all disabled on neutral lock
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("NEUTRAL LOCKED [TAB]", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsArenaFireMainInteractable);
+                Assert.IsFalse(overlays.IsArenaVolleyInteractable);
+                Assert.IsFalse(overlays.IsArenaTacticalManeuversInteractable);
+                Assert.IsFalse(overlays.IsTargetFireBestInteractable);
+                Assert.AreEqual("NEUT", overlays.TargetFireBestButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsTargetVolleyInteractable);
+                Assert.IsFalse(overlays.IsArenaTargetSquadEngageInteractable);
+
+                // 5. Force balance helper excludes civilian/neutral from hostile tally (2 own-side vs 1 hostile -> ODDS 2v1 ADV)
+                string forceRich = TacSim.Arena.TacSimGroundCombatTactics.FormatGroundForceBalanceRich(arena.State.Contacts, ownIsWreck: false);
+                StringAssert.Contains("ODDS 2v1 ADV", forceRich);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
