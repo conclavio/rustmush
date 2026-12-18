@@ -43083,5 +43083,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveKX_SolarSystemMapGuardsPlotCourseArrivedBannerAshoreRestockAndDepartingVoyage()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKX_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var solar = coord.Hud.SolarMap;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var quests = coord.Hud.QuestJournal;
+
+                var sent = new System.Collections.Generic.List<string>();
+                solar.OnCommandRequested += sent.Add;
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] } }
+                }"));
+                quests.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_first_cargo_run"",
+                        ""title"": ""First Cargo Run"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_ice"", ""title"": ""Deliver Water Ice to Stickney Yards"",
+                            ""instructions"": ""Sail to Stickney (+ship/plan stickney)."", ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                var chartCeres = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [{ ""id"": ""ceres"", ""label"": ""Ceres"", ""radius_au"": 2.77, ""angle_deg"": 0, ""here"": true },
+                                     { ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": false }],
+                        ""routes"": [{ ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""phobos"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 10, ""crew_days"": 2 } }]
+                    }
+                }"));
+                var chartStickney = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""phobos"", ""port"": ""Stickney Yards"" },
+                        ""bodies"": [{ ""id"": ""phobos"", ""label"": ""Phobos"", ""radius_au"": 1.52, ""angle_deg"": 90, ""here"": true }],
+                        ""routes"": [{ ""to"": ""ceres"", ""venue"": ""ceres"", ""body"": ""ceres"", ""loaded"": { ""total_s"": 72000, ""burn_t"": 10, ""crew_days"": 2 } }]
+                    }
+                }"));
+
+                // 1. Healthy docked at Ceres: Plot Course enabled, dossier advises Step ashore (+ship/leave) to restock
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                solar.ApplyChartFrame(chartCeres);
+                Assert.IsTrue(solar.IsPlotCourseInteractable);
+                StringAssert.Contains("+ship/leave", solar.DossierSnapshot);
+
+                // 2. Wrecked hull disables Plot Course, blocks DispatchPlotCourse, suppresses +ship/leave & +market/list restock hints, and suppresses [QUEST ARRIVED]
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                solar.RefreshQuestGuidance();
+                Assert.IsFalse(solar.IsPlotCourseInteractable, "Wrecked hull must disable Plot Course");
+                sent.Clear();
+                solar.DispatchPlotCourse();
+                Assert.AreEqual(0, sent.Count, "DispatchPlotCourse must not emit +ship/plan when hull is wrecked");
+                StringAssert.DoesNotContain("+ship/leave", solar.DossierSnapshot);
+                StringAssert.DoesNotContain("+market/list", solar.DossierSnapshot);
+                StringAssert.Contains("Hull wrecked", solar.DossierSnapshot);
+
+                solar.ApplyChartFrame(chartStickney);
+                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Wrecked hull must not report arrived at quest destination");
+                StringAssert.DoesNotContain("[QUEST ARRIVED]", solar.DossierSnapshot);
+
+                // 3. Active 6-DOF docking also disables Plot Course and suppresses [QUEST ARRIVED]
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.kx.1"", ""target_label"": ""Stickney Cradle"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
+                }"));
+                solar.RefreshQuestGuidance();
+                Assert.IsFalse(solar.IsPlotCourseInteractable, "Active docking must disable Plot Course");
+                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Active docking must not report arrived at quest destination");
+
+                // 4. Departing voyage (status='departing') blocks departure, inline turnaround, and [QUEST ARRIVED]
+                space.StopDockingSession();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""voyage"": { ""status"": ""departing"", ""origin"": ""ceres"", ""destination"": ""stickney"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""tank_kg"": 2000, ""stores_days"": 0, ""items"": [] }
+                    }
+                }"));
+                solar.ApplyChartFrame(chartStickney);
+                Assert.IsFalse(solar.IsDepartButtonInteractable, "Departing voyage must disable Queue Depart");
+                Assert.AreEqual("UNDER WAY", solar.DepartButtonLabelSnapshot);
+                Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Departing voyage must suppress arrived banner");
+                Assert.IsFalse(solar.HasInlineTurnaroundFix, "Departing voyage must hide inline turnaround fix");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
