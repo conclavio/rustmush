@@ -2484,19 +2484,19 @@ export function resolveSpaceBridgeHotkey(
 ): SpaceBridgeHotkeyAction | null {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
-  if (key === " ") {
+  const low = key.toLowerCase();
+  if (key === " " || low === "f1") {
     if (lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
   }
-  const low = key.toLowerCase();
   if (low === "r") {
     return { commands: ["+tac/scan"], isTactical: true };
   }
-  if (low === "t") {
+  if (low === "t" || low === "f2") {
     if (lockedIsNonThreat || summarizeTorpedoInventory(snap.mounts).isBlocked) return null;
     return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
   }
-  if (low === "f") {
+  if (low === "f" || low === "f3") {
     if (lockedIsNonThreat || summarizeSpinalInventory(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }

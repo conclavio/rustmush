@@ -2057,6 +2057,12 @@ namespace TacSim.UI
             SetOpsDrawerExpanded(!IsOpsDrawerExpanded);
         }
 
+        public bool IsArenaLiveCombatActive => _arena != null && _arena.IsArenaActive;
+
+        public bool IsSpaceHelmCombatActive => _seatedAtHelm &&
+                                               (_surface == null || !_surface.IsExcursionActive) &&
+                                               (_arena == null || !_arena.IsArenaActive);
+
         public void SetHelmSeatedVisible(bool seatedAtHelm)
         {
             _seatedAtHelm = seatedAtHelm;

@@ -36945,5 +36945,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIF_CombatHotkeyModalGuardsArenaEcmPowerAndSpaceTetherOwnIff()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIF_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var hud = coord.Hud;
+                var overlays = hud.Overlays;
+                var space = coord.SpaceStage;
+                var arena = coord.ArenaStage;
+
+                // 1. Space Helm seated: suppresses G (Alpha Strike), O (Align Prograde), J (Aim/Lead) modal toggles
+                //    while preserving M (Solar Map) and N (Ops)
+                overlays.SetHelmSeatedVisible(true);
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.G));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.O));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.J));
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.M));
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.N));
+
+                // When not seated and not in arena, no modal hotkeys are suppressed
+                overlays.SetHelmSeatedVisible(false);
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.G));
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.O));
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.J));
+
+                // 2. Space Holotank: relation:"own" contact is treated as friendly, LockTether swaps URP material per state,
+                //    and relation:"own" torpedo without target coords is counted outbound (not incoming RED ALERT)
+                overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""wingman_if"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""wingman_if"", ""label"": ""Wingman"", ""kind"": ""ship"", ""relation"": ""own"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_own"", ""relation"": ""own"", ""x_km"": 3, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 12 }
+                    ]
+                }"));
+                Assert.IsTrue(space.IsLockedContactDerelictOrFriendly(out bool isDer),
+                    "Space holotank contact with relation:'own' must be recognized as friendly");
+                Assert.IsFalse(isDer);
+                Assert.AreEqual("friendly", space.LockTetherState);
+                StringAssert.Contains("LockTetherMat_friendly", space.LockTetherMaterialNameForTests);
+                Assert.AreEqual(0, space.IncomingTorpedoCount, "relation:'own' torpedo must not count as incoming hostile torpedo");
+                Assert.AreEqual(1, space.OutboundTorpedoCount, "relation:'own' torpedo must count as outbound friendly salvo");
+
+                // 3. Ground Arena live combat: suppresses G/M/N/L modals; M blocked without ECM; Z blocked when online or starting
+                var emitted = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 214, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""ecm"": null, ""wreck"": false, ""contacts"": []
+                }"));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.G));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.M));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.N));
+                Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.L));
+                Assert.IsFalse(hud.ShouldSuppressModalHotkeyForCombat(UnityEngine.KeyCode.O));
+
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.M), "M hotkey must be blocked when hull has no ECM pod");
+                Assert.AreEqual(0, emitted.Count);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 214, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""starting"",
+                    ""ecm"": { ""radius_m"": 180, ""active"": false }, ""wreck"": false, ""contacts"": []
+                }"));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Z), "Z hotkey must be blocked while reactor is already starting");
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.M), "M hotkey must fire emcon when ECM pod is mounted");
+                CollectionAssert.AreEqual(new[] { "emcon off" }, emitted);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 214, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""offline"",
+                    ""wreck"": false, ""contacts"": []
+                }"));
+                emitted.Clear();
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Z), "Z hotkey must fire startup when reactor is offline");
+                CollectionAssert.AreEqual(new[] { "startup" }, emitted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

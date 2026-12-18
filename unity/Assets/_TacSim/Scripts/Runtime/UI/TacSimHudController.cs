@@ -3875,6 +3875,26 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>
+        /// Wave IF: Suppresses non-combat modal hotkeys that collide with live combat controls so
+        /// Space Helm pilots can fire Alpha Strike (G), Align Prograde (O), and Aim/Lead (J), and
+        /// Ground Arena pilots can Volley (G), EMCON (M), Active Scan (N), and Auto-Lock (L) without
+        /// popping modals over the viewport.
+        /// </summary>
+        public bool ShouldSuppressModalHotkeyForCombat(KeyCode key)
+        {
+            if (Overlays == null) return false;
+            if (Overlays.IsArenaLiveCombatActive)
+            {
+                return key == KeyCode.G || key == KeyCode.M || key == KeyCode.N || key == KeyCode.L;
+            }
+            if (Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
+            {
+                return key == KeyCode.G || key == KeyCode.O || key == KeyCode.J;
+            }
+            return false;
+        }
+
         public bool TryDispatchSpaceManeuverHotkey(KeyCode key)
         {
             if (Overlays == null) return false;
@@ -3962,7 +3982,8 @@ namespace TacSim.UI
 
             if (Input.GetKeyDown(KeyCode.M) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((SolarMap != null && SolarMap.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.M)))
             {
                 SolarMap?.SetOpen(!(SolarMap != null && SolarMap.IsOpen));
             }
@@ -3970,7 +3991,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.G) && !IsTextInputFocused && !IsDockingHudVisible &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((GroundChart != null && GroundChart.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.G)))
             {
                 GroundChart?.ToggleOpen();
             }
@@ -3994,7 +4016,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.N) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((OpsDirectory != null && OpsDirectory.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.N)))
             {
                 OpsDirectory?.ToggleOpen();
             }
@@ -4002,7 +4025,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.O) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((SocialModal != null && SocialModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.O)))
             {
                 SocialModal?.ToggleOpen();
             }
@@ -4010,7 +4034,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.J) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((QuestJournal != null && QuestJournal.HasAnyModalOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.J)))
             {
                 QuestJournal?.ToggleOpen();
             }
@@ -4018,7 +4043,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.L) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((SceneIntelModal != null && SceneIntelModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.L)))
             {
                 SceneIntelModal?.ToggleOpen();
             }
@@ -4114,39 +4140,39 @@ namespace TacSim.UI
                 {
                     OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
                 }
-                else if (Input.GetKeyDown(KeyCode.G))
+                else if (Input.GetKeyDown(KeyCode.G) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
-                    Overlays?.TriggerSpaceAlphaStrike();
+                    Overlays.TriggerSpaceAlphaStrike();
                 }
-                else if (Input.GetKeyDown(KeyCode.X))
+                else if (Input.GetKeyDown(KeyCode.X) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     OnCommandSubmitted?.Invoke("+helm/thrust 0");
                 }
-                else if (Input.GetKeyDown(KeyCode.U))
+                else if (Input.GetKeyDown(KeyCode.U) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.U);
                 }
-                else if (Input.GetKeyDown(KeyCode.B))
+                else if (Input.GetKeyDown(KeyCode.B) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.B);
                 }
-                else if (Input.GetKeyDown(KeyCode.H))
+                else if (Input.GetKeyDown(KeyCode.H) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.H);
                 }
-                else if (Input.GetKeyDown(KeyCode.J))
+                else if (Input.GetKeyDown(KeyCode.J) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.J);
                 }
-                else if (Input.GetKeyDown(KeyCode.O))
+                else if (Input.GetKeyDown(KeyCode.O) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.O);
                 }
-                else if (Input.GetKeyDown(KeyCode.Y))
+                else if (Input.GetKeyDown(KeyCode.Y) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.Y);
                 }
-                else if (Input.GetKeyDown(KeyCode.K))
+                else if (Input.GetKeyDown(KeyCode.K) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
                     TryDispatchSpaceManeuverHotkey(KeyCode.K);
                 }

@@ -571,6 +571,7 @@ namespace TacSim.Space
         public int ActiveDropLineCount { get; private set; }
         public int ActiveTorpedoDropLineCount { get; private set; }
         public bool HasActiveLockTether => _lockTetherLine != null && _lockTetherLine.enabled;
+        public string LockTetherMaterialNameForTests => _lockTetherLine != null && _lockTetherLine.sharedMaterial != null ? _lockTetherLine.sharedMaterial.name : string.Empty;
         public Vector3 OwnVelocityUnityMps { get; private set; }
         public Vector3 OwnAccelUnityMps2 { get; private set; }
         public float OwnBurnGLoad { get; private set; }
@@ -1766,6 +1767,7 @@ namespace TacSim.Space
                             LockTetherState = "locked";
                         }
                     }
+                    _lockTetherLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"LockTetherMat_{LockTetherState}", col);
                     _lockTetherLine.startColor = col;
                     _lockTetherLine.endColor = col;
                     _lockTetherLine.SetPosition(0, PlayerShipTransform.position);
@@ -2134,8 +2136,10 @@ namespace TacSim.Space
                     string relation = c.Str("relation", c.Str("iff", "neutral"));
                     bool hostile = relation.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                    relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
-                    bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
+                    bool friendly = !hostile && (c.Bool("friendly", false) ||
+                                                 relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                 relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                 string.Equals(relation.Trim(), "own", StringComparison.OrdinalIgnoreCase));
                     bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
                     string name = c.Str("name", c.Str("label", id));
                     Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, obsXKm, obsYKm, obsZKm, defaultRadius: 85f, index: i);
@@ -2196,6 +2200,14 @@ namespace TacSim.Space
                     Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
                     Vector3 aimTargetPos = OrbitalStageOrigin;
                     bool isOutbound = false;
+                    string torpRel = tp.Str("relation", tp.Str("iff", string.Empty));
+                    if (tp.Bool("friendly", false) ||
+                        torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        string.Equals(torpRel.Trim(), "own", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isOutbound = true;
+                    }
                     bool hasTorpTargetKm = false;
                     double torpTgtOffXKm = 0.0;
                     double torpTgtOffYKm = 0.0;
@@ -2208,7 +2220,7 @@ namespace TacSim.Space
                         torpTgtOffXKm = tx - obsXKm;
                         torpTgtOffYKm = ty - obsYKm;
                         double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
-                        isOutbound = distToObsKm > 1.0;
+                        isOutbound |= distToObsKm > 1.0;
                         var tgtNode = JsonNode.NewObject();
                         tgtNode["x_km"] = JsonNode.FromDouble(tx);
                         tgtNode["y_km"] = JsonNode.FromDouble(ty);

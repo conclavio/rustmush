@@ -313,6 +313,7 @@ namespace TacSim.Arena
         public bool MovementBlocked;
         public int OddsFloorPercent;
         public bool HasEcm;
+        public bool EcmExplicitlyAbsent;
         public bool EmconSilent;
         public float EcmRadiusMeters = 120f;
         public bool IsEcmJammingActive => HasEcm && !EmconSilent && !IsWreck;
@@ -1094,11 +1095,12 @@ namespace TacSim.Arena
                     ExecuteCockpitAction("scan");
                     return true;
                 case KeyCode.M:
-                    if (wrecked) return false;
+                    if (wrecked || (State != null && State.EcmExplicitlyAbsent && !State.HasEcm)) return false;
                     ExecuteCockpitAction("emcon");
                     return true;
                 case KeyCode.Z:
-                    if (wrecked) return false;
+                    if (wrecked || (State != null && string.Equals(State.Power, "starting", StringComparison.OrdinalIgnoreCase)))
+                        return false;
                     ExecuteCockpitAction("startup");
                     return true;
                 case KeyCode.L:
@@ -2528,16 +2530,19 @@ namespace TacSim.Arena
             if (ecmNode.Kind == JsonKind.String)
             {
                 State.HasEcm = true;
+                State.EcmExplicitlyAbsent = false;
                 State.EmconSilent = string.Equals(ecmNode.AsString(), "off", StringComparison.OrdinalIgnoreCase);
             }
             else if (ecmNode.IsObject)
             {
                 State.HasEcm = true;
+                State.EcmExplicitlyAbsent = false;
                 State.EmconSilent = ecmNode.Bool("emcon", false);
             }
             else
             {
                 State.HasEcm = false;
+                State.EcmExplicitlyAbsent = d.ContainsKey("ecm") && ecmNode.IsNull;
                 State.EmconSilent = false;
             }
 
