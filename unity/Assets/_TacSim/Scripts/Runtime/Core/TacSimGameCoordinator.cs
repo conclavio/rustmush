@@ -1725,6 +1725,11 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
+            if (SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
+                return;
+            }
             if (SpaceStage.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
             {
                 if (SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
@@ -1749,6 +1754,11 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
+            if (SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
+                return;
+            }
             if ((actionKey == "beam" || actionKey == "torp" || actionKey == "railgun") &&
                 SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
             {

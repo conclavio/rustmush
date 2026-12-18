@@ -2523,7 +2523,7 @@
                       <div class="sv-fill heat" style="width: {spaceVitals.heatPct}%"></div>
                     </div>
                   </div>
-                  {#if spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
+                  {#if !spaceHullWrecked && spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
                     <button
                       type="button"
                       class="qbtn danger"
@@ -2551,8 +2551,12 @@
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={burnCutIdle}
-                    title={burnCutIdle ? "Throttle already at 0%" : "+helm/thrust 0"}
+                    disabled={spaceHullWrecked || burnCutIdle}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : burnCutIdle
+                        ? "Throttle already at 0%"
+                        : "+helm/thrust 0"}
                     onclick={() => onCmd("+helm/thrust 0")}>Cut Burn</button
                   >
                 {/if}
@@ -2560,11 +2564,14 @@
                   <button
                     type="button"
                     class="qbtn sv-pdc-btn"
-                    class:active={spaceVitals.pdcMode === "AUTO"}
-                    aria-pressed={spaceVitals.pdcMode === "AUTO"}
-                    title={spaceVitals.pdcMode === "AUTO"
-                      ? "Switch point defense to manual lasers (+tac/pdc point)"
-                      : "Enable automatic point defense (+tac/pdc auto)"}
+                    class:active={!spaceHullWrecked && spaceVitals.pdcMode === "AUTO"}
+                    aria-pressed={!spaceHullWrecked && spaceVitals.pdcMode === "AUTO"}
+                    disabled={spaceHullWrecked}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — point defense offline"
+                      : spaceVitals.pdcMode === "AUTO"
+                        ? "Switch point defense to manual lasers (+tac/pdc point)"
+                        : "Enable automatic point defense (+tac/pdc auto)"}
                     onclick={() =>
                       sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto")}
                     >PDC {spaceVitals.pdcMode === "AUTO" ? "Auto" : "Manual"}</button
@@ -2593,11 +2600,14 @@
                   <button
                     type="button"
                     class="qbtn sv-emcon-btn"
-                    class:warn={emNorm === "ghost" || emNorm === "passive"}
-                    class:active={emNorm === "combat"}
-                    aria-pressed={emNorm === "combat"}
+                    class:warn={!spaceHullWrecked && (emNorm === "ghost" || emNorm === "passive")}
+                    class:active={!spaceHullWrecked && emNorm === "combat"}
+                    aria-pressed={!spaceHullWrecked && emNorm === "combat"}
+                    disabled={spaceHullWrecked}
                     aria-label="ship emcon posture"
-                    title={`Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — EMCON offline"
+                      : `Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
                     onclick={() => onCmd(`+helm/emcon ${nextEmcon}`)}
                     >Emcon: {emNorm.charAt(0).toUpperCase() + emNorm.slice(1)}</button
                   >
@@ -2769,11 +2779,15 @@
                   <button
                     type="button"
                     class="qbtn"
-                    disabled={advNeedsDv && spaceBurnDry}
+                    disabled={spaceHullWrecked || dockingActive || (advNeedsDv && spaceBurnDry)}
                     data-dry-dv={advNeedsDv && spaceBurnDry ? "true" : undefined}
-                    title={advNeedsDv && spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : spaceInterceptAdvisory.actionCommand}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — systems offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : advNeedsDv && spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : spaceInterceptAdvisory.actionCommand}
                     onclick={() => onCmd(spaceInterceptAdvisory.actionCommand!)}
                     >{spaceInterceptAdvisory.actionLabel}</button
                   >
@@ -2982,23 +2996,27 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={spaceLaserPosture.allOffense}
-                  aria-pressed={spaceLaserPosture.allOffense}
-                  disabled={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0}
-                  title={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
-                    ? "No dual-mode laser batteries mounted"
-                    : "+tac/pdc offense"}
+                  class:active={!spaceHullWrecked && spaceLaserPosture.allOffense}
+                  aria-pressed={!spaceHullWrecked && spaceLaserPosture.allOffense}
+                  disabled={spaceHullWrecked || (app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0)}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — weapons offline"
+                    : app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
+                      ? "No dual-mode laser batteries mounted"
+                      : "+tac/pdc offense"}
                   onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button
                 >
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={spaceLaserPosture.allDefense}
-                  aria-pressed={spaceLaserPosture.allDefense}
-                  disabled={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0}
-                  title={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
-                    ? "No dual-mode laser batteries mounted"
-                    : "+tac/pdc point"}
+                  class:active={!spaceHullWrecked && spaceLaserPosture.allDefense}
+                  aria-pressed={!spaceHullWrecked && spaceLaserPosture.allDefense}
+                  disabled={spaceHullWrecked || (app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0)}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — weapons offline"
+                    : app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
+                      ? "No dual-mode laser batteries mounted"
+                      : "+tac/pdc point"}
                   onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button
                 >
                 {#if spaceLaserPosture.badgeLabel}
@@ -3009,9 +3027,10 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
-                  aria-pressed={app.tacsim.spaceFire.pdcMode === "AUTO"}
-                  title="+tac/pdc auto"
+                  class:active={!spaceHullWrecked && app.tacsim.spaceFire.pdcMode === "AUTO"}
+                  aria-pressed={!spaceHullWrecked && app.tacsim.spaceFire.pdcMode === "AUTO"}
+                  disabled={spaceHullWrecked}
+                  title={spaceHullWrecked ? "Hull wrecked — point defense offline" : "+tac/pdc auto"}
                   onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
                 >
                 {#if spacePdcInventory.badgeLabel}
@@ -3023,27 +3042,39 @@
                   >
                 {/if}
                 {#if lockedOrbitalAim}
+                  {@const aimDisabled = spaceHullWrecked || dockingActive}
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={isSpaceAimBoreAligned}
-                    aria-pressed={isSpaceAimBoreAligned}
-                    data-aligned={isSpaceAimBoreAligned ? "true" : "false"}
-                    title={buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)}
+                    class:active={!aimDisabled && isSpaceAimBoreAligned}
+                    aria-pressed={!aimDisabled && isSpaceAimBoreAligned}
+                    disabled={aimDisabled}
+                    data-aligned={!aimDisabled && isSpaceAimBoreAligned ? "true" : "false"}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — RCS offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)}
                     onclick={() =>
                       onCmd(buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg))}
                     >Aim Nose ({String(lockedOrbitalAim.bearingDeg).padStart(3, "0")}° {lockedOrbitalAim.pitchDeg >= 0 ? `+${lockedOrbitalAim.pitchDeg}` : lockedOrbitalAim.pitchDeg}°)</button
                   >
                 {/if}
                 {#if orbitalLeadPip}
+                  {@const leadDisabled = spaceHullWrecked || dockingActive}
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={isSpaceLeadBoreAligned}
-                    aria-pressed={isSpaceLeadBoreAligned}
-                    data-aligned={isSpaceLeadBoreAligned ? "true" : "false"}
+                    class:active={!leadDisabled && isSpaceLeadBoreAligned}
+                    aria-pressed={!leadDisabled && isSpaceLeadBoreAligned}
+                    disabled={leadDisabled}
+                    data-aligned={!leadDisabled && isSpaceLeadBoreAligned ? "true" : "false"}
                     aria-label="slew nose to ballistic lead solution"
-                    title={`Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — RCS offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : `Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`}
                     onclick={() => onCmd(orbitalLeadPip.command)}
                     >Lead Nose ({String(orbitalLeadPip.bearingDeg).padStart(3, "0")}° {orbitalLeadPip.pitchDeg >= 0 ? `+${orbitalLeadPip.pitchDeg}` : orbitalLeadPip.pitchDeg}° · {orbitalLeadPip.flightSec}s)</button
                   >
@@ -3062,7 +3093,8 @@
                     spaceBurnDry,
                   )}
                   {@const canCycleNextOrbital = Boolean(
-                    nextOrbitalTarget &&
+                    !spaceHullWrecked &&
+                      nextOrbitalTarget &&
                       (nextOrbitalTarget.target.id !== curOrbitalId ||
                         orbitalHolotankSummary.contacts.filter((c) => !c.isRock || !spaceBurnDry).length > 1),
                   )}
@@ -3072,9 +3104,11 @@
                     aria-label="cycle next orbital target"
                     disabled={!canCycleNextOrbital}
                     data-next-target={nextOrbitalTarget?.target.id ?? ""}
-                    title={canCycleNextOrbital && nextOrbitalTarget
-                      ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
-                      : "No other orbital target to lock"}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — sensors offline"
+                      : canCycleNextOrbital && nextOrbitalTarget
+                        ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
+                        : "No other orbital target to lock"}
                     onclick={() => {
                       const next = pickNextOrbitalTarget(
                         app.picture.spaceHolotankData,
@@ -3089,7 +3123,12 @@
                   >
                 {/if}
                 {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
-                  <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/lock off")}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    disabled={spaceHullWrecked}
+                    title={spaceHullWrecked ? "Hull wrecked — sensors offline" : "+tac/lock off"}
+                    onclick={() => sendTacCmd("+tac/lock off")}
                     >Clear Lock</button
                   >
                 {/if}
@@ -3097,13 +3136,15 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  disabled={spaceBurnDry || dockingActive}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive
-                    ? "6-DOF docking approach active — abort dock first"
-                    : spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : "+helm/run"}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : "+helm/run"}
                   onclick={() => onCmd("+helm/run")}>Run Picket</button
                 >
                 <button
@@ -3131,8 +3172,10 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={app.tacsim.spaceFire.emcon.toLowerCase() === mode}
-                    aria-pressed={app.tacsim.spaceFire.emcon.toLowerCase() === mode}
+                    class:active={!spaceHullWrecked && app.tacsim.spaceFire.emcon.toLowerCase() === mode}
+                    aria-pressed={!spaceHullWrecked && app.tacsim.spaceFire.emcon.toLowerCase() === mode}
+                    disabled={spaceHullWrecked}
+                    title={spaceHullWrecked ? "Hull wrecked — EMCON offline" : `+helm/emcon ${mode}`}
                     onclick={() => onCmd(`+helm/emcon ${mode}`)}
                     >{mode.charAt(0).toUpperCase() + mode.slice(1)}</button
                   >
@@ -3145,18 +3188,23 @@
                     (gmode === "intercept" || gmode === "match") &&
                     !app.tacsim.spaceFire.lock &&
                     !app.tacsim.spaceFire.lockId}
+                  {@const guidDisabled = spaceHullWrecked || dockingActive || needsLock || spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={app.tacsim.spaceGuidanceMode === gmode}
-                    aria-pressed={app.tacsim.spaceGuidanceMode === gmode}
-                    disabled={needsLock || spaceBurnDry}
+                    class:active={!guidDisabled && app.tacsim.spaceGuidanceMode === gmode}
+                    aria-pressed={!guidDisabled && app.tacsim.spaceGuidanceMode === gmode}
+                    disabled={guidDisabled}
                     data-dry-dv={spaceBurnDry ? "true" : undefined}
-                    title={spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : needsLock
-                        ? "Requires an active target lock"
-                        : `+helm/guidance ${gmode}`}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : needsLock
+                            ? "Requires an active target lock"
+                            : `+helm/guidance ${gmode}`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
@@ -3164,8 +3212,10 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={app.tacsim.spaceDecoupled}
-                  aria-pressed={app.tacsim.spaceDecoupled}
+                  class:active={!spaceHullWrecked && app.tacsim.spaceDecoupled}
+                  aria-pressed={!spaceHullWrecked && app.tacsim.spaceDecoupled}
+                  disabled={spaceHullWrecked}
+                  title={spaceHullWrecked ? "Hull wrecked — RCS offline" : "+helm/decouple"}
                   onclick={() => onCmd("+helm/decouple")}
                   >{app.tacsim.spaceDecoupled ? "Decoupled" : "Decouple"}</button
                 >
@@ -3175,9 +3225,12 @@
                 <button
                   type="button"
                   class="qbtn danger"
-                  class:active={activeSpaceDoctrine === "combat_ready"}
-                  aria-pressed={activeSpaceDoctrine === "combat_ready"}
-                  title="Combat Emcon + Auto PDC + Active Scan"
+                  class:active={!spaceHullWrecked && activeSpaceDoctrine === "combat_ready"}
+                  aria-pressed={!spaceHullWrecked && activeSpaceDoctrine === "combat_ready"}
+                  disabled={spaceHullWrecked}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — systems offline"
+                    : "Combat Emcon + Auto PDC + Active Scan"}
                   onclick={() => {
                     for (const cmd of buildSpaceDoctrinePresetCommands("combat_ready")) {
                       onCmd(cmd);
@@ -3187,9 +3240,12 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={activeSpaceDoctrine === "silent_running"}
-                  aria-pressed={activeSpaceDoctrine === "silent_running"}
-                  title="Ghost Emcon + Cut Thrust (0%)"
+                  class:active={!spaceHullWrecked && activeSpaceDoctrine === "silent_running"}
+                  aria-pressed={!spaceHullWrecked && activeSpaceDoctrine === "silent_running"}
+                  disabled={spaceHullWrecked}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — systems offline"
+                    : "Ghost Emcon + Cut Thrust (0%)"}
                   onclick={() => {
                     for (const cmd of buildSpaceDoctrinePresetCommands("silent_running")) {
                       onCmd(cmd);
@@ -3201,6 +3257,7 @@
                 <select
                   class="bridge-select"
                   aria-label="free-flight autopilot destination"
+                  disabled={spaceHullWrecked}
                   bind:value={selectedAutopilotDest}
                 >
                   <option value="ceres">Ceres</option>
@@ -3212,15 +3269,17 @@
                 <button
                   type="button"
                   class="qbtn"
-                  class:active={Boolean(app.tacsim.spaceAutopilotDest)}
-                  aria-pressed={Boolean(app.tacsim.spaceAutopilotDest)}
-                  disabled={spaceBurnDry || dockingActive}
+                  class:active={!spaceHullWrecked && !dockingActive && Boolean(app.tacsim.spaceAutopilotDest)}
+                  aria-pressed={!spaceHullWrecked && !dockingActive && Boolean(app.tacsim.spaceAutopilotDest)}
+                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive}
                   data-dry-dv={spaceBurnDry ? "true" : undefined}
-                  title={dockingActive
-                    ? "6-DOF docking approach active — abort dock first"
-                    : spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : buildAutopilotCommand(selectedAutopilotDest)}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : buildAutopilotCommand(selectedAutopilotDest)}
                   onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}
                   >{app.tacsim.spaceAutopilotDest
                     ? `Autopilot: ${app.tacsim.spaceAutopilotDest}`
