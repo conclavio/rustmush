@@ -2916,7 +2916,7 @@
             {/if}
 
             <div class="visor-lock-row">
-              <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
+              <span class="lock-pill" class:active={!spaceHullWrecked && !dockingActive && app.tacsim.spaceFire.lock !== null}>
                 {formatHeldLockSummary(app.tacsim.spaceFire, lockedOrbitalRole)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalAltBadge} · {lockedOrbitalAltBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
               </span>
               {#if lockedSpinalAlignment}
@@ -3144,7 +3144,7 @@
                     sendTacCmd(lockId ? `+tac/railgun ${lockId}` : "+tac/railgun");
                   }}>Fire Railgun</button
                 >
-                {#if spaceSpinalInventory.badgeLabel}
+                {#if !spaceHullWrecked && spaceSpinalInventory.badgeLabel}
                   <span
                     class="rail-mag-badge"
                     class:dry={spaceSpinalInventory.isDry}
@@ -3209,7 +3209,7 @@
                         ),
                       )}>Launch Torpedo</button
                   >
-                  {#if spaceTorpedoInventory.badgeLabel}
+                  {#if !spaceHullWrecked && spaceTorpedoInventory.badgeLabel}
                     <span
                       class="torp-mag-badge"
                       class:dry={spaceTorpedoInventory.isDry}
@@ -3244,7 +3244,7 @@
                       : "+tac/pdc point"}
                   onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button
                 >
-                {#if spaceLaserPosture.badgeLabel}
+                {#if !spaceHullWrecked && spaceLaserPosture.badgeLabel}
                   <span class="laser-split-badge" aria-label="dual-mode laser allocation"
                     >{spaceLaserPosture.badgeLabel}</span
                   >
@@ -3258,7 +3258,7 @@
                   title={spaceHullWrecked ? "Hull wrecked — point defense offline" : "+tac/pdc auto"}
                   onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
                 >
-                {#if spacePdcInventory.badgeLabel}
+                {#if !spaceHullWrecked && spacePdcInventory.badgeLabel}
                   <span
                     class="pdc-mag-badge"
                     class:dry={spacePdcInventory.isDry}
@@ -3931,7 +3931,7 @@
                     class:derelict={ct.isDerelict === true}
                     disabled={spaceHullWrecked || dockingActive || (ct.isRock && spaceBurnDry) || (!ct.isRock && isLocked)}
                     data-dry-dv={!spaceHullWrecked && ct.isRock && spaceBurnDry ? "true" : undefined}
-                    data-in-pdc={!spaceHullWrecked && inPdc ? "true" : undefined}
+                    data-in-pdc={!spaceHullWrecked && !dockingActive && inPdc ? "true" : undefined}
                     data-lock-tone={isLocked
                       ? ct.isDerelict
                         ? "derelict"
@@ -3955,7 +3955,7 @@
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
-                    {#if !spaceHullWrecked && inPdc}
+                    {#if !spaceHullWrecked && !dockingActive && inPdc}
                       <span class="ct-pdc" aria-label={`contact ${ct.id} inside pdc range`}>In PDC</span>
                     {/if}
                     {#if !ct.isRock && typeof ct.bearingDeg === "number"}
@@ -4024,7 +4024,7 @@
                     class:warn={!spaceHullWrecked && !isZeroMag && (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach")}
                     class:down={spaceHullWrecked || m.state === "empty" || m.state === "down" || isZeroMag}
                   >
-                    {#if cdPct !== null}
+                    {#if !spaceHullWrecked && cdPct !== null}
                       <div class="mount-cd-bar" aria-hidden="true">
                         <div class="mount-cd-fill" style="width: {cdPct}%"></div>
                       </div>
@@ -4055,7 +4055,7 @@
                       {/if}
                       <span class="m-id">{m.id}</span>
                       <span class="m-meta">{formatMountMeta(m)}</span>
-                      <span class="m-state">{formatMountStateLabel(m)}</span>
+                      <span class="m-state">{spaceHullWrecked ? "Offline" : formatMountStateLabel(m)}</span>
                       {#if !spaceHullWrecked && effect && !mountNonThreatBlocked && !mountDockingBlocked}
                         <span class="m-effect">{effect}</span>
                       {/if}

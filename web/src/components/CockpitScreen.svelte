@@ -334,6 +334,8 @@
   const isMotorDriveLive = $derived(
     frame !== null &&
       !frame.wreck &&
+      !frame.immobile &&
+      !powerNotOnline &&
       frame.motor != null &&
       frame.motor.outcome === null &&
       Boolean(frame.motor.goal),
@@ -406,7 +408,7 @@
       : null,
   );
   const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
-    if (!frame || frame.wreck) return null;
+    if (!frame || frame.wreck || powerNotOnline) return null;
     if (
       frame.weapons_free === false &&
       Math.abs(frame.speed_kph) < 1 &&
@@ -414,7 +416,13 @@
     ) {
       return "ambush";
     }
-    if (frame.weapons_free === true && (frame.ecm === null || frame.ecm === "on")) {
+    if (
+      frame.armed !== false &&
+      frame.weapons.length > 0 &&
+      !isAllWeaponsDry() &&
+      frame.weapons_free === true &&
+      (frame.ecm === null || frame.ecm === "on")
+    ) {
       return "assault";
     }
     return null;
@@ -778,18 +786,30 @@
           ? "Vehicle destroyed"
           : frame.ecm === null
             ? "No ECM pod mounted"
-            : frame.ecm === "on"
-              ? "emcon off"
-              : "emcon on",
-        disabled: frame.wreck || frame.ecm === null,
+            : powerNotOnline
+              ? powerStarting
+                ? "Reactor starting"
+                : "Reactor offline — startup required"
+              : frame.ecm === "on"
+                ? "emcon off"
+                : "emcon on",
+        disabled: frame.wreck || powerNotOnline || frame.ecm === null,
         badge: frame.wreck
           ? "Offline"
           : frame.ecm === null
             ? "No ECM"
-            : frame.ecm === "on"
-              ? "Active"
-              : "Standby",
-        onTrigger: () => app.focusComposer(frame.ecm === "on" ? "emcon off" : "emcon on"),
+            : powerNotOnline
+              ? powerStarting
+                ? "Boot"
+                : "Cold"
+              : frame.ecm === "on"
+                ? "Active"
+                : "Standby",
+        onTrigger: () => {
+          if (!frame.wreck && !powerNotOnline && frame.ecm !== null) {
+            app.focusComposer(frame.ecm === "on" ? "emcon off" : "emcon on");
+          }
+        },
       },
       {
         id: "combat.gate",
@@ -2318,12 +2338,23 @@
           class="inline-btn"
           class:active={activeGroundStance === "assault"}
           aria-pressed={activeGroundStance === "assault"}
-          title={buildGroundStancePresetCommands("assault", {
-            hasEcm: frame.ecm !== null,
-            canMove: !motionBlocked,
-          }).join(" + ")}
-          disabled={frame.wreck}
+          title={frame.wreck
+            ? "Vehicle destroyed"
+            : powerNotOnline
+              ? powerStarting
+                ? "Reactor starting"
+                : "Reactor offline — click Startup"
+              : frame.armed === false || frame.weapons.length === 0
+                ? "No weapons mounted"
+                : isAllWeaponsDry()
+                  ? "All weapons out of ammo"
+                  : buildGroundStancePresetCommands("assault", {
+                      hasEcm: frame.ecm !== null,
+                      canMove: !motionBlocked,
+                    }).join(" + ")}
+          disabled={frame.wreck || powerNotOnline || frame.armed === false || frame.weapons.length === 0 || isAllWeaponsDry()}
           onclick={() => {
+            if (frame.wreck || powerNotOnline || frame.armed === false || frame.weapons.length === 0 || isAllWeaponsDry()) return;
             for (const cmd of buildGroundStancePresetCommands("assault", {
               hasEcm: frame.ecm !== null,
               canMove: !motionBlocked,
@@ -2610,10 +2641,16 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!frame.wreck && frame.ecm === "on"}
-                aria-pressed={!frame.wreck && frame.ecm === "on"}
-                disabled={frame.wreck}
-                title={frame.wreck ? "Vehicle destroyed" : `EMCON ${frame.ecm === "on" ? "off" : "on"}`}
+                class:active={!frame.wreck && !powerNotOnline && frame.ecm === "on"}
+                aria-pressed={!frame.wreck && !powerNotOnline && frame.ecm === "on"}
+                disabled={frame.wreck || powerNotOnline}
+                title={frame.wreck
+                  ? "Vehicle destroyed"
+                  : powerNotOnline
+                    ? powerStarting
+                      ? "Reactor starting"
+                      : "Reactor offline — click Startup"
+                    : `EMCON ${frame.ecm === "on" ? "off" : "on"}`}
                 onclick={() => app.helm(`EMCON ${frame.ecm === "on" ? "off" : "on"}`)}
               >EMCON</button>
             {:else if scopeRow >= 0 && i === scopeRow + 1}
