@@ -1958,6 +1958,79 @@ namespace TacSim.World
             };
         }
 
+        public struct SpectralOreValuation
+        {
+            public string SpectralCode;
+            public string CompositionSummary;
+            public string TopOreSlug;
+            public string TopOreLabel;
+            public long BestBidMinor;
+            public string BestPortLabel;
+            public bool IsLiveBulletin;
+        }
+
+        /// <summary>
+        /// Wave MD: Maps an asteroid spectral class (<c>C-TYPE</c>, <c>S-TYPE</c>, <c>M-TYPE</c>) to
+        /// its conserved ore families and highest public port market bid (preferring live Daily Port
+        /// Bulletins, falling back to corridor reference bids).
+        /// </summary>
+        public bool TryResolveSpectralOreMarket(string spectralCode, out SpectralOreValuation valuation)
+        {
+            valuation = default;
+            if (string.IsNullOrWhiteSpace(spectralCode)) return false;
+            string s = spectralCode.Trim().ToUpperInvariant();
+            string normalized;
+            string composition;
+            string[] families;
+            if (s == "C" || s.StartsWith("C-TYPE", StringComparison.Ordinal) || s.Contains("CARBON"))
+            {
+                normalized = "C-TYPE";
+                composition = "Ice + Carbon";
+                families = new[] { "volatiles", "carbon" };
+            }
+            else if (s == "S" || s.StartsWith("S-TYPE", StringComparison.Ordinal) || s.Contains("SILICA"))
+            {
+                normalized = "S-TYPE";
+                composition = "Metal Ore";
+                families = new[] { "metals" };
+            }
+            else if (s == "M" || s.StartsWith("M-TYPE", StringComparison.Ordinal) || s.Contains("METAL"))
+            {
+                normalized = "M-TYPE";
+                composition = "Metal + Strategic";
+                families = new[] { "metals", "strategic" };
+            }
+            else
+            {
+                return false;
+            }
+
+            bool found = false;
+            WashFamilyOreMarketQuote bestQuote = default;
+            for (int i = 0; i < families.Length; i++)
+            {
+                if (!TryResolveWashFamilyOreMarket(families[i], out var q)) continue;
+                if (!found || q.BestBidMinor > bestQuote.BestBidMinor)
+                {
+                    bestQuote = q;
+                    found = true;
+                }
+            }
+            if (!found) return false;
+
+            valuation = new SpectralOreValuation
+            {
+                SpectralCode = normalized,
+                CompositionSummary = composition,
+                TopOreSlug = bestQuote.OreSlug,
+                TopOreLabel = bestQuote.OreLabel,
+                BestBidMinor = bestQuote.BestBidMinor,
+                BestPortLabel = bestQuote.BestPortLabel,
+                IsLiveBulletin = bestQuote.IsLiveBulletin
+            };
+            return true;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)

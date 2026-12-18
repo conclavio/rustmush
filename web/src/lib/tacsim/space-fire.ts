@@ -922,6 +922,7 @@ export function orbitalTargetCommand(target: OrbitalCycleTarget): string {
 export interface OrbitalMiningCollarState {
   rockId: string;
   rockLabel: string;
+  spectral: string | null;
   rangeM: number | null;
   relSpeedMps: number | null;
   approachEtaSeconds: number | null;
@@ -951,6 +952,7 @@ export function computeOrbitalMiningCollarState(
 
   const rockId = activeRock.trim().toUpperCase();
   let rockLabel = `Rock ${rockId}`;
+  let spectral: string | null = null;
   let rangeM: number | null = null;
   let relSpeedMps: number | null = null;
 
@@ -961,20 +963,38 @@ export function computeOrbitalMiningCollarState(
     : clusterObj && Array.isArray(clusterObj["rocks"])
       ? clusterObj["rocks"]
       : [];
-  for (const item of rocksArr) {
+  const contactsArr = Array.isArray(root?.["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root?.["blips"])
+      ? root["blips"]
+      : [];
+  const candidates = [...rocksArr, ...contactsArr];
+  for (const item of candidates) {
     const rk = asObj(item);
     if (!rk) continue;
+    if (rk["you"] === true) continue;
     const rawId =
       typeof rk["id"] === "string"
         ? rk["id"]
         : typeof rk["letter"] === "string"
           ? rk["letter"]
-          : "";
+          : typeof rk["designator"] === "string"
+            ? rk["designator"]
+            : "";
     if (rawId.trim().toUpperCase() !== rockId) continue;
+    if (typeof rk["spectral"] === "string" && rk["spectral"].trim().length > 0) {
+      spectral = rk["spectral"].trim().toUpperCase();
+    }
     if (typeof rk["label"] === "string" && rk["label"].trim().length > 0) {
       rockLabel = rk["label"].trim();
-    } else if (typeof rk["spectral"] === "string" && rk["spectral"].trim().length > 0) {
-      rockLabel = `Rock ${rockId} [${rk["spectral"].trim()}]`;
+      if (!spectral) {
+        const up = rockLabel.toUpperCase();
+        if (up.includes("M-TYPE")) spectral = "M-TYPE";
+        else if (up.includes("C-TYPE")) spectral = "C-TYPE";
+        else if (up.includes("S-TYPE")) spectral = "S-TYPE";
+      }
+    } else if (spectral) {
+      rockLabel = `Rock ${rockId} [${spectral}]`;
     }
     if (typeof rk["range_m"] === "number" && Number.isFinite(rk["range_m"])) {
       rangeM = Math.max(0, Math.round(rk["range_m"]));
@@ -1041,6 +1061,7 @@ export function computeOrbitalMiningCollarState(
   return {
     rockId,
     rockLabel,
+    spectral,
     rangeM,
     relSpeedMps,
     approachEtaSeconds,
@@ -4438,4 +4459,143 @@ export function formatSpaceMiningTelemetryBadge(
     parts.push(`${n} ${n === 1 ? "Drone" : "Drones"}`);
   }
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+// ── Wave MD: Asteroid Cluster Interactive Rock Selector & Spectral Telemetry ─
+
+export interface OrbitalClusterRockSummary {
+  rockId: string;
+  label: string;
+  spectral: string | null;
+  rangeM: number | null;
+  isMatched: boolean;
+  isApproaching: boolean;
+  isLaserActive: boolean;
+  approachCmd: string;
+}
+
+/**
+ * Wave MD: Extracts every detected asteroid rock from `space.holotank` (`rocks[]` and rock-kind
+ * `contacts[]`), resolving observer-relative range, spectral class, and active mining state
+ * sorted nearest-first for 1-click rock targeting inside the Bridge Visor.
+ */
+export function extractOrbitalClusterRocks(
+  spaceFire: SpaceFireSnapshot,
+  holotankData: unknown,
+): OrbitalClusterRockSummary[] {
+  const root = asObj(holotankData);
+  if (!root || root["refused"] === true || root["closed"] === true) {
+    return [];
+  }
+
+  let obsX = 0;
+  let obsY = 0;
+  let obsZ = 0;
+  const contactsArr = Array.isArray(root["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root["blips"])
+      ? root["blips"]
+      : [];
+  for (const item of contactsArr) {
+    const c = asObj(item);
+    if (c && c["you"] === true) {
+      obsX = typeof c["x_km"] === "number" && Number.isFinite(c["x_km"]) ? c["x_km"] : 0;
+      obsY = typeof c["y_km"] === "number" && Number.isFinite(c["y_km"]) ? c["y_km"] : 0;
+      obsZ = typeof c["z_km"] === "number" && Number.isFinite(c["z_km"]) ? c["z_km"] : 0;
+      break;
+    }
+  }
+
+  const mining = spaceFire.mining;
+  const matchedId = mining?.matchedRock?.trim().toUpperCase() ?? "";
+  const approachId = mining?.approachingRock?.trim().toUpperCase() ?? "";
+  const laserId = mining?.laserRock?.trim().toUpperCase() ?? "";
+
+  const seen = new Set<string>();
+  const out: OrbitalClusterRockSummary[] = [];
+
+  const pushRock = (rk: Record<string, unknown>, forceRock: boolean): void => {
+    if (rk["you"] === true || rk["torpedo"] === true) return;
+    const kind = typeof rk["kind"] === "string" ? rk["kind"].trim().toLowerCase() : "";
+    if (!forceRock && kind !== "rock" && kind !== "asteroid") return;
+    const rawId =
+      typeof rk["id"] === "string"
+        ? rk["id"]
+        : typeof rk["letter"] === "string"
+          ? rk["letter"]
+          : typeof rk["designator"] === "string"
+            ? rk["designator"]
+            : "";
+    const rockId = rawId.trim().toUpperCase();
+    if (!rockId || seen.has(rockId)) return;
+    seen.add(rockId);
+
+    let spectral: string | null =
+      typeof rk["spectral"] === "string" && rk["spectral"].trim().length > 0
+        ? rk["spectral"].trim().toUpperCase()
+        : null;
+    const rawLabel =
+      typeof rk["label"] === "string" && rk["label"].trim().length > 0
+        ? rk["label"].trim()
+        : typeof rk["name"] === "string" && rk["name"].trim().length > 0
+          ? rk["name"].trim()
+          : `Rock ${rockId}`;
+    if (!spectral) {
+      const up = rawLabel.toUpperCase();
+      if (up.includes("M-TYPE")) spectral = "M-TYPE";
+      else if (up.includes("C-TYPE")) spectral = "C-TYPE";
+      else if (up.includes("S-TYPE")) spectral = "S-TYPE";
+    }
+
+    let rangeM: number | null = null;
+    if (typeof rk["range_m"] === "number" && Number.isFinite(rk["range_m"])) {
+      rangeM = Math.max(0, Math.round(rk["range_m"]));
+    } else if (typeof rk["range_km"] === "number" && Number.isFinite(rk["range_km"])) {
+      rangeM = Math.max(0, Math.round(rk["range_km"] * 1000));
+    } else if (
+      typeof rk["x_km"] === "number" &&
+      typeof rk["y_km"] === "number" &&
+      Number.isFinite(rk["x_km"]) &&
+      Number.isFinite(rk["y_km"])
+    ) {
+      const dx = rk["x_km"] - obsX;
+      const dy = rk["y_km"] - obsY;
+      const dz = (typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0) - obsZ;
+      rangeM = Math.max(0, Math.round(Math.hypot(dx, dy, dz) * 1000));
+    }
+
+    out.push({
+      rockId,
+      label: rawLabel,
+      spectral,
+      rangeM,
+      isMatched: matchedId === rockId,
+      isApproaching: approachId === rockId,
+      isLaserActive: laserId === rockId,
+      approachCmd: `+helm/approach ${rockId}`,
+    });
+  };
+
+  const clusterObj = asObj(root["cluster"]);
+  const rocksArr = Array.isArray(root["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  for (const item of rocksArr) {
+    const rk = asObj(item);
+    if (rk) pushRock(rk, true);
+  }
+  for (const item of contactsArr) {
+    const rk = asObj(item);
+    if (rk) pushRock(rk, false);
+  }
+
+  out.sort((a, b) => {
+    const ra = a.rangeM ?? Number.MAX_SAFE_INTEGER;
+    const rb = b.rangeM ?? Number.MAX_SAFE_INTEGER;
+    if (ra !== rb) return ra - rb;
+    return a.rockId.localeCompare(b.rockId);
+  });
+  return out;
 }

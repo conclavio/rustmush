@@ -4058,3 +4058,67 @@ export function evaluateSailingTripEconomics(params: {
     netTripProfitMinor: baseReturn - totalBurnCostMinor,
   };
 }
+
+// ── Wave MD: Asteroid Spectral Class Ore Composition & Market Valuation ──────
+
+export interface SpectralOreValuation {
+  spectralCode: string;
+  compositionSummary: string;
+  topOreSlug: string;
+  topOreLabel: string;
+  bestBidMinor: number;
+  bestPortLabel: string;
+  isLiveBulletin: boolean;
+}
+
+/**
+ * Wave MD: Maps an asteroid spectral class (`C-TYPE`, `S-TYPE`, `M-TYPE`) to its conserved ore
+ * composition and highest public port bid (preferring live Daily Port Bulletins, falling back to
+ * corridor reference bids).
+ */
+export function resolveSpectralOreMarket(
+  spectralCode: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage?: StowageSnapshot | null,
+): SpectralOreValuation | null {
+  if (!spectralCode) return null;
+  const s = spectralCode.trim().toUpperCase();
+  let normalized: string;
+  let compositionSummary: string;
+  let families: string[];
+  if (s === "C" || s.startsWith("C-TYPE") || s.includes("CARBON")) {
+    normalized = "C-TYPE";
+    compositionSummary = "Ice + Carbon";
+    families = ["volatiles", "carbon"];
+  } else if (s === "S" || s.startsWith("S-TYPE") || s.includes("SILICA")) {
+    normalized = "S-TYPE";
+    compositionSummary = "Metal Ore";
+    families = ["metals"];
+  } else if (s === "M" || s.startsWith("M-TYPE") || s.includes("METAL")) {
+    normalized = "M-TYPE";
+    compositionSummary = "Metal + Strategic";
+    families = ["metals", "strategic"];
+  } else {
+    return null;
+  }
+
+  let best: WashFamilyOreMarketQuote | null = null;
+  for (const fam of families) {
+    const q = resolveWashFamilyOreMarket(fam, trade, stowage ?? null);
+    if (!q) continue;
+    if (!best || q.bestBidMinor > best.bestBidMinor) {
+      best = q;
+    }
+  }
+  if (!best) return null;
+
+  return {
+    spectralCode: normalized,
+    compositionSummary,
+    topOreSlug: best.oreSlug,
+    topOreLabel: best.oreLabel,
+    bestBidMinor: best.bestBidMinor,
+    bestPortLabel: best.bestPortLabel,
+    isLiveBulletin: best.isLiveBulletin,
+  };
+}

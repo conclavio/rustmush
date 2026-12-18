@@ -64,6 +64,7 @@
     evaluateSpaceEngagementSolution,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
+    extractOrbitalClusterRocks,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatClosingSpeedBadge,
@@ -109,6 +110,7 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
+    resolveSpectralOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
@@ -1889,6 +1891,17 @@
   const orbitalCollar = $derived(
     computeOrbitalMiningCollarState(app.tacsim.spaceFire, app.picture?.spaceHolotankData),
   );
+  const orbitalCollarSpectralMarket = $derived(
+    orbitalCollar?.spectral
+      ? resolveSpectralOreMarket(orbitalCollar.spectral, app.tacsim.trade)
+      : null,
+  );
+  const orbitalClusterRocks = $derived(
+    extractOrbitalClusterRocks(app.tacsim.spaceFire, app.picture?.spaceHolotankData).map((rk) => ({
+      ...rk,
+      market: resolveSpectralOreMarket(rk.spectral, app.tacsim.trade),
+    })),
+  );
   const orbitalNextRock = $derived(
     orbitalCollar
       ? pickNextOrbitalRock(app.tacsim.spaceFire, app.picture?.spaceHolotankData, orbitalCollar.rockId)
@@ -2411,6 +2424,11 @@
             <div class="oc-info">
               <span class="oc-badge">{orbitalCollar.matched ? "MATCHED" : orbitalCollar.inEnvelope ? "IN COLLAR" : "APPROACH"}</span>
               <strong>{orbitalCollar.rockLabel}</strong>
+              {#if orbitalCollarSpectralMarket}
+                <span class="oc-pill spectral">
+                  {orbitalCollarSpectralMarket.spectralCode}: {orbitalCollarSpectralMarket.compositionSummary} · {orbitalCollarSpectralMarket.topOreLabel} {Math.floor(orbitalCollarSpectralMarket.bestBidMinor / 100)}cr/t @ {orbitalCollarSpectralMarket.bestPortLabel}
+                </span>
+              {/if}
               <span class="oc-range">
                 {#if orbitalCollar.rangeM !== null}
                   {orbitalCollar.rangeM >= 10000 ? `${(orbitalCollar.rangeM / 1000).toFixed(1)} km` : `${orbitalCollar.rangeM} m`}
@@ -2562,6 +2580,49 @@
                 Contest Claim
               </button>
             </div>
+          </div>
+        {/if}
+
+        {#if orbitalClusterRocks.length > 0}
+          <div class="cluster-rocks-strip" role="region" aria-label="orbital cluster rock selector">
+            <span class="cr-head">Cluster Rocks ({orbitalClusterRocks.length})</span>
+            {#each orbitalClusterRocks as rk (rk.rockId)}
+              <button
+                type="button"
+                class="cr-chip"
+                class:active={rk.isMatched || rk.isApproaching || rk.isLaserActive}
+                class:high-value={rk.market?.spectralCode === "M-TYPE"}
+                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !rk.isMatched)}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — drive offline"
+                  : dockingActive
+                    ? "6-DOF docking active — abort dock first"
+                    : spaceBurnDry && !rk.isMatched
+                      ? "Out of propellant (0 m/s dV)"
+                      : rk.approachCmd}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || rk.isMatched)) {
+                    sendTacCmd(rk.approachCmd);
+                  }
+                }}
+              >
+                <strong>Rock {rk.rockId}</strong>
+                {#if rk.spectral}
+                  <span class="cr-spec">{rk.spectral}</span>
+                {/if}
+                {#if rk.rangeM !== null}
+                  <span class="cr-dist">{rk.rangeM >= 1000 ? `${(rk.rangeM / 1000).toFixed(1)} km` : `${rk.rangeM} m`}</span>
+                {/if}
+                {#if rk.market}
+                  <span class="cr-val">{rk.market.topOreLabel} {Math.floor(rk.market.bestBidMinor / 100)}cr/t</span>
+                {/if}
+                {#if rk.isMatched}
+                  <span class="cr-state matched">Matched</span>
+                {:else if rk.isApproaching}
+                  <span class="cr-state">Closing</span>
+                {/if}
+              </button>
+            {/each}
           </div>
         {/if}
 
@@ -6732,6 +6793,81 @@
     border: 1px solid rgb(56 189 248 / 70%);
     background: rgb(14 96 130 / 90%);
     color: #f0f9ff;
+  }
+
+  .oc-pill.spectral {
+    background: rgb(20 46 68 / 88%);
+    border-color: rgb(56 189 248 / 55%);
+    color: #bae6fd;
+  }
+
+  .cluster-rocks-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+    padding: 0.3rem 0.72rem;
+    border-bottom: 1px solid rgb(56 189 248 / 28%);
+    background: rgb(7 15 26 / 90%);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .cr-head {
+    color: #93c5fd;
+    font-weight: 700;
+    margin-right: 0.2rem;
+  }
+
+  .cr-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.16rem 0.48rem;
+    border-radius: 5px;
+    border: 1px solid rgb(56 189 248 / 42%);
+    background: rgb(14 32 48 / 88%);
+    color: #e2e8f0;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .cr-chip.high-value {
+    border-color: rgb(250 204 21 / 62%);
+    background: rgb(58 42 10 / 75%);
+  }
+
+  .cr-chip.active {
+    border-color: rgb(52 211 153 / 78%);
+    background: rgb(10 56 40 / 88%);
+  }
+
+  .cr-chip:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .cr-spec {
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+
+  .cr-val {
+    color: #fde68a;
+  }
+
+  .cr-state {
+    padding: 0.02rem 0.28rem;
+    border-radius: 3px;
+    background: rgb(30 64 175 / 60%);
+    color: #dbeafe;
+    font-size: 0.66rem;
+    font-weight: 700;
+  }
+
+  .cr-state.matched {
+    background: rgb(16 128 84 / 85%);
+    color: #ecfdf5;
   }
 
   .oc-cta.ready {

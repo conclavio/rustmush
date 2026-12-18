@@ -82,6 +82,7 @@ namespace TacSim.UI
             return true;
         }
         public string SpaceNextRockLabelForTests => _spaceNextRockBtnLbl != null ? _spaceNextRockBtnLbl.text : string.Empty;
+        public string SpaceRockButtonsSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceNextRockInteractable => _spaceNextRockBtn != null && _spaceNextRockBtn.interactable;
         public bool TriggerSpaceNextRockForTests()
         {
@@ -2373,6 +2374,50 @@ namespace TacSim.UI
             if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn;
             if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn;
             if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn;
+            // Wave MD: Label Rock A/B/C buttons with live spectral class & range + highlight active/M-type rocks
+            SpaceRockButtonsSnapshot = string.Empty;
+            var rockBtns = new (Button btn, string id)[]
+            {
+                (_spaceRockABtn, "A"),
+                (_spaceRockBBtn, "B"),
+                (_spaceRockCBtn, "C")
+            };
+            var rockBtnSb = new StringBuilder(128);
+            string activeMatchedRock = _space != null ? _space.AuthoritativeMatchedRockId : string.Empty;
+            string activeApproachRock = _space != null ? _space.AuthoritativeApproachingRockId : string.Empty;
+            for (int rbi = 0; rbi < rockBtns.Length; rbi++)
+            {
+                var b = rockBtns[rbi].btn;
+                if (b == null) continue;
+                string rid = rockBtns[rbi].id;
+                string lbl = $"ROCK {rid}";
+                Color col = new Color(0.16f, 0.34f, 0.30f);
+                if (_space != null && _space.TryGetOrbitalRockBlip(rid, out var rkBlip))
+                {
+                    string specShort = !string.IsNullOrEmpty(rkBlip.SpectralClass)
+                        ? rkBlip.SpectralClass.Replace("-TYPE", string.Empty)
+                        : string.Empty;
+                    string distShort = rkBlip.RangeKm >= 1.0
+                        ? $"{rkBlip.RangeKm:0.0}km"
+                        : $"{Math.Round(rkBlip.RangeKm * 1000.0):0}m";
+                    lbl = !string.IsNullOrEmpty(specShort)
+                        ? $"ROCK {rid} [{specShort} · {distShort}]"
+                        : $"ROCK {rid} ({distShort})";
+                    bool isSel = string.Equals(activeMatchedRock, rid, StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(activeApproachRock, rid, StringComparison.OrdinalIgnoreCase);
+                    if (isSel)
+                        col = new Color(0.16f, 0.56f, 0.42f);
+                    else if (string.Equals(specShort, "M", StringComparison.OrdinalIgnoreCase))
+                        col = new Color(0.46f, 0.36f, 0.12f);
+                }
+                var bTxt = b.GetComponentInChildren<Text>();
+                if (bTxt != null) bTxt.text = lbl;
+                var bImg = b.GetComponent<Image>();
+                if (bImg != null) bImg.color = col;
+                if (rockBtnSb.Length > 0) rockBtnSb.Append(" | ");
+                rockBtnSb.Append(lbl);
+            }
+            SpaceRockButtonsSnapshot = rockBtnSb.ToString();
             if (_spaceNextRockBtn != null)
             {
                 string curRock = _space != null ? _space.SelectedRockId : string.Empty;
@@ -2580,10 +2625,23 @@ namespace TacSim.UI
 
             bool showCollarDrones = isMatched;
             float textRightInset = showCollarDrones ? -276f : -188f;
+            string spectralTxt = string.Empty;
+            if (_space != null && _space.TryGetOrbitalRockBlip(activeRock, out var activeRkBlip) &&
+                !string.IsNullOrEmpty(activeRkBlip.SpectralClass))
+            {
+                if (_tradeState != null && _tradeState.TryResolveSpectralOreMarket(activeRkBlip.SpectralClass, out var specVal))
+                {
+                    spectralTxt = $" [{specVal.SpectralCode}: {specVal.CompositionSummary} · {specVal.TopOreLabel} {specVal.BestBidMinor / 100}cr/t @ {specVal.BestPortLabel}]";
+                }
+                else
+                {
+                    spectralTxt = $" [{activeRkBlip.SpectralClass}]";
+                }
+            }
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {

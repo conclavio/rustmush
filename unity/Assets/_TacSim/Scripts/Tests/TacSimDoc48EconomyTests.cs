@@ -2741,5 +2741,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMD_SpaceAsteroidClusterRockDossierSpectralValuationAndButtons()
+        {
+            var rootGo = new GameObject("WaveMDAsteroidClusterTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 29, ""published_ic_secs"": 2505600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 300, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#920"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 86000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var spaceGo = new GameObject("WaveMDSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                // Seed live cluster holotank with M-TYPE Rock A (1.5km), C-TYPE Rock B (4.2km), S-TYPE Rock C (0.8km)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.920"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 1.5, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 4.2, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (S-TYPE)"", ""spectral"": ""S-TYPE"", ""x_km"": 0.8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 350,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 1500.0, 1.0);
+
+                // 1. Detected rocks sort nearest-first (C 0.8km -> A 1.5km -> B 4.2km) with spectral classes preserved
+                var rocks = space.GetDetectedOrbitalRocks();
+                Assert.AreEqual(3, rocks.Count);
+                Assert.AreEqual("C", rocks[0].Id);
+                Assert.AreEqual("S-TYPE", rocks[0].SpectralClass);
+                Assert.AreEqual("A", rocks[1].Id);
+                Assert.AreEqual("M-TYPE", rocks[1].SpectralClass);
+
+                // 2. Rock A/B/C buttons display spectral short code + range, and Collar HUD displays M-TYPE live bulletin valuation (820cr/t @ Stickney Yards)
+                StringAssert.Contains("ROCK A [M · 1.5km]", hud.Overlays.SpaceRockButtonsSnapshot);
+                StringAssert.Contains("ROCK B [C · 4.2km]", hud.Overlays.SpaceRockButtonsSnapshot);
+                StringAssert.Contains("ROCK C [S · 800m]", hud.Overlays.SpaceRockButtonsSnapshot);
+                StringAssert.Contains("[M-TYPE: Metal + Strategic · Strategic Ore 820cr/t @ Stickney Yards]", hud.Overlays.OrbitalCollarSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
