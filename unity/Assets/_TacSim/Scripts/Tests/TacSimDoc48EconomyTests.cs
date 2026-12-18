@@ -3625,5 +3625,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMO_ExchangeBulkHoldLiquidationRealizedPnlAndHoldBackAlert()
+        {
+            var rootGo = new GameObject("WaveMOBulkLiquidationTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var soldCmds = new List<string>();
+                hud.OnMarketSellRequested += (bid, qty, all) =>
+                    soldCmds.Add(TacSimTradeAndShipState.FormatOneClickSellCommand(bid.ListingId, qty, all));
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""credits_minor"": 100000,
+                    ""listings"": [
+                        { ""id"": 801, ""side"": ""bid"", ""good"": ""strategic_ore"", ""good_label"": ""Strategic Ore"", ""available_qty"": 50, ""unit_price_minor"": 60000, ""price_text"": ""600.00cr"", ""vendor_name"": ""Freeport Ore Desk"", ""funded"": true },
+                        { ""id"": 802, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 50, ""unit_price_minor"": 30000, ""price_text"": ""300.00cr"", ""vendor_name"": ""Ceres Foundry"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 38, ""published_ic_secs"": 3283200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 50, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 85000, ""best_bid_text"": ""850.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ],
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 30000, ""best_bid_text"": ""300.00cr"", ""bid_qty"": 50, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#970"", ""hull_name"": ""Freeport Merchant"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""cost_source"": ""mined"" },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+
+                // 1. Gross = 10*600 + 20*300 = 12000cr; Basis = 0 (mined) + 4000cr = 4000cr -> Net +8000cr; Hold-Back flags Strategic Ore (+2500cr @ Stickney Yards)
+                Assert.IsTrue(hud.IsExchangeSellCargoVisible);
+                StringAssert.Contains("All 2 lots: +12000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
+                StringAssert.Contains("Net +8000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
+                StringAssert.Contains("HOLD BACK: Strategic Ore +2500cr @ Stickney Yards", hud.ExchangeHoldLiquidationSummarySnapshot);
+
+                // 2. Sell All uses 2-click armed guard: 1st click arms (no sells emitted), 2nd click dispatches both +market/sell commands
+                Assert.IsTrue(hud.IsExchangeSellAllVisible);
+                Assert.IsTrue(hud.IsExchangeSellAllInteractable);
+                Assert.AreEqual("SELL ALL 2 LOTS (+12000cr)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
+                Assert.IsTrue(hud.IsExchangeSellAllArmed);
+                Assert.AreEqual("CONFIRM SELL ALL (2)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual(0, soldCmds.Count);
+
+                Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
+                Assert.IsFalse(hud.IsExchangeSellAllArmed);
+                Assert.AreEqual(2, soldCmds.Count);
+                CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
+                CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
+
+                // 3. Wrecked hull disables Sell All button
+                var spaceGo = new GameObject("WaveMOSpaceStage");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.BindSpaceStage(space);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                Assert.IsFalse(hud.IsExchangeSellAllInteractable);
+                Assert.AreEqual("HULL WRECKED", hud.ExchangeSellAllButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

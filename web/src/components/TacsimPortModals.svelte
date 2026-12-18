@@ -88,6 +88,7 @@
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
     computeRemainingFitUnits,
+    evaluateExchangeHoldLiquidation,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     computeVendorQuickBuyPlan,
@@ -724,6 +725,30 @@
     if (refitClearActions.length > 0) return [];
     return computeSellableCargoOffers(trade.bids, st);
   });
+  const holdLiquidation = $derived.by(() =>
+    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
+  );
+  let sellAllHoldArmed = $state(false);
+  $effect(() => {
+    // Disarm bulk liquidation confirmation whenever offer count or active modal changes
+    void sellableCargoOffers.length;
+    void app.tacsim.activeModal;
+    sellAllHoldArmed = false;
+  });
+  function handleSellAllHoldClick(): void {
+    if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) {
+      sellAllHoldArmed = false;
+      return;
+    }
+    if (!sellAllHoldArmed) {
+      sellAllHoldArmed = true;
+      return;
+    }
+    sellAllHoldArmed = false;
+    for (const offer of holdLiquidation.offers) {
+      onCmd(formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll));
+    }
+  }
   const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
 
   const orderedBids = $derived(
@@ -1713,8 +1738,57 @@
                 <span class="muted">
                   +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· bid cap {sellableCargoOffers[0]!.sellQty}/{sellableCargoOffers[0]!.heldQty} {sellableCargoOffers[0]!.unit}{/if}
                 </span>
+                {#if holdLiquidation?.hasCostBasis}
+                  <span
+                    class="liq-pnl-pill"
+                    class:pos={holdLiquidation.estRealizedNetPnlMinor >= 0}
+                    class:neg={holdLiquidation.estRealizedNetPnlMinor < 0}
+                  >
+                    Est. Net {holdLiquidation.estRealizedNetPnlMinor >= 0 ? "+" : "-"}{Math.round(Math.abs(holdLiquidation.estRealizedNetPnlMinor) / 100)}cr
+                  </span>
+                {/if}
+                {#if holdLiquidation && holdLiquidation.totalLotCount >= 2}
+                  <span class="liq-total-pill">
+                    All {holdLiquidation.totalLotCount} lots: +{Math.round(holdLiquidation.totalGrossMinor / 100)}cr
+                  </span>
+                {/if}
+                {#if holdLiquidation && holdLiquidation.holdBackCount > 0}
+                  <span class="liq-holdback-pill" role="alert">
+                    Hold Back: {holdLiquidation.topHoldBackItemLabel} pays +{Math.round(holdLiquidation.topHoldBackExtraMinor / 100)}cr more at {holdLiquidation.topHoldBackPortLabel}
+                  </span>
+                {/if}
               </div>
               <div class="act-row">
+                {#if holdLiquidation && holdLiquidation.totalLotCount >= 2}
+                  <button
+                    type="button"
+                    class="sell-all-lots-btn"
+                    class:armed={sellAllHoldArmed}
+                    disabled={portAshoreBlocked}
+                    title={portHullWrecked
+                      ? "Hull wrecked — cargo liquidation unavailable"
+                      : portDockingActive
+                        ? "6-DOF docking active — abort dock first"
+                        : portUnderWay
+                          ? "Ship under way — dock to sell cargo"
+                          : sellAllHoldArmed
+                            ? "Click again to liquidate all matching cargo lots here"
+                            : "Arm bulk liquidation of all locally matched cargo lots"}
+                    onclick={handleSellAllHoldClick}
+                  >
+                    {#if portHullWrecked}
+                      Hull Wrecked
+                    {:else if portDockingActive}
+                      Docking Active
+                    {:else if portUnderWay}
+                      Under Way
+                    {:else if sellAllHoldArmed}
+                      Confirm Sell All ({holdLiquidation.totalLotCount})
+                    {:else}
+                      Sell All {holdLiquidation.totalLotCount} Lots (+{Math.round(holdLiquidation.totalGrossMinor / 100)}cr)
+                    {/if}
+                  </button>
+                {/if}
                 {#each sellableCargoOffers.slice(0, 2) as offer (offer.bid.listingId)}
                   <button
                     type="button"
@@ -10637,5 +10711,65 @@
 
   .medical-strip {
     margin-top: 0.1rem;
+  }
+
+  .liq-pnl-pill,
+  .liq-total-pill,
+  .liq-holdback-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    margin-left: 0.25rem;
+  }
+
+  .liq-pnl-pill.pos {
+    background: rgba(16, 84, 52, 0.72);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    color: #a7f3d0;
+  }
+
+  .liq-pnl-pill.neg {
+    background: rgba(112, 28, 28, 0.75);
+    border: 1px solid rgba(248, 113, 113, 0.55);
+    color: #fecaca;
+  }
+
+  .liq-total-pill {
+    background: rgba(14, 58, 86, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd;
+  }
+
+  .liq-holdback-pill {
+    background: rgba(114, 58, 12, 0.82);
+    border: 1px solid rgba(251, 146, 60, 0.72);
+    color: #ffedd5;
+  }
+
+  .sell-all-lots-btn {
+    border-radius: 4px;
+    padding: 0.26rem 0.58rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid rgba(52, 211, 153, 0.72);
+    background: rgba(16, 94, 62, 0.92);
+    color: #ecfdf5;
+  }
+
+  .sell-all-lots-btn.armed {
+    border-color: rgba(251, 146, 60, 0.88);
+    background: rgba(154, 42, 24, 0.94);
+    color: #fff7ed;
+  }
+
+  .sell-all-lots-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
   }
 </style>

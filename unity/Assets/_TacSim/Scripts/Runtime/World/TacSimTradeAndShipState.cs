@@ -1094,6 +1094,126 @@ namespace TacSim.World
             return false;
         }
 
+        public struct ExchangeHoldLiquidationSummary
+        {
+            public List<SellableCargoOffer> Offers;
+            public int TotalLotCount;
+            public int TotalSellTonnes;
+            public long TotalGrossMinor;
+            public bool HasCostBasis;
+            public long TotalCostBasisMinor;
+            public long EstRealizedNetPnlMinor;
+            public int HoldBackCount;
+            public string TopHoldBackItemLabel;
+            public string TopHoldBackPortLabel;
+            public long TopHoldBackExtraMinor;
+        }
+
+        /// <summary>
+        /// Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
+        /// revenue, cost-basis realized net P/L (treating mined ore as zero cost), and flagging any lot
+        /// where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert).
+        /// </summary>
+        public bool TryEvaluateExchangeHoldLiquidation(out ExchangeHoldLiquidationSummary summary)
+        {
+            summary = default;
+            var offers = ComputeSellableCargoOffers();
+            if (offers == null || offers.Count == 0)
+                return false;
+
+            // Pre-aggregate weighted unit cost per canonical cargo slug
+            var costBySlug = new Dictionary<string, (int costedQty, long totalCostMinor, bool hasBasis)>(StringComparer.Ordinal);
+            if (CargoLots != null)
+            {
+                for (int i = 0; i < CargoLots.Count; i++)
+                {
+                    var lot = CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    bool isMined = string.Equals(lot.CostSource, "mined", StringComparison.OrdinalIgnoreCase);
+                    long lotCost = 0;
+                    bool lotHasBasis = false;
+                    if (isMined)
+                    {
+                        lotHasBasis = true;
+                        lotCost = 0;
+                    }
+                    else if (lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value >= 0)
+                    {
+                        lotHasBasis = true;
+                        lotCost = lot.TotalCostMinor ?? (lot.AvgCostMinor.Value * lot.Quantity);
+                    }
+                    if (!lotHasBasis) continue;
+                    if (costBySlug.TryGetValue(slug, out var cur))
+                        costBySlug[slug] = (cur.costedQty + lot.Quantity, cur.totalCostMinor + lotCost, true);
+                    else
+                        costBySlug[slug] = (lot.Quantity, lotCost, true);
+                }
+            }
+
+            long totalGross = 0;
+            int totalTonnes = 0;
+            bool hasCostBasis = false;
+            long costedGross = 0;
+            long totalBasis = 0;
+            int holdBackCount = 0;
+            string topHbItem = string.Empty;
+            string topHbPort = string.Empty;
+            long topHbExtra = 0;
+
+            for (int i = 0; i < offers.Count; i++)
+            {
+                var o = offers[i];
+                totalGross += o.GrossMinor;
+                totalTonnes += o.SellQuantity;
+                string slug = CanonicalCargoGoodSlug(o.Bid?.GoodCode);
+                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(o.Bid?.ItemName);
+                if (!string.IsNullOrEmpty(slug))
+                {
+                    if (costBySlug.TryGetValue(slug, out var cb) && cb.hasBasis && cb.costedQty > 0)
+                    {
+                        hasCostBasis = true;
+                        int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
+                        long unitCost = (long)Math.Round((double)cb.totalCostMinor / cb.costedQty);
+                        costedGross += matchedQty * o.Bid.UnitPriceMinor;
+                        totalBasis += matchedQty * unitCost;
+                    }
+                    if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
+                        TryGetBestBulletinBid(slug, out var otherBid, excludeCurrentPort: true) &&
+                        otherBid.BestBidMinor.HasValue &&
+                        otherBid.BestBidMinor.Value * 100L >= o.Bid.UnitPriceMinor * 115L)
+                    {
+                        holdBackCount++;
+                        long extraMinor = (otherBid.BestBidMinor.Value - o.Bid.UnitPriceMinor) * o.SellQuantity;
+                        if (extraMinor > topHbExtra)
+                        {
+                            topHbExtra = extraMinor;
+                            topHbItem = !string.IsNullOrEmpty(o.Bid.ItemName) ? o.Bid.ItemName : o.Bid.GoodCode;
+                            topHbPort = !string.IsNullOrEmpty(otherBid.PortName) ? otherBid.PortName : otherBid.PortId;
+                        }
+                    }
+                }
+            }
+
+            summary = new ExchangeHoldLiquidationSummary
+            {
+                Offers = offers,
+                TotalLotCount = offers.Count,
+                TotalSellTonnes = totalTonnes,
+                TotalGrossMinor = totalGross,
+                HasCostBasis = hasCostBasis,
+                TotalCostBasisMinor = totalBasis,
+                EstRealizedNetPnlMinor = hasCostBasis ? (costedGross - totalBasis) : 0L,
+                HoldBackCount = holdBackCount,
+                TopHoldBackItemLabel = topHbItem,
+                TopHoldBackPortLabel = topHbPort,
+                TopHoldBackExtraMinor = topHbExtra
+            };
+            return true;
+        }
+
         /// <summary>
         /// Wave C (P2/P3): Computes an actionable 1-click docked turnaround plan for topping up
         /// Reaction Tank propellant and Crew Provisions against either a specific route requirement
