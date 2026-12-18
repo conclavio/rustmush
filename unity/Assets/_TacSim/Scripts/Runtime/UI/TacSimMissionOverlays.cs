@@ -133,6 +133,7 @@ namespace TacSim.UI
         public bool IsSpaceTopOreRockInteractable => _spaceTopOreRockBtn != null && _spaceTopOreRockBtn.gameObject.activeSelf && _spaceTopOreRockBtn.interactable;
         public string SpaceTopOreRockButtonLabelSnapshot => _spaceTopOreRockBtnLbl != null ? _spaceTopOreRockBtnLbl.text : string.Empty;
         public string SpaceTopOreRockSummarySnapshot { get; private set; } = string.Empty;
+        public string OrbitalAssaySummarySnapshot { get; private set; } = string.Empty;
         public bool TriggerSpaceTopOreRockForTests()
         {
             if (!IsSpaceTopOreRockInteractable || string.IsNullOrEmpty(_spaceTopOreRockId)) return false;
@@ -2598,8 +2599,15 @@ namespace TacSim.UI
             if (_spaceMatchVelBtn != null) _spaceMatchVelBtn.interactable = canMineBurn;
             if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine;
             if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine;
-            if (_spaceStakeClaimBtn != null) _spaceStakeClaimBtn.interactable = canMine;
-            if (_spaceContestClaimBtn != null) _spaceContestClaimBtn.interactable = canMine;
+            OrbitalAssaySummarySnapshot = _tradeState != null ? _tradeState.FormatOrbitalAssaySummary() : string.Empty;
+            string tenureRockId = !string.IsNullOrEmpty(_lastCollarActiveRock)
+                ? _lastCollarActiveRock
+                : (!string.IsNullOrEmpty(activeMatchedRock)
+                    ? activeMatchedRock
+                    : (!string.IsNullOrEmpty(activeApproachRock)
+                        ? activeApproachRock
+                        : (_space != null ? _space.SelectedRockId : string.Empty)));
+            ApplySpaceTenureButtonGuards(canMine, tenureRockId);
             if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked;
             if (_spacePdcAutoSlotBtn != null) _spacePdcAutoSlotBtn.interactable = !hullWrecked;
             if (_spaceRowTacSubmitPicketBtn != null) _spaceRowTacSubmitPicketBtn.interactable = !hullWrecked && !dockingActive;
@@ -2966,10 +2974,27 @@ namespace TacSim.UI
             {
                 upsideOrAlertTxt = " · [HOLD FULL — RETURN TO PORT]";
             }
+            string assayTxt = string.Empty;
+            string bloomHeatTxt = string.Empty;
+            if (_tradeState != null)
+            {
+                OrbitalAssaySummarySnapshot = _tradeState.FormatOrbitalAssaySummary();
+                if (_tradeState.TryGetOrbitalRockAssay(activeRock, out var rockAssay))
+                {
+                    string compactAssay = _tradeState.FormatOrbitalRockAssayCompact(rockAssay);
+                    if (!string.IsNullOrEmpty(compactAssay))
+                        assayTxt = $" · Assay: {compactAssay}";
+                }
+                if (_tradeState.OrbitalMiningStatus.Active && _tradeState.OrbitalMiningStatus.FrontierBloomHeat > 0)
+                {
+                    bloomHeatTxt = $" · Bloom Heat: {_tradeState.OrbitalMiningStatus.FrontierBloomHeat}";
+                }
+            }
+            ApplySpaceTenureButtonGuards(!hullWrecked && !dockingActive, activeRock);
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{targetFamilyTxt}{upsideOrAlertTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{targetFamilyTxt}{assayTxt}{bloomHeatTxt}{upsideOrAlertTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {
@@ -3046,6 +3071,42 @@ namespace TacSim.UI
                 _orbitalCollarBarRt.offsetMax = new Vector2(0f, yMin + 32f);
             }
             _orbitalCollarBar.SetActive(true);
+        }
+
+        private void ApplySpaceTenureButtonGuards(bool canMine, string rockId)
+        {
+            TacSimTradeAndShipState.OrbitalRockAssayRecord assay = null;
+            if (_tradeState != null && !string.IsNullOrEmpty(rockId))
+                _tradeState.TryGetOrbitalRockAssay(rockId, out assay);
+
+            var kind = assay != null ? assay.TenureKind : TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown;
+            bool stakeAllowed = canMine && (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown ||
+                                            kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Open);
+            bool contestAllowed = canMine && (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown ||
+                                              kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held);
+
+            if (_spaceStakeClaimBtn != null)
+            {
+                _spaceStakeClaimBtn.interactable = stakeAllowed;
+                var img = _spaceStakeClaimBtn.GetComponent<Image>();
+                if (img != null)
+                {
+                    img.color = (stakeAllowed && kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Open)
+                        ? new Color(0.16f, 0.56f, 0.34f)
+                        : (stakeAllowed ? new Color(0.24f, 0.42f, 0.26f) : new Color(0.20f, 0.22f, 0.24f));
+                }
+            }
+            if (_spaceContestClaimBtn != null)
+            {
+                _spaceContestClaimBtn.interactable = contestAllowed;
+                var img = _spaceContestClaimBtn.GetComponent<Image>();
+                if (img != null)
+                {
+                    img.color = (contestAllowed && kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held)
+                        ? new Color(0.62f, 0.34f, 0.14f)
+                        : (contestAllowed ? new Color(0.46f, 0.26f, 0.16f) : new Color(0.20f, 0.22f, 0.24f));
+                }
+            }
         }
 
         // ---- SLICE 2: ORBITAL MINING, NAVAL TACTICAL BAR & DOC 49 FIRE-CONTROL CARD ----

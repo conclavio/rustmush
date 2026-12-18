@@ -16246,4 +16246,131 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MT: Orbital mining parses +mine/ping reserves, tenure, and +mine/status bloom heat, and guards Stake/Contest buttons", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 991,
+      name: "Belt Prospector — Bridge",
+      desc: "Bridge deck in asteroid cluster.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#991",
+        hull_name: "Belt Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 44,
+        published_ic_secs: 3_801_600,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          metal_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 400, is_current_port: false },
+          ],
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+          ],
+          ice_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 4_000, best_bid_text: "40.00cr", bid_qty: 500, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#991",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 10_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 25,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.991", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (S-TYPE)", spectral: "S-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.9, y_km: 0, z_km: 0 },
+        { id: "C", kind: "rock", label: "ROCK C (C-TYPE)", spectral: "C-TYPE", x_km: 1.2, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "B", active_drones: 1 },
+    });
+
+    // Feed authentic +mine/ping and +mine/status server output
+    app.tacsim.observeSys("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
+    app.tacsim.observeSys("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.");
+    app.tacsim.observeSys("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.");
+    app.tacsim.observeSys("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).");
+    app.tacsim.observeSys("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).");
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. Assay strip displays cluster, all 3 rocks with reserve valuation, and Bloom Heat
+    const assayStrip = screen.getByRole("status", { name: "orbital prospecting assay" });
+    expect(assayStrip.textContent).toContain("Kirkwood Gap 3:1 (Frontier)");
+    expect(assayStrip.textContent).toContain("180t Metal + 65t Strategic (~64100cr)");
+    expect(assayStrip.textContent).toContain("Held: pallas_syndicate");
+    expect(assayStrip.textContent).toContain("Bloom Heat: 45");
+
+    // 2. Matched on Block B (Held): Collar shows Assay + Bloom Heat, Stake Claim disabled, Contest Claim enabled
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("Assay: 180t Metal + 65t Strategic (~64100cr) · Held: pallas_syndicate");
+    expect(collar.textContent).toContain("Bloom Heat: 45");
+    expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(true);
+    const contestBtnB = within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement;
+    expect(contestBtnB.disabled).toBe(false);
+    await fireEvent.click(contestBtnB);
+    expect(onCmd).toHaveBeenCalledWith("+mine/contest B");
+
+    // 3. Switch matched rock to Block A (Open): Stake enabled, Contest disabled
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+    await tick();
+    expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 4. Switch matched rock to Block C (Commons): Both Stake and Contest disabled
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "C", active_drones: 0 },
+    });
+    await tick();
+    expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement).disabled).toBe(true);
+
+    deck.unmount();
+  });
 });
