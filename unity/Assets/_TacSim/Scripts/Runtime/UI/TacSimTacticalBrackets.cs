@@ -1975,11 +1975,11 @@ namespace TacSim.UI
             }
 
             // Locked Hostile Contact Pip
+            bool lockNonHostile = _arena.TryGetLockedContact(out var compassLk) && compassLk != null &&
+                (compassLk.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(compassLk));
             if (_compassLockPip != null)
             {
                 float lockBearing = 0f;
-                bool lockNonHostile = _arena.TryGetLockedContact(out var compassLk) && compassLk != null &&
-                    (compassLk.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(compassLk));
                 bool hasLock = !lockNonHostile && _arena.TryGetLockedContactBearingDeg(out lockBearing);
                 if (_compassLockPip.gameObject.activeSelf != hasLock)
                     _compassLockPip.gameObject.SetActive(hasLock);
@@ -2028,12 +2028,12 @@ namespace TacSim.UI
                 var ti = _arena.CurrentTerrainIntel;
                 string coverPart = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
                 string elevPart = string.Empty;
-                if (ti.HasTargetSample)
+                if (!lockNonHostile && ti.HasTargetSample)
                 {
                     if (ti.ElevationDeltaM >= 3.0f) elevPart = $" HIGH +{Mathf.RoundToInt(ti.ElevationDeltaM)}m";
                     else if (ti.ElevationDeltaM <= -3.0f) elevPart = $" LOW {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
                 }
-                string losPart = (ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
+                string losPart = (!lockNonHostile && ti.HasTargetSample && ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
                     ? $" · {ti.LineOfSightStatus} LOS"
                     : string.Empty;
                 ArenaTerrainBadgeSnapshot = $"{coverPart}{elevPart}{losPart}";
@@ -2112,6 +2112,17 @@ namespace TacSim.UI
             {
                 msg = "VEHICLE DESTROYED — EXIT POD OR WATCH MATCH";
                 bg = new Color(0.52f, 0.08f, 0.10f, 0.94f);
+            }
+            else if (string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase))
+            {
+                msg = "REACTOR COLD — PRESS [Z] TO STARTUP";
+                bg = new Color(0.58f, 0.34f, 0.08f, 0.92f);
+            }
+            else if (string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase))
+            {
+                msg = "REACTOR STARTING — STAND BY";
+                bg = new Color(0.54f, 0.38f, 0.10f, 0.90f);
             }
             else if (st.Overheated)
             {
@@ -2516,7 +2527,9 @@ namespace TacSim.UI
                     for (int hi = 0; hi < st.Contacts.Count; hi++)
                     {
                         var hc = st.Contacts[hi];
-                        if (hc == null || hc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(hc) || string.IsNullOrEmpty(hc.Designator)) continue;
+                        if (hc == null || hc.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(hc) ||
+                            string.Equals(hc.Relation, "neutral", StringComparison.OrdinalIgnoreCase) ||
+                            string.IsNullOrEmpty(hc.Designator)) continue;
                         if (nearestHostile == null || hc.RangeM < nearestHostile.RangeM)
                             nearestHostile = hc;
                     }

@@ -37935,5 +37935,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIR_GroundReactorBannerCompassNonHostileLosNeutralOpticsAndReplayZeroDurationSpeed()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIRTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var replayHud = coord.Hud.ReplayHud;
+
+                // Build a 16x16 map with a tall ridge between player (2,2) and contact (10,2) so LOS is obstructed
+                var grid = new DecodedTerrainGrid
+                {
+                    Width = 16,
+                    Height = 16,
+                    CellSizeM = 10f,
+                    Classes = new TerrainCellClass[16 * 16],
+                    ElevMeters = new float[16 * 16],
+                };
+                for (int y = 0; y < 16; y++)
+                {
+                    grid.ElevMeters[y * 16 + 6] = 40f;
+                    grid.ElevMeters[y * 16 + 10] = 12f;
+                }
+                arena.BuildArenaTerrain(null, grid);
+
+                // 1. Reactor cold -> critical banner shows REACTOR COLD; locked friendly suppresses compass HIGH/LOS tags
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 225, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
+                    ""power"": ""off"", ""wreck"": false, ""x_cm"": 2500, ""y_cm"": 2500, ""heading_deg"": 90,
+                    ""lock_designator"": ""R2"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [10, 2], ""relation"": ""ally"", ""friendly"": false, ""class"": ""line_tank"", ""range_m"": 80, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                Assert.IsTrue(brackets.IsCriticalStatusBannerVisible);
+                StringAssert.Contains("REACTOR COLD", brackets.CriticalStatusBannerText);
+                StringAssert.DoesNotContain("LOS", brackets.ArenaTerrainBadgeSnapshot, "Locked friendly must suppress obstructed LOS on compass");
+
+                // 2. Reactor starting -> banner shows REACTOR STARTING; unlocked optics ignores neutral contact for NEAREST threat
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 225, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
+                    ""power"": ""starting"", ""wreck"": false, ""x_cm"": 2500, ""y_cm"": 2500, ""heading_deg"": 90,
+                    ""contacts"": [
+                        { ""designator"": ""N1"", ""cell"": [4, 2], ""relation"": ""neutral"", ""friendly"": false, ""class"": ""truck"", ""range_m"": 20, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                Assert.IsTrue(brackets.IsCriticalStatusBannerVisible);
+                StringAssert.Contains("REACTOR STARTING", brackets.CriticalStatusBannerText);
+                StringAssert.DoesNotContain("NEAREST N1", brackets.GunnerOpticsRangefinderSnapshot, "Neutral contact must not be flagged as NEAREST hostile");
+
+                // 3. Zero-duration replay ignores CyclePlaybackSpeed()
+                arena.ResetSessionState();
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 226, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 0, ""outcome"": ""red"", ""reason"": ""time"", ""mode"": ""skirmish"",
+                    ""roster"": [{ ""callsign"": ""R1"", ""team"": ""red"" }],
+                    ""keyframes"": [[0, [[10, 10, 90]]]],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                replayHud.RefreshView();
+                float beforeSpeed = arena.ReplayPlaybackSpeed;
+                replayHud.CyclePlaybackSpeed();
+                Assert.AreEqual(beforeSpeed, arena.ReplayPlaybackSpeed, 0.001f, "Zero-duration replay must not cycle playback speed");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

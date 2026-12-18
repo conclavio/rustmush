@@ -1604,4 +1604,50 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(bootBtn.title).toContain("Reactor starting");
     mBoot.unmount();
   });
+
+  it("Wave IR: Gunner visor displays reactor cold/starting status, blocks redundant wilco/negative hotkeys, and disables dry auto-fire select/slider", async () => {
+    const coldRaw = fixtureFrame({
+      power: "off",
+      wreck: false,
+      rules: [],
+      weapons: [{ id: "cannon", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 12, heat: 10, range_m: 400, armed: null }],
+      detachment: {
+        id: "9",
+        revision: "1",
+        term: "2",
+        leader_slot: 1,
+        slots: [{ slot: 1, callsign: "RA", pilot: "Aster", controller: "player", order_prefill: "ORDER DT:9:1:2 1 " }],
+        all_order_prefill: "ORDER DT:9:1:2 ALL ",
+        my_order: { sequence: "4", from: "Aster", objective: "hold", response: "wilco" },
+        wilco_command: "WILCO DT:9:1 4",
+        negative_command: "NEGATIVE DT:9:1 4",
+      },
+    });
+    const m = mount(coldRaw);
+    await tick();
+
+    // 1. Gunner visor shows Reactor Cold [z] badge
+    expect(screen.getByLabelText("visor reactor power status").textContent).toBe("Reactor Cold [z]");
+
+    // 2. Dry unarmed auto-fire disables weapon select and odds slider and ignores change events
+    const sel = screen.getByLabelText("picture auto-fire weapon") as HTMLSelectElement;
+    const slider = screen.getByLabelText("picture auto-fire odds") as HTMLInputElement;
+    expect(sel.disabled).toBe(true);
+    expect(slider.disabled).toBe(true);
+
+    // 3. Already-wilco detachment order blocks redundant `y` hotkey while still allowing `N` change
+    m.helm.mockClear();
+    await fireEvent.keyDown(m.frame, { key: "y" });
+    expect(m.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(m.frame, { key: "N", shiftKey: true });
+    expect(m.helm).toHaveBeenCalledWith("NEGATIVE DT:9:1 4");
+    m.unmount();
+
+    // 4. Reactor starting displays Reactor Starting in visor vitals
+    const bootRaw = fixtureFrame({ power: "starting", wreck: false });
+    const mBoot = mount(bootRaw);
+    await tick();
+    expect(screen.getByLabelText("visor reactor power status").textContent).toBe("Reactor Starting");
+    mBoot.unmount();
+  });
 });

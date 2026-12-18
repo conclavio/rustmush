@@ -913,13 +913,13 @@
   }
 
   function onFireWeaponChange(ev: Event): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || (!fireRuleArmed && allWeaponsDry)) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
     sendFireRule();
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck) return;
+    if (frame?.wreck || (!fireRuleArmed && allWeaponsDry)) return;
     const raw = Number((ev.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(raw)) {
       fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
@@ -1162,12 +1162,22 @@
         if (!ev.repeat && !frame?.wreck && (fireRuleArmed || !allWeaponsDry)) toggleFireRule();
         break;
       case "wilco":
-        if (!ev.repeat && !frame?.wreck && frame?.detachment?.wilco_command) {
+        if (
+          !ev.repeat &&
+          !frame?.wreck &&
+          frame?.detachment?.wilco_command &&
+          frame.detachment.my_order?.response !== "wilco"
+        ) {
           app.helm(frame.detachment.wilco_command);
         }
         break;
       case "negative":
-        if (!ev.repeat && !frame?.wreck && frame?.detachment?.negative_command) {
+        if (
+          !ev.repeat &&
+          !frame?.wreck &&
+          frame?.detachment?.negative_command &&
+          frame.detachment.my_order?.response !== "negative"
+        ) {
           app.helm(frame.detachment.negative_command);
         }
         break;
@@ -1346,7 +1356,7 @@
             <select
               class="wf-select"
               aria-label="picture auto-fire weapon"
-              disabled={frame.wreck}
+              disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -1359,7 +1369,7 @@
               type="range"
               class="wf-slider"
               aria-label="picture auto-fire odds"
-              disabled={frame.wreck}
+              disabled={frame.wreck || (!fireRuleArmed && allWeaponsDry)}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
@@ -1999,6 +2009,11 @@
       {/if}
       {#if visorVitals}
         <div class="visor-vitals-strip" aria-label="gunner visor own vitals">
+          {#if visorVitals.powerLabel}
+            <span class="vv-item vv-pwr" data-tone="warn" aria-label="visor reactor power status"
+              >{visorVitals.powerLabel}</span
+            >
+          {/if}
           {#if visorVitals.hullPct !== null}
             <span class="vv-item" data-tone={visorVitals.hullTone}>Hull {visorVitals.hullPct}%</span>
           {/if}

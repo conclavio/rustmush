@@ -650,7 +650,7 @@ namespace TacSim.UI
 
         public void CyclePlaybackSpeed()
         {
-            if (_arena == null || !_arena.IsReplayModeActive) return;
+            if (_arena == null || !_arena.IsReplayModeActive || _arena.ActiveReplayDoc == null || _arena.ActiveReplayDoc.EndMs <= 0) return;
             int idx = 1;
             for (int i = 0; i < SpeedPresets.Length; i++)
             {
