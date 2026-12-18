@@ -1,0 +1,647 @@
+// Pure DOM-free Ship & Combat Unit Designer model, Tsiolkovsky delta-v / flip-burn
+// calculator, validation engine, and immutable pack mutations for the Unity Content Studio
+// (parity with web unit-ship-editor.ts).
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class UnitFacetArmor
+    {
+        public string Id = "front";
+        public int Armor;
+    }
+
+    public sealed class UnitSectionInfo
+    {
+        public string Id = "hull";
+        public int Internals;
+        public int TotalArmor;
+        public string StruckThroughSection = string.Empty;
+        public string StruckThroughFacet = string.Empty;
+        public readonly List<UnitFacetArmor> Facets = new List<UnitFacetArmor>();
+        public readonly List<string> Consequences = new List<string>();
+    }
+
+    public sealed class UnitComponentInfo
+    {
+        public int Index;
+        public string Id = string.Empty;
+        public string Section = "hull";
+        public string RoleKind = string.Empty;
+        public string RefId = string.Empty;
+        public bool Coaxial;
+    }
+
+    public sealed class UnitStowageBayInfo
+    {
+        public string Id = string.Empty;
+        public double? MaxMassKg;
+        public double? MaxVolumeL;
+        public readonly List<string> Accepts = new List<string>();
+    }
+
+    public sealed class UnitInteriorRoomInfo
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Kind = "walkable";
+        public string ShortDesc = string.Empty;
+    }
+
+    public sealed class UnitInteriorExitInfo
+    {
+        public string From = string.Empty;
+        public string To = string.Empty;
+    }
+
+    public sealed class ShipPerformanceResult
+    {
+        public bool HasDrive;
+        public double DryMassT;
+        public double PropellantMassT;
+        public double WetMassT;
+        public double WetDryRatio = 1.0;
+        public double LoadedDeltaVKms;
+        public double EmptyDeltaVKms;
+        public double EffectiveAccelG;
+        public double LandingAccelG;
+        public double? CeresStickneyDays;
+    }
+
+    public sealed class UnitShipValidationIssue
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class UnitShipModel
+    {
+        public string PackId = string.Empty;
+        public string UnitId = string.Empty;
+        public string Label = string.Empty;
+        public string UnitClass = "armour";
+        public bool IsShip;
+        public int SensorHeightCm = 150;
+        public int? HeatMax;
+        public int? HeatDissipationPerS;
+        public int TotalArmor;
+        public int TotalInternals;
+        public int MaxSectionArmor;
+
+        public string MobilityKind = "none";
+        public int MaxSpeedCms;
+        public int AccelCms2;
+        public int BrakeCms2;
+        public int TurnRateMdegS;
+
+        public bool HasLogistics;
+        public double DryMassT;
+        public int Berths;
+        public double PayloadCeilingKg;
+        public bool HasDrive;
+        public string DriveClass = string.Empty;
+        public double AccelMg;
+        public double ExhaustKms;
+        public double LandingAccelMg;
+
+        public bool HasInterior;
+        public string InteriorSpace = string.Empty;
+
+        public readonly List<UnitSectionInfo> Sections = new List<UnitSectionInfo>();
+        public readonly List<UnitComponentInfo> Components = new List<UnitComponentInfo>();
+        public readonly List<UnitStowageBayInfo> Stowage = new List<UnitStowageBayInfo>();
+        public readonly List<UnitInteriorRoomInfo> InteriorRooms = new List<UnitInteriorRoomInfo>();
+        public readonly List<UnitInteriorExitInfo> InteriorExits = new List<UnitInteriorExitInfo>();
+    }
+
+    public static class TacSimUnitDesignerModel
+    {
+        public static readonly string[] KnownWeapons =
+        {
+            "tacsim.weapon.cannon_105",
+            "tacsim.weapon.mg_coax",
+            "tacsim.weapon.laser_mk1",
+            "tacsim.weapon.autocannon_30",
+            "tacsim.weapon.missile_lr",
+        };
+
+        public static readonly string[] KnownSensors =
+        {
+            "tacsim.sensor.visual_mk1",
+            "tacsim.sensor.thermal_mk1",
+            "tacsim.sensor.ecm_mk1",
+            "tacsim.sensor.eccm_mk1",
+        };
+
+        public static readonly string[] KnownCores =
+        {
+            "tacsim.core.doctrine",
+            "tacsim.core.line",
+            "tacsim.core.command",
+        };
+
+        public static readonly string[] KnownPlants =
+        {
+            "tacsim.plant.light_mk1",
+            "tacsim.plant.vehicle_mk1",
+            "tacsim.plant.walker_mk1",
+            "tacsim.plant.hauler_mk1",
+            "tacsim.plant.capital_mk1",
+            "tacsim.plant.relay_mk1",
+        };
+
+        public static UnitShipModel Parse(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            if (!TryFindUnitDef(doc, out string unitId, out JsonNode def))
+                return null;
+
+            var m = new UnitShipModel
+            {
+                PackId = doc["manifest"].Str("id", "tacsim.pack.custom"),
+                UnitId = unitId,
+                Label = def.Str("label", unitId),
+                UnitClass = def.Str("class", "armour"),
+                SensorHeightCm = def.Int("sensor_height_cm", 150),
+                HeatMax = def.ContainsKey("heat_max") && !def["heat_max"].IsNull ? (int?)def.Int("heat_max", 0) : null,
+                HeatDissipationPerS = def.ContainsKey("heat_dissipation_per_s") && !def["heat_dissipation_per_s"].IsNull
+                    ? (int?)def.Int("heat_dissipation_per_s", 0)
+                    : null,
+            };
+
+            var secArr = def["sections"].AsArray();
+            if (secArr != null)
+            {
+                for (int i = 0; i < secArr.Count; i++)
+                {
+                    var s = secArr[i];
+                    if (!s.IsObject) continue;
+                    var sec = new UnitSectionInfo
+                    {
+                        Id = s.Str("id", "hull"),
+                        Internals = Math.Max(0, s.Int("internals", 0)),
+                    };
+                    var st = s["struck_through"];
+                    if (st.IsObject)
+                    {
+                        sec.StruckThroughSection = st.Str("section", string.Empty);
+                        sec.StruckThroughFacet = st.Str("facet", string.Empty);
+                    }
+                    var fArr = s["facets"].AsArray();
+                    if (fArr != null)
+                    {
+                        for (int j = 0; j < fArr.Count; j++)
+                        {
+                            var f = fArr[j];
+                            if (!f.IsObject) continue;
+                            int arm = Math.Max(0, f.Int("armor", 0));
+                            sec.Facets.Add(new UnitFacetArmor { Id = f.Str("id", "front"), Armor = arm });
+                            sec.TotalArmor += arm;
+                        }
+                    }
+                    var cArr = s["consequences"].AsArray();
+                    if (cArr != null)
+                    {
+                        for (int j = 0; j < cArr.Count; j++)
+                        {
+                            string k = cArr[j].Str("kind", string.Empty);
+                            if (!string.IsNullOrEmpty(k)) sec.Consequences.Add(k);
+                        }
+                    }
+                    m.TotalArmor += sec.TotalArmor;
+                    m.TotalInternals += sec.Internals;
+                    if (sec.TotalArmor > m.MaxSectionArmor) m.MaxSectionArmor = sec.TotalArmor;
+                    m.Sections.Add(sec);
+                }
+            }
+
+            var comps = def["components"].AsArray();
+            if (comps != null)
+            {
+                for (int i = 0; i < comps.Count; i++)
+                {
+                    var c = comps[i];
+                    if (!c.IsObject) continue;
+                    var role = c["role"];
+                    string rk = role.IsObject ? role.Str("kind", "other") : role.AsString("other");
+                    string refId = string.Empty;
+                    if (role.IsObject)
+                    {
+                        refId = role.Str("weapon", string.Empty);
+                        if (string.IsNullOrEmpty(refId)) refId = role.Str("sensor", string.Empty);
+                        if (string.IsNullOrEmpty(refId)) refId = role.Str("core", string.Empty);
+                        if (string.IsNullOrEmpty(refId)) refId = role.Str("plant", string.Empty);
+                        if (string.IsNullOrEmpty(refId)) refId = role.Str("tool", string.Empty);
+                    }
+                    m.Components.Add(new UnitComponentInfo
+                    {
+                        Index = i,
+                        Id = c.Str("id", "comp_" + i),
+                        Section = c.Str("section", "hull"),
+                        RoleKind = rk,
+                        RefId = refId,
+                        Coaxial = role.IsObject && role.Bool("coaxial", false),
+                    });
+                }
+            }
+
+            var mobObj = def["mobility"].AsObject();
+            if (mobObj != null)
+            {
+                foreach (var kv in mobObj)
+                {
+                    if (!kv.Value.IsObject) continue;
+                    m.MobilityKind = kv.Key;
+                    m.MaxSpeedCms = kv.Value.Int("max_speed_cms", 0);
+                    m.AccelCms2 = kv.Value.Int("accel_cms2", 0);
+                    m.BrakeCms2 = kv.Value.Int("brake_cms2", 0);
+                    m.TurnRateMdegS = kv.Value.Int("turn_rate_mdeg_s", 0);
+                    break;
+                }
+            }
+
+            var log = def["logistics"];
+            if (log.IsObject)
+            {
+                m.HasLogistics = true;
+                m.DryMassT = log.Double("dry_mass_t", 0.0);
+                m.Berths = log.Int("berths", 0);
+                m.PayloadCeilingKg = log.Double("payload_ceiling_kg", 0.0);
+
+                var drive = log["drive"];
+                if (drive.IsObject)
+                {
+                    m.HasDrive = true;
+                    m.DriveClass = drive.Str("class", string.Empty);
+                    var flip = drive["law"]["flip"];
+                    if (flip.IsObject)
+                    {
+                        m.AccelMg = flip.Double("accel_mg", 0.0);
+                        m.ExhaustKms = flip.Double("exhaust_kms", 0.0);
+                        m.LandingAccelMg = flip.Double("landing_accel_mg", 0.0);
+                    }
+                }
+
+                var stow = log["stowage"].AsObject();
+                if (stow != null)
+                {
+                    foreach (var kv in stow)
+                    {
+                        if (!kv.Value.IsObject) continue;
+                        var limits = kv.Value["limits"];
+                        var bay = new UnitStowageBayInfo
+                        {
+                            Id = kv.Key,
+                            MaxMassKg = limits.IsObject && limits.ContainsKey("si.mass_kg") ? (double?)limits.Double("si.mass_kg", 0.0) : null,
+                            MaxVolumeL = limits.IsObject && limits.ContainsKey("si.volume_l") ? (double?)limits.Double("si.volume_l", 0.0) : null,
+                        };
+                        ContentStudioCatalog.ReadStringList(kv.Value["accepts"], bay.Accepts);
+                        m.Stowage.Add(bay);
+                    }
+                }
+            }
+
+            var interior = def["interior"];
+            if (interior.IsObject)
+            {
+                m.HasInterior = true;
+                m.InteriorSpace = interior.Str("space", string.Empty);
+                var rArr = interior["rooms"].AsArray();
+                if (rArr != null)
+                {
+                    for (int i = 0; i < rArr.Count; i++)
+                    {
+                        var r = rArr[i];
+                        if (!r.IsObject) continue;
+                        m.InteriorRooms.Add(new UnitInteriorRoomInfo
+                        {
+                            Id = r.Str("id", string.Empty),
+                            Name = r.Str("name", r.Str("id", string.Empty)),
+                            Kind = r.Str("kind", "walkable"),
+                            ShortDesc = r.Str("short_desc", string.Empty),
+                        });
+                    }
+                }
+                var exArr = interior["exits"].AsArray();
+                if (exArr != null)
+                {
+                    for (int i = 0; i < exArr.Count; i++)
+                    {
+                        var ex = exArr[i];
+                        if (!ex.IsObject) continue;
+                        m.InteriorExits.Add(new UnitInteriorExitInfo
+                        {
+                            From = ex.Str("from", string.Empty),
+                            To = ex.Str("to", string.Empty),
+                        });
+                    }
+                }
+            }
+
+            m.IsShip = m.HasDrive || m.UnitClass == "hauler" || m.UnitClass == "capital";
+            return m;
+        }
+
+        public static ShipPerformanceResult ComputeShipPerformance(UnitShipModel m)
+        {
+            var r = new ShipPerformanceResult();
+            if (m == null) return r;
+            r.HasDrive = m.HasDrive;
+            r.DryMassT = Math.Max(0.0, m.DryMassT);
+            for (int i = 0; i < m.Stowage.Count; i++)
+            {
+                if (string.Equals(m.Stowage[i].Id, "propellant", StringComparison.Ordinal) && m.Stowage[i].MaxMassKg.HasValue)
+                {
+                    r.PropellantMassT = m.Stowage[i].MaxMassKg.Value / 1000.0;
+                    break;
+                }
+            }
+            r.WetMassT = r.DryMassT + Math.Max(0.0, m.PayloadCeilingKg) / 1000.0;
+            r.WetDryRatio = r.DryMassT > 0.0 ? r.WetMassT / r.DryMassT : 1.0;
+            double dryPlusCargo = Math.Max(1.0, r.WetMassT - r.PropellantMassT);
+            if (m.HasDrive && m.ExhaustKms > 0.0)
+            {
+                if (r.WetMassT > dryPlusCargo)
+                    r.LoadedDeltaVKms = m.ExhaustKms * Math.Log(r.WetMassT / dryPlusCargo);
+                if (r.DryMassT > 0.0 && r.PropellantMassT > 0.0)
+                    r.EmptyDeltaVKms = m.ExhaustKms * Math.Log((r.DryMassT + r.PropellantMassT) / r.DryMassT);
+            }
+            r.EffectiveAccelG = m.AccelMg / 1000.0;
+            r.LandingAccelG = m.LandingAccelMg / 1000.0;
+            if (m.HasDrive && m.AccelMg > 0.0)
+            {
+                double accelMps2 = (m.AccelMg / 1000.0) * 9.80665;
+                double seconds = 2.0 * Math.Sqrt(3.74e11 / accelMps2);
+                r.CeresStickneyDays = seconds / 86400.0;
+            }
+            return r;
+        }
+
+        public static List<UnitShipValidationIssue> Validate(UnitShipModel m)
+        {
+            var issues = new List<UnitShipValidationIssue>();
+            if (m == null) return issues;
+
+            var secSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < m.Sections.Count; i++) secSet.Add(m.Sections[i].Id);
+
+            if (m.Sections.Count == 0)
+            {
+                issues.Add(new UnitShipValidationIssue { IsError = true, Code = "no_sections", Message = "Unit has no structural sections." });
+            }
+
+            bool hasLaser = false;
+            for (int i = 0; i < m.Components.Count; i++)
+            {
+                var c = m.Components[i];
+                if (!secSet.Contains(c.Section))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "dangling_component_section",
+                        Message = $"Component {c.Id} references unknown section {c.Section}.",
+                    });
+                }
+                if (c.RoleKind == "weapon" && c.RefId == "tacsim.weapon.laser_mk1")
+                    hasLaser = true;
+            }
+            if (hasLaser && (!m.HeatMax.HasValue || m.HeatMax.Value <= 0 || !m.HeatDissipationPerS.HasValue || m.HeatDissipationPerS.Value <= 0))
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "missing_heat_sink",
+                    Message = "Units mounting laser_mk1 require heat_max and heat_dissipation_per_s.",
+                });
+            }
+
+            if (m.HasInterior && m.InteriorRooms.Count > 1)
+            {
+                var roomSet = new HashSet<string>(StringComparer.Ordinal);
+                var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                for (int i = 0; i < m.InteriorRooms.Count; i++)
+                {
+                    roomSet.Add(m.InteriorRooms[i].Id);
+                    adj[m.InteriorRooms[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+                }
+                for (int i = 0; i < m.InteriorExits.Count; i++)
+                {
+                    var ex = m.InteriorExits[i];
+                    if (!roomSet.Contains(ex.From) || !roomSet.Contains(ex.To))
+                    {
+                        issues.Add(new UnitShipValidationIssue { IsError = true, Code = "dangling_interior_exit", Message = $"Exit {ex.From}->{ex.To} references missing room." });
+                        continue;
+                    }
+                    adj[ex.From].Add(ex.To);
+                    adj[ex.To].Add(ex.From);
+                }
+                string start = roomSet.Contains(m.InteriorSpace) ? m.InteriorSpace : m.InteriorRooms[0].Id;
+                var seen = new HashSet<string>(StringComparer.Ordinal) { start };
+                var q = new Queue<string>();
+                q.Enqueue(start);
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    foreach (string nxt in adj[cur])
+                    {
+                        if (seen.Add(nxt)) q.Enqueue(nxt);
+                    }
+                }
+                for (int i = 0; i < m.InteriorRooms.Count; i++)
+                {
+                    if (m.InteriorRooms[i].Kind == "walkable" && !seen.Contains(m.InteriorRooms[i].Id))
+                    {
+                        issues.Add(new UnitShipValidationIssue
+                        {
+                            IsError = false,
+                            Code = "unreachable_compartment",
+                            Message = $"Compartment {m.InteriorRooms[i].Name} ({m.InteriorRooms[i].Id}) is disconnected from {start}.",
+                        });
+                    }
+                }
+            }
+            return issues;
+        }
+
+        public static JsonNode AdjustSectionArmor(JsonNode doc, string sectionId, int delta)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            var secArr = def["sections"].AsArray();
+            if (secArr == null) return doc;
+            for (int i = 0; i < secArr.Count; i++)
+            {
+                if (secArr[i].Str("id", string.Empty) != sectionId) continue;
+                var facets = secArr[i]["facets"].AsArray();
+                if (facets == null) return next;
+                for (int j = 0; j < facets.Count; j++)
+                {
+                    int cur = facets[j].Int("armor", 0);
+                    facets[j]["armor"] = JsonNode.FromLong(Math.Max(0, cur + delta));
+                }
+                return next;
+            }
+            return doc;
+        }
+
+        public static JsonNode AddComponent(JsonNode doc, string compId, string sectionId, string roleKind, string refId, bool coaxial = false)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            if (!def["components"].IsArray) def["components"] = JsonNode.NewArray();
+            var comps = def["components"];
+
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString(roleKind);
+            if (roleKind == "weapon")
+            {
+                role["weapon"] = JsonNode.FromString(refId);
+                role["coaxial"] = JsonNode.FromBool(coaxial);
+            }
+            else if (roleKind == "sensor")
+            {
+                role["sensor"] = JsonNode.FromString(refId);
+            }
+            else if (roleKind == "core")
+            {
+                role["core"] = JsonNode.FromString(refId);
+            }
+            else
+            {
+                role["plant"] = JsonNode.FromString(refId);
+                role["capability"] = JsonNode.FromString("tacsim.power");
+                var states = JsonNode.NewArray();
+                states.Add(JsonNode.FromString("off"));
+                states.Add(JsonNode.FromString("starting"));
+                states.Add(JsonNode.FromString("online"));
+                role["states"] = states;
+                role["initial"] = JsonNode.FromString("off");
+            }
+
+            var item = JsonNode.NewObject();
+            item["id"] = JsonNode.FromString(string.IsNullOrWhiteSpace(compId) ? roleKind + "_" + (comps.Count + 1) : compId.Trim());
+            item["section"] = JsonNode.FromString(sectionId);
+            item["role"] = role;
+            comps.Add(item);
+
+            if (roleKind == "weapon" && refId == "tacsim.weapon.laser_mk1")
+            {
+                if (!def.ContainsKey("heat_max")) def["heat_max"] = JsonNode.FromLong(100);
+                if (!def.ContainsKey("heat_dissipation_per_s")) def["heat_dissipation_per_s"] = JsonNode.FromLong(10);
+            }
+            return next;
+        }
+
+        public static JsonNode UpdateShipDrive(JsonNode doc, double? dryMassT, double? accelMg, double? exhaustKms)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            if (!def["logistics"].IsObject) def["logistics"] = JsonNode.NewObject();
+            var log = def["logistics"];
+            if (dryMassT.HasValue) log["dry_mass_t"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(dryMassT.Value)));
+            if (accelMg.HasValue || exhaustKms.HasValue)
+            {
+                if (!log["drive"].IsObject)
+                {
+                    var d = JsonNode.NewObject();
+                    d["class"] = JsonNode.FromString("custom_drive");
+                    log["drive"] = d;
+                }
+                if (!log["drive"]["law"].IsObject) log["drive"]["law"] = JsonNode.NewObject();
+                if (!log["drive"]["law"]["flip"].IsObject) log["drive"]["law"]["flip"] = JsonNode.NewObject();
+                var flip = log["drive"]["law"]["flip"];
+                if (accelMg.HasValue) flip["accel_mg"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(accelMg.Value)));
+                if (exhaustKms.HasValue) flip["exhaust_kms"] = JsonNode.FromLong(Math.Max(100L, (long)Math.Round(exhaustKms.Value)));
+            }
+            return next;
+        }
+
+        public static JsonNode AddInteriorRoom(JsonNode doc, string name, string connectFrom, out string roomId)
+        {
+            roomId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            if (!def["interior"].IsObject)
+            {
+                var iObj = JsonNode.NewObject();
+                iObj["space"] = JsonNode.FromString("airlock");
+                iObj["store"] = JsonNode.FromString("stowage");
+                iObj["rooms"] = JsonNode.NewArray();
+                iObj["exits"] = JsonNode.NewArray();
+                def["interior"] = iObj;
+            }
+            var interior = def["interior"];
+            if (!interior["rooms"].IsArray) interior["rooms"] = JsonNode.NewArray();
+            var rooms = interior["rooms"];
+
+            string slug = TacSimStationLayoutModel.SlugifyToken(name, "compartment");
+            roomId = slug;
+            int suffix = 2;
+            while (HasRoomId(rooms, roomId))
+            {
+                roomId = slug + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+
+            var rm = JsonNode.NewObject();
+            rm["id"] = JsonNode.FromString(roomId);
+            rm["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "New Compartment" : name.Trim());
+            rm["kind"] = JsonNode.FromString("walkable");
+            rm["short_desc"] = JsonNode.FromString("A compact shipboard compartment.");
+            rm["desc"] = JsonNode.FromString("Welded ribs and cable trays line this shipboard compartment.");
+            rm["details"] = JsonNode.NewObject();
+            rooms.Add(rm);
+
+            if (!string.IsNullOrEmpty(connectFrom) && HasRoomId(rooms, connectFrom))
+            {
+                if (!interior["exits"].IsArray) interior["exits"] = JsonNode.NewArray();
+                var ex = JsonNode.NewObject();
+                ex["from"] = JsonNode.FromString(connectFrom);
+                ex["to"] = JsonNode.FromString(roomId);
+                var names = JsonNode.NewArray();
+                names.Add(JsonNode.FromString($"{name} <{char.ToUpperInvariant(roomId[0])}>;{roomId}"));
+                names.Add(JsonNode.FromString($"{connectFrom} <O>;o;{connectFrom}"));
+                ex["names"] = names;
+                interior["exits"].Add(ex);
+            }
+            return next;
+        }
+
+        private static bool HasRoomId(JsonNode roomsArr, string id)
+        {
+            for (int i = 0; i < roomsArr.Count; i++)
+            {
+                if (roomsArr[i].Str("id", string.Empty) == id) return true;
+            }
+            return false;
+        }
+
+        private static bool TryFindUnitDef(JsonNode root, out string unitId, out JsonNode def)
+        {
+            unitId = string.Empty;
+            def = null;
+            var entries = root["entries"].AsObject();
+            if (entries == null) return false;
+            foreach (var kv in entries)
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "unit" && kv.Value["def"].IsObject)
+                {
+                    unitId = kv.Key;
+                    def = kv.Value["def"];
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+}

@@ -1,0 +1,856 @@
+// Pure DOM-free Ship & Combat Unit Designer model, Tsiolkovsky drive/transit
+// physics calculator, validation engine, and immutable pack mutations
+// (Content Studio PR 5).
+import type { JsonValue } from "../proto";
+
+export const KNOWN_WEAPONS = [
+  "tacsim.weapon.cannon_105",
+  "tacsim.weapon.mg_coax",
+  "tacsim.weapon.laser_mk1",
+  "tacsim.weapon.autocannon_30",
+  "tacsim.weapon.missile_lr",
+] as const;
+
+export const KNOWN_SENSORS = [
+  "tacsim.sensor.visual_mk1",
+  "tacsim.sensor.thermal_mk1",
+  "tacsim.sensor.ecm_mk1",
+  "tacsim.sensor.eccm_mk1",
+] as const;
+
+export const KNOWN_CORES = [
+  "tacsim.core.doctrine",
+  "tacsim.core.line",
+  "tacsim.core.command",
+] as const;
+
+export const KNOWN_PLANTS = [
+  "tacsim.plant.light_mk1",
+  "tacsim.plant.vehicle_mk1",
+  "tacsim.plant.walker_mk1",
+  "tacsim.plant.hauler_mk1",
+  "tacsim.plant.capital_mk1",
+  "tacsim.plant.relay_mk1",
+] as const;
+
+export const UNIT_CLASSES = [
+  "armour",
+  "walker",
+  "wheeled",
+  "drone",
+  "vehicle",
+  "hauler",
+  "capital",
+] as const;
+
+export interface SectionFacet {
+  id: string;
+  armor: number;
+}
+
+export interface UnitSectionModel {
+  id: string;
+  internals: number;
+  facets: SectionFacet[];
+  consequences: string[];
+  struckThrough: { section: string; facet: string } | null;
+  totalArmor: number;
+}
+
+export interface UnitComponentModel {
+  index: number;
+  id: string;
+  section: string;
+  roleKind: string;
+  refId: string;
+  coaxial: boolean;
+}
+
+export interface FacetWeightBand {
+  band: string;
+  weights: Array<{ section: string; weight: number }>;
+  totalWeight: number;
+}
+
+export interface SilhouetteBand {
+  band: string;
+  widthCm: number;
+  heightCm: number;
+}
+
+export interface StowageBayModel {
+  id: string;
+  accepts: string[];
+  maxMassKg: number | null;
+  maxVolumeL: number | null;
+  maxItems: number | null;
+}
+
+export interface ShipInteriorRoom {
+  id: string;
+  name: string;
+  kind: string;
+  shortDesc: string;
+  desc: string;
+  detailsCount: number;
+}
+
+export interface ShipInteriorExit {
+  index: number;
+  from: string;
+  to: string;
+  names: string[];
+}
+
+export interface ShipPerformanceMetrics {
+  hasDrive: boolean;
+  dryMassT: number;
+  propellantMassT: number;
+  wetMassT: number;
+  wetDryRatio: number;
+  loadedDeltaVKms: number;
+  emptyDeltaVKms: number;
+  effectiveAccelG: number;
+  landingAccelG: number;
+  ceresStickneyDays: number | null;
+}
+
+export interface UnitShipValidationIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+}
+
+export interface UnitShipModel {
+  packId: string;
+  unitId: string;
+  label: string;
+  unitClass: string;
+  isShip: boolean;
+  sensorHeightCm: number;
+  heatMax: number | null;
+  heatDissipationPerS: number | null;
+  note: string;
+  sections: UnitSectionModel[];
+  components: UnitComponentModel[];
+  facetBands: FacetWeightBand[];
+  silhouettes: SilhouetteBand[];
+  mobilityKind: string;
+  maxSpeedCms: number;
+  accelCms2: number;
+  brakeCms2: number;
+  turnRateMdegS: number;
+  reverseFactorPct: number;
+  hasLogistics: boolean;
+  dryMassT: number;
+  berths: number;
+  occupantAllowanceKg: number;
+  payloadCeilingKg: number;
+  hasDrive: boolean;
+  driveClass: string;
+  accelMg: number;
+  exhaustKms: number;
+  landingAccelMg: number;
+  stowage: StowageBayModel[];
+  hasInterior: boolean;
+  interiorSpace: string;
+  interiorRooms: ShipInteriorRoom[];
+  interiorExits: ShipInteriorExit[];
+  totalArmor: number;
+  totalInternals: number;
+  maxSectionArmor: number;
+}
+
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+function asStr(v: unknown, fb = ""): string {
+  return typeof v === "string" ? v : fb;
+}
+
+function asNum(v: unknown, fb = 0): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : fb;
+}
+
+function cloneDoc(doc: JsonValue): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+}
+
+function findPrimaryUnitEntry(
+  root: Record<string, unknown>,
+): { unitId: string; def: Record<string, unknown> } | null {
+  const entries = asObj(root.entries);
+  if (!entries) return null;
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asObj(raw);
+    if (asStr(entry?.kind) === "unit") {
+      const def = asObj(entry?.def);
+      if (def) return { unitId: id, def };
+    }
+  }
+  return null;
+}
+
+export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | null {
+  const root = asObj(doc);
+  if (!root) return null;
+  const found = findPrimaryUnitEntry(root);
+  if (!found) return null;
+
+  const packId = asStr(asObj(root.manifest)?.id, "tacsim.pack.custom");
+  const { unitId, def } = found;
+  const label = asStr(def.label, unitId);
+  const unitClass = asStr(def.class, "armour");
+
+  const sections: UnitSectionModel[] = [];
+  let totalArmor = 0;
+  let totalInternals = 0;
+  let maxSectionArmor = 0;
+
+  for (const rawSec of Array.isArray(def.sections) ? def.sections : []) {
+    const sec = asObj(rawSec);
+    if (!sec) continue;
+    const facets: SectionFacet[] = [];
+    let secArmor = 0;
+    for (const rawF of Array.isArray(sec.facets) ? sec.facets : []) {
+      const f = asObj(rawF);
+      if (!f) continue;
+      const armor = Math.max(0, Math.round(asNum(f.armor, 0)));
+      facets.push({ id: asStr(f.id, "front"), armor });
+      secArmor += armor;
+    }
+    const internals = Math.max(0, Math.round(asNum(sec.internals, 0)));
+    const consequences = (Array.isArray(sec.consequences) ? sec.consequences : [])
+      .map((c) => asStr(asObj(c)?.kind))
+      .filter((k) => k.length > 0);
+    const stObj = asObj(sec.struck_through);
+    const struckThrough = stObj
+      ? { section: asStr(stObj.section), facet: asStr(stObj.facet) }
+      : null;
+
+    totalArmor += secArmor;
+    totalInternals += internals;
+    if (secArmor > maxSectionArmor) maxSectionArmor = secArmor;
+
+    sections.push({
+      id: asStr(sec.id, "hull"),
+      internals,
+      facets,
+      consequences,
+      struckThrough,
+      totalArmor: secArmor,
+    });
+  }
+
+  const components: UnitComponentModel[] = [];
+  (Array.isArray(def.components) ? def.components : []).forEach((rawC, index) => {
+    const c = asObj(rawC);
+    if (!c) return;
+    const role = asObj(c.role);
+    const roleKind = asStr(role?.kind, asStr(c.role, "other"));
+    let refId = "";
+    if (role) {
+      refId =
+        asStr(role.weapon) ||
+        asStr(role.sensor) ||
+        asStr(role.core) ||
+        asStr(role.plant) ||
+        asStr(role.tool) ||
+        asStr(role.capability);
+    }
+    components.push({
+      index,
+      id: asStr(c.id, `comp_${index}`),
+      section: asStr(c.section, sections[0]?.id ?? "hull"),
+      roleKind,
+      refId,
+      coaxial: role?.coaxial === true,
+    });
+  });
+
+  const facetBands: FacetWeightBand[] = [];
+  for (const rawBand of Array.isArray(def.facets) ? def.facets : []) {
+    const b = asObj(rawBand);
+    if (!b) continue;
+    const weights = (Array.isArray(b.sections) ? b.sections : [])
+      .map((rawW) => asObj(rawW))
+      .filter((x): x is Record<string, unknown> => x !== null)
+      .map((w) => ({
+        section: asStr(w.section),
+        weight: Math.round(asNum(w.weight, 0)),
+      }));
+    const totalWeight = weights.reduce((acc, w) => acc + w.weight, 0);
+    facetBands.push({ band: asStr(b.band), weights, totalWeight });
+  }
+
+  const silhouettes: SilhouetteBand[] = [];
+  for (const rawSil of Array.isArray(def.silhouettes) ? def.silhouettes : []) {
+    const s = asObj(rawSil);
+    if (!s) continue;
+    silhouettes.push({
+      band: asStr(s.band),
+      widthCm: asNum(s.width_cm, 300),
+      heightCm: asNum(s.height_cm, 200),
+    });
+  }
+
+  const mobObj = asObj(def.mobility);
+  let mobilityKind = "none";
+  let maxSpeedCms = 0;
+  let accelCms2 = 0;
+  let brakeCms2 = 0;
+  let turnRateMdegS = 0;
+  let reverseFactorPct = 50;
+  if (mobObj) {
+    const firstKey = Object.keys(mobObj)[0];
+    if (firstKey) {
+      mobilityKind = firstKey;
+      const m = asObj(mobObj[firstKey]);
+      if (m) {
+        maxSpeedCms = asNum(m.max_speed_cms, 0);
+        accelCms2 = asNum(m.accel_cms2, 0);
+        brakeCms2 = asNum(m.brake_cms2, 0);
+        turnRateMdegS = asNum(m.turn_rate_mdeg_s, 0);
+        reverseFactorPct = asNum(m.reverse_factor_pct, 50);
+      }
+    }
+  }
+
+  const logObj = asObj(def.logistics);
+  const driveObj = asObj(logObj?.drive);
+  const flipObj = asObj(asObj(driveObj?.law)?.flip);
+  const stowage: StowageBayModel[] = [];
+  const stowObj = asObj(logObj?.stowage);
+  if (stowObj) {
+    for (const [bayId, rawBay] of Object.entries(stowObj)) {
+      const bay = asObj(rawBay);
+      if (!bay) continue;
+      const limits = asObj(bay.limits);
+      stowage.push({
+        id: bayId,
+        accepts: Array.isArray(bay.accepts)
+          ? bay.accepts.filter((x): x is string => typeof x === "string")
+          : [],
+        maxMassKg: typeof limits?.["si.mass_kg"] === "number" ? limits["si.mass_kg"] : null,
+        maxVolumeL: typeof limits?.["si.volume_l"] === "number" ? limits["si.volume_l"] : null,
+        maxItems: typeof bay.maximum_items === "number" ? bay.maximum_items : null,
+      });
+    }
+  }
+
+  const intObj = asObj(def.interior);
+  const interiorRooms: ShipInteriorRoom[] = [];
+  for (const rawR of Array.isArray(intObj?.rooms) ? intObj.rooms : []) {
+    const r = asObj(rawR);
+    if (!r) continue;
+    const det = asObj(r.details);
+    interiorRooms.push({
+      id: asStr(r.id),
+      name: asStr(r.name, asStr(r.id)),
+      kind: asStr(r.kind, "walkable"),
+      shortDesc: asStr(r.short_desc),
+      desc: asStr(r.desc),
+      detailsCount: det ? Object.keys(det).length : 0,
+    });
+  }
+  const interiorExits: ShipInteriorExit[] = [];
+  (Array.isArray(intObj?.exits) ? intObj.exits : []).forEach((rawEx, index) => {
+    const ex = asObj(rawEx);
+    if (!ex) return;
+    interiorExits.push({
+      index,
+      from: asStr(ex.from),
+      to: asStr(ex.to),
+      names: Array.isArray(ex.names)
+        ? ex.names.filter((x): x is string => typeof x === "string")
+        : [],
+    });
+  });
+
+  const hasDrive = driveObj !== null;
+  const isShip = hasDrive || unitClass === "hauler" || unitClass === "capital";
+
+  return {
+    packId,
+    unitId,
+    label,
+    unitClass,
+    isShip,
+    sensorHeightCm: asNum(def.sensor_height_cm, 150),
+    heatMax: typeof def.heat_max === "number" ? def.heat_max : null,
+    heatDissipationPerS:
+      typeof def.heat_dissipation_per_s === "number" ? def.heat_dissipation_per_s : null,
+    note: asStr(def.note),
+    sections,
+    components,
+    facetBands,
+    silhouettes,
+    mobilityKind,
+    maxSpeedCms,
+    accelCms2,
+    brakeCms2,
+    turnRateMdegS,
+    reverseFactorPct,
+    hasLogistics: logObj !== null,
+    dryMassT: asNum(logObj?.dry_mass_t, 0),
+    berths: asNum(logObj?.berths, 0),
+    occupantAllowanceKg: asNum(logObj?.occupant_allowance_kg, 100),
+    payloadCeilingKg: asNum(logObj?.payload_ceiling_kg, 0),
+    hasDrive,
+    driveClass: asStr(driveObj?.class),
+    accelMg: asNum(flipObj?.accel_mg, 0),
+    exhaustKms: asNum(flipObj?.exhaust_kms, 0),
+    landingAccelMg: asNum(flipObj?.landing_accel_mg, 0),
+    stowage,
+    hasInterior: intObj !== null,
+    interiorSpace: asStr(intObj?.space),
+    interiorRooms,
+    interiorExits,
+    totalArmor,
+    totalInternals,
+    maxSectionArmor,
+  };
+}
+
+/**
+ * Compute Tsiolkovsky delta-v, wet/dry ratio, and Ceres-Phobos flip-burn transit
+ * estimate (~2.5 AU = 3.74e11 m chord) for any ship chassis.
+ */
+export function computeShipPerformance(model: UnitShipModel): ShipPerformanceMetrics {
+  const propBay = model.stowage.find((b) => b.id === "propellant");
+  const propMassT = (propBay?.maxMassKg ?? 0) / 1000;
+  const dryMassT = Math.max(0, model.dryMassT);
+  const wetMassT = dryMassT + Math.max(0, model.payloadCeilingKg) / 1000;
+  const wetDryRatio = dryMassT > 0 ? wetMassT / dryMassT : 1;
+  const dryPlusCargoT = Math.max(1, wetMassT - propMassT);
+
+  const loadedDeltaVKms =
+    model.hasDrive && model.exhaustKms > 0 && wetMassT > dryPlusCargoT
+      ? model.exhaustKms * Math.log(wetMassT / dryPlusCargoT)
+      : 0;
+  const emptyDeltaVKms =
+    model.hasDrive && model.exhaustKms > 0 && dryMassT > 0 && propMassT > 0
+      ? model.exhaustKms * Math.log((dryMassT + propMassT) / dryMassT)
+      : 0;
+
+  const effectiveAccelG = model.accelMg / 1000;
+  const landingAccelG = model.landingAccelMg / 1000;
+  let ceresStickneyDays: number | null = null;
+  if (model.hasDrive && model.accelMg > 0) {
+    // 2.5 AU reference chord (~3.74e11 m), constant brachistochrone flip: t = 2 * sqrt(d / a)
+    const accelMps2 = (model.accelMg / 1000) * 9.80665;
+    const distanceM = 3.74e11;
+    const seconds = 2 * Math.sqrt(distanceM / accelMps2);
+    ceresStickneyDays = seconds / 86_400;
+  }
+
+  return {
+    hasDrive: model.hasDrive,
+    dryMassT,
+    propellantMassT: propMassT,
+    wetMassT,
+    wetDryRatio,
+    loadedDeltaVKms,
+    emptyDeltaVKms,
+    effectiveAccelG,
+    landingAccelG,
+    ceresStickneyDays,
+  };
+}
+
+export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationIssue[] {
+  const issues: UnitShipValidationIssue[] = [];
+  const secIds = new Set<string>(model.sections.map((s) => s.id));
+
+  if (model.sections.length === 0) {
+    issues.push({
+      severity: "error",
+      code: "no_sections",
+      message: "Unit must declare at least one structural section.",
+    });
+  }
+
+  for (const band of model.facetBands) {
+    if (band.totalWeight !== 100) {
+      issues.push({
+        severity: "error",
+        code: "bad_hit_weights",
+        message: `Facet band "${band.band}" weights sum to ${band.totalWeight} (must be 100).`,
+      });
+    }
+    for (const w of band.weights) {
+      if (!secIds.has(w.section)) {
+        issues.push({
+          severity: "error",
+          code: "dangling_weight_section",
+          message: `Facet band "${band.band}" references unknown section "${w.section}".`,
+        });
+      }
+    }
+  }
+
+  let hasHeatWeapon = false;
+  for (const comp of model.components) {
+    if (!secIds.has(comp.section)) {
+      issues.push({
+        severity: "error",
+        code: "dangling_component_section",
+        message: `Component "${comp.id}" is mounted on unknown section "${comp.section}".`,
+      });
+    }
+    if (comp.roleKind === "weapon" && comp.refId === "tacsim.weapon.laser_mk1") {
+      hasHeatWeapon = true;
+    }
+  }
+
+  if (hasHeatWeapon && (!model.heatMax || !model.heatDissipationPerS)) {
+    issues.push({
+      severity: "error",
+      code: "missing_heat_sink",
+      message: "Units mounting laser_mk1 must set heat_max and heat_dissipation_per_s.",
+    });
+  }
+
+  // Ship interior connectivity check (walkable rooms reachable from airlock/space)
+  if (model.hasInterior && model.interiorRooms.length > 1) {
+    const walkable = model.interiorRooms.filter((r) => r.kind === "walkable");
+    const roomSet = new Set<string>(model.interiorRooms.map((r) => r.id));
+    const adj = new Map<string, Set<string>>();
+    for (const r of model.interiorRooms) adj.set(r.id, new Set<string>());
+    for (const ex of model.interiorExits) {
+      if (!roomSet.has(ex.from) || !roomSet.has(ex.to)) {
+        issues.push({
+          severity: "error",
+          code: "dangling_interior_exit",
+          message: `Interior exit ${ex.from} -> ${ex.to} references a missing compartment.`,
+        });
+        continue;
+      }
+      adj.get(ex.from)?.add(ex.to);
+      adj.get(ex.to)?.add(ex.from);
+    }
+    const start = roomSet.has(model.interiorSpace)
+      ? model.interiorSpace
+      : walkable[0]?.id ?? model.interiorRooms[0]!.id;
+    const seen = new Set<string>([start]);
+    const q: string[] = [start];
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!seen.has(nxt)) {
+          seen.add(nxt);
+          q.push(nxt);
+        }
+      }
+    }
+    for (const r of walkable) {
+      if (!seen.has(r.id)) {
+        issues.push({
+          severity: "warning",
+          code: "unreachable_compartment",
+          message: `Walkable compartment "${r.name}" (${r.id}) is disconnected from ${start}.`,
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+// ---------------------------------------------------------------------------
+// Immutable Unit & Ship Mutations
+// ---------------------------------------------------------------------------
+
+export function updateUnitIdentity(
+  doc: JsonValue,
+  patch: {
+    label?: string;
+    unitClass?: string;
+    sensorHeightCm?: number;
+    heatMax?: number | null;
+    heatDissipationPerS?: number | null;
+    note?: string;
+  },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found) return doc;
+  const { def } = found;
+  if (patch.label !== undefined) def.label = patch.label;
+  if (patch.unitClass !== undefined) def.class = patch.unitClass;
+  if (patch.sensorHeightCm !== undefined) def.sensor_height_cm = Math.max(10, Math.round(patch.sensorHeightCm));
+  if (patch.heatMax !== undefined) {
+    if (patch.heatMax === null || patch.heatMax <= 0) delete def.heat_max;
+    else def.heat_max = Math.round(patch.heatMax);
+  }
+  if (patch.heatDissipationPerS !== undefined) {
+    if (patch.heatDissipationPerS === null || patch.heatDissipationPerS <= 0)
+      delete def.heat_dissipation_per_s;
+    else def.heat_dissipation_per_s = Math.round(patch.heatDissipationPerS);
+  }
+  if (patch.note !== undefined) def.note = patch.note;
+  return next as JsonValue;
+}
+
+export function updateSectionArmor(
+  doc: JsonValue,
+  sectionId: string,
+  facetId: string,
+  armor: number,
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.sections)) return doc;
+  for (const rawSec of found.def.sections) {
+    const sec = asObj(rawSec);
+    if (asStr(sec?.id) !== sectionId) continue;
+    const facets = Array.isArray(sec?.facets) ? sec.facets : [];
+    for (const rawF of facets) {
+      const f = asObj(rawF);
+      if (asStr(f?.id) === facetId) {
+        f!.armor = Math.max(0, Math.round(armor));
+        return next as JsonValue;
+      }
+    }
+  }
+  return doc;
+}
+
+export function updateSectionInternals(
+  doc: JsonValue,
+  sectionId: string,
+  internals: number,
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.sections)) return doc;
+  for (const rawSec of found.def.sections) {
+    const sec = asObj(rawSec);
+    if (asStr(sec?.id) === sectionId) {
+      sec!.internals = Math.max(1, Math.round(internals));
+      return next as JsonValue;
+    }
+  }
+  return doc;
+}
+
+export function addUnitComponent(
+  doc: JsonValue,
+  params: {
+    id: string;
+    section: string;
+    roleKind: "weapon" | "sensor" | "core" | "power";
+    refId: string;
+    coaxial?: boolean;
+  },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found) return doc;
+  const comps = Array.isArray(found.def.components)
+    ? [...(found.def.components as Array<Record<string, unknown>>)]
+    : [];
+
+  let role: Record<string, unknown>;
+  if (params.roleKind === "weapon") {
+    role = { kind: "weapon", weapon: params.refId, coaxial: params.coaxial === true };
+  } else if (params.roleKind === "sensor") {
+    role = { kind: "sensor", sensor: params.refId };
+  } else if (params.roleKind === "core") {
+    role = { kind: "core", core: params.refId };
+  } else {
+    role = {
+      kind: "power",
+      plant: params.refId,
+      capability: "tacsim.power",
+      states: ["off", "starting", "online"],
+      initial: "off",
+    };
+  }
+
+  let compId = params.id.trim() || `${params.roleKind}_${comps.length + 1}`;
+  let suffix = 2;
+  while (comps.some((c) => asStr(c.id) === compId)) {
+    compId = `${params.id.trim() || params.roleKind}_${suffix}`;
+    suffix++;
+  }
+
+  comps.push({
+    id: compId,
+    section: params.section,
+    role,
+  });
+  found.def.components = comps;
+
+  // Auto-ensure thermal sink if mounting a laser weapon
+  if (params.roleKind === "weapon" && params.refId === "tacsim.weapon.laser_mk1") {
+    if (typeof found.def.heat_max !== "number") found.def.heat_max = 100;
+    if (typeof found.def.heat_dissipation_per_s !== "number") found.def.heat_dissipation_per_s = 10;
+  }
+
+  return next as JsonValue;
+}
+
+export function removeUnitComponent(doc: JsonValue, index: number): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.components)) return doc;
+  if (index < 0 || index >= found.def.components.length) return doc;
+  found.def.components.splice(index, 1);
+  return next as JsonValue;
+}
+
+export function updateUnitMobility(
+  doc: JsonValue,
+  patch: { maxSpeedCms?: number; accelCms2?: number; brakeCms2?: number; turnRateMdegS?: number },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  const mobObj = asObj(found?.def.mobility);
+  if (!mobObj) return doc;
+  const firstKey = Object.keys(mobObj)[0];
+  if (!firstKey) return doc;
+  const m = asObj(mobObj[firstKey]);
+  if (!m) return doc;
+  if (patch.maxSpeedCms !== undefined) m.max_speed_cms = Math.max(0, Math.round(patch.maxSpeedCms));
+  if (patch.accelCms2 !== undefined) m.accel_cms2 = Math.max(1, Math.round(patch.accelCms2));
+  if (patch.brakeCms2 !== undefined) m.brake_cms2 = Math.max(1, Math.round(patch.brakeCms2));
+  if (patch.turnRateMdegS !== undefined) m.turn_rate_mdeg_s = Math.max(100, Math.round(patch.turnRateMdegS));
+  return next as JsonValue;
+}
+
+export function updateShipLogistics(
+  doc: JsonValue,
+  patch: {
+    dryMassT?: number;
+    berths?: number;
+    payloadCeilingKg?: number;
+    accelMg?: number;
+    exhaustKms?: number;
+    landingAccelMg?: number;
+  },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found) return doc;
+  const logObj = (asObj(found.def.logistics) ?? {}) as Record<string, unknown>;
+  found.def.logistics = logObj;
+  if (patch.dryMassT !== undefined) logObj.dry_mass_t = Math.max(1, Math.round(patch.dryMassT));
+  if (patch.berths !== undefined) logObj.berths = Math.max(0, Math.round(patch.berths));
+  if (patch.payloadCeilingKg !== undefined)
+    logObj.payload_ceiling_kg = Math.max(0, Math.round(patch.payloadCeilingKg));
+
+  if (
+    patch.accelMg !== undefined ||
+    patch.exhaustKms !== undefined ||
+    patch.landingAccelMg !== undefined
+  ) {
+    const drive = (asObj(logObj.drive) ?? { class: "custom_drive", law: { flip: {} } }) as Record<
+      string,
+      unknown
+    >;
+    const law = (asObj(drive.law) ?? {}) as Record<string, unknown>;
+    const flip = (asObj(law.flip) ?? {}) as Record<string, unknown>;
+    if (patch.accelMg !== undefined) flip.accel_mg = Math.max(1, Math.round(patch.accelMg));
+    if (patch.exhaustKms !== undefined) flip.exhaust_kms = Math.max(100, Math.round(patch.exhaustKms));
+    if (patch.landingAccelMg !== undefined)
+      flip.landing_accel_mg = Math.max(1, Math.round(patch.landingAccelMg));
+    law.flip = flip;
+    drive.law = law;
+    logObj.drive = drive;
+  }
+  return next as JsonValue;
+}
+
+export function updateShipStowageBay(
+  doc: JsonValue,
+  bayId: string,
+  patch: { maxMassKg?: number; maxVolumeL?: number },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  const bay = asObj(asObj(asObj(found?.def.logistics)?.stowage)?.[bayId]);
+  if (!bay) return doc;
+  const limits = (asObj(bay.limits) ?? {}) as Record<string, unknown>;
+  if (patch.maxMassKg !== undefined) limits["si.mass_kg"] = Math.max(0, Math.round(patch.maxMassKg));
+  if (patch.maxVolumeL !== undefined) limits["si.volume_l"] = Math.max(0, Math.round(patch.maxVolumeL));
+  bay.limits = limits;
+  return next as JsonValue;
+}
+
+export function addShipInteriorRoom(
+  doc: JsonValue,
+  params: { name: string; kind?: string; shortDesc?: string; connectFrom?: string },
+): { doc: JsonValue; roomId: string } {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found) return { doc, roomId: "" };
+  const intObj = (asObj(found.def.interior) ?? {
+    space: "airlock",
+    store: "stowage",
+    rooms: [],
+    exits: [],
+  }) as Record<string, unknown>;
+  found.def.interior = intObj;
+
+  const rooms = Array.isArray(intObj.rooms)
+    ? [...(intObj.rooms as Array<Record<string, unknown>>)]
+    : [];
+  const baseSlug =
+    params.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "compartment";
+  let roomId = baseSlug;
+  let suffix = 2;
+  while (rooms.some((r) => asStr(r.id) === roomId)) {
+    roomId = `${baseSlug}_${suffix}`;
+    suffix++;
+  }
+
+  rooms.push({
+    id: roomId,
+    name: params.name.trim() || "New Compartment",
+    kind: params.kind || "walkable",
+    short_desc: params.shortDesc?.trim() || "A compact shipboard compartment with grab-rails.",
+    desc: "Welded ribs, cable runs, and bulkhead gauges frame this shipboard compartment.",
+    details: {},
+  });
+  intObj.rooms = rooms;
+
+  if (params.connectFrom && rooms.some((r) => asStr(r.id) === params.connectFrom)) {
+    const exits = Array.isArray(intObj.exits)
+      ? [...(intObj.exits as Array<Record<string, unknown>>)]
+      : [];
+    exits.push({
+      from: params.connectFrom,
+      to: roomId,
+      names: [
+        `${params.name.trim() || roomId} <${roomId.slice(0, 1).toUpperCase()}>;${roomId}`,
+        `${params.connectFrom} <O>;o;${params.connectFrom}`,
+      ],
+    });
+    intObj.exits = exits;
+  }
+
+  return { doc: next as JsonValue, roomId };
+}
+
+export function removeShipInteriorRoom(doc: JsonValue, roomId: string): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  const intObj = asObj(found?.def.interior);
+  if (!intObj || !Array.isArray(intObj.rooms)) return doc;
+  intObj.rooms = (intObj.rooms as Array<Record<string, unknown>>).filter(
+    (r) => asStr(r.id) !== roomId,
+  );
+  if (Array.isArray(intObj.exits)) {
+    intObj.exits = (intObj.exits as Array<Record<string, unknown>>).filter(
+      (ex) => asStr(ex.from) !== roomId && asStr(ex.to) !== roomId,
+    );
+  }
+  return next as JsonValue;
+}
