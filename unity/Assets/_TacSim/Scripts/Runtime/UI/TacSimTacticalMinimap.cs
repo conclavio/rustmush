@@ -1882,7 +1882,7 @@ namespace TacSim.UI
                 }
 
                 // Active Autopilot Drive Waypoint + Route Line
-                if (st.HasDriveWaypoint && !st.IsWreck)
+                if (st.HasDriveWaypoint && !st.IsWreck && !st.Immobile && !arenaPowerNotOnline)
                 {
                     Vector2 wpUv = CellToUv(st.DriveWaypointCellX + 0.5f, st.DriveWaypointCellY + 0.5f);
                     Vector2 wpPx = UvToPx(new Vector2(Mathf.Clamp01(wpUv.x), Mathf.Clamp01(wpUv.y)));

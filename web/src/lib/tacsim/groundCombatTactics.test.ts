@@ -2159,4 +2159,39 @@ describe("groundCombatTactics", () => {
     expect(evaluateGroundVolleyPlan(unarmedFrame)).toBeNull();
     expect(summarizeLockedWeaponOdds(unarmedFrame)).toEqual([]);
   });
+
+  it("Wave LK: throttle gauge and scope ECM status guard wreck, cold, and starting reactor states", () => {
+    expect(evaluateGroundThrottleGauge(40, 54, 20, false, true, "online")).toEqual({
+      pct: 0,
+      gear: "immobile",
+      label: "Wrecked",
+    });
+    expect(evaluateGroundThrottleGauge(40, 54, 20, false, false, "off")).toEqual({
+      pct: 0,
+      gear: "immobile",
+      label: "Reactor Offline",
+    });
+    expect(evaluateGroundThrottleGauge(40, 54, 20, false, false, "starting")).toEqual({
+      pct: 0,
+      gear: "immobile",
+      label: "Reactor Starting",
+    });
+
+    expect(evaluateGroundScopeStatus("hostile", "on", false, "online")).toMatchObject({
+      ecmActive: true,
+      label: "Scope: Hostile · ECM Jamming",
+    });
+    expect(evaluateGroundScopeStatus("hostile", "on", false, "off")).toMatchObject({
+      ecmActive: false,
+      label: "Scope: Hostile",
+    });
+    expect(evaluateGroundScopeStatus("hostile", "on", false, "starting")).toMatchObject({
+      ecmActive: false,
+      label: "Scope: Hostile",
+    });
+    expect(evaluateGroundScopeStatus("hostile", "on", true, "online")).toMatchObject({
+      ecmActive: false,
+      label: "Scope: Hostile",
+    });
+  });
 });

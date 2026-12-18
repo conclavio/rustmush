@@ -324,12 +324,12 @@
     frame ? evaluateGroundForceBalance(frame.contacts, frame.wreck) : null,
   );
   const groundScopeStatus = $derived(
-    frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm) : null,
+    frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm, frame.wreck, frame.power) : null,
   );
   const matchModeBadge = $derived(formatMatchModeBadge(frame?.mode));
   const groundMindStatus = $derived(evaluateGroundMindStatus(frame?.mind));
   const groundMotorStatus = $derived(
-    frame ? evaluateGroundMotorStatus(frame.motor, frame.posture) : null,
+    frame && !frame.wreck ? evaluateGroundMotorStatus(frame.motor, frame.posture) : null,
   );
   const isMotorDriveLive = $derived(
     frame !== null &&
@@ -900,7 +900,14 @@
   const groundThrottleGauge = $derived(
     frame === null
       ? null
-      : evaluateGroundThrottleGauge(frame.speed_kph, maxKph, reverseKph, frame.immobile),
+      : evaluateGroundThrottleGauge(
+          frame.speed_kph,
+          maxKph,
+          reverseKph,
+          frame.immobile,
+          frame.wreck,
+          frame.power,
+        ),
   );
 
   function applySpeedPreset(kph: number): void {
@@ -1015,7 +1022,12 @@
   }
 
   function isFireRuleArmingBlocked(): boolean {
-    return !fireRuleArmed && (powerNotOnline || isAllWeaponsDry() || (frame !== null && frame.weapons.length === 0));
+    return (
+      !fireRuleArmed &&
+      (powerNotOnline ||
+        isAllWeaponsDry() ||
+        (frame !== null && (frame.armed === false || frame.weapons.length === 0)))
+    );
   }
 
   function onFireWeaponChange(ev: Event): void {
@@ -2860,13 +2872,7 @@
               class:active={!frame.wreck && fireRuleArmed}
               aria-pressed={!frame.wreck && fireRuleArmed}
               aria-label="weapons free toggle"
-              disabled={frame.wreck ||
-                (!fireRuleArmed &&
-                  (powerNotOnline ||
-                    frame.weapons.length === 0 ||
-                    (weaponsReadiness !== null &&
-                      weaponsReadiness.total > 0 &&
-                      weaponsReadiness.dry === weaponsReadiness.total)))}
+              disabled={frame.wreck || isFireRuleArmingBlocked()}
                 title={frame.wreck
                   ? "Vehicle destroyed"
                   : fireRuleArmed
@@ -2875,19 +2881,19 @@
                       ? powerStarting
                         ? "Reactor starting"
                         : "Reactor offline — click Startup"
-                      : frame.weapons.length === 0
-                        ? "No weapons mounted"
-                        : weaponsReadiness !== null &&
-                            weaponsReadiness.total > 0 &&
-                            weaponsReadiness.dry === weaponsReadiness.total
-                          ? "All weapons out of ammo"
-                          : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
+                      : frame.armed === false
+                        ? "Unarmed hull"
+                        : frame.weapons.length === 0
+                          ? "No weapons mounted"
+                          : isAllWeaponsDry()
+                            ? "All weapons out of ammo"
+                            : `FIRE ${fireRuleWeapon} WHEN odds >= ${effectiveFireRuleOdds}`}
               onclick={toggleFireRule}>{gateWord(frame.weapons_free)}</button
             >
             <select
               class="wf-select"
               aria-label="weapons free weapon"
-              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || frame.weapons.length === 0 || isAllWeaponsDry()))}
+              disabled={frame.wreck || isFireRuleArmingBlocked()}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -2900,7 +2906,7 @@
               type="range"
               class="wf-slider"
               aria-label="weapons free odds"
-              disabled={frame.wreck || (!fireRuleArmed && (powerNotOnline || frame.weapons.length === 0 || isAllWeaponsDry()))}
+              disabled={frame.wreck || isFireRuleArmingBlocked()}
               min={Math.max(10, compactOddsFloorPct)}
               max="100"
               step="5"
@@ -2917,7 +2923,7 @@
                   class="inline-btn"
                   class:active={!frame.wreck && effectiveFireRuleOdds === pct}
                   aria-pressed={!frame.wreck && effectiveFireRuleOdds === pct}
-                  disabled={frame.wreck || belowFloor || (!fireRuleArmed && (powerNotOnline || isAllWeaponsDry()))}
+                  disabled={frame.wreck || belowFloor || isFireRuleArmingBlocked()}
                   title={frame.wreck
                     ? "Vehicle destroyed"
                     : belowFloor
@@ -2926,9 +2932,13 @@
                         ? powerStarting
                           ? "Reactor starting"
                           : "Reactor offline — click Startup"
-                        : !fireRuleArmed && isAllWeaponsDry()
-                          ? "All weapons out of ammo"
-                          : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                        : !fireRuleArmed && frame.armed === false
+                          ? "Unarmed hull"
+                          : !fireRuleArmed && frame.weapons.length === 0
+                            ? "No weapons mounted"
+                            : !fireRuleArmed && isAllWeaponsDry()
+                              ? "All weapons out of ammo"
+                              : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}

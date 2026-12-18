@@ -1894,6 +1894,8 @@ export interface GroundScopeStatus {
 export function evaluateGroundScopeStatus(
   scope: string | null | undefined,
   ecm: "on" | "off" | null | undefined,
+  wreck = false,
+  power?: string | null,
 ): GroundScopeStatus {
   const low = (scope ?? "clear").trim().toLowerCase();
   const normScope: GroundScopeStatus["scope"] =
@@ -1906,9 +1908,15 @@ export function evaluateGroundScopeStatus(
       : normScope === "unidentified"
         ? "Scope: Unid"
         : "Scope: Clear";
-  const ecmActive = ecm === "on";
-  const ecmSuffix =
-    ecm === "on" ? " · ECM Jamming" : ecm === "off" ? " · ECM Silent" : "";
+  const ecmOffline = wreck || isGroundPowerNotOnline(power);
+  const ecmActive = !ecmOffline && ecm === "on";
+  const ecmSuffix = ecmOffline
+    ? ""
+    : ecm === "on"
+      ? " · ECM Jamming"
+      : ecm === "off"
+        ? " · ECM Silent"
+        : "";
   return {
     scope: normScope,
     tone,
@@ -2466,7 +2474,13 @@ export function evaluateGroundThrottleGauge(
   maxSpeedKph: number,
   reverseKph: number,
   immobile: boolean,
+  wreck = false,
+  power?: string | null,
 ): GroundThrottleGauge {
+  if (wreck) return { pct: 0, gear: "immobile", label: "Wrecked" };
+  const pwrLow = (power ?? "").trim().toLowerCase();
+  if (pwrLow === "starting") return { pct: 0, gear: "immobile", label: "Reactor Starting" };
+  if (pwrLow === "off" || pwrLow === "offline") return { pct: 0, gear: "immobile", label: "Reactor Offline" };
   if (immobile) return { pct: 0, gear: "immobile", label: "Immobile" };
   const spd = Number.isFinite(speedKph) ? speedKph : 0;
   if (Math.abs(spd) < 0.5) return { pct: 0, gear: "stop", label: "Stopped" };

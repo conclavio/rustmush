@@ -44448,5 +44448,141 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveLK_Ground3DOverlaysWaypointsMinimapHudAndOpticsGuardUnarmedDryColdImmobileAndWreck()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLK_GroundOverlays");
+            bool prevRings = TacSim.Arena.OocArenaController.ShowArenaTacticalRings;
+            try
+            {
+                TacSim.Arena.OocArenaController.ShowArenaTacticalRings = true;
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var arena = coord.ArenaStage;
+                var minimap = coord.Hud.Minimap;
+                var overlays = coord.Hud.Overlays;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                overlays.BindControllers(null, arena, coord.SpaceStage);
+
+                // 1. Healthy online armed rig with ECM, waypoint, and hostile lock renders 3D aim line, weapon ring, lock beam, waypoint, minimap waypoint, HUD ECM JAM + AUTO-DRIVE, and optics ECM ON + DRIVE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": false, ""immobile"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
+                    ""ecm"": ""on"", ""ecm_radius_m"": 140,
+                    ""motor"": { ""goal"": ""B"", ""goal_cell"": [22, 22] }, ""posture"": ""guard"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 74,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
+                }"));
+                arena.ExecuteCockpitAction("drive 22,22");
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsTrue(arena.IsPlayerTurretAimLineVisible, "Online armed rig must show 3D turret aim line");
+                Assert.IsTrue(arena.IsWeaponEnvelopeRingVisible, "Online armed rig must show 3D weapon envelope ring");
+                Assert.IsTrue(arena.IsArenaLockBeamActive, "Online armed rig with ammo must show 3D lock beam");
+                Assert.IsTrue(arena.IsDriveWaypointBeaconVisible, "Mobile online rig must show 3D drive waypoint beacon");
+                Assert.IsTrue(arena.IsDriveCourseLineVisible, "Mobile online rig must show 3D drive course line");
+
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(minimap.LastArenaMinimapHasWaypoint, "Online mobile rig must show minimap drive waypoint");
+
+                overlays.RefreshArenaHud();
+                StringAssert.Contains("ECM JAM", overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("AUTO-DRIVE: B", overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("POSTURE: GUARD", overlays.ArenaOwnArmorSnapshot);
+
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("ECM ON", brackets.GunnerOpticsModeSnapshot);
+                StringAssert.Contains("DRIVE: B", brackets.GunnerOpticsModeSnapshot);
+
+                // 2. Unarmed hull hides 3D turret aim line, weapon envelope ring, and lock beam
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
+                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""immobile"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsPlayerTurretAimLineVisible, "Unarmed hull must hide 3D turret aim line");
+                Assert.IsFalse(arena.IsWeaponEnvelopeRingVisible, "Unarmed hull must hide 3D weapon envelope ring");
+                Assert.IsFalse(arena.IsArenaLockBeamActive, "Unarmed hull must hide 3D lock beam");
+
+                // 3. All weapons dry hides 3D lock beam
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": false, ""immobile"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 0 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsArenaLockBeamActive, "All-dry rig must hide 3D lock beam");
+
+                // 4. Cold reactor hides 3D lock beam, 3D drive waypoint/course, minimap waypoint, HUD ECM JAM, and optics ECM ON / DRIVE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""off"", ""armed"": true, ""wreck"": false, ""immobile"": false,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
+                    ""ecm"": ""on"", ""ecm_radius_m"": 140,
+                    ""motor"": { ""goal"": ""B"", ""goal_cell"": [22, 22] }, ""posture"": ""guard"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsArenaLockBeamActive, "Cold reactor must hide 3D lock beam");
+                Assert.IsFalse(arena.IsDriveWaypointBeaconVisible, "Cold reactor must hide 3D drive waypoint beacon");
+                Assert.IsFalse(arena.IsDriveCourseLineVisible, "Cold reactor must hide 3D drive course line");
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastArenaMinimapHasWaypoint, "Cold reactor must hide minimap drive waypoint");
+                overlays.RefreshArenaHud();
+                StringAssert.DoesNotContain("ECM JAM", overlays.ArenaOwnArmorSnapshot);
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.DoesNotContain("ECM ON", brackets.GunnerOpticsModeSnapshot);
+                StringAssert.DoesNotContain("DRIVE: B", brackets.GunnerOpticsModeSnapshot);
+
+                // 5. Immobile online rig hides 3D drive waypoint/course, minimap waypoint, and optics DRIVE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": false, ""immobile"": true,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
+                    ""motor"": { ""goal"": ""B"", ""goal_cell"": [22, 22] }, ""posture"": ""guard"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }],
+                    ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
+                }"));
+                arena.SyncArenaTacticalVisuals();
+                Assert.IsFalse(arena.IsDriveWaypointBeaconVisible, "Immobile rig must hide 3D drive waypoint beacon");
+                Assert.IsFalse(arena.IsDriveCourseLineVisible, "Immobile rig must hide 3D drive course line");
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastArenaMinimapHasWaypoint, "Immobile rig must hide minimap drive waypoint");
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.DoesNotContain("DRIVE: B", brackets.GunnerOpticsModeSnapshot);
+
+                // 6. Wrecked rig suppresses HUD ECM JAM, AUTO-DRIVE, and POSTURE
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""power"": ""online"", ""armed"": true, ""wreck"": true, ""immobile"": true,
+                    ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"", ""ecm"": ""on"",
+                    ""motor"": { ""goal"": ""B"", ""goal_cell"": [22, 22] }, ""posture"": ""guard"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }]
+                }"));
+                overlays.RefreshArenaHud();
+                StringAssert.DoesNotContain("ECM JAM", overlays.ArenaOwnArmorSnapshot);
+                StringAssert.DoesNotContain("AUTO-DRIVE:", overlays.ArenaOwnArmorSnapshot);
+                StringAssert.DoesNotContain("POSTURE:", overlays.ArenaOwnArmorSnapshot);
+            }
+            finally
+            {
+                TacSim.Arena.OocArenaController.ShowArenaTacticalRings = prevRings;
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -4202,7 +4202,7 @@ namespace TacSim.Arena
 
             if (_playerTurretAimLine != null)
             {
-                if (!ShowArenaTacticalRings)
+                if (!ShowArenaTacticalRings || IsUnarmedHull)
                 {
                     _playerTurretAimLine.enabled = false;
                 }
@@ -4284,7 +4284,7 @@ namespace TacSim.Arena
                     if (TryGetPrimaryWeaponGunnery(out var fallbackWpn) && fallbackWpn.MaxRangeM > 15f)
                         ringWpn = fallbackWpn;
                 }
-                if (ShowArenaTacticalRings && ringWpn != null && ringWpn.MaxRangeM > 15f)
+                if (ShowArenaTacticalRings && !IsUnarmedHull && ringWpn != null && ringWpn.MaxRangeM > 15f)
                 {
                     const int WpnSegs = 40;
                     float wpnRadiusM = Mathf.Clamp(ringWpn.MaxRangeM, 18f, 520f);
@@ -4363,7 +4363,7 @@ namespace TacSim.Arena
 
             if (_arenaLockBeam != null)
             {
-                if (hasLiveLock)
+                if (hasLiveLock && !IsPowerNotOnline && !IsUnarmedHull && !AreAllArenaWeaponsDry())
                 {
                     Color beamCol = lockedIsFriendly
                         ? (CurrentTerrainIntel.IsLineOfSightObstructed
@@ -4429,7 +4429,7 @@ namespace TacSim.Arena
 
             if (_driveWaypointRoot != null && _driveCourseLine != null)
             {
-                bool showWp = State.HasDriveWaypoint;
+                bool showWp = State.HasDriveWaypoint && !State.Immobile && !IsPowerNotOnline;
                 if (showWp)
                 {
                     Vector3 wpLocal = TerrainGrid.SiteCellToLocalPos(State.DriveWaypointCellX, State.DriveWaypointCellY, 0f);
