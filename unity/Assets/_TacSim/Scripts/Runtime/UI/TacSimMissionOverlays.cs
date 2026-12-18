@@ -48,6 +48,7 @@ namespace TacSim.UI
         public bool IsSurfaceDriveNearestVisible => _surfDriveNearestBtn != null && _surfDriveNearestBtn.gameObject.activeSelf;
         public string SurfaceDriveNearestLabelForTests => _surfDriveNearestBtnLbl != null ? _surfDriveNearestBtnLbl.text : string.Empty;
         public string SurfaceRigButtonLabelsSnapshot { get; private set; } = string.Empty;
+        public string SurfaceOreMarketSnapshot { get; private set; } = string.Empty;
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
@@ -5006,6 +5007,27 @@ namespace TacSim.UI
                 sb.AppendLine($"<color=#66DDFF><b>ACTIVE RUN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}");
             if (!string.IsNullOrEmpty(_surface.ActivePlanSummary))
                 sb.AppendLine($"<color=#88CCEE><b>FILL PLAN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActivePlanSummary)}");
+            SurfaceOreMarketSnapshot = string.Empty;
+            if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(_surface.ActiveOreFamily, out var siteOreQ))
+            {
+                long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
+                string hopperClause = string.Empty;
+                if (_surface.HopperLoadedTonnes > 0)
+                {
+                    long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperLoadedTonnes / 100.0);
+                    hopperClause = $" · Hopper ({_surface.HopperLoadedTonnes}t): ~{hopCr:0}cr";
+                }
+                else if (_surface.HopperCapacityTonnes > 0)
+                {
+                    long capCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperCapacityTonnes / 100.0);
+                    hopperClause = $" · Full {_surface.HopperCapacityTonnes}t Hopper: ~{capCr:0}cr";
+                }
+                string holdClause = siteOreQ.EstFullHoldMinor > 0
+                    ? $" · Free Hold ({siteOreQ.FreeHoldTonnes}t): ~{Math.Round(siteOreQ.EstFullHoldMinor / 100.0):0}cr"
+                    : string.Empty;
+                SurfaceOreMarketSnapshot = $"SITE ORE MARKET: {siteOreQ.OreLabel} {crPerT:0}cr/t @ {siteOreQ.BestPortLabel}{hopperClause}{holdClause}";
+                sb.AppendLine($"<color=#66EECC><b>SITE ORE MARKET:</b></color> {MushProtocol.EscapeUnityRichText(siteOreQ.OreLabel)} <b>{crPerT:0}cr/t</b> @ {MushProtocol.EscapeUnityRichText(siteOreQ.BestPortLabel)}{MushProtocol.EscapeUnityRichText(hopperClause)}{MushProtocol.EscapeUnityRichText(holdClause)}");
+            }
             string recommendedFam = string.Empty;
             QuestSurfaceMiningStatus activeQuestMine = default;
             bool hasIncompleteQuestMine = false;

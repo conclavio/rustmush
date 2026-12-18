@@ -3129,5 +3129,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMI_GroundMiningSiteOreMarketHopperValuationAndDossier()
+        {
+            var rootGo = new GameObject("WaveMISurfaceOreMarketTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 33, ""published_ic_secs"": 2851200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""bid_qty"": 250, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#970"", ""hull_name"": ""Ceres Digger"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 86000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var surfaceGo = new GameObject("WaveMISurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 76 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                // 1. Surface HUD displays live Strategic Ore 820cr/t @ Stickney Yards, 4t Hopper (~3280cr), and 76t Free Hold (~62320cr)
+                StringAssert.Contains("SITE ORE MARKET: Strategic Ore 820cr/t @ Stickney Yards", hud.Overlays.SurfaceOreMarketSnapshot);
+                StringAssert.Contains("Hopper (4t): ~3280cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                StringAssert.Contains("Free Hold (76t): ~62320cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                StringAssert.Contains("SITE ORE MARKET:", hud.Overlays.SurfaceReadingsTextForTests);
+
+                // 2. Ground Chart dossier also displays live ORE MARKET valuation for the selected site's reading
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon"", ""strategic""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""*"", ""best_line"": ""Rich strategic_ore pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+                StringAssert.Contains("ORE MARKET:", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("Strategic Ore 820cr/t @ Stickney Yards", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("Free Hold (76t): ~62320cr", hud.GroundChart.DossierTextSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
