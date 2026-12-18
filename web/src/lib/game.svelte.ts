@@ -2899,6 +2899,7 @@ export class GameApp {
         groundFrame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
       if (!wrecked) {
         const pwrLow = (groundFrame.power ?? "").trim().toLowerCase();
+        const powerNotOnline = pwrLow === "off" || pwrLow === "offline" || pwrLow === "starting";
         if (pwrLow === "off" || pwrLow === "offline") {
           combatItems.push({
             command: "startup",
@@ -2930,13 +2931,21 @@ export class GameApp {
             keywords: `arena combat scan inspect ${ct.designator} ${ct.class}`,
           });
         }
-        if (!allWeaponsDry && !lockedGroundNonFireable) {
-          combatItems.push({
-            command: "fire all",
-            label: "Volley All Weapons",
-            detail: "fire all",
-            keywords: "arena combat volley salvo shoot",
-          });
+        if (!allWeaponsDry && !lockedGroundNonFireable && !powerNotOnline) {
+          combatItems.push(
+            {
+              command: "fire",
+              label: "Fire Main Weapon",
+              detail: "fire",
+              keywords: "arena combat fire gun cannon shoot",
+            },
+            {
+              command: "fire all",
+              label: "Volley All Weapons",
+              detail: "fire all",
+              keywords: "arena combat volley salvo shoot",
+            },
+          );
         }
         combatItems.push({
           command: groundFrame.weapons_free ? "fire hold" : "fire free",
@@ -2950,7 +2959,7 @@ export class GameApp {
           detail: "scan",
           keywords: "arena combat radar ping scan",
         });
-        if (!immobile) {
+        if (!immobile && !powerNotOnline) {
           combatItems.push({
             command: "speed 0",
             label: "All Stop",
@@ -2965,7 +2974,7 @@ export class GameApp {
             : "order all ";
         for (const sp of arenaSpots) {
           if (!sp.letter) continue;
-          if (!immobile) {
+          if (!immobile && !powerNotOnline) {
             combatItems.push({
               command: `drive ${sp.letter}`,
               label: `Drive to [${sp.letter}] ${sp.name}`,
@@ -2980,7 +2989,10 @@ export class GameApp {
             keywords: `arena squad order advance keyspot ${sp.letter} ${sp.name}`,
           });
         }
-        if (groundFrame.mind?.profiles) {
+        const mindIsRom =
+          groundFrame.mind != null &&
+          (groundFrame.mind.off === true || (groundFrame.mind.class ?? "").trim() === "0");
+        if (groundFrame.mind?.profiles && !mindIsRom) {
           for (let pi = 0; pi < groundFrame.mind.profiles.length; pi++) {
             if (pi === groundFrame.mind.active) continue;
             const prof = groundFrame.mind.profiles[pi];
@@ -3004,6 +3016,12 @@ export class GameApp {
             keywords: `arena mind posture roe ${pw}`,
           });
         }
+        const supportTarget =
+          lockedGroundContact !== null &&
+          !lockedGroundContact.reads_dead &&
+          isFriendlyGroundContact(lockedGroundContact)
+            ? lockedGroundContact.designator
+            : groundFrame.callsign;
         combatItems.push(
           {
             command: `${squadOrderPrefix}engage`,
@@ -3016,6 +3034,28 @@ export class GameApp {
             label: "Squad Hold Position",
             detail: `${squadOrderPrefix}hold`,
             keywords: "arena squad defend hold position",
+          },
+          {
+            command: `${squadOrderPrefix}withdraw`,
+            label: "Squad Withdraw",
+            detail: `${squadOrderPrefix}withdraw`,
+            keywords: "arena squad retreat withdraw fall back",
+          },
+          ...(supportTarget
+            ? [
+                {
+                  command: `${squadOrderPrefix}support ${supportTarget}`,
+                  label: `Squad Support (${supportTarget})`,
+                  detail: `${squadOrderPrefix}support ${supportTarget}`,
+                  keywords: `arena squad escort support protect ${supportTarget}`,
+                },
+              ]
+            : []),
+          {
+            command: `${squadOrderPrefix}release`,
+            label: "Squad Release Orders",
+            detail: `${squadOrderPrefix}release`,
+            keywords: "arena squad release clear orders",
           },
         );
         const hasAutoLock = Array.isArray(groundFrame.rules) && groundFrame.rules.some((r) => r.action === "lock");

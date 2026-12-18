@@ -4422,4 +4422,60 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(hulkCmds).toContain("+helm/station ew");
     expect(hulkCmds).toContain("+helm/station off");
   });
+
+  it("Wave IO: Ground command palette guards power-not-online drive/fire, omits ROM profile switch, and wires Fire Main & extended Squad orders", () => {
+    const { app } = boot();
+    app.cockpit.map = {
+      width: 20,
+      height: 20,
+      cell_cm: 1000,
+      rows: Array.from({ length: 20 }, () => ".".repeat(20)),
+      legend: {},
+      spots: [{ letter: "A", name: "Ridge", cell: [6, 6] }],
+    } as unknown as typeof app.cockpit.map;
+    app.cockpit.frame = {
+      callsign: "R1",
+      wreck: false,
+      immobile: false,
+      power: "starting",
+      weapons_free: true,
+      ecm: "on",
+      weapons: [{ id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20 }],
+      mind: { class: "0", core: "0", off: true, profiles: ["Line", "Hunter"], active: 0 },
+      contacts: [{ designator: "B1", class: "line_tank", friendly: false, relation: "hostile", reads_dead: false, range_m: 180 }],
+    } as unknown as typeof app.cockpit.frame;
+
+    app.paletteQuery("/");
+    const startingCmds = app.paletteEntries.map((e) => e.insert);
+    expect(startingCmds).not.toContain("fire");
+    expect(startingCmds).not.toContain("fire all");
+    expect(startingCmds).not.toContain("speed 0");
+    expect(startingCmds).not.toContain("drive A");
+    expect(startingCmds).not.toContain("MIND PROFILE Hunter");
+    expect(startingCmds).not.toContain("startup");
+
+    app.cockpit.frame = {
+      ...app.cockpit.frame,
+      power: "online",
+      mind: { class: "II", core: "II", off: false, profiles: ["Line", "Hunter"], active: 0 },
+      detachment: {
+        id: "DT:9:1",
+        term: "2",
+        leader_slot: 1,
+        all_order_prefill: "ORDER DT:9:1:2 ALL ",
+        slots: [],
+      },
+    } as unknown as typeof app.cockpit.frame;
+
+    app.paletteQuery("/");
+    const onlineCmds = app.paletteEntries.map((e) => e.insert);
+    expect(onlineCmds).toContain("fire");
+    expect(onlineCmds).toContain("fire all");
+    expect(onlineCmds).toContain("speed 0");
+    expect(onlineCmds).toContain("drive A");
+    expect(onlineCmds).toContain("MIND PROFILE Hunter");
+    expect(onlineCmds).toContain("ORDER DT:9:1:2 ALL withdraw");
+    expect(onlineCmds).toContain("ORDER DT:9:1:2 ALL support R1");
+    expect(onlineCmds).toContain("ORDER DT:9:1:2 ALL release");
+  });
 });

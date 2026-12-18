@@ -491,9 +491,13 @@ namespace TacSim.UI
                     {
                         bool powerCold = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
-                        bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedArenaCt) &&
-                            lockedArenaCt != null &&
+                        bool powerNotOnline = _arena.IsPowerNotOnline;
+                        bool hasLockedArenaCt = _arena.TryGetLockedContact(out var lockedArenaCt) && lockedArenaCt != null;
+                        bool lockedNonFireable = hasLockedArenaCt &&
                             (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt));
+                        string squadPrefix = (st.Detachment != null && !string.IsNullOrEmpty(st.Detachment.AllOrderPrefill))
+                            ? st.Detachment.AllOrderPrefill
+                            : "order all ";
 
                         if (powerCold)
                         {
@@ -532,7 +536,7 @@ namespace TacSim.UI
                                 var sp = _arena.TerrainGrid.KeySpots[i];
                                 if (!MushProtocol.TryValidateSafeCommandToken(sp.Letter, out string safeLtr, maxLen: 16)) continue;
                                 string sName = string.IsNullOrEmpty(sp.Name) ? safeLtr : sp.Name;
-                                if (!arenaImmobile)
+                                if (!arenaImmobile && !powerNotOnline)
                                 {
                                     _allEntries.Add(new PaletteEntry(
                                         "ARENA DRIVE",
@@ -541,16 +545,19 @@ namespace TacSim.UI
                                         () => OnArenaActionRequested?.Invoke($"drive {safeLtr}"),
                                         $"waypoint autopilot move spot {safeLtr} {sName}"));
                                 }
+                                string advCmd = $"{squadPrefix}advance {safeLtr}";
                                 _allEntries.Add(new PaletteEntry(
                                     "ARENA SQUAD",
                                     $"Squad Advance to [{safeLtr}] {sName}",
-                                    $"order all advance {safeLtr}",
-                                    () => OnArenaActionRequested?.Invoke($"order all advance {safeLtr}"),
+                                    advCmd,
+                                    () => OnArenaActionRequested?.Invoke(advCmd),
                                     $"squad order advance keyspot {safeLtr} {sName}"));
                             }
                         }
 
-                        if (st.Mind != null && st.Mind.Profiles != null)
+                        bool mindIsRom = st.Mind != null &&
+                            (st.Mind.IsOff || string.Equals(st.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
+                        if (st.Mind != null && !mindIsRom && st.Mind.Profiles != null)
                         {
                             for (int i = 0; i < st.Mind.Profiles.Count; i++)
                             {
@@ -580,19 +587,36 @@ namespace TacSim.UI
                                 $"posture mind roe {pw}"));
                         }
 
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Engage All", "order all engage", () => OnArenaActionRequested?.Invoke("order all engage"), "squad attack engage all"));
-                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Hold Position", "order all hold", () => OnArenaActionRequested?.Invoke("order all hold"), "squad defend hold position"));
+                        string engCmd = $"{squadPrefix}engage";
+                        string holdCmd = $"{squadPrefix}hold";
+                        string withdrawCmd = $"{squadPrefix}withdraw";
+                        string releaseCmd = $"{squadPrefix}release";
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Engage All", engCmd, () => OnArenaActionRequested?.Invoke(engCmd), "squad attack engage all"));
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Hold Position", holdCmd, () => OnArenaActionRequested?.Invoke(holdCmd), "squad defend hold position"));
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Withdraw", withdrawCmd, () => OnArenaActionRequested?.Invoke(withdrawCmd), "squad retreat withdraw fall back"));
+                        string rawSupportTarget = (hasLockedArenaCt && !lockedArenaCt.IsWreck &&
+                                                   TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) &&
+                                                   !string.IsNullOrEmpty(lockedArenaCt.Designator))
+                            ? lockedArenaCt.Designator
+                            : st.Callsign;
+                        if (MushProtocol.TryValidateSafeCommandToken(rawSupportTarget, out string safeSupportTarget, maxLen: 16))
+                        {
+                            string supCmd = $"{squadPrefix}support {safeSupportTarget}";
+                            _allEntries.Add(new PaletteEntry("ARENA SQUAD", $"Squad Support ({safeSupportTarget})", supCmd, () => OnArenaActionRequested?.Invoke(supCmd), $"squad escort support protect {safeSupportTarget}"));
+                        }
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Release Orders", releaseCmd, () => OnArenaActionRequested?.Invoke(releaseCmd), "squad release clear orders"));
                     }
 
                     _allEntries.Add(new PaletteEntry("ARENA", "Cycle Gunner Optics (1x / 2.5x / 4x) [Q]", "Zoom gunner sights", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom sniper reticle sight"));
 
                     if (!arenaWrecked)
                     {
+                        bool powerNotOnline = _arena.IsPowerNotOnline;
                         bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedCmdCt) &&
                             lockedCmdCt != null &&
                             (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                        if (!allWeaponsDry && !lockedNonFireable)
+                        if (!allWeaponsDry && !lockedNonFireable && !powerNotOnline)
                         {
                             _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
                             _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
@@ -600,9 +624,12 @@ namespace TacSim.UI
                         string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
                         _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
                         if (st.HasEcm)
-                            _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", "emcon", () => OnArenaActionRequested?.Invoke("emcon"), "ecm radar silent"));
+                        {
+                            string emconCmd = st.EmconSilent ? "emcon on" : "emcon off";
+                            _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", emconCmd, () => OnArenaActionRequested?.Invoke(emconCmd), "ecm radar silent jammer"));
+                        }
                         _allEntries.Add(new PaletteEntry("ARENA", "Active Sensor Sweep [N]", "scan", () => OnArenaActionRequested?.Invoke("scan"), "radar ping scan"));
-                        if (!arenaImmobile)
+                        if (!arenaImmobile && !powerNotOnline)
                             _allEntries.Add(new PaletteEntry("ARENA", "All Stop [X / 0]", "speed 0", () => OnArenaActionRequested?.Invoke("speed 0"), "halt brake stop"));
                     }
                     _allEntries.Add(new PaletteEntry("ARENA", "Exit Simulator Pod", "exit", () => OnArenaActionRequested?.Invoke("exit"), "leave disembark pod"));
