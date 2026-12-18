@@ -34142,5 +34142,82 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGZ_SpaceAdvisoryThermalDvGuardsAndEngagementLogClickLock()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGZ_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var cmds = new List<string>();
+                coord.Hud.Overlays.OnCommandRequested += c => cmds.Add(c);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+
+                // 1. Thermal hold advisory surfaces CUT THRUST: disabled at 0% thrust, enabled when thrust > 0
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gz"",
+                        ""lock"": { ""id"": ""raider_gz"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_gz"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"", ""ready_in_ms"": 0 } ]
+                    }
+                }"));
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                overlays.RefreshSpaceFireCard();
+
+                Assert.AreEqual("CUT THRUST", overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "CUT THRUST advisory must disable when throttle is already 0%");
+                Assert.IsFalse(overlays.ClickSpaceAdvisoryActionForTests());
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 600, ""delta_v_mps"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gz"",
+                        ""lock"": { ""id"": ""raider_gz"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_gz"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"", ""ready_in_ms"": 0 } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceAdvisoryInteractable, "CUT THRUST advisory must enable while burning");
+                Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
+                Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
+
+                // 2. Past-reach INTERCEPT advisory disables when propellant is exhausted (0 dV)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gz"",
+                        ""lock"": { ""id"": ""raider_gz"", ""label"": ""Corsair"", ""range_m"": 55000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_gz"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""past_reach"", ""ready_in_ms"": 0 } ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("INTERCEPT", overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "INTERCEPT advisory must disable at 0 dV");
+
+                // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
+                overlays.ClearSpaceCombatLogForTests();
+                Assert.IsFalse(overlays.IsSpaceLogLockVisible);
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_gz`.", out var beamEv));
+                overlays.AppendSpaceCombatEvent(beamEv);
+                Assert.IsTrue(overlays.IsSpaceLogLockVisible);
+                Assert.AreEqual("raider_gz", overlays.SpaceLogLockTargetSnapshot);
+                cmds.Clear();
+                Assert.IsTrue(overlays.ClickSpaceLogLockForTests());
+                Assert.AreEqual("+tac/lock raider_gz", cmds[0]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

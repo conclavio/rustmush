@@ -264,6 +264,9 @@ namespace TacSim.UI
         private Text _spaceCombatLogText;
         private Button _spaceCopyLogBtn;
         private Text _spaceCopyLogLabel;
+        private Button _spaceLogLockBtn;
+        private Text _spaceLogLockLabel;
+        private string _boundSpaceLogLockTarget = string.Empty;
         private string _spaceLogFilter = "all";
         private readonly Image[] _spaceLogFilterBgs = new Image[4];
         private readonly Text[] _spaceLogFilterLabels = new Text[4];
@@ -319,11 +322,21 @@ namespace TacSim.UI
         public bool IsSpaceAlertCutThrustInteractable => _spaceCutThrustBtn != null && _spaceCutThrustBtn.gameObject.activeSelf && _spaceCutThrustBtn.interactable;
         public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
         public string SpaceAdvisoryButtonLabelSnapshot => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceAdvisoryBtn != null && _spaceAdvisoryBtn.gameObject.activeSelf && _spaceAdvisoryLabel != null ? _spaceAdvisoryLabel.text : string.Empty;
+        public bool IsSpaceAdvisoryInteractable => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceAdvisoryBtn != null && _spaceAdvisoryBtn.gameObject.activeSelf && _spaceAdvisoryBtn.interactable;
         public bool ClickSpaceAdvisoryActionForTests()
         {
-            if (_spaceFireCard == null || !_spaceFireCard.activeSelf || _spaceAdvisoryBtn == null || !_spaceAdvisoryBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
+            if (_spaceFireCard == null || !_spaceFireCard.activeSelf || _spaceAdvisoryBtn == null || !_spaceAdvisoryBtn.gameObject.activeSelf || !_spaceAdvisoryBtn.interactable || string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
                 return false;
             OnCommandRequested?.Invoke(_boundSpaceAdvisoryCmd);
+            return true;
+        }
+        public bool IsSpaceLogLockVisible => _spaceLogLockBtn != null && _spaceLogLockBtn.gameObject.activeSelf;
+        public string SpaceLogLockTargetSnapshot => _boundSpaceLogLockTarget;
+        public bool ClickSpaceLogLockForTests()
+        {
+            if (_spaceLogLockBtn == null || !_spaceLogLockBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceLogLockTarget))
+                return false;
+            OnCommandRequested?.Invoke($"+tac/lock {_boundSpaceLogLockTarget}");
             return true;
         }
         public bool IsSpaceSlewLockButtonVisible => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceSlewLockBtn != null && _spaceSlewLockBtn.gameObject.activeSelf;
@@ -899,6 +912,9 @@ namespace TacSim.UI
                 _spaceCopyLogLabel.text = "COPY";
             if (_spaceCombatLog.Count == 0)
             {
+                _boundSpaceLogLockTarget = string.Empty;
+                if (_spaceLogLockBtn != null)
+                    _spaceLogLockBtn.gameObject.SetActive(false);
                 _spaceCombatLogText.text = "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>";
                 return;
             }
@@ -907,16 +923,30 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(tallyLine))
                 sb.Append(tallyLine);
             int shown = 0;
+            string latestLockTarget = string.Empty;
             for (int i = _spaceCombatLog.Count - 1; i >= 0 && shown < 3; i--)
             {
                 var e = _spaceCombatLog[i];
                 if (!MatchesSpaceLogFilter(e, _spaceLogFilter)) continue;
+                if (string.IsNullOrEmpty(latestLockTarget) &&
+                    MushProtocol.TryValidateSafeCommandToken(e.TargetId, out string safeTgt, maxLen: 48))
+                {
+                    latestLockTarget = safeTgt;
+                }
                 if (sb.Length > 0) sb.Append('\n');
                 string safeTag = MushProtocol.EscapeUnityRichText(e.Tag ?? "TAC");
                 string safeSummary = MushProtocol.EscapeUnityRichText(e.Summary ?? string.Empty);
                 string hex = string.IsNullOrEmpty(e.ToneHex) ? "#99CCEE" : e.ToneHex;
                 sb.Append($"<color={hex}><b>[{safeTag}]</b></color> {safeSummary}");
                 shown++;
+            }
+            _boundSpaceLogLockTarget = latestLockTarget;
+            if (_spaceLogLockBtn != null)
+                _spaceLogLockBtn.gameObject.SetActive(!string.IsNullOrEmpty(latestLockTarget));
+            if (_spaceLogLockLabel != null && !string.IsNullOrEmpty(latestLockTarget))
+            {
+                string shortTgt = latestLockTarget.Length > 6 ? latestLockTarget.Substring(0, 6) : latestLockTarget;
+                _spaceLogLockLabel.text = $"LOCK {shortTgt.ToUpperInvariant()}";
             }
             if (shown == 0)
             {
@@ -2902,8 +2932,8 @@ namespace TacSim.UI
             var logPanel = CreatePanel(_spaceFireCard.transform, "SpaceCombatLogPanel", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 50f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
             _spaceCombatLogText = CreateTxt(logPanel.transform, "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>", 9, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _spaceCombatLogText.supportRichText = true;
-            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-196f, -2f));
-            var logFilterRow = CreatePanel(logPanel.transform, "SpaceLogFilterRow", new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-192f, -10f), new Vector2(-54f, 10f), Color.clear);
+            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-208f, -2f));
+            var logFilterRow = CreatePanel(logPanel.transform, "SpaceLogFilterRow", new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-204f, -10f), new Vector2(-68f, 10f), Color.clear);
             var lfHlg = logFilterRow.AddComponent<HorizontalLayoutGroup>();
             lfHlg.spacing = 2f; lfHlg.childControlWidth = true; lfHlg.childControlHeight = true; lfHlg.childForceExpandWidth = true;
             string[] spaceFilterKeys = { "all", "weapons", "pdc", "alerts" };
@@ -2919,10 +2949,20 @@ namespace TacSim.UI
             }
             RefreshSpaceLogFilterVisuals();
             _spaceCopyLogBtn = CreateBtn(logPanel.transform, "COPY", new Color(0.18f, 0.30f, 0.44f), () => HandleCopySpaceLogClick());
-            SetRect(_spaceCopyLogBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-50f, -10f), new Vector2(-4f, 10f));
+            SetRect(_spaceCopyLogBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-64f, 1f), new Vector2(-4f, 19f));
             _spaceCopyLogLabel = _spaceCopyLogBtn.GetComponentInChildren<Text>();
-            if (_spaceCopyLogLabel != null) _spaceCopyLogLabel.fontSize = 8;
+            if (_spaceCopyLogLabel != null) _spaceCopyLogLabel.fontSize = 7;
             _spaceCopyLogBtn.gameObject.SetActive(false);
+
+            _spaceLogLockBtn = CreateBtn(logPanel.transform, "LOCK", new Color(0.54f, 0.24f, 0.16f), () =>
+            {
+                if (!string.IsNullOrEmpty(_boundSpaceLogLockTarget))
+                    OnCommandRequested?.Invoke($"+tac/lock {_boundSpaceLogLockTarget}");
+            });
+            SetRect(_spaceLogLockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-64f, -19f), new Vector2(-4f, -1f));
+            _spaceLogLockLabel = _spaceLogLockBtn.GetComponentInChildren<Text>();
+            if (_spaceLogLockLabel != null) _spaceLogLockLabel.fontSize = 7;
+            _spaceLogLockBtn.gameObject.SetActive(false);
 
             // Wave AO: Customs Picket / Interdiction Response Strip (docks cleanly below SpaceFireControlCard)
             _spacePicketAlertBar = CreatePanel(_spaceFireCard.transform, "SpacePicketAlertBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, -32f), new Vector2(0f, -4f), new Color(0.42f, 0.22f, 0.06f, 0.96f));
@@ -3103,11 +3143,20 @@ namespace TacSim.UI
             bool hasLockForEmcon = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
             var activeEmconAdv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
                 _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasLockForEmcon);
+            bool hasBurnDv = !_space.HasDeltaV || _space.DeltaVMps > 0;
             if (_spaceAdvisoryBtn != null)
             {
                 var advAct = TacSimSpaceCombatTactics.ResolveSpaceTacticalAdvisoryAction(activeEmconAdv, activeSol, activeInterceptAdv);
                 _boundSpaceAdvisoryCmd = advAct.Valid ? advAct.Command : string.Empty;
                 _spaceAdvisoryBtn.gameObject.SetActive(advAct.Valid);
+                bool advNeedsDv = advAct.Valid &&
+                    (advAct.Command.StartsWith("+helm/guidance", StringComparison.Ordinal) ||
+                     advAct.Command.StartsWith("+helm/approach", StringComparison.Ordinal) ||
+                     advAct.Command.StartsWith("+helm/match", StringComparison.Ordinal));
+                bool advCutIdle = advAct.Valid &&
+                    string.Equals(advAct.Command, "+helm/thrust 0", StringComparison.Ordinal) &&
+                    _space.ThrottlePermille <= 0;
+                _spaceAdvisoryBtn.interactable = advAct.Valid && !(advNeedsDv && !hasBurnDv) && !advCutIdle;
                 if (advAct.Valid && _spaceAdvisoryLabel != null)
                     _spaceAdvisoryLabel.text = advAct.ButtonLabel;
             }
@@ -3389,7 +3438,6 @@ namespace TacSim.UI
                 _spaceAlignProBg.color = proAligned ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = retroAligned ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
-            bool hasBurnDv = !_space.HasDeltaV || _space.DeltaVMps > 0;
             for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
             {
                 if (_spaceCombatBurnBtns[bi] != null)
