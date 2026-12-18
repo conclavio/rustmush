@@ -3851,5 +3851,86 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(supportBtn);
     expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL SUPPORT R2");
   });
+
+  it("Wave IL: Squad Advance targets active objective or first map spot, highlights active advance order, and disables when wrecked or spotless", async () => {
+    const { cockpit, app } = await seated();
+    const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
+    const baseMap = json("arena_map.json");
+
+    // Map with spots A and B, active objective letter B -> prefers B over A
+    cockpit.applyMap({
+      ...baseMap,
+      spots: [
+        { letter: "A", name: "North Ridge", cell: [4, 4] },
+        { letter: "B", name: "Central Crossroads", cell: [10, 10] },
+      ],
+    });
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      objective: { cell: [10, 10], letter: "B", radius_cells: 4 },
+      order: {
+        squad: "ALL",
+        objective: "advance",
+        target: null,
+        to: [10, 10],
+        facing_mdeg: null,
+        of: null,
+        hold_fire: false,
+        max_range_band: null,
+        expires_in_ms: 120000,
+      },
+    });
+    await tick();
+
+    const advObjBtn = screen.getByRole("button", { name: "Squad Advance (B)" }) as HTMLButtonElement;
+    expect(advObjBtn.disabled).toBe(false);
+    expect(advObjBtn.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(advObjBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL ADVANCE B");
+
+    // Without active objective, falls back to first map spot A
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      objective: null,
+      order: null,
+    });
+    await tick();
+
+    const advFallbackBtn = screen.getByRole("button", { name: "Squad Advance (A)" }) as HTMLButtonElement;
+    expect(advFallbackBtn.disabled).toBe(false);
+    expect(advFallbackBtn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(advFallbackBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL ADVANCE A");
+
+    // Wrecked hull disables Squad Advance
+    cockpit.applyFrame({
+      ...raw,
+      wreck: true,
+      power: "online",
+      objective: null,
+      order: null,
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Squad Advance (A)" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Map with zero spots and no objective disables Squad Advance
+    cockpit.applyMap({
+      ...baseMap,
+      spots: [],
+    });
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      power: "online",
+      objective: null,
+      order: null,
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Squad Advance" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 

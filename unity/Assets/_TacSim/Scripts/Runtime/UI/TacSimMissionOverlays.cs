@@ -1967,6 +1967,11 @@ namespace TacSim.UI
         public string ResolveAdvanceSpot()
         {
             var spots = _arena?.TerrainGrid?.KeySpots;
+            string activeObjectiveLetter = (_arena?.State != null &&
+                                            _arena.State.HasDynamicObjective &&
+                                            !string.IsNullOrWhiteSpace(_arena.State.ObjectiveLetter))
+                ? _arena.State.ObjectiveLetter.Trim()
+                : null;
             if (spots != null && spots.Count > 0)
             {
                 if (!string.IsNullOrEmpty(_selectedAdvanceSpot))
@@ -1981,6 +1986,19 @@ namespace TacSim.UI
                         }
                     }
                 }
+                if (!string.IsNullOrEmpty(activeObjectiveLetter))
+                {
+                    for (int i = 0; i < spots.Count; i++)
+                    {
+                        if (string.Equals(spots[i].Letter, activeObjectiveLetter, StringComparison.OrdinalIgnoreCase) &&
+                            MushProtocol.TryValidateSafeCommandToken(spots[i].Letter, out string objSpot, maxLen: 16))
+                        {
+                            return objSpot;
+                        }
+                    }
+                    if (MushProtocol.TryValidateSafeCommandToken(activeObjectiveLetter, out string safeObj, maxLen: 16))
+                        return safeObj;
+                }
                 for (int i = 0; i < spots.Count; i++)
                 {
                     if (MushProtocol.TryValidateSafeCommandToken(spots[i].Letter, out string safeSpot, maxLen: 16))
@@ -1988,9 +2006,13 @@ namespace TacSim.UI
                 }
                 return null;
             }
-            return MushProtocol.TryValidateSafeCommandToken(_selectedAdvanceSpot, out string fallbackSpot, maxLen: 16)
-                ? fallbackSpot
-                : null;
+            if (!string.IsNullOrEmpty(_selectedAdvanceSpot) &&
+                MushProtocol.TryValidateSafeCommandToken(_selectedAdvanceSpot, out string fallbackSpot, maxLen: 16))
+                return fallbackSpot;
+            if (!string.IsNullOrEmpty(activeObjectiveLetter) &&
+                MushProtocol.TryValidateSafeCommandToken(activeObjectiveLetter, out string fallbackObj, maxLen: 16))
+                return fallbackObj;
+            return null;
         }
 
         private string ResolveSquadAllOrderPrefix()
@@ -5870,17 +5892,26 @@ namespace TacSim.UI
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
             sHlg.spacing = 5f; sHlg.childControlWidth = true; sHlg.childControlHeight = true; sHlg.childForceExpandWidth = true;
 
-            _squadEngageBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage"));
+            _squadEngageBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () =>
+            {
+                if (_arena?.State?.IsWreck == true) return;
+                OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage");
+            });
             _squadEngageBg = _squadEngageBtn.GetComponent<Image>();
             _advanceBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 7, "SQUAD: ADVANCE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
+                if (_arena?.State?.IsWreck == true) return;
                 string advCmd = ResolveSquadAdvanceCommand();
                 if (!string.IsNullOrEmpty(advCmd))
                     OnArenaCockpitVerbRequested?.Invoke(advCmd);
             });
             _squadAdvanceBg = _advanceBtn.GetComponent<Image>();
             _advanceBtnLabel = _advanceBtn.GetComponentInChildren<Text>();
-            _squadHoldBtn = CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold"));
+            _squadHoldBtn = CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () =>
+            {
+                if (_arena?.State?.IsWreck == true) return;
+                OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold");
+            });
             _squadHoldBg = _squadHoldBtn.GetComponent<Image>();
             CreateBtn(squadRow.transform, "CAM VIEW [V]", new Color(0.28f, 0.28f, 0.46f), () => OnToggleVehicleCameraViewRequested?.Invoke());
             var opticsBtn = CreateBtn(squadRow.transform, "OPTICS 1x [Q]", new Color(0.20f, 0.30f, 0.44f), () => OnCycleArenaOpticsRequested?.Invoke());

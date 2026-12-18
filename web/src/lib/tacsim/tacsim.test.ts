@@ -12547,4 +12547,69 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave IL: active 6-DOF docking isolates I/Z/Tab hotkeys while keeping Backspace abort active", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 795,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_il", label: "Corsair", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.picture.observeSpaceDocking({
+      session_id: "dock_il_web",
+      target: "Stickney Yards",
+      dz_mm: 18000,
+      dx_mm: 0,
+      dy_mm: 0,
+      vz_mmps: 200,
+    });
+
+    const onCmd = vi.fn();
+    const helmSpy = vi.spyOn(app, "helm");
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    helmSpy.mockClear();
+    onCmd.mockClear();
+
+    // During 6-DOF docking: I must NOT open inventory, Tab must NOT lock contacts, Z must NOT cycle holo zoom
+    await fireEvent.keyDown(window, { key: "i" });
+    await fireEvent.keyDown(window, { key: "Tab" });
+    await fireEvent.keyDown(window, { key: "z" });
+    expect(app.tacsim.activeModal).toBeNull();
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(helmSpy).not.toHaveBeenCalled();
+
+    // Backspace still aborts docking cleanly (either via PictureView app.helm or TacsimSceneDeck onCmd)
+    await fireEvent.keyDown(window, { key: "Backspace" });
+    expect(
+      helmSpy.mock.calls.some((c) => c[0] === "+helm/dock abort") ||
+        onCmd.mock.calls.some((c) => c[0] === "+helm/dock abort"),
+    ).toBe(true);
+
+    deck.unmount();
+  });
 });

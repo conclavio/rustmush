@@ -1764,6 +1764,13 @@
     ) {
       return;
     }
+    if (dockingActive) {
+      if (ev.key === "Backspace" && !ev.repeat) {
+        ev.preventDefault();
+        onCmd("+helm/dock abort");
+      }
+      return;
+    }
     if ((ev.key === "i" || ev.key === "I") && !ev.repeat && app.tacsim.available) {
       // Do not shadow a room's single-letter exit `i` if one exists
       if (!app.screens?.exits?.has?.("i")) {
@@ -1798,12 +1805,7 @@
       sendTacCmd(orbitalTargetCommand(next.target));
       return;
     }
-    if (dockingActive && ev.key === "Backspace" && !ev.repeat) {
-      ev.preventDefault();
-      onCmd("+helm/dock abort");
-      return;
-    }
-    if (showTacticalStrip && !dockingActive && !ev.repeat) {
+    if (showTacticalStrip && !ev.repeat) {
       const aimCmd =
         orbitalLeadPip?.command ??
         (lockedOrbitalAim

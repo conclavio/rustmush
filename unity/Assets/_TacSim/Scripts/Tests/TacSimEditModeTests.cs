@@ -37331,5 +37331,123 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveIL_GroundSquadAdvanceObjectivePriorityAnd6DofDockingHotkeyIsolation()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveILTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var hud = coord.Hud;
+                var space = coord.SpaceStage;
+
+                // 1. Ground Squad Advance prefers the match's active objective letter ("B") over KeySpots[0] ("A"),
+                //    still respects explicit user spot selection ("C"), and guards wreck state on squad slot dispatch.
+                var grid = new DecodedTerrainGrid
+                {
+                    Width = 32,
+                    Height = 32,
+                    Classes = new TerrainCellClass[32 * 32],
+                    ElevMeters = new float[32 * 32],
+                    KeySpots = new List<ArenaKeySpotDef>
+                    {
+                        new ArenaKeySpotDef { Letter = "A", Name = "North Ridge", CellX = 8, CellY = 8 },
+                        new ArenaKeySpotDef { Letter = "B", Name = "Central Crossroads", CellX = 16, CellY = 16 },
+                        new ArenaKeySpotDef { Letter = "C", Name = "South Ford", CellX = 24, CellY = 24 },
+                    },
+                };
+                arena.BuildArenaTerrain(null, grid);
+
+                var arenaVerbs = new List<string>();
+                overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 219, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
+                    ""wreck"": false,
+                    ""objective"": { ""cell"": [16, 16], ""letter"": ""B"", ""radius_cells"": 5 }
+                }"));
+                Assert.AreEqual("B", overlays.ResolveAdvanceSpot(), "Should prefer active objective letter B over KeySpots[0] A");
+                Assert.AreEqual("order all advance B", overlays.ResolveSquadAdvanceCommand());
+
+                overlays.SelectAdvanceSpot("C");
+                Assert.AreEqual("C", overlays.ResolveAdvanceSpot(), "Explicit user spot selection must override objective default");
+                Assert.AreEqual("order all advance C", overlays.ResolveSquadAdvanceCommand());
+
+                overlays.SelectAdvanceSpot(null);
+                Assert.AreEqual("B", overlays.ResolveAdvanceSpot(), "Clearing manual override returns to active objective letter B");
+
+                // Wrecked hull blocks Squad Engage/Advance/Hold even if triggered via slot action
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 219, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
+                    ""wreck"": true,
+                    ""objective"": { ""cell"": [16, 16], ""letter"": ""B"", ""radius_cells"": 5 }
+                }"));
+                overlays.RefreshArenaHud();
+                arenaVerbs.Clear();
+                Assert.IsFalse(overlays.IsArenaSquadEngageInteractable);
+                Assert.IsFalse(overlays.IsArenaSquadAdvanceInteractable);
+                Assert.IsFalse(overlays.IsArenaSquadHoldInteractable);
+                Assert.IsFalse(overlays.TriggerArenaActionSlot(5));
+                Assert.IsFalse(overlays.TriggerArenaActionSlot(6));
+                Assert.AreEqual(0, arenaVerbs.Count);
+
+                // 2. 6-DOF Bow Docking suppresses all modal hotkeys (including C/I/M/N/L/G/O/J)
+                //    and blocks Tab target cycling from emitting +tac/lock or +helm/approach mid-docking.
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{ ""seated"": false }"));
+                var session = DockingClientSession.CreateStandardPortPractice("dock.il.1", "Stickney Yards");
+                hud.UpdateDockingHud(session, assistOn: false);
+                Assert.IsTrue(hud.IsDockingHudVisible);
+
+                foreach (var modalKey in new[]
+                {
+                    UnityEngine.KeyCode.G, UnityEngine.KeyCode.M, UnityEngine.KeyCode.C, UnityEngine.KeyCode.I,
+                    UnityEngine.KeyCode.N, UnityEngine.KeyCode.O, UnityEngine.KeyCode.J, UnityEngine.KeyCode.L
+                })
+                {
+                    Assert.IsTrue(hud.ShouldSuppressModalHotkeyForCombat(modalKey),
+                        $"6-DOF docking must suppress modal hotkey {modalKey}");
+                }
+
+                // Wire active Space Helm + active SpaceStage docking session + hostile radar contact
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, coord.ActiveStage);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_il"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock_il_live"",
+                    ""target"": ""Stickney Yards"",
+                    ""dz_mm"": 18000, ""dx_mm"": 0, ""dy_mm"": 0, ""vz_mmps"": 200
+                }"));
+                Assert.IsTrue(space.IsDockingActive);
+
+                var sentCmds = new List<string>();
+                coord.OnCommandDispatched += sentCmds.Add;
+                coord.CycleTargetForTest(1);
+                Assert.AreEqual(0, sentCmds.Count, "Tab target cycle must not fire +tac/lock while 6-DOF docking is active");
+
+                // Ending docking restores normal Tab target cycling
+                space.StopDockingSession();
+                coord.CycleTargetForTest(1);
+                CollectionAssert.AreEqual(new[] { "+tac/lock raider_il" }, sentCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -105,6 +105,7 @@
     isFriendlyGroundContact,
     isGroundPowerNotOnline,
     pickBestHostileContact,
+    resolveSquadAdvanceSpot,
     summarizeCombatEvents,
     summarizeCatchupReport,
     summarizeDetachmentRoster,
@@ -474,9 +475,12 @@
       ? lockedDossier.designator
       : (frame?.callsign ?? null),
   );
+  const squadAdvanceSpot = $derived(
+    resolveSquadAdvanceSpot(frame?.objective?.letter, ground?.spots),
+  );
 
   function issueSquadOrder(
-    objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
+    objective: "ENGAGE" | "ADVANCE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
     arg?: string | number | null,
   ): void {
     if (frame?.wreck) return;
@@ -1879,6 +1883,23 @@
           disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "ENGAGE")}
           onclick={() => issueSquadOrder("ENGAGE")}>Squad Free</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          class:active={activeSquadOrderObjective === "advance"}
+          aria-pressed={activeSquadOrderObjective === "advance"}
+          disabled={frame.wreck || !squadAdvanceSpot}
+          title={squadAdvanceSpot
+            ? formatSquadOrderCommand(
+                frame.detachment?.all_order_prefill,
+                "ADVANCE",
+                squadAdvanceSpot,
+              )
+            : "No named map spot to advance on"}
+          onclick={() => {
+            if (squadAdvanceSpot) issueSquadOrder("ADVANCE", squadAdvanceSpot);
+          }}>{squadAdvanceSpot ? `Squad Advance (${squadAdvanceSpot})` : "Squad Advance"}</button
         >
         <button
           type="button"

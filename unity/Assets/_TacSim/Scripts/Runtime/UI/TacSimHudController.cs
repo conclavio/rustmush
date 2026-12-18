@@ -3883,12 +3883,18 @@ namespace TacSim.UI
         /// </summary>
         public bool ShouldSuppressModalHotkeyForCombat(KeyCode key)
         {
+            if (IsDockingHudVisible)
+            {
+                return key == KeyCode.G || key == KeyCode.M || key == KeyCode.C ||
+                       key == KeyCode.I || key == KeyCode.N || key == KeyCode.O ||
+                       key == KeyCode.J || key == KeyCode.L;
+            }
             if (Overlays == null) return false;
             if (Overlays.IsArenaLiveCombatActive)
             {
                 return key == KeyCode.G || key == KeyCode.M || key == KeyCode.N || key == KeyCode.L;
             }
-            if (Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
+            if (Overlays.IsSpaceHelmCombatActive)
             {
                 return key == KeyCode.G || key == KeyCode.O || key == KeyCode.J;
             }
@@ -4035,7 +4041,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.C) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((CharacterSheet != null && CharacterSheet.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.C)))
             {
                 CharacterSheet?.ToggleOpen();
             }
@@ -4043,7 +4050,8 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.I) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
-                (_loginPanel == null || !_loginPanel.activeSelf))
+                (_loginPanel == null || !_loginPanel.activeSelf) &&
+                ((InventoryModal != null && InventoryModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.I)))
             {
                 InventoryModal?.ToggleOpen();
             }
@@ -4113,8 +4121,9 @@ namespace TacSim.UI
                     RecallCommandHistory(+1);
             }
 
-            // WoW/EQ 1-9 numbered Action Hotbar, F5-F8 Custom Macros & Tab target cycling when no modal or text box is active
+            // WoW/EQ 1-9 numbered Action Hotbar, F5-F8 Custom Macros & Tab target cycling when no modal, docking collar, or text box is active
             bool gameplayHotkeysReady = !IsTextInputFocused &&
+                !IsDockingHudVisible &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 (_modalPanel == null || !_modalPanel.activeSelf) &&
                 (_tradePanel == null || !_tradePanel.activeSelf) &&
