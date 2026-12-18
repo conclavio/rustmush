@@ -1375,7 +1375,7 @@ namespace TacSim.UI
                     DrawLine(center, px, new Color32(255, 224, 96, 255));
                     LastSpaceMinimapHasLockLine = true;
                     int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
-                    if (!b.IsTorpedo && !b.IsRock && flightMs > 0 &&
+                    if (!b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
                         TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                             b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
                             b.RelVelXKmS, b.RelVelYKmS, 0.0,

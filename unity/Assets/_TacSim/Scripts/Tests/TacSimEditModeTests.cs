@@ -34786,5 +34786,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHH_SpaceBallisticLeadExcludesDryOfflineMountsAndNonThreatRadarContacts()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHH_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var minimap = coord.Hud.Minimap;
+
+                // 1. BestBallisticFlightMs skips dry (rounds=0) and down mounts
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_hh"",
+                        ""mounts"": [
+                            { ""id"": ""rail_dry"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 6, ""flight_ms"": 3000 },
+                            { ""id"": ""rail_down"", ""family"": ""spinal"", ""state"": ""down"", ""rounds"": 6, ""rounds_max"": 6, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                Assert.AreEqual(0, space.BestBallisticFlightMs,
+                    "Dry and offline ballistic mounts must not produce a ghost BestBallisticFlightMs");
+
+                // Cycling loaded tube IS eligible when no ready mount exists
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_hh"",
+                        ""mounts"": [
+                            { ""id"": ""rail_dry"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 6, ""flight_ms"": 3000 },
+                            { ""id"": ""tube_cyc"", ""family"": ""tubes"", ""state"": ""cycling"", ""ready_in_ms"": 2500, ""rounds"": 3, ""rounds_max"": 4, ""flight_ms"": 8000 }
+                        ]
+                    }
+                }"));
+                Assert.AreEqual(8000, space.BestBallisticFlightMs,
+                    "Loaded cycling ballistic mount must supply BestBallisticFlightMs over dry mount");
+
+                // 2. Moving locked derelict suppresses TryGetLockedBallisticLeadDeg, 3D lead pip, and Orbital Radar lead pip
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""hulk_hh"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""hulk_hh"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0 },
+                        { ""id"": ""raider_hh"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.IsFalse(space.TryGetLockedBallisticLeadDeg(out _, out _, out _),
+                    "Locked derelict must not compute a ballistic lead intercept");
+                Assert.IsFalse(space.IsBallisticLeadPipVisible,
+                    "3D ballistic lead pip must stay hidden on locked derelict");
+                minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsFalse(minimap.LastSpaceMinimapHasLeadPip,
+                    "Orbital Radar must not plot ballistic lead pip on locked derelict");
+
+                // 3. PickNextSpaceHostileId ignores hostile-relation derelicts when live hostile exists
+                string nextHostile = TacSim.Space.TacSimSpaceCombatTactics.PickNextSpaceHostileId(space.RadarBlips, "hulk_hh", +1);
+                Assert.AreEqual("raider_hh", nextHostile,
+                    "PickNextSpaceHostileId must select live hostile raider_hh rather than hostile-tagged derelict hulk_hh");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

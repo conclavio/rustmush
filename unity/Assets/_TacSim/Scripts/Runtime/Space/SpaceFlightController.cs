@@ -184,10 +184,10 @@ namespace TacSim.Space
                 {
                     var m = _fireMounts[i];
                     if (m == null || m.FlightMsAtLock <= 0) continue;
+                    string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                    if (st == "down" || st == "empty" || m.Rounds == 0) continue;
                     if (m.FlightMsAtLock < bestAny) bestAny = m.FlightMsAtLock;
-                    bool ready = string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) &&
-                                 m.Rounds != 0;
-                    if (ready && m.FlightMsAtLock < bestReady) bestReady = m.FlightMsAtLock;
+                    if (st == "ready" && m.FlightMsAtLock < bestReady) bestReady = m.FlightMsAtLock;
                 }
                 if (bestReady < int.MaxValue) return bestReady;
                 return bestAny < int.MaxValue ? bestAny : 0;
@@ -299,7 +299,7 @@ namespace TacSim.Space
             for (int i = 0; i < _radarBlips.Count; i++)
             {
                 var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo) continue;
+                if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly) continue;
                 bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
                 if (!isTarget) continue;
                 if (TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
@@ -1781,7 +1781,7 @@ namespace TacSim.Space
                     for (int i = 0; i < _radarBlips.Count; i++)
                     {
                         var b = _radarBlips[i];
-                        if (b.IsRock || b.IsTorpedo) continue;
+                        if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly) continue;
                         bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
                         if (!isTarget) continue;
                         if (TryGetTargetPosition(b.Id, out Vector3 targetPos) &&

@@ -1296,7 +1296,7 @@ namespace TacSim.Space
                 var b = blips[i];
                 if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
                 ships.Add(b);
-                if (b.IsHostile) hostiles.Add(b);
+                if (b.IsHostile && !b.IsDerelict) hostiles.Add(b);
             }
             var pool = hostiles.Count > 0 ? hostiles : ships;
             if (pool.Count == 0) return string.Empty;
