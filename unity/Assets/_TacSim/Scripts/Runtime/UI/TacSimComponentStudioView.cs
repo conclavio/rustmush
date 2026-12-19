@@ -82,6 +82,9 @@ namespace TacSim.UI
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
+        public string CompareWeaponTargetId { get; private set; } = "tacsim.weapon.cannon_105";
+        public double CompareWeaponTargetWidthM { get; private set; } = 3.5;
+        public StudioWeaponComparisonReport LastWeaponComparison { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc, Action<string> onSelectEntry = null)
         {
@@ -96,6 +99,23 @@ namespace TacSim.UI
         public void SetVisible(bool visible)
         {
             if (_root != null) _root.SetActive(visible);
+        }
+
+        public bool TriggerApplyWeaponPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId))
+                return false;
+            var updated = TacSimWeaponCompareModel.ApplyWeaponRolePreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Applied weapon role preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public void SetCompareWeaponTarget(string targetId, double targetWidthM = 3.5)
+        {
+            CompareWeaponTargetId = string.IsNullOrWhiteSpace(targetId) ? "tacsim.weapon.cannon_105" : targetId.Trim();
+            CompareWeaponTargetWidthM = targetWidthM > 0.1 ? targetWidthM : 3.5;
+            if (_doc != null) Refresh(_doc, _entryId, _catalog);
         }
 
         public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog)
@@ -351,10 +371,20 @@ namespace TacSim.UI
                 double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
                 var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
                 LastGroundWeaponAudit = wAudit;
+                LastWeaponComparison = TacSimWeaponCompareModel.CompareWeaponDefs(
+                    def,
+                    def.Str("label", _entryId),
+                    CompareWeaponTargetId,
+                    _doc,
+                    CompareWeaponTargetWidthM);
                 string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
+                string cmpPart = LastWeaponComparison != null
+                    ? $"\nCompare vs {LastWeaponComparison.RightLabel}: Hit@1km {LastWeaponComparison.LeftHit1000}% vs {LastWeaponComparison.RightHit1000}%  |  Range {LastWeaponComparison.LeftMaxRangeM}m vs {LastWeaponComparison.RightMaxRangeM}m"
+                    : string.Empty;
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
-                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%";
+                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%" +
+                    cmpPart;
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
                 for (int i = 0; i < bal.Bands.Count; i++)
