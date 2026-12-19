@@ -669,5 +669,345 @@ namespace TacSim.UI
             def["tanks"] = rebuilt;
             return next;
         }
+
+        public static JsonNode AddKeySpot(JsonNode doc, string name, int x, int y)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(name)) return doc;
+            string cleanName = name.Trim();
+            if (cleanName.Length < 2 || Encoding.UTF8.GetByteCount(cleanName) > MaxSpotNameBytes) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            var probeSpots = probeDef["key_spots"].AsArray();
+            if (probeSpots != null)
+            {
+                if (probeSpots.Count >= MaxKeySpots) return doc;
+                for (int i = 0; i < probeSpots.Count; i++)
+                {
+                    if (probeSpots[i].IsObject && string.Equals(probeSpots[i].Str("name", string.Empty), cleanName, StringComparison.Ordinal))
+                        return doc;
+                }
+            }
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            int cols = Math.Max(1, def.Int("cols", 256));
+            int rows = Math.Max(1, def.Int("rows", 256));
+            int cx = Math.Max(0, Math.Min(cols - 1, x));
+            int cy = Math.Max(0, Math.Min(rows - 1, y));
+            if (!def["key_spots"].IsArray) def["key_spots"] = JsonNode.NewArray();
+            var spot = JsonNode.NewObject();
+            spot["name"] = JsonNode.FromString(cleanName);
+            spot["x"] = JsonNode.FromLong(cx);
+            spot["y"] = JsonNode.FromLong(cy);
+            def["key_spots"].Add(spot);
+            return next;
+        }
+
+        public static JsonNode RemoveKeySpot(JsonNode doc, string spotName)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(spotName)) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            var probeSpots = probeDef["key_spots"].AsArray();
+            if (probeSpots == null || probeSpots.Count <= 1) return doc;
+            bool exists = false;
+            for (int i = 0; i < probeSpots.Count; i++)
+            {
+                if (probeSpots[i].IsObject && string.Equals(probeSpots[i].Str("name", string.Empty), spotName, StringComparison.Ordinal))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) return doc;
+            var probeModes = probeDef["modes"].AsArray();
+            if (probeModes != null)
+            {
+                for (int i = 0; i < probeModes.Count; i++)
+                {
+                    if (probeModes[i].IsObject && string.Equals(probeModes[i].Str("spot", string.Empty), spotName, StringComparison.Ordinal))
+                        return doc;
+                }
+            }
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            var oldSpots = def["key_spots"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldSpots.Count; i++)
+            {
+                if (oldSpots[i].IsObject && string.Equals(oldSpots[i].Str("name", string.Empty), spotName, StringComparison.Ordinal))
+                    continue;
+                updated.Add(oldSpots[i]);
+            }
+            def["key_spots"] = updated;
+            return next;
+        }
+
+        public static JsonNode RemoveWaypointNode(JsonNode doc, string nodeId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(nodeId)) return doc;
+            string cleanId = nodeId.Trim();
+            if (string.Equals(cleanId, "muster_red", StringComparison.Ordinal) ||
+                string.Equals(cleanId, "muster_blue", StringComparison.Ordinal))
+                return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef) || !probeDef["waypoints"].IsObject) return doc;
+            var probeNodes = probeDef["waypoints"]["nodes"].AsArray();
+            if (probeNodes == null) return doc;
+            bool exists = false;
+            for (int i = 0; i < probeNodes.Count; i++)
+            {
+                if (probeNodes[i].IsObject && string.Equals(probeNodes[i].Str("id", string.Empty), cleanId, StringComparison.Ordinal))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) return doc;
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            var wp = def["waypoints"];
+            var oldNodes = wp["nodes"].AsArray();
+            var nextNodes = JsonNode.NewArray();
+            for (int i = 0; i < oldNodes.Count; i++)
+            {
+                if (oldNodes[i].IsObject && string.Equals(oldNodes[i].Str("id", string.Empty), cleanId, StringComparison.Ordinal))
+                    continue;
+                nextNodes.Add(oldNodes[i]);
+            }
+            wp["nodes"] = nextNodes;
+
+            var oldEdges = wp["edges"].AsArray();
+            var nextEdges = JsonNode.NewArray();
+            if (oldEdges != null)
+            {
+                for (int i = 0; i < oldEdges.Count; i++)
+                {
+                    var pair = oldEdges[i].AsArray();
+                    if (pair == null || pair.Count < 2) continue;
+                    string ea = pair[0].AsString(string.Empty);
+                    string eb = pair[1].AsString(string.Empty);
+                    if (string.Equals(ea, cleanId, StringComparison.Ordinal) ||
+                        string.Equals(eb, cleanId, StringComparison.Ordinal))
+                        continue;
+                    nextEdges.Add(oldEdges[i]);
+                }
+            }
+            wp["edges"] = nextEdges;
+            return next;
+        }
+
+        public static JsonNode ToggleWaypointEdge(JsonNode doc, string nodeA, string nodeB)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(nodeA) || string.IsNullOrWhiteSpace(nodeB)) return doc;
+            string a = nodeA.Trim();
+            string b = nodeB.Trim();
+            if (string.Equals(a, b, StringComparison.Ordinal)) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef) || !probeDef["waypoints"].IsObject) return doc;
+            var probeNodes = probeDef["waypoints"]["nodes"].AsArray();
+            if (probeNodes == null) return doc;
+            bool hasA = false, hasB = false;
+            for (int i = 0; i < probeNodes.Count; i++)
+            {
+                if (!probeNodes[i].IsObject) continue;
+                string id = probeNodes[i].Str("id", string.Empty);
+                if (string.Equals(id, a, StringComparison.Ordinal)) hasA = true;
+                if (string.Equals(id, b, StringComparison.Ordinal)) hasB = true;
+            }
+            if (!hasA || !hasB) return doc;
+
+            var probeEdges = probeDef["waypoints"]["edges"].AsArray();
+            int matchIdx = -1;
+            if (probeEdges != null)
+            {
+                for (int i = 0; i < probeEdges.Count; i++)
+                {
+                    var pair = probeEdges[i].AsArray();
+                    if (pair == null || pair.Count < 2) continue;
+                    string ea = pair[0].AsString(string.Empty);
+                    string eb = pair[1].AsString(string.Empty);
+                    if ((string.Equals(ea, a, StringComparison.Ordinal) && string.Equals(eb, b, StringComparison.Ordinal)) ||
+                        (string.Equals(ea, b, StringComparison.Ordinal) && string.Equals(eb, a, StringComparison.Ordinal)))
+                    {
+                        matchIdx = i;
+                        break;
+                    }
+                }
+                if (matchIdx < 0 && probeEdges.Count >= MaxWaypointEdges) return doc;
+            }
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            var wp = def["waypoints"];
+            var oldEdges = wp["edges"].AsArray();
+            var nextEdges = JsonNode.NewArray();
+            if (oldEdges != null)
+            {
+                for (int i = 0; i < oldEdges.Count; i++)
+                {
+                    if (i == matchIdx) continue;
+                    nextEdges.Add(oldEdges[i]);
+                }
+            }
+            if (matchIdx < 0)
+            {
+                var pair = JsonNode.NewArray();
+                pair.Add(JsonNode.FromString(a));
+                pair.Add(JsonNode.FromString(b));
+                nextEdges.Add(pair);
+            }
+            wp["edges"] = nextEdges;
+            return next;
+        }
+
+        public static JsonNode AddHoldMode(JsonNode doc, string spot = null, int radiusCells = 6, int holdMs = 120000)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            string targetSpot = string.IsNullOrWhiteSpace(spot) ? string.Empty : spot.Trim();
+            if (string.IsNullOrEmpty(targetSpot))
+            {
+                var probeSpots = probeDef["key_spots"].AsArray();
+                if (probeSpots != null && probeSpots.Count > 0 && probeSpots[0].IsObject)
+                    targetSpot = probeSpots[0].Str("name", string.Empty).Trim();
+            }
+            if (string.IsNullOrEmpty(targetSpot)) return doc;
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            if (!def["modes"].IsArray) def["modes"] = JsonNode.NewArray();
+            int safeRadius = Math.Max(1, Math.Min(MaxHoldRadiusCells, radiusCells));
+            int snappedMs = Math.Max(MinHoldMs, Math.Min(MaxHoldMs, (int)(Math.Round(holdMs / 1000.0, MidpointRounding.AwayFromZero) * 1000.0)));
+            var mode = JsonNode.NewObject();
+            mode["mode"] = JsonNode.FromString("hold");
+            mode["spot"] = JsonNode.FromString(targetSpot);
+            mode["radius_cells"] = JsonNode.FromLong(safeRadius);
+            mode["hold_ms"] = JsonNode.FromLong(snappedMs);
+            def["modes"].Add(mode);
+            return next;
+        }
+
+        public static JsonNode RemoveHoldMode(JsonNode doc, int modeIndex)
+        {
+            if (doc == null || !doc.IsObject || modeIndex < 0) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            var probeModes = probeDef["modes"].AsArray();
+            if (probeModes == null || probeModes.Count <= 1 || modeIndex >= probeModes.Count) return doc;
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            var oldModes = def["modes"].AsArray();
+            var nextModes = JsonNode.NewArray();
+            for (int i = 0; i < oldModes.Count; i++)
+            {
+                if (i == modeIndex) continue;
+                nextModes.Add(oldModes[i]);
+            }
+            def["modes"] = nextModes;
+            return next;
+        }
+
+        public static JsonNode AddTankSpawn(JsonNode doc, string team, string unit = "tacsim.unit.line_tank")
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            var probeTanks = probeDef["tanks"].AsArray();
+            if (probeTanks != null && probeTanks.Count >= MaxArenaUnits) return doc;
+
+            string normTeam = string.Equals(team, "blue", StringComparison.OrdinalIgnoreCase) ? "blue" : "red";
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            int cols = Math.Max(1, def.Int("cols", 256));
+            int rows = Math.Max(1, def.Int("rows", 256));
+            if (!def["tanks"].IsArray) def["tanks"] = JsonNode.NewArray();
+            var tanks = def["tanks"].AsArray();
+
+            var existingIds = new HashSet<string>(StringComparer.Ordinal);
+            var occupied = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < tanks.Count; i++)
+            {
+                if (!tanks[i].IsObject) continue;
+                existingIds.Add(tanks[i].Str("id", string.Empty));
+                occupied.Add(tanks[i].Int("x", 0) + "," + tanks[i].Int("y", 0));
+            }
+            int n = 1;
+            while (existingIds.Contains(normTeam + "_" + n)) n++;
+            string tankId = normTeam + "_" + n;
+            string labelPrefix = normTeam == "red" ? "Red" : "Blue";
+
+            int minX = normTeam == "red" ? 0 : Math.Max(0, cols - 16);
+            int maxX = normTeam == "red" ? Math.Min(cols - 1, 15) : cols - 1;
+            int minY = 0;
+            int maxY = rows - 1;
+            var rawZones = def["entry_zones"].AsArray();
+            if (rawZones != null)
+            {
+                for (int i = 0; i < rawZones.Count; i++)
+                {
+                    var z = rawZones[i];
+                    if (z.IsObject && string.Equals(z.Str("team", string.Empty), normTeam, StringComparison.Ordinal))
+                    {
+                        minX = Math.Max(0, Math.Min(z.Int("x0", 0), z.Int("x1", cols - 1)));
+                        maxX = Math.Min(cols - 1, Math.Max(z.Int("x0", 0), z.Int("x1", cols - 1)));
+                        minY = Math.Max(0, Math.Min(z.Int("y0", 0), z.Int("y1", rows - 1)));
+                        maxY = Math.Min(rows - 1, Math.Max(z.Int("y0", 0), z.Int("y1", rows - 1)));
+                        break;
+                    }
+                }
+            }
+
+            int prefX = (minX + maxX) / 2;
+            int prefY = (minY + maxY) / 2;
+            var cell = PickFreeCellInBounds(prefX, prefY, minX, maxX, minY, maxY, occupied);
+            string cleanUnit = string.IsNullOrWhiteSpace(unit) ? "tacsim.unit.line_tank" : unit.Trim();
+
+            var spawn = JsonNode.NewObject();
+            spawn["id"] = JsonNode.FromString(tankId);
+            spawn["name"] = JsonNode.FromString(labelPrefix + " Tank " + n);
+            spawn["team"] = JsonNode.FromString(normTeam);
+            spawn["x"] = JsonNode.FromLong(cell.x);
+            spawn["y"] = JsonNode.FromLong(cell.y);
+            spawn["heading_mdeg"] = JsonNode.FromLong(normTeam == "red" ? 90000L : 270000L);
+            spawn["unit"] = JsonNode.FromString(cleanUnit);
+            def["tanks"].Add(spawn);
+            return next;
+        }
+
+        public static JsonNode RemoveTankSpawn(JsonNode doc, string tankId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(tankId)) return doc;
+            if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
+            var probeTanks = probeDef["tanks"].AsArray();
+            if (probeTanks == null) return doc;
+            string targetTeam = null;
+            for (int i = 0; i < probeTanks.Count; i++)
+            {
+                if (probeTanks[i].IsObject && string.Equals(probeTanks[i].Str("id", string.Empty), tankId, StringComparison.Ordinal))
+                {
+                    targetTeam = probeTanks[i].Str("team", string.Empty);
+                    break;
+                }
+            }
+            if (targetTeam == null) return doc;
+            int teamCount = 0;
+            for (int i = 0; i < probeTanks.Count; i++)
+            {
+                if (probeTanks[i].IsObject && string.Equals(probeTanks[i].Str("team", string.Empty), targetTeam, StringComparison.Ordinal))
+                    teamCount++;
+            }
+            if (teamCount <= 1) return doc;
+
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+            var oldTanks = def["tanks"].AsArray();
+            var nextTanks = JsonNode.NewArray();
+            for (int i = 0; i < oldTanks.Count; i++)
+            {
+                if (oldTanks[i].IsObject && string.Equals(oldTanks[i].Str("id", string.Empty), tankId, StringComparison.Ordinal))
+                    continue;
+                nextTanks.Add(oldTanks[i]);
+            }
+            def["tanks"] = nextTanks;
+            return next;
+        }
     }
 }

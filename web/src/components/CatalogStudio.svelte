@@ -2185,6 +2185,7 @@
           {:else if activeRuleEntry.kind === "arena" && documentJson}
             <ArenaStudio
               doc={documentJson}
+              {catalog}
               onChange={(nextDoc) => onChange(nextDoc)}
             />
           {/if}

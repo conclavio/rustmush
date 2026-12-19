@@ -851,3 +851,256 @@ export function updateArenaTankSpawn(
   }
   return next;
 }
+
+export function addArenaKeySpot(
+  doc: JsonValue,
+  name: string,
+  x: number,
+  y: number,
+): JsonValue {
+  const cleanName = name.trim();
+  if (cleanName.length < 2 || utf8ByteLength(cleanName) > MAX_SPOT_NAME_BYTES) {
+    return doc;
+  }
+  const probe = locateArenaEntry(doc);
+  if (!probe) return doc;
+  const rawSpots = asArray(probe.def.key_spots);
+  if (rawSpots.length >= MAX_KEY_SPOTS) return doc;
+  if (rawSpots.some((s) => asString(asObject(s)?.name) === cleanName)) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const cols = Math.max(1, Math.round(asNumber(located.def.cols, 256)));
+  const rows = Math.max(1, Math.round(asNumber(located.def.rows, 256)));
+  const cx = Math.max(0, Math.min(cols - 1, Math.round(x)));
+  const cy = Math.max(0, Math.min(rows - 1, Math.round(y)));
+  const spots = asArray(located.def.key_spots);
+  spots.push({ name: cleanName, x: cx, y: cy });
+  located.def.key_spots = spots;
+  return next;
+}
+
+export function removeArenaKeySpot(
+  doc: JsonValue,
+  spotName: string,
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe || !spotName) return doc;
+  const rawSpots = asArray(probe.def.key_spots);
+  if (rawSpots.length <= 1) return doc;
+  if (!rawSpots.some((s) => asString(asObject(s)?.name) === spotName)) return doc;
+  const referencedByMode = asArray(probe.def.modes).some(
+    (m) => asString(asObject(m)?.spot) === spotName,
+  );
+  if (referencedByMode) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  located.def.key_spots = asArray(located.def.key_spots).filter(
+    (s) => asString(asObject(s)?.name) !== spotName,
+  );
+  return next;
+}
+
+export function removeArenaWaypointNode(
+  doc: JsonValue,
+  nodeId: string,
+): JsonValue {
+  const cleanId = nodeId.trim();
+  if (!cleanId || cleanId === "muster_red" || cleanId === "muster_blue") return doc;
+  const probe = locateArenaEntry(doc);
+  const probeWp = asObject(probe?.def.waypoints);
+  if (!probe || !probeWp) return doc;
+  const rawNodes = asArray(probeWp.nodes);
+  if (!rawNodes.some((n) => asString(asObject(n)?.id) === cleanId)) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const wp = asObject(located.def.waypoints)!;
+  wp.nodes = asArray(wp.nodes).filter(
+    (n) => asString(asObject(n)?.id) !== cleanId,
+  );
+  wp.edges = asArray(wp.edges).filter((rawEdge) => {
+    const pair = asArray(rawEdge);
+    if (pair.length < 2) return false;
+    return asString(pair[0]) !== cleanId && asString(pair[1]) !== cleanId;
+  });
+  return next;
+}
+
+export function toggleArenaWaypointEdge(
+  doc: JsonValue,
+  nodeA: string,
+  nodeB: string,
+): JsonValue {
+  const a = nodeA.trim();
+  const b = nodeB.trim();
+  if (!a || !b || a === b) return doc;
+  const probe = locateArenaEntry(doc);
+  const probeWp = asObject(probe?.def.waypoints);
+  if (!probe || !probeWp) return doc;
+  const nodeIds = new Set(asArray(probeWp.nodes).map((n) => asString(asObject(n)?.id)));
+  if (!nodeIds.has(a) || !nodeIds.has(b)) return doc;
+
+  const rawEdges = asArray(probeWp.edges);
+  const matchIdx = rawEdges.findIndex((rawEdge) => {
+    const pair = asArray(rawEdge);
+    if (pair.length < 2) return false;
+    const ea = asString(pair[0]);
+    const eb = asString(pair[1]);
+    return (ea === a && eb === b) || (ea === b && eb === a);
+  });
+  if (matchIdx < 0 && rawEdges.length >= MAX_WAYPOINT_EDGES) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const wp = asObject(located.def.waypoints)!;
+  const edges = asArray(wp.edges);
+  if (matchIdx >= 0) {
+    edges.splice(matchIdx, 1);
+  } else {
+    edges.push([a, b]);
+  }
+  wp.edges = edges;
+  return next;
+}
+
+export function addArenaHoldMode(
+  doc: JsonValue,
+  spot?: string,
+  radiusCells = 6,
+  holdMs = 120_000,
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe) return doc;
+  const spots = asArray(probe.def.key_spots)
+    .map((s) => asString(asObject(s)?.name))
+    .filter(Boolean);
+  const targetSpot = (spot?.trim() || spots[0] || "").trim();
+  if (!targetSpot) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const modes = asArray(located.def.modes);
+  const safeRadius = Math.max(1, Math.min(MAX_HOLD_RADIUS_CELLS, Math.round(radiusCells)));
+  const snappedMs = Math.max(
+    MIN_HOLD_MS,
+    Math.min(MAX_HOLD_MS, Math.round(holdMs / 1000) * 1000),
+  );
+  modes.push({
+    mode: "hold",
+    spot: targetSpot,
+    radius_cells: safeRadius,
+    hold_ms: snappedMs,
+  });
+  located.def.modes = modes;
+  return next;
+}
+
+export function removeArenaHoldMode(
+  doc: JsonValue,
+  modeIndex: number,
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe) return doc;
+  const rawModes = asArray(probe.def.modes);
+  if (rawModes.length <= 1 || modeIndex < 0 || modeIndex >= rawModes.length) {
+    return doc;
+  }
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const modes = asArray(located.def.modes);
+  modes.splice(modeIndex, 1);
+  located.def.modes = modes;
+  return next;
+}
+
+export function addArenaTankSpawn(
+  doc: JsonValue,
+  team: "red" | "blue",
+  unit = "tacsim.unit.line_tank",
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe) return doc;
+  const rawTanks = asArray(probe.def.tanks);
+  if (rawTanks.length >= MAX_ARENA_UNITS) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const cols = Math.max(1, Math.round(asNumber(located.def.cols, 256)));
+  const rows = Math.max(1, Math.round(asNumber(located.def.rows, 256)));
+  const tanks = asArray(located.def.tanks);
+
+  const existingIds = new Set(tanks.map((t) => asString(asObject(t)?.id)));
+  const occupied = new Set(
+    tanks
+      .map((t) => asObject(t))
+      .filter((t): t is JsonObject => t !== null)
+      .map((t) => `${Math.round(asNumber(t.x, 0))},${Math.round(asNumber(t.y, 0))}`),
+  );
+
+  let n = 1;
+  while (existingIds.has(`${team}_${n}`)) n += 1;
+  const tankId = `${team}_${n}`;
+  const labelPrefix = team === "red" ? "Red" : "Blue";
+
+  const zoneObj = asArray(located.def.entry_zones)
+    .map((z) => asObject(z))
+    .find((z) => z !== null && asString(z.team) === team);
+  const minX = zoneObj
+    ? Math.max(0, Math.min(Math.round(asNumber(zoneObj.x0, 0)), Math.round(asNumber(zoneObj.x1, cols - 1))))
+    : team === "red"
+      ? 0
+      : Math.max(0, cols - 16);
+  const maxX = zoneObj
+    ? Math.min(cols - 1, Math.max(Math.round(asNumber(zoneObj.x0, 0)), Math.round(asNumber(zoneObj.x1, cols - 1))))
+    : team === "red"
+      ? Math.min(cols - 1, 15)
+      : cols - 1;
+  const minY = zoneObj
+    ? Math.max(0, Math.min(Math.round(asNumber(zoneObj.y0, 0)), Math.round(asNumber(zoneObj.y1, rows - 1))))
+    : 0;
+  const maxY = zoneObj
+    ? Math.min(rows - 1, Math.max(Math.round(asNumber(zoneObj.y0, 0)), Math.round(asNumber(zoneObj.y1, rows - 1))))
+    : rows - 1;
+
+  const prefX = Math.round((minX + maxX) / 2);
+  const prefY = Math.round((minY + maxY) / 2);
+  const cell = pickFreeCellInBounds(prefX, prefY, minX, maxX, minY, maxY, occupied);
+  const cleanUnit = unit.trim() || "tacsim.unit.line_tank";
+
+  tanks.push({
+    id: tankId,
+    name: `${labelPrefix} Tank ${n}`,
+    team,
+    x: cell.x,
+    y: cell.y,
+    heading_mdeg: team === "red" ? 90000 : 270000,
+    unit: cleanUnit,
+  });
+  located.def.tanks = tanks;
+  return next;
+}
+
+export function removeArenaTankSpawn(
+  doc: JsonValue,
+  tankId: string,
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe || !tankId) return doc;
+  const rawTanks = asArray(probe.def.tanks)
+    .map((t) => asObject(t))
+    .filter((t): t is JsonObject => t !== null);
+  const target = rawTanks.find((t) => asString(t.id) === tankId);
+  if (!target) return doc;
+  const team = asString(target.team);
+  const teamCount = rawTanks.filter((t) => asString(t.team) === team).length;
+  if (teamCount <= 1) return doc;
+
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  located.def.tanks = asArray(located.def.tanks).filter(
+    (t) => asString(asObject(t)?.id) !== tankId,
+  );
+  return next;
+}

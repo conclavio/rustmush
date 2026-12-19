@@ -1047,6 +1047,70 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(next, $"Updated arena hold objective #{modeIndex + 1}.");
         }
 
+        public void TriggerAddArenaKeySpot(string name, int x, int y)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(name)) return;
+            var next = TacSimArenaStudioModel.AddKeySpot(_doc, name, x, y);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Added arena key spot '{name.Trim()}' at ({x}, {y}).");
+        }
+
+        public void TriggerRemoveArenaKeySpot(string spotName)
+        {
+            if (_doc == null || string.IsNullOrEmpty(spotName)) return;
+            var next = TacSimArenaStudioModel.RemoveKeySpot(_doc, spotName);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed arena key spot '{spotName}'.");
+        }
+
+        public void TriggerRemoveArenaWaypoint(string nodeId)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(nodeId)) return;
+            var next = TacSimArenaStudioModel.RemoveWaypointNode(_doc, nodeId);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed arena waypoint '{nodeId.Trim()}' and its incident edges.");
+        }
+
+        public void TriggerToggleArenaWaypointEdge(string nodeA, string nodeB)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(nodeA) || string.IsNullOrWhiteSpace(nodeB)) return;
+            var next = TacSimArenaStudioModel.ToggleWaypointEdge(_doc, nodeA, nodeB);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Toggled arena waypoint edge [{nodeA.Trim()}, {nodeB.Trim()}].");
+        }
+
+        public void TriggerAddArenaHoldMode(string spot = null, int radiusCells = 6, int holdMs = 120000)
+        {
+            if (_doc == null) return;
+            var next = TacSimArenaStudioModel.AddHoldMode(_doc, spot, radiusCells, holdMs);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, "Added arena hold objective.");
+        }
+
+        public void TriggerRemoveArenaHoldMode(int modeIndex)
+        {
+            if (_doc == null || modeIndex < 0) return;
+            var next = TacSimArenaStudioModel.RemoveHoldMode(_doc, modeIndex);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed arena hold objective #{modeIndex + 1}.");
+        }
+
+        public void TriggerAddArenaTankSpawn(string team, string unit = "tacsim.unit.line_tank")
+        {
+            if (_doc == null) return;
+            var next = TacSimArenaStudioModel.AddTankSpawn(_doc, team, unit);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Added {team} team spawn ({unit}).");
+        }
+
+        public void TriggerRemoveArenaTankSpawn(string tankId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(tankId)) return;
+            var next = TacSimArenaStudioModel.RemoveTankSpawn(_doc, tankId);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed arena spawn '{tankId}'.");
+        }
+
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
         {
             string source = _doc.Str("source", string.Empty);

@@ -179,5 +179,49 @@ namespace TacSim.Tests
             var tanks = mirrored["entries"]["tacsim.arena.proving_ground"]["def"]["tanks"].AsArray();
             Assert.AreEqual("Redwood Hull 1", tanks[2].Str("name", string.Empty));
         }
+
+        [Test]
+        public void ArenaMutators_AddRemoveSpotsWaypointsModesAndSpawnsMatchWebParity()
+        {
+            var doc = JsonNode.Parse(ProvingGroundJson);
+
+            // Key spots: cannot remove referenced spot; can add and remove unreferenced spot
+            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveKeySpot(doc, "The Crossroads"));
+            var withSpot = TacSimArenaStudioModel.AddKeySpot(doc, "North Ridge", 128, 140);
+            Assert.AreEqual(3, TacSimArenaStudioModel.Analyze(withSpot).KeySpotCount);
+            Assert.AreSame(withSpot, TacSimArenaStudioModel.AddKeySpot(withSpot, "North Ridge", 10, 10)); // duplicate blocked
+            var afterRemSpot = TacSimArenaStudioModel.RemoveKeySpot(withSpot, "North Ridge");
+            Assert.AreEqual(2, TacSimArenaStudioModel.Analyze(afterRemSpot).KeySpotCount);
+
+            // Waypoints: muster endpoints protected; removing xroads cleans incident edges; toggle edge works both ways
+            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveWaypointNode(doc, "muster_red"));
+            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveWaypointNode(doc, "muster_blue"));
+            var withoutXroads = TacSimArenaStudioModel.RemoveWaypointNode(doc, "xroads");
+            var wpRep = TacSimArenaStudioModel.Analyze(withoutXroads);
+            Assert.AreEqual(2, wpRep.WaypointNodeCount);
+            Assert.AreEqual(0, wpRep.WaypointEdgeCount);
+            var reconnected = TacSimArenaStudioModel.ToggleWaypointEdge(withoutXroads, "muster_red", "muster_blue");
+            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(reconnected).WaypointEdgeCount);
+            var disconnected = TacSimArenaStudioModel.ToggleWaypointEdge(reconnected, "muster_blue", "muster_red");
+            Assert.AreEqual(0, TacSimArenaStudioModel.Analyze(disconnected).WaypointEdgeCount);
+
+            // Hold modes: cannot remove sole mode; can add and remove second mode
+            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveHoldMode(doc, 0));
+            var withMode = TacSimArenaStudioModel.AddHoldMode(doc, "The Ford", 5, 90000);
+            Assert.AreEqual(2, TacSimArenaStudioModel.Analyze(withMode).Objectives.Count);
+            var backToOneMode = TacSimArenaStudioModel.RemoveHoldMode(withMode, 1);
+            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(backToOneMode).Objectives.Count);
+
+            // Team spawns: cannot remove team's last spawn; adding blue places inside right zone with unique ID
+            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveTankSpawn(doc, "blue_1"));
+            var withBlue = TacSimArenaStudioModel.AddTankSpawn(doc, "blue", "tacsim.unit.scout_mk1");
+            var blueRep = TacSimArenaStudioModel.Analyze(withBlue);
+            Assert.AreEqual(2, blueRep.BlueCount);
+            var tanks = withBlue["entries"]["tacsim.arena.proving_ground"]["def"]["tanks"].AsArray();
+            Assert.AreEqual("blue_2", tanks[tanks.Count - 1].Str("id", string.Empty));
+            Assert.AreEqual("tacsim.unit.scout_mk1", tanks[tanks.Count - 1].Str("unit", string.Empty));
+            var backToOneBlue = TacSimArenaStudioModel.RemoveTankSpawn(withBlue, "blue_2");
+            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(backToOneBlue).BlueCount);
+        }
     }
 }
