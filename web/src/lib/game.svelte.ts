@@ -37,7 +37,13 @@ import {
   roomLines,
 } from "./render";
 import { isOwnRoll } from "./roll";
-import { ARENA_MAP_FEED, COCKPIT_FEED, decodeArenaMap, isNoticeSentence } from "./cockpit";
+import {
+  ARENA_MAP_FEED,
+  COCKPIT_FEED,
+  decodeArenaMap,
+  isMindSwitchCoolingDown,
+  isNoticeSentence,
+} from "./cockpit";
 import { SKY_CHART_FEED } from "./chart";
 import { ChartStore } from "./stores/chart.svelte";
 import { PictureStore } from "./stores/picture.svelte";
@@ -3046,10 +3052,7 @@ export class GameApp {
         const mindIsRom =
           groundFrame.mind != null &&
           (groundFrame.mind.off === true || (groundFrame.mind.class ?? "").trim() === "0");
-        const mindSwitchCooling =
-          groundFrame.mind != null &&
-          typeof groundFrame.mind.next_switch_ms === "number" &&
-          groundFrame.mind.next_switch_ms > 0;
+        const mindSwitchCooling = isMindSwitchCoolingDown(groundFrame.mind, groundFrame.t_ms);
         if (groundFrame.mind?.profiles && !mindIsRom && !mindSwitchCooling) {
           for (let pi = 0; pi < groundFrame.mind.profiles.length; pi++) {
             if (pi === groundFrame.mind.active) continue;

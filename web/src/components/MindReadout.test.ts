@@ -25,6 +25,7 @@ function makeApp(overrides: {
   off?: boolean;
   mindClass?: string;
   nextSwitchMs?: number | null;
+  tMs?: number | null;
 } = {}) {
   const focusComposer = vi.fn();
   const refreshMindTrace = vi.fn();
@@ -35,6 +36,7 @@ function makeApp(overrides: {
     refreshMindTrace,
     cockpit: {
       frame: {
+        t_ms: overrides.tMs ?? 10_000,
         wreck: overrides.wreck ?? false,
         armed: true,
         weapons: [{ id: "cannon" }],
@@ -92,8 +94,8 @@ describe("MindReadout profile switch guards", () => {
     expect(romBtn.title).toBe("Mind is on ROM — profile switch unavailable");
     m3.unmount();
 
-    // 4. Switch cooldown (next_switch_ms > 0) disables profile switch and never prints the numeric timestamp
-    const cooling = makeApp({ nextSwitchMs: 42_500 });
+    // 4. Review B-10: Switch cooldown compares absolute `next_switch_ms` against arena clock `t_ms`
+    const cooling = makeApp({ tMs: 10_000, nextSwitchMs: 42_500 });
     const m4 = render(MindReadout, { props: { app: cooling.app } });
     await tick();
     const cdBtn = screen.getByRole("button", { name: "screen" }) as HTMLButtonElement;
@@ -102,5 +104,15 @@ describe("MindReadout profile switch guards", () => {
     expect(document.body.textContent).not.toContain("42500");
     expect(document.body.textContent).not.toContain("42.5");
     m4.unmount();
+
+    // 5. Once arena clock `t_ms` reaches `next_switch_ms`, switching re-enables even though `next_switch_ms` stays non-zero
+    const cooled = makeApp({ tMs: 42_500, nextSwitchMs: 42_500 });
+    const m5 = render(MindReadout, { props: { app: cooled.app } });
+    await tick();
+    const readyBtn = screen.getByRole("button", { name: "screen" }) as HTMLButtonElement;
+    expect(readyBtn.disabled).toBe(false);
+    await fireEvent.click(readyBtn);
+    expect(cooled.focusComposer).toHaveBeenCalledWith("MIND PROFILE screen");
+    m5.unmount();
   });
 });

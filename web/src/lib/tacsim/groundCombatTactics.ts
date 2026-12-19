@@ -669,7 +669,8 @@ export function evaluateWeaponFit(
   if (heat !== null && heat.max > 0) {
     const nextHeat = heat.heat + weapon.heat_per_shot;
     projectedHeatPct = Math.max(0, Math.min(150, Math.round((nextHeat / heat.max) * 100)));
-    wouldOverheat = !isColdGun && (heat.overheated || nextHeat >= heat.max);
+    // Review B-40: Server refuses heat strictly above ceiling (`now + per_shot > max`, `tacsim/src/arena/heat.rs:143`).
+    wouldOverheat = !isColdGun && (heat.overheated || nextHeat > heat.max);
   }
 
   return {
@@ -711,7 +712,7 @@ export function evaluateThermalTelemetry(
     Math.min(100, Math.round(((heat.heat + readyVolleyHeat) / heat.max) * 100)),
   );
   const volleyWouldOverheat =
-    readyVolleyHeat > 0 && (heat.overheated || heat.heat + readyVolleyHeat >= heat.max);
+    readyVolleyHeat > 0 && (heat.overheated || heat.heat + readyVolleyHeat > heat.max);
 
   let tone: ThermalTone = "nominal";
   if (heat.overheated || pct >= 100) {
@@ -1457,7 +1458,7 @@ export function evaluateGroundVolleyPlan(
   for (const e of eligible) {
     if (e.heat <= 0 || maxHeat <= 0) {
       safeCommands.push(`FIRE ${e.id}`);
-    } else if (!overheated && runningHeat + e.heat < maxHeat) {
+    } else if (!overheated && runningHeat + e.heat <= maxHeat) {
       runningHeat += e.heat;
       safeCommands.push(`FIRE ${e.id}`);
     }

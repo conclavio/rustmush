@@ -960,8 +960,8 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
   const totalHits = redHits + blueHits;
   const pins: ReplayTimelinePin[] = [];
   const endMs = Math.max(1, doc.end_ms);
+  // Review B-56: Collect all pins and sort chronologically BEFORE capping to 24.
   const pushPin = (tMs: number, kind: "hit" | "wreck", label: string): void => {
-    if (pins.length >= 24) return;
     pins.push({
       tMs,
       fracPct: Math.max(0, Math.min(100, Number(((tMs / endMs) * 100).toFixed(2)))),
@@ -979,7 +979,10 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
     const tg = doc.roster[s.target]?.callsign ?? "?";
     pushPin(s.t_ms, "hit", `${sh} hit ${tg}`);
   }
-  pins.sort((a, b) => a.tMs - b.tMs);
+  pins.sort((a, b) => a.tMs - b.tMs || (a.kind === "wreck" ? -1 : b.kind === "wreck" ? 1 : 0));
+  if (pins.length > 24) {
+    pins.length = 24;
+  }
 
   const topGun =
     topGunIdx >= 0

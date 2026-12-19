@@ -67,6 +67,7 @@
     type ReplayCameraMode,
   } from "$lib/pixel/local";
   import { TERRAIN_COLOURS } from "$lib/stores/map.svelte";
+  import { isInteractiveControl } from "$lib/keys";
 
   const HD_STORAGE_KEY = "rustmush.pictureHd";
 
@@ -174,7 +175,10 @@
     }
     if (doc === null) return;
     const hasTimeline = !live && doc.end_ms > 0;
+    const onControl = isInteractiveControl(tgt);
     if (ev.key === "Tab" && doc.roster.length > 1) {
+      // Review B-36: Leave Tab to focused buttons, links, and interactive controls.
+      if (onControl) return;
       ev.preventDefault();
       stepFocusUnit(ev.shiftKey ? -1 : 1);
     } else if (ev.key === "v" || ev.key === "V") {
@@ -211,6 +215,8 @@
       ev.preventDefault();
       app.replay.stepWreck(-1);
     } else if (ev.key === " " && hasTimeline) {
+      // Review B-36: Leave Space to focused buttons/controls instead of hijacking activation.
+      if (onControl) return;
       ev.preventDefault();
       togglePlay();
     } else if (ev.key === "r" && hasTimeline) {
@@ -243,13 +249,6 @@
       ev.preventDefault();
       if (topGunFocusIdx !== app.replay.focus) {
         app.replay.focus = topGunFocusIdx;
-        localReplay?.forget();
-      }
-    } else if (ev.key >= "1" && ev.key <= "6" && doc !== null) {
-      const idx = Number(ev.key) - 1;
-      if (idx >= 0 && idx < doc.roster.length) {
-        ev.preventDefault();
-        app.replay.focus = idx;
         localReplay?.forget();
       }
     }
@@ -767,7 +766,6 @@
           <div class="replay-keys-strip" aria-label="live observer keyboard shortcuts">
             <span><kbd>v</kbd> Camera</span>
             <span><kbd>Tab</kbd> Next Unit</span>
-            <span><kbd>1–6</kbd> Unit</span>
             <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
@@ -894,7 +892,6 @@
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>
             <span><kbd>Tab</kbd> Next Unit</span>
-            <span><kbd>1–6</kbd> Unit</span>
             <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>

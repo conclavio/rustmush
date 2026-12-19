@@ -512,21 +512,36 @@ describe("ReplayScreen mounted live", () => {
     const strip = screen.getByLabelText("live observer keyboard shortcuts");
     expect(strip.textContent).toContain("Camera");
     expect(strip.textContent).toContain("Next Unit");
-    expect(strip.textContent).toContain("1–6");
+    expect(strip.textContent).not.toContain("1–6");
   });
 
-  it("Wave GP: supports 1-6 direct unit focus, Shift+Arrows fine scrub, and </> playback speed hotkeys", async () => {
+  it("Wave GP & Review B-36: leaves 1-6 to shell screen switching, yields Tab/Space to focused buttons, and keeps Shift+Arrows and </> speed hotkeys", async () => {
     const { replay } = await opened();
     expect(replay.focus).toBe(0);
 
-    // Press "2" to focus roster unit index 1 directly
-    await fireEvent.keyDown(window, { key: "2" });
+    // Review B-36: Digits 1-6 must NOT be captured by ReplayScreen so shell screen switching stays intact
+    const ev2 = new KeyboardEvent("keydown", { key: "2", cancelable: true, bubbles: true });
+    window.dispatchEvent(ev2);
     await tick();
-    expect(replay.focus).toBe(1);
-
-    await fireEvent.keyDown(window, { key: "1" });
-    await tick();
+    expect(ev2.defaultPrevented).toBe(false);
     expect(replay.focus).toBe(0);
+
+    // Review B-36: Focused buttons retain Tab and Space without replay hijacking them
+    const keysBtn = screen.getByRole("button", { name: "Keys ?" });
+    keysBtn.focus();
+    const evTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true, bubbles: true });
+    keysBtn.dispatchEvent(evTab);
+    await tick();
+    expect(evTab.defaultPrevented).toBe(false);
+    expect(replay.focus).toBe(0);
+
+    const wasPlaying = replay.playing;
+    const evSpace = new KeyboardEvent("keydown", { key: " ", cancelable: true, bubbles: true });
+    keysBtn.dispatchEvent(evSpace);
+    await tick();
+    expect(evSpace.defaultPrevented).toBe(false);
+    expect(replay.playing).toBe(wasPlaying);
+    keysBtn.blur();
 
     // Shift+ArrowRight scrubs +1000ms (fine) vs ArrowRight +5000ms
     replay.seek(0);
@@ -545,11 +560,11 @@ describe("ReplayScreen mounted live", () => {
     await tick();
     expect(speedBtn.textContent).toBe("1x");
 
-    // Keys ? legend documents 1–6 Unit and Speed
+    // Keys ? legend documents Speed and does not claim shell digits 1-6
     await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
     await tick();
     const strip = screen.getByLabelText("replay keyboard shortcuts").textContent ?? "";
-    expect(strip).toContain("1–6");
+    expect(strip).not.toContain("1–6");
     expect(strip).toContain("Speed");
   });
 

@@ -7013,7 +7013,16 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "warning")
             {
-                if (Audio != null) Audio.PlayRedAlertKlaxon();
+                // Review B-56: Ammo/order refusals must not sound the red-alert klaxon.
+                string sum = spaceEv.Summary ?? string.Empty;
+                bool isRefusal = sum.IndexOf("no torpedo left", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 sum.IndexOf("no round left", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 sum.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (Audio != null)
+                {
+                    if (isRefusal) Audio.PlayUiClick();
+                    else Audio.PlayRedAlertKlaxon();
+                }
             }
         }
     }

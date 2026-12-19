@@ -320,6 +320,21 @@ namespace TacSim.Arena
         public bool WeaponsFree = true;
         public bool Armed = true;
 
+        // Review B-10: `next_switch_ms` is an absolute arena millisecond (`tacsim/src/arena/step/frames.rs:328-335`);
+        // compare it against the frame's arena clock (`ArenaClockMs`) rather than `> 0`.
+        public long MindSwitchCooldownRemainingMs
+        {
+            get
+            {
+                if (Mind == null || !Mind.NextSwitchMs.HasValue || Mind.NextSwitchMs.Value <= 0L)
+                    return 0L;
+                long rem = Mind.NextSwitchMs.Value - Math.Max(0L, ArenaClockMs);
+                return rem > 0L ? rem : 0L;
+            }
+        }
+
+        public bool IsMindSwitchCoolingDown => MindSwitchCooldownRemainingMs > 0L;
+
         public float Xm = 240f;
         public float Zm = 1280f;
         public float HeadingDeg = 90f;
@@ -739,7 +754,7 @@ namespace TacSim.Arena
             if (State == null || State.IsWreck || State.Mind == null || string.IsNullOrWhiteSpace(profileName)) return false;
             bool mindOnRom = State.Mind.IsOff || string.Equals(State.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase);
             if (mindOnRom) return false;
-            if (State.Mind.NextSwitchMs.HasValue && State.Mind.NextSwitchMs.Value > 0L) return false;
+            if (State.IsMindSwitchCoolingDown) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(profileName, out string safeName, maxLen: 32))
                 return false;
             if (string.Equals(State.Mind.ActiveProfileName, safeName, StringComparison.OrdinalIgnoreCase))
@@ -2385,6 +2400,7 @@ namespace TacSim.Arena
                 State.MatchKills = 0;
                 State.MatchHits = 0;
                 State.MatchMisses = 0;
+                State.ArenaClockMs = 0L;
                 State.RecentNotices.Clear();
             }
             State.MatchId = matchId;
@@ -2408,7 +2424,9 @@ namespace TacSim.Arena
             State.Power = d.Str("power", "online");
             State.IsWreck = d.Bool("wreck", false);
             State.Immobile = d.Bool("immobile", false);
-            State.Armed = d.Bool("armed", true);
+            // Review B-11: The server never sends a top-level `armed` boolean; unarmed hulls have
+            // their `weapons` array omitted (`crates/tacsim/src/match_/cockpit/frames.rs:712-714`).
+            State.Armed = d["weapons"].Kind == JsonKind.Array;
             State.MovementBlocked = d.Bool("blocked", false);
             if (d["odds_floor_permille"].Kind == JsonKind.Int || d["odds_floor_permille"].Kind == JsonKind.Float)
                 State.OddsFloorPercent = Mathf.Clamp((d.Int("odds_floor_permille", 0) + 9) / 10, 0, 100);

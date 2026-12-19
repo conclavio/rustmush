@@ -562,8 +562,7 @@ namespace TacSim.UI
 
                         bool mindIsRom = st.Mind != null &&
                             (st.Mind.IsOff || string.Equals(st.Mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
-                        bool mindSwitchCooling = st.Mind != null &&
-                            st.Mind.NextSwitchMs.HasValue && st.Mind.NextSwitchMs.Value > 0L;
+                        bool mindSwitchCooling = st.IsMindSwitchCoolingDown;
                         if (st.Mind != null && !mindIsRom && !mindSwitchCooling && st.Mind.Profiles != null)
                         {
                             for (int i = 0; i < st.Mind.Profiles.Count; i++)

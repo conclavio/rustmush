@@ -2300,4 +2300,27 @@ describe("groundCombatTactics", () => {
     );
     expect(onlineBlocked.find((a) => a.id === "movement_blocked")).toBeDefined();
   });
+
+  it("Review B-40: heat guards refuse strictly above ceiling (> max) and allow shots that land exactly on max", () => {
+    const laser = makeWeapon({ id: "laser", ready: true, rounds: 10, rounds_max: 10, heat_per_shot: 20, percent: 80 });
+    const atCeiling = { heat: 80, max: 100, overheated: false };
+    const pastCeiling = { heat: 81, max: 100, overheated: false };
+
+    expect(evaluateWeaponFit(laser, 200, atCeiling).wouldOverheat).toBe(false);
+    expect(evaluateWeaponFit(laser, 200, pastCeiling).wouldOverheat).toBe(true);
+
+    expect(evaluateThermalTelemetry(atCeiling, [laser])?.volleyWouldOverheat).toBe(false);
+    expect(evaluateThermalTelemetry(pastCeiling, [laser])?.volleyWouldOverheat).toBe(true);
+
+    const safeAtCeiling = evaluateGroundVolleyPlan(
+      makeFrame({
+        lock_designator: "B1",
+        lock_range_m: 200,
+        heat: atCeiling,
+        weapons: [laser],
+      }),
+    );
+    expect(safeAtCeiling?.safeCommands).toEqual(["FIRE laser"]);
+    expect(safeAtCeiling?.wouldOverheat).toBe(false);
+  });
 });
