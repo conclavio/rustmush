@@ -282,6 +282,194 @@ namespace TacSim.UI
             Commit($"Assigned baked model {_look.Model}.");
         }
 
+        public void ClearModel()
+        {
+            if (_look == null || string.IsNullOrEmpty(_look.Model)) return;
+            _look.Model = string.Empty;
+            Commit("Detached baked 3D model from unit look.");
+        }
+
+        public void UpdateLookMetadata(string label = null, string shortBadge = null, int? sizeWidthCm = null, int? sizeHeightCm = null)
+        {
+            if (_look == null) return;
+            if (label != null) _look.Label = label;
+            if (shortBadge != null) _look.Short = shortBadge;
+            if (sizeWidthCm.HasValue && sizeWidthCm.Value > 0) _look.SizeWidthCm = sizeWidthCm.Value;
+            if (sizeHeightCm.HasValue && sizeHeightCm.Value > 0) _look.SizeHeightCm = sizeHeightCm.Value;
+            Commit("Updated unit look metadata.");
+        }
+
+        public void ResizeDoll(int width, int height)
+        {
+            if (_look == null || _look.Doll == null) return;
+            TacSimLookStudioModel.ResizeGrid(_look.Doll, width, height);
+            Commit($"Resized paper-doll grid to {_look.Doll.Width}x{_look.Doll.Height}.");
+        }
+
+        public bool AddLegendEntry(char glyph, string section, string facet = "")
+        {
+            if (_look == null || _look.Doll == null || glyph == '.' || char.IsWhiteSpace(glyph) || string.IsNullOrWhiteSpace(section))
+                return false;
+            for (int i = 0; i < _look.Doll.Legend.Count; i++)
+                if (_look.Doll.Legend[i].Glyph == glyph) return false;
+            _look.Doll.Legend.Add(new StudioDollLegendEntry
+            {
+                Glyph = glyph,
+                Section = section.Trim(),
+                Facet = string.IsNullOrWhiteSpace(facet) ? string.Empty : facet.Trim(),
+            });
+            ActiveBrushGlyph = glyph;
+            Commit($"Added legend glyph '{glyph}' -> {section.Trim()}.");
+            return true;
+        }
+
+        public bool RemoveLegendEntry(char glyph)
+        {
+            if (_look == null || _look.Doll == null) return false;
+            int removed = _look.Doll.Legend.RemoveAll(e => e.Glyph == glyph);
+            if (removed <= 0) return false;
+            for (int r = 0; r < _look.Doll.Rows.Count; r++)
+                _look.Doll.Rows[r] = _look.Doll.Rows[r].Replace(glyph, '.');
+            if (ActiveBrushGlyph == glyph)
+                ActiveBrushGlyph = _look.Doll.Legend.Count > 0 ? _look.Doll.Legend[0].Glyph : '.';
+            Commit($"Removed legend glyph '{glyph}'.");
+            return true;
+        }
+
+        public void ToggleBoundUnit(string unitId)
+        {
+            if (_look == null || string.IsNullOrWhiteSpace(unitId)) return;
+            string uid = unitId.Trim();
+            if (_look.Units.Contains(uid))
+                _look.Units.RemoveAll(u => string.Equals(u, uid, StringComparison.Ordinal));
+            else
+                _look.Units.Add(uid);
+            Commit($"Updated bound unit list ({_look.Units.Count} unit(s)).");
+        }
+
+        public bool AddBoundUnit(string unitId)
+        {
+            if (_look == null || string.IsNullOrWhiteSpace(unitId)) return false;
+            string uid = unitId.Trim();
+            if (_look.Units.Contains(uid)) return false;
+            _look.Units.Add(uid);
+            Commit($"Bound unit {uid} to look.");
+            return true;
+        }
+
+        public bool SetWeaponBadge(string weaponKey, string shortLabel)
+        {
+            if (_look == null || string.IsNullOrWhiteSpace(weaponKey) || string.IsNullOrWhiteSpace(shortLabel))
+                return false;
+            _look.Weapons[weaponKey.Trim()] = shortLabel.Trim();
+            Commit($"Set weapon short badge {weaponKey.Trim()} -> {shortLabel.Trim()}.");
+            return true;
+        }
+
+        public bool RemoveWeaponBadge(string weaponKey)
+        {
+            if (_look == null || string.IsNullOrWhiteSpace(weaponKey)) return false;
+            if (!_look.Weapons.Remove(weaponKey.Trim())) return false;
+            Commit($"Removed weapon short badge {weaponKey.Trim()}.");
+            return true;
+        }
+
+        public bool TriggerFitDollToBoundUnits()
+        {
+            if (_look == null || _catalog == null) return false;
+            var sections = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            bool isWalker = false;
+            for (int i = 0; i < _catalog.Units.Count; i++)
+            {
+                var u = _catalog.Units[i];
+                if (!_look.Units.Contains(u.UnitId)) continue;
+                if (string.Equals(u.UnitClass, "walker", StringComparison.Ordinal)) isWalker = true;
+                for (int s = 0; s < u.Sections.Count; s++)
+                {
+                    string sec = u.Sections[s] != null ? u.Sections[s].Trim() : string.Empty;
+                    if (!string.IsNullOrEmpty(sec) && seen.Add(sec)) sections.Add(sec);
+                }
+            }
+            if (sections.Count == 0) return false;
+            string viewKind = isWalker ? "upright" : (_look.Doll != null && !string.IsNullOrEmpty(_look.Doll.View) ? _look.Doll.View : "top");
+            _look.Doll = TacSimLookStudioModel.BuildUnitFittedDoll(sections, viewKind);
+            ActiveBrushGlyph = _look.Doll.Legend.Count > 0 ? _look.Doll.Legend[0].Glyph : 'F';
+            Commit($"Auto-fitted {viewKind} paper-doll to {sections.Count} bound unit section(s).");
+            return true;
+        }
+
+        public void ResizeSpriteSheet(int width, int height)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.ResizeSheet(_sheet, width, height);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Resized sprite sheet to {_sheet.Width}x{_sheet.Height}.");
+        }
+
+        public bool AddSpriteMovingFrame(string facing)
+        {
+            if (_sheet == null || !TacSimSpriteSheetModel.AddMovingFrame(_sheet, facing)) return false;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Added moving frame on {facing}.");
+            return true;
+        }
+
+        public bool RemoveSpriteMovingFrame(string facing, int index)
+        {
+            if (_sheet == null || !TacSimSpriteSheetModel.RemoveMovingFrame(_sheet, facing, index)) return false;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Removed moving frame #{index + 1} on {facing}.");
+            return true;
+        }
+
+        public void SetSpriteMuzzle(string facing, string weaponId, int x, int y)
+        {
+            if (_sheet == null || string.IsNullOrWhiteSpace(weaponId)) return;
+            TacSimSpriteSheetModel.SetMuzzle(_sheet, facing, weaponId.Trim(), x, y);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Placed muzzle {weaponId.Trim()} at ({x}, {y}) on {facing}.");
+        }
+
+        public bool RemoveSpriteMuzzle(string facing, string weaponId)
+        {
+            if (_sheet == null || !TacSimSpriteSheetModel.RemoveMuzzle(_sheet, facing, weaponId)) return false;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Removed muzzle {weaponId} on {facing}.");
+            return true;
+        }
+
+        public bool MirrorSpriteFacing(string fromFacing, string toFacing)
+        {
+            if (_sheet == null || !TacSimSpriteSheetModel.MirrorFacing(_sheet, fromFacing, toFacing)) return false;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Mirrored {fromFacing} facing onto {toFacing}.");
+            return true;
+        }
+
+        public void ClearSpriteSheet()
+        {
+            if (_sheet == null) return;
+            _sheet = null;
+            if (_look != null) _look.HasSprites = false;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, null);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, "Removed custom sprite sheet from unit look.");
+        }
+
         public void CreateStarterSpriteSheet(string kind = "vehicle", string weaponId = "cannon")
         {
             if (_look == null) return;

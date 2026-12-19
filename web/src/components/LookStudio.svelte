@@ -8,6 +8,7 @@
     applyUnitLookToDoc,
     auditLookUnitBinding,
     buildStarterDoll,
+    buildUnitFittedDoll,
     computeUnitLookCoverage,
     countDollGlyphs,
     DOLL_MAX_H,
@@ -207,6 +208,29 @@
         sizeHeightCm: matchSize ? m.size_cm[1] : look.sizeHeightCm,
       },
       `Assigned baked model ${m.id}${matchSize ? " and matched dimensions" : ""}.`,
+    );
+  }
+
+  function handleClearModel(): void {
+    if (!look || !look.model) return;
+    commit({ ...look, model: "" }, "Detached baked 3D model from unit look.");
+  }
+
+  function handleFitDollToBoundUnits(): void {
+    if (!look) return;
+    const bound = catalog.units.filter((u) => look.units.includes(u.unit_id));
+    const sections = Array.from(
+      new Set(bound.flatMap((u) => u.sections ?? []).filter((s) => s.trim().length > 0)),
+    );
+    if (sections.length === 0) return;
+    const viewKind: DollViewKind = bound.some((u) => u.class === "walker")
+      ? "upright"
+      : (look.doll?.view ?? "top");
+    const fitted = buildUnitFittedDoll(sections, viewKind);
+    activeGlyph = fitted.legend[0]?.glyph ?? "F";
+    commit(
+      { ...look, doll: fitted },
+      `Auto-fitted ${viewKind} paper-doll to ${sections.length} bound unit section(s).`,
     );
   }
 
@@ -643,7 +667,12 @@
 
       <section class="panel side-panel">
         <div class="sub-block">
-          <h4>Baked 3D Model Catalog ({catalog.models.length})</h4>
+          <div class="panel-head">
+            <h4>Baked 3D Model Catalog ({catalog.models.length})</h4>
+            {#if look.model}
+              <button type="button" onclick={handleClearModel}>Clear Model</button>
+            {/if}
+          </div>
           <div class="silhouette-box">
             <svg viewBox="0 0 180 90" class="silhouette-svg" aria-label="Unit silhouette dimensions">
               <rect x="8" y="76" width="164" height="2" fill="#3a455a" />
@@ -702,7 +731,12 @@
         </div>
 
         <div class="sub-block">
-          <h4>Unit Bindings &amp; Coverage</h4>
+          <div class="panel-head">
+            <h4>Unit Bindings &amp; Coverage</h4>
+            {#if catalog.units.some((u) => look.units.includes(u.unit_id) && (u.sections?.length ?? 0) > 0)}
+              <button type="button" onclick={handleFitDollToBoundUnits}>Auto-Fit Doll</button>
+            {/if}
+          </div>
           <div class="unit-add-row">
             <input
               type="text"

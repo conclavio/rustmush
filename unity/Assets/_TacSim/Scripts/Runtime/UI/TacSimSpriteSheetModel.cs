@@ -671,6 +671,51 @@ namespace TacSim.UI
             return true;
         }
 
+        public static string OppositeHorizontalFacing(string facing)
+        {
+            switch (facing)
+            {
+                case "right": return "left";
+                case "left": return "right";
+                case "front_right": return "front_left";
+                case "front_left": return "front_right";
+                case "rear_right": return "rear_left";
+                case "rear_left": return "rear_right";
+                default: return string.Empty;
+            }
+        }
+
+        public static bool MirrorFacing(StudioSpriteSheetModel sheet, string fromFacing, string toFacing)
+        {
+            if (sheet == null || string.IsNullOrEmpty(fromFacing) || string.IsNullOrEmpty(toFacing)) return false;
+            if (string.Equals(fromFacing, toFacing, StringComparison.Ordinal)) return false;
+            if (!sheet.Facings.TryGetValue(fromFacing, out var src)) return false;
+
+            var mirrored = new StudioSpriteFacingModel();
+            for (int r = 0; r < src.Still.Count; r++)
+                mirrored.Still.Add(ReverseString(src.Still[r]));
+            for (int m = 0; m < src.Moving.Count; m++)
+            {
+                var mf = new List<string>(src.Moving[m].Count);
+                for (int r = 0; r < src.Moving[m].Count; r++)
+                    mf.Add(ReverseString(src.Moving[m][r]));
+                mirrored.Moving.Add(mf);
+            }
+            if (src.Wreck != null)
+            {
+                mirrored.Wreck = new List<string>(src.Wreck.Count);
+                for (int r = 0; r < src.Wreck.Count; r++)
+                    mirrored.Wreck.Add(ReverseString(src.Wreck[r]));
+            }
+            foreach (var kv in src.Muzzles)
+            {
+                int mx = Math.Max(0, Math.Min(sheet.Width - 1, sheet.Width - 1 - kv.Value.X));
+                mirrored.Muzzles[kv.Key] = new StudioPixelCoord(mx, kv.Value.Y);
+            }
+            sheet.Facings[toFacing] = mirrored;
+            return true;
+        }
+
         public static void UpgradeToEightFacings(StudioSpriteSheetModel sheet)
         {
             if (sheet == null) return;

@@ -132,6 +132,34 @@ namespace TacSim.Tests
                 view.AssignModel("mc.st.tank_laser", matchModelSize: true);
                 Assert.AreEqual("mc.st.tank_laser", lastMutated.Str("model", string.Empty));
                 Assert.AreEqual(720, lastMutated["size_cm"][0].AsInt(0));
+
+                // Full Look authoring parity: metadata, ClearModel, ResizeDoll, legend add/remove, unit bindings, weapon badges
+                view.UpdateLookMetadata(label: "Laser Vanguard", shortBadge: "LVG", sizeWidthCm: 740, sizeHeightCm: 280);
+                Assert.AreEqual("Laser Vanguard", lastMutated.Str("label", string.Empty));
+                Assert.AreEqual("LVG", lastMutated.Str("short", string.Empty));
+
+                view.ClearModel();
+                Assert.IsFalse(lastMutated.ContainsKey("model"));
+
+                view.ResizeDoll(8, 4);
+                Assert.AreEqual(8, view.CurrentLook.Doll.Width);
+                Assert.AreEqual(4, view.CurrentLook.Doll.Height);
+
+                Assert.IsTrue(view.AddLegendEntry('T', "turret", "front"));
+                view.PaintCellAt(0, 0);
+                Assert.AreEqual('T', view.CurrentLook.Doll.Rows[0][0]);
+                Assert.IsTrue(view.RemoveLegendEntry('T'));
+                Assert.AreEqual('.', view.CurrentLook.Doll.Rows[0][0]);
+
+                Assert.IsTrue(view.AddBoundUnit("tacsim.unit.escort_tank"));
+                Assert.AreEqual(2, view.CurrentLook.Units.Count);
+                view.ToggleBoundUnit("tacsim.unit.escort_tank");
+                Assert.AreEqual(1, view.CurrentLook.Units.Count);
+
+                Assert.IsTrue(view.SetWeaponBadge("coax", "MG"));
+                Assert.AreEqual("MG", lastMutated["weapons"].Str("coax", string.Empty));
+                Assert.IsTrue(view.RemoveWeaponBadge("coax"));
+                Assert.IsFalse(lastMutated["weapons"].ContainsKey("coax"));
             }
             finally
             {

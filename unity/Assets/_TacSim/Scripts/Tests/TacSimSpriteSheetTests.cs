@@ -68,6 +68,27 @@ namespace TacSim.Tests
             Assert.AreEqual(14, frame.Rows.Count);
             StringAssert.Contains("Sprites: 16x14 | Facings: 8", view.SummaryText);
 
+            // Facing mirror, frame CRUD, muzzle placement/removal, resize, and ClearSpriteSheet on LookStudioView
+            view.SetSpriteMuzzle("right", "autocannon", 14, 5);
+            Assert.IsTrue(view.MirrorSpriteFacing("right", "left"));
+            Assert.AreEqual(1, view.CurrentSheet.Facings["left"].Muzzles["autocannon"].X);
+            Assert.AreEqual(5, view.CurrentSheet.Facings["left"].Muzzles["autocannon"].Y);
+            Assert.IsTrue(view.RemoveSpriteMuzzle("left", "autocannon"));
+            Assert.IsFalse(view.CurrentSheet.Facings["left"].Muzzles.ContainsKey("autocannon"));
+
+            Assert.IsTrue(view.AddSpriteMovingFrame("front"));
+            Assert.AreEqual(3, view.CurrentSheet.Facings["front"].Moving.Count);
+            Assert.IsTrue(view.RemoveSpriteMovingFrame("front", 2));
+            Assert.AreEqual(2, view.CurrentSheet.Facings["front"].Moving.Count);
+
+            view.ResizeSpriteSheet(18, 16);
+            Assert.AreEqual(18, view.CurrentSheet.Width);
+            Assert.AreEqual(16, view.CurrentSheet.Height);
+
+            view.ClearSpriteSheet();
+            Assert.IsNull(view.CurrentSheet);
+            Assert.IsFalse(mutated.ContainsKey("sprites"));
+
             Object.DestroyImmediate(host);
         }
 
