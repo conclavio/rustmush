@@ -42,6 +42,8 @@
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
     evaluateOrbitalMiningClusters,
+    filterOrbitalMiningClusters,
+    type OrbitalClusterZoneFilter,
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
   } from "$lib/tacsim/trade";
@@ -85,9 +87,16 @@
       app.tacsim?.ambient?.stowage ??
       (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
   );
+  let clusterZoneFilter = $state<OrbitalClusterZoneFilter>("all");
   const orbitalMiningClusters = $derived(
     evaluateOrbitalMiningClusters(app.tacsim?.trade, liveStowage),
   );
+  const coreClusterCount = $derived(orbitalMiningClusters.filter((c) => c.zone === "Core").length);
+  const frontierClusterCount = $derived(orbitalMiningClusters.filter((c) => c.zone === "Frontier").length);
+  const visibleOrbitalClusters = $derived(
+    filterOrbitalMiningClusters(orbitalMiningClusters, clusterZoneFilter),
+  );
+  const bestOrbitalBelt = $derived(visibleOrbitalClusters[0] ?? null);
   const clusterLicenseReadiness = $derived.by(() => {
     const standing = parseAccountStandingLines(app.tacsim?.accountStandingLines ?? []);
     const lic = standing.license;
@@ -887,7 +896,52 @@
         {/if}
         {#if orbitalMiningClusters.length > 0}
           <section class="orbital-clusters-panel" aria-label="orbital asteroid mining clusters">
-            <h3>orbital mining clusters</h3>
+            <div class="clusters-head-row">
+              <h3>orbital mining clusters</h3>
+              <div class="cluster-zone-filters" role="group" aria-label="filter orbital clusters by zone">
+                {#each [
+                  { id: "all" as const, label: `All (${orbitalMiningClusters.length})` },
+                  { id: "core" as const, label: `Core (${coreClusterCount})` },
+                  { id: "frontier" as const, label: `Frontier (${frontierClusterCount})` },
+                ] as zf (zf.id)}
+                  <button
+                    type="button"
+                    class="cl-zone-btn"
+                    class:active={clusterZoneFilter === zf.id}
+                    onclick={() => (clusterZoneFilter = zf.id)}
+                  >
+                    {zf.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+            {#if bestOrbitalBelt}
+              <div class="best-belt-bar" role="status" aria-label="best orbital belt recommendation">
+                <span class="bb-tag">Best Belt</span>
+                <span class="bb-copy">
+                  <strong>{bestOrbitalBelt.label}</strong> ({bestOrbitalBelt.zone} · {bestOrbitalBelt.topOreLabel} {Math.round(bestOrbitalBelt.topBidMinor / 100)}cr/t @ {bestOrbitalBelt.bestPortLabel} · ~{Math.round(bestOrbitalBelt.estFullHoldMinor / 100)}cr / {bestOrbitalBelt.freeHoldTonnes}t free){#if bestOrbitalBelt.isSyndicateHeld}{" "}· Syndicate Risk{:else if bestOrbitalBelt.zone === "Core"}{" "}· Safe Commons{/if}
+                </span>
+                <button
+                  type="button"
+                  class="cluster-ap-btn bb-btn"
+                  disabled={chartPlanBlocked || isShipDockedAtBerth}
+                  title={chartPlanBlocked
+                    ? chartDepartBlock?.reason
+                    : isShipDockedAtBerth
+                      ? "Undock first (+ship/undock) before engaging cluster autopilot"
+                      : bestOrbitalBelt.autopilotCommand}
+                  onclick={() => {
+                    if (!chartPlanBlocked && !isShipDockedAtBerth) {
+                      dispatchMapCommand(bestOrbitalBelt.autopilotCommand);
+                    }
+                  }}
+                >
+                  {isShipDockedAtBerth && !chartPlanBlocked
+                    ? "Undock First"
+                    : `Autopilot Best (${bestOrbitalBelt.label})`}
+                </button>
+              </div>
+            {/if}
             <div
               class="cluster-license-bar {clusterLicenseReadiness.tone}"
               role="status"
@@ -914,11 +968,16 @@
               {/if}
             </div>
             <ul class="cluster-list">
-              {#each orbitalMiningClusters as cl (cl.clusterId)}
+              {#each visibleOrbitalClusters as cl (cl.clusterId)}
                 <li class="cluster-item" class:m-type={cl.hasMType}>
                   <div class="cluster-copy">
                     <span class="cluster-zone" class:core={cl.zone === "Core"}>{cl.zone}</span>
                     <strong>{cl.label}</strong>
+                    {#if cl.isSyndicateHeld}
+                      <span class="cluster-risk-pill syndicate">Syndicate Risk</span>
+                    {:else if cl.zone === "Core"}
+                      <span class="cluster-risk-pill safe">Safe Commons</span>
+                    {/if}
                     <span class="cluster-meta">{cl.tenureSummary} · Rocks {cl.rockComposition}</span>
                     <span class="cluster-econ">
                       {cl.topOreLabel} {Math.round(cl.topBidMinor / 100)}cr/t @ {cl.bestPortLabel} · ~{Math.round(cl.estFullHoldMinor / 100)}cr hold ({cl.freeHoldTonnes}t)
@@ -1497,5 +1556,76 @@
   .cl-lic-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+  .clusters-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+  }
+  .clusters-head-row h3 {
+    margin: 0;
+  }
+  .cluster-zone-filters {
+    display: flex;
+    gap: 0.25rem;
+  }
+  .cl-zone-btn {
+    padding: 0.14rem 0.44rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    background: rgba(15, 28, 44, 0.88);
+    color: #cbd5e1;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .cl-zone-btn.active {
+    border-color: rgba(52, 211, 153, 0.75);
+    background: rgba(12, 74, 58, 0.9);
+    color: #ecfdf5;
+  }
+  .best-belt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.32rem 0.52rem;
+    margin: 0 0 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgba(250, 204, 21, 0.52);
+    background: rgba(58, 40, 12, 0.68);
+    font-size: 0.74rem;
+    color: #fef3c7;
+  }
+  .bb-tag {
+    padding: 0.06rem 0.36rem;
+    border-radius: 4px;
+    background: rgba(161, 98, 7, 0.88);
+    color: #fef9c3;
+    font-size: 0.67rem;
+    font-weight: 800;
+  }
+  .bb-copy {
+    flex: 1 1 auto;
+  }
+  .cluster-risk-pill {
+    display: inline-block;
+    margin-left: 0.3rem;
+    padding: 0.04rem 0.32rem;
+    border-radius: 3px;
+    font-size: 0.65rem;
+    font-weight: 800;
+  }
+  .cluster-risk-pill.syndicate {
+    background: rgba(153, 27, 27, 0.85);
+    color: #fecaca;
+  }
+  .cluster-risk-pill.safe {
+    background: rgba(16, 102, 74, 0.85);
+    color: #a7f3d0;
   }
 </style>

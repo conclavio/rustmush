@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import ChartScreen from "./ChartScreen.svelte";
@@ -1390,5 +1390,110 @@ describe("ChartScreen quest destination guidance", () => {
     expect(licBar4.textContent).toContain("License: Active (140d left)");
     expect(screen.queryByRole("button", { name: /License/i })).toBeNull();
     r4.unmount();
+  });
+
+  it("Wave NP: Solar Chart filters orbital belts by Core/Frontier risk posture, flags Syndicate Risk, and offers 1-click Autopilot Best Belt", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    const submit = vi.fn();
+    const stowage = {
+      cargoKg: 40_000,
+      cargoMaxKg: 100_000,
+      cargoL: 48_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    const app = {
+      chart,
+      quests,
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: true,
+        selectedDestination: "stickney",
+        goodsById: new Map(),
+        accountStandingLines: [],
+        spaceFire: { hullPct: 100 },
+        ambient: { port: "", docked: false, settledPad: false, ownStowage: stowage },
+        trade: {
+          hullId: "#996",
+          hullPort: "",
+          creditsMinor: 500_000,
+          stowage,
+          marketBulletins: {
+            publishedIcDay: 45,
+            publishedIcSecs: 3_888_000,
+            ageIcHours: 1,
+            cadence: "daily",
+            byGood: {
+              strategic_ore: [
+                {
+                  venue: "stickney",
+                  portId: "stickney",
+                  portName: "Stickney Yards",
+                  bestBidMinor: 82_000,
+                  bestBidText: "820.00cr",
+                  bidQty: 200,
+                  bestAskMinor: null,
+                  bestAskText: null,
+                  askQty: 0,
+                  isCurrentPort: false,
+                },
+              ],
+              ice_ore: [
+                {
+                  venue: "ceres",
+                  portId: "ceres",
+                  portName: "Ceres Freeport",
+                  bestBidMinor: 22_000,
+                  bestBidText: "220.00cr",
+                  bidQty: 150,
+                  bestAskMinor: null,
+                  bestAskText: null,
+                  askQty: 0,
+                  isCurrentPort: true,
+                },
+              ],
+            },
+          },
+          voyage: null,
+          asks: [],
+        },
+      },
+      submit,
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    const r = render(ChartScreen, { props: { app } });
+    const panel = screen.getByLabelText("orbital asteroid mining clusters");
+
+    // 1. Default All filter shows 4 belts, Syndicate Risk on Pallas Inclined Belt, Safe Commons on Ceres Halo, and Best Belt Kirkwood 3:1 Gap (~49200cr / 60t free)
+    expect(panel.querySelectorAll("li.cluster-item").length).toBe(4);
+    expect(panel.textContent).toContain("Syndicate Risk");
+    expect(panel.textContent).toContain("Safe Commons");
+    const bestBar = screen.getByRole("status", { name: "best orbital belt recommendation" });
+    expect(bestBar.textContent).toContain("Kirkwood 3:1 Gap");
+    expect(bestBar.textContent).toContain("~49200cr / 60t free");
+    await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Kirkwood 3:1 Gap)" }));
+    expect(submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+
+    // 2. Core filter narrows to 1 safe Core belt (Ceres Halo) and Autopilot Best dispatches +helm/autopilot ceres_halo
+    submit.mockClear();
+    const filters = screen.getByRole("group", { name: "filter orbital clusters by zone" });
+    await fireEvent.click(within(filters).getByRole("button", { name: "Core (1)" }));
+    expect(panel.querySelectorAll("li.cluster-item").length).toBe(1);
+    expect(bestBar.textContent).toContain("Ceres Halo");
+    expect(bestBar.textContent).toContain("Safe Commons");
+    await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Ceres Halo)" }));
+    expect(submit).toHaveBeenCalledWith("+helm/autopilot ceres_halo");
+
+    // 3. Frontier filter narrows to 3 Frontier belts
+    await fireEvent.click(within(filters).getByRole("button", { name: "Frontier (3)" }));
+    expect(panel.querySelectorAll("li.cluster-item").length).toBe(3);
+    r.unmount();
   });
 });

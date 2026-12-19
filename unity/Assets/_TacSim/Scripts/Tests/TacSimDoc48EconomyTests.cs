@@ -5942,5 +5942,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNP_SolarMapBeltZoneFilterSyndicateRiskAndBestBeltRecommender()
+        {
+            var rootGo = new GameObject("WaveNPSolarMapBeltFilterTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.SolarMap.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // Undocked in free-flight with 60t free hold (40/100t used) and live Stickney Strategic Ore 820cr/t + Ceres Ice Ore 220cr/t bids
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 45, ""published_ic_secs"": 3888000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ],
+                            ""ice_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 22000, ""best_bid_text"": ""220.00cr"", ""bid_qty"": 150, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false, ""port"": """",
+                        ""stowage"": { ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000, ""cargo_l"": 48000, ""cargo_limit_l"": 120000 }
+                    }
+                }"));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": """" },
+                        ""bodies"": [
+                            { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true },
+                            { ""id"": ""pallas"", ""label"": ""Pallas"", ""r_au"": 2.77 },
+                            { ""id"": ""titan"", ""label"": ""Titan"", ""r_au"": 9.5 }
+                        ],
+                        ""routes"": []
+                    }
+                }")));
+
+                // 1. Default All filter shows all 4 clusters, flags Pallas Inclined Belt with [SYNDICATE RISK], and recommends Kirkwood 3:1 Gap (60t free = ~49200cr)
+                Assert.AreEqual(4, hud.SolarMap.VisibleClusterCountSnapshot);
+                Assert.AreEqual("BELTS: ALL (4)", hud.SolarMap.ClusterZoneButtonLabelSnapshot);
+                Assert.AreEqual("kirkwood_gap_3_1", hud.SolarMap.BestBeltClusterIdSnapshot);
+                StringAssert.Contains("BEST BELT: Kirkwood 3:1 Gap", hud.SolarMap.BestBeltRecommendationSnapshot);
+                StringAssert.Contains("~49200cr / 60t free", hud.SolarMap.BestBeltRecommendationSnapshot);
+                StringAssert.Contains("[SYNDICATE RISK]", hud.SolarMap.OrbitalClustersSummarySnapshot);
+
+                // 2. Cycling to Core filter shows only Ceres Halo (Safe Commons) and Best Belt Autopilot emits +helm/autopilot ceres_halo
+                Assert.AreEqual(TacSimSolarSystemMap.OrbitalClusterZoneFilter.Core, hud.SolarMap.CycleClusterZoneFilter());
+                Assert.AreEqual(1, hud.SolarMap.VisibleClusterCountSnapshot);
+                Assert.AreEqual("BELTS: CORE (1)", hud.SolarMap.ClusterZoneButtonLabelSnapshot);
+                Assert.AreEqual("ceres_halo", hud.SolarMap.BestBeltClusterIdSnapshot);
+                StringAssert.Contains("[SAFE COMMONS]", hud.SolarMap.BestBeltRecommendationSnapshot);
+                Assert.IsTrue(hud.SolarMap.TriggerBestBeltAutopilotForTests());
+                Assert.AreEqual("+helm/autopilot ceres_halo", emitted[emitted.Count - 1]);
+
+                // 3. Cycling to Frontier filter shows 3 Frontier clusters and Best Belt Autopilot emits +helm/autopilot kirkwood_gap_3_1
+                Assert.AreEqual(TacSimSolarSystemMap.OrbitalClusterZoneFilter.Frontier, hud.SolarMap.CycleClusterZoneFilter());
+                Assert.AreEqual(3, hud.SolarMap.VisibleClusterCountSnapshot);
+                Assert.AreEqual("BELTS: FRONTIER (3)", hud.SolarMap.ClusterZoneButtonLabelSnapshot);
+                Assert.AreEqual("kirkwood_gap_3_1", hud.SolarMap.BestBeltClusterIdSnapshot);
+                Assert.IsTrue(hud.SolarMap.TriggerBestBeltAutopilotForTests());
+                Assert.AreEqual("+helm/autopilot kirkwood_gap_3_1", emitted[emitted.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
