@@ -18,6 +18,7 @@
     groundPoint,
     groundPrintRows,
     icNow,
+    matchGroundSiteClaim,
     parseGroundPassage,
     pickBestSurfaceReading,
     placedRows,
@@ -382,10 +383,14 @@
     return [...direct, ...recommended, ...rest];
   });
 
+  const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
   let groundSiteFilter = $state<GroundSiteFilter>("all");
   let sortSitesByYield = $state(false);
+  const myClaimsSiteCount = $derived(
+    filterGroundSites(orderedGroundSites, "mine", parsedClaims.claims).length,
+  );
   const filteredGroundSites = $derived(
-    filterGroundSites(orderedGroundSites, groundSiteFilter),
+    filterGroundSites(orderedGroundSites, groundSiteFilter, parsedClaims.claims),
   );
   const groundSiteYieldAnalysis = $derived.by(() => {
     if (q.mode !== "ground" || !groundBlock) return null;
@@ -767,7 +772,6 @@
   });
   let armedReleaseKey = $state<string | null>(null);
   let renewCycleIndex = $state(0);
-  const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
       if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
@@ -1585,6 +1589,10 @@
               { id: "all" as const, label: "All" },
               { id: "open" as const, label: "Open" },
               { id: "rich" as const, label: "Rich" },
+              {
+                id: "mine" as const,
+                label: myClaimsSiteCount > 0 ? `My Claims (${myClaimsSiteCount})` : "My Claims",
+              },
             ] as opt (opt.id)}
               <button
                 type="button"
@@ -1620,6 +1628,7 @@
         <ul>
           {#each displayedGroundSites as s (s.letter)}
             {@const isQuestSite = isHighlightedQuestSite(s)}
+            {@const siteClaim = matchGroundSiteClaim(s, parsedClaims.claims)}
             {@const siteTel = parseGroundPassage(s.passage)}
             {@const siteEval = groundSiteYieldAnalysis?.byLetter.get(s.letter) ?? null}
             {@const isBestSite = Boolean(
@@ -1644,7 +1653,7 @@
                   if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
                 }}
               >
-                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
+                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{#if siteClaim}<span class="site-claim-pill" class:renew={siteClaim.canRenew}>My Claim: Blk {siteClaim.block} · {siteClaim.canRenew ? "Renew Ready" : `-${Math.max(0, siteClaim.floorT - siteClaim.workedT)}t`}</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>
               <div class="sub site-sub-row">
                 <span>
@@ -2966,5 +2975,18 @@
     background: rgba(153, 27, 27, 0.92);
     color: #fee2e2;
     font-weight: 800;
+  }
+  .site-claim-pill {
+    display: inline-block;
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    background: rgba(146, 64, 14, 0.86);
+    color: #fef3c7;
+    font-size: 0.66rem;
+    font-weight: 800;
+  }
+  .site-claim-pill.renew {
+    background: rgba(16, 102, 74, 0.9);
+    color: #a7f3d0;
   }
 </style>
