@@ -5596,3 +5596,124 @@ export function evaluateOrbitalMiningClusters(
   });
   return out;
 }
+
+export interface DestinationTopBidEntry {
+  goodSlug: string;
+  goodLabel: string;
+  bestBidMinor: number;
+  bidQty: number;
+}
+
+export interface DestinationBackhaulOpportunity {
+  goodSlug: string;
+  goodLabel: string;
+  buyAskMinor: number;
+  sellPortId: string;
+  sellPortName: string;
+  sellBidMinor: number;
+  unitSpreadMinor: number;
+  roiPct: number;
+  loadableQty: number;
+  estProfitMinor: number;
+  isReturnToOrigin: boolean;
+}
+
+export interface DestinationBackhaulBrief {
+  destPortId: string;
+  destPortName: string;
+  topBids: DestinationTopBidEntry[];
+  bestBackhaul: DestinationBackhaulOpportunity | null;
+}
+
+/**
+ * Wave MV: Evaluates the Daily Port Bulletin for a chosen Sailing Plan destination port,
+ * returning its top standing buyer bids and the best profitable backhaul cargo (preferring
+ * return to the player's current origin port so the ship doesn't deadhead empty).
+ */
+export function evaluateDestinationBackhaulBrief(
+  destPortId: string | null | undefined,
+  originPortId: string | null | undefined,
+  trade: PortTradeSnapshot | null | undefined,
+  stowage: { cargoMaxKg: number } | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
+): DestinationBackhaulBrief | null {
+  const normDest = (destPortId ?? "").trim().toLowerCase();
+  if (!normDest || !trade?.marketBulletins?.byGood) return null;
+  const normOrigin = (originPortId ?? trade.venueId ?? trade.hullPort ?? "").trim().toLowerCase();
+  const maxHoldT =
+    stowage && stowage.cargoMaxKg > 0 ? Math.max(1, Math.round(stowage.cargoMaxKg / 1000)) : 100;
+
+  let destPortName =
+    CORRIDOR_DESTINATIONS.find((d) => d.id === normDest)?.label ?? normDest;
+  const topBids: DestinationTopBidEntry[] = [];
+  let bestBackhaul: DestinationBackhaulOpportunity | null = null;
+
+  for (const [rawGood, quotes] of Object.entries(trade.marketBulletins.byGood)) {
+    if (!Array.isArray(quotes) || quotes.length === 0) continue;
+    const slug = normalizeArbitrageGoodSlug(rawGood);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    const goodLabel = goodsById?.get(slug)?.label ?? slug.replace(/_/g, " ");
+
+    const destQuote = quotes.find(
+      (q) => (q.portId || q.venue || "").trim().toLowerCase() === normDest,
+    );
+    if (!destQuote) continue;
+    if (destQuote.portName) destPortName = destQuote.portName;
+
+    if (destQuote.bestBidMinor !== null && destQuote.bestBidMinor > 0 && destQuote.bidQty > 0) {
+      topBids.push({
+        goodSlug: slug,
+        goodLabel,
+        bestBidMinor: destQuote.bestBidMinor,
+        bidQty: destQuote.bidQty,
+      });
+    }
+
+    if (destQuote.bestAskMinor !== null && destQuote.bestAskMinor > 0 && destQuote.askQty > 0) {
+      const askMinor = destQuote.bestAskMinor;
+      for (const sellQ of quotes) {
+        if (sellQ.bestBidMinor === null || sellQ.bestBidMinor <= askMinor || sellQ.bidQty <= 0) {
+          continue;
+        }
+        const sellPort = (sellQ.portId || sellQ.venue || "").trim().toLowerCase();
+        if (!sellPort || sellPort === normDest) continue;
+        const spread = sellQ.bestBidMinor - askMinor;
+        const qty = Math.min(maxHoldT, destQuote.askQty, sellQ.bidQty);
+        if (qty <= 0) continue;
+        const estProfit = spread * qty;
+        const isRet = Boolean(normOrigin && sellPort === normOrigin);
+        const better =
+          !bestBackhaul ||
+          (isRet && !bestBackhaul.isReturnToOrigin) ||
+          (isRet === bestBackhaul.isReturnToOrigin && estProfit > bestBackhaul.estProfitMinor);
+        if (better) {
+          bestBackhaul = {
+            goodSlug: slug,
+            goodLabel,
+            buyAskMinor: askMinor,
+            sellPortId: sellPort,
+            sellPortName:
+              sellQ.portName ||
+              CORRIDOR_DESTINATIONS.find((d) => d.id === sellPort)?.label ||
+              sellPort,
+            sellBidMinor: sellQ.bestBidMinor,
+            unitSpreadMinor: spread,
+            roiPct: Math.round((spread * 100) / askMinor),
+            loadableQty: qty,
+            estProfitMinor: estProfit,
+            isReturnToOrigin: isRet,
+          };
+        }
+      }
+    }
+  }
+
+  if (topBids.length === 0 && !bestBackhaul) return null;
+  topBids.sort((a, b) => b.bestBidMinor - a.bestBidMinor || a.goodLabel.localeCompare(b.goodLabel));
+  return {
+    destPortId: normDest,
+    destPortName,
+    topBids: topBids.slice(0, 3),
+    bestBackhaul,
+  };
+}

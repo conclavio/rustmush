@@ -98,6 +98,7 @@
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
     evaluateCoopBuyoutForecast,
+    evaluateDestinationBackhaulBrief,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
     evaluateSailingPlanPnl,
@@ -1022,6 +1023,15 @@
           hasActiveHull: Boolean(trade.hullId),
         })
       : null,
+  );
+  const selectedDestBackhaul = $derived(
+    evaluateDestinationBackhaulBrief(
+      app.tacsim.selectedDestination,
+      currentVenueId,
+      trade,
+      st,
+      app.tacsim.goodsById,
+    ),
   );
   const selectedPlanCmd = $derived(
     formatCorridorPlanCommand(
@@ -4874,6 +4884,56 @@
                       Open Exchange (Top Up)
                     </button>
                   {/if}
+                {/if}
+              </div>
+            {/if}
+            {#if selectedDestBackhaul}
+              <div
+                class="sailing-backhaul-bar"
+                role="status"
+                aria-label="destination market and backhaul brief"
+              >
+                <div class="sbh-copy">
+                  {#if selectedDestBackhaul.topBids.length > 0}
+                    <span class="sbh-bids">
+                      <strong>Top Bids ({selectedDestBackhaul.destPortName}):</strong>{" "}
+                      {selectedDestBackhaul.topBids
+                        .map((b) => `${b.goodLabel} ${Math.floor(b.bestBidMinor / 100)}cr`)
+                        .join(" · ")}
+                    </span>
+                  {/if}
+                  {#if selectedDestBackhaul.bestBackhaul}
+                    {@const bh = selectedDestBackhaul.bestBackhaul}
+                    <span class="sbh-leg">
+                      <span class="sbh-badge">Backhaul</span>
+                      Buy <strong>{bh.goodLabel}</strong> @ {Math.floor(bh.buyAskMinor / 100)}cr → <strong>{bh.sellPortName}</strong> @ {Math.floor(bh.sellBidMinor / 100)}cr (+{Math.floor(bh.unitSpreadMinor / 100)}cr/t · +{bh.roiPct}% · Est. +{Math.round(bh.estProfitMinor / 100)}cr for {bh.loadableQty}t)
+                    </span>
+                  {/if}
+                </div>
+                {#if selectedDestBackhaul.bestBackhaul}
+                  {@const bh = selectedDestBackhaul.bestBackhaul}
+                  <button
+                    type="button"
+                    class="sbh-queue-btn"
+                    disabled={sailingPlanBlock !== null}
+                    title={sailingPlanBlock?.reason ?? `Queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`}
+                    onclick={() => {
+                      if (sailingPlanBlock) return;
+                      const cmds = buildArbitrageLoopCommands({
+                        goodSlug: bh.goodSlug,
+                        quantity: bh.loadableQty,
+                        askUnitPriceMinor: bh.buyAskMinor,
+                        destPortId: bh.sellPortId,
+                        remoteUnitBidMinor: bh.sellBidMinor,
+                        includeConsumableFill: false,
+                        viaKirkwood: false,
+                      });
+                      for (const c of cmds) onCmd(c);
+                      if (cmds.length > 0) onCmd("+ship/orders");
+                    }}
+                  >
+                    Queue Backhaul (+{Math.round(bh.estProfitMinor / 100)}cr)
+                  </button>
                 {/if}
               </div>
             {/if}
@@ -10898,6 +10958,65 @@
   }
 
   .rtl-queue-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .sailing-backhaul-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.46rem 0.65rem;
+    margin: 0.45rem 0;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.48);
+    background: linear-gradient(90deg, rgba(12, 34, 52, 0.92), rgba(14, 52, 46, 0.85));
+    color: #e0f2fe;
+    font-size: 0.77rem;
+  }
+
+  .sbh-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.24rem;
+  }
+
+  .sbh-bids {
+    color: #bae6fd;
+  }
+
+  .sbh-leg {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    color: #d1fae5;
+  }
+
+  .sbh-badge {
+    padding: 0.06rem 0.34rem;
+    border-radius: 4px;
+    background: rgba(16, 102, 74, 0.85);
+    color: #a7f3d0;
+    font-size: 0.67rem;
+    font-weight: 800;
+  }
+
+  .sbh-queue-btn {
+    border-radius: 5px;
+    padding: 0.28rem 0.62rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid rgba(52, 211, 153, 0.72);
+    background: rgba(14, 92, 66, 0.92);
+    color: #ecfdf5;
+  }
+
+  .sbh-queue-btn:disabled {
     opacity: 0.48;
     cursor: not-allowed;
   }

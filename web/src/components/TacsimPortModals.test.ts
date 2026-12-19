@@ -6280,4 +6280,54 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(wreckedBtn.textContent).toContain("Hull Wrecked");
     r2.unmount();
   });
+
+  it("Wave MV: Sailing Plan shows Destination Top Bids, Best Backhaul to origin, and guarded Queue Backhaul CTA", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing");
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      venueId: "ceres",
+      marketBulletins: {
+        publishedIcDay: 45,
+        publishedIcSecs: 3_888_000,
+        ageIcHours: 1,
+        cadence: "daily",
+        byGood: {
+          strategic_ore: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 82_000, bestBidText: "820.00cr", bidQty: 100, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+          ],
+          industrial_parts: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: null, bestBidText: null, bidQty: 0, bestAskMinor: 20_000, bestAskText: "200.00cr", askQty: 120, isCurrentPort: false },
+            { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 32_000, bestBidText: "320.00cr", bidQty: 120, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: true },
+          ],
+        },
+      },
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bhBar = screen.getByRole("status", { name: "destination market and backhaul brief" });
+    expect(bhBar.textContent).toContain("Top Bids (Stickney Yards):");
+    expect(bhBar.textContent).toContain("820cr");
+    expect(bhBar.textContent).toContain("industrial parts @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t)");
+
+    const qBtn = within(bhBar).getByRole("button", { name: "Queue Backhaul (+12000cr)" }) as HTMLButtonElement;
+    expect(qBtn.disabled).toBe(false);
+    await fireEvent.click(qBtn);
+    const cmds = onCmd.mock.calls.map((c) => String(c[0]));
+    expect(cmds.some((c) => c.startsWith("+ship/order buy industrial_parts 100"))).toBe(true);
+    expect(cmds).toContain("+ship/order depart ceres");
+    expect(cmds.some((c) => c.startsWith("+ship/order sell industrial_parts all"))).toBe(true);
+    expect(cmds).toContain("+ship/orders");
+    r1.unmount();
+
+    // Wrecked hull disables Queue Backhaul while keeping Wave JW's singular Hull Wrecked button intact
+    (app.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 0 };
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const wreckedBar = screen.getByRole("status", { name: "destination market and backhaul brief" });
+    const wreckedBtn = within(wreckedBar).getByRole("button", { name: "Queue Backhaul (+12000cr)" }) as HTMLButtonElement;
+    expect(wreckedBtn.disabled).toBe(true);
+    r2.unmount();
+  });
 });

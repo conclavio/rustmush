@@ -646,6 +646,10 @@ namespace TacSim.UI
         private Text _sailingTopLoopBtnLbl;
         private TacSimTradeAndShipState.BulletinCommoditySpreadRow _cachedTopSailingLoop;
         private bool _hasTopSailingLoop;
+        private Button _sailingBackhaulBtn;
+        private Text _sailingBackhaulBtnLbl;
+        private TacSimTradeAndShipState.DestinationBackhaulBrief _cachedDestBackhaul;
+        private bool _hasDestBackhaul;
         private Transform _sailingOrderCardsContent;
         private ParsedSailingPlan _lastParsedSailingPlan;
 
@@ -668,6 +672,11 @@ namespace TacSim.UI
         public string TopBulletinLoopLabelSnapshot => _sailingTopLoopBtnLbl != null ? _sailingTopLoopBtnLbl.text : string.Empty;
         public bool IsTopBulletinLoopInteractable => _sailingTopLoopBtn != null && _sailingTopLoopBtn.gameObject.activeSelf && _sailingTopLoopBtn.interactable;
         public bool TriggerQueueTopBulletinLoopForTests() => TriggerQueueTopBulletinLoop();
+        public string SailingBackhaulSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsSailingBackhaulButtonVisible => _sailingBackhaulBtn != null && _sailingBackhaulBtn.gameObject.activeSelf;
+        public bool IsSailingBackhaulButtonInteractable => _sailingBackhaulBtn != null && _sailingBackhaulBtn.gameObject.activeSelf && _sailingBackhaulBtn.interactable;
+        public string SailingBackhaulButtonLabelSnapshot => _sailingBackhaulBtnLbl != null ? _sailingBackhaulBtnLbl.text : string.Empty;
+        public bool TriggerQueueDestinationBackhaulForTests() => TriggerQueueDestinationBackhaul();
         public bool TriggerExchangeProfitLoadPlotForTests() => TriggerExchangeProfitLoadPlot();
         public bool TriggerExchangeProfitLoadQueueLoopForTests(bool includeConsumableFill = false) =>
             TriggerExchangeProfitLoadQueueLoop(includeConsumableFill);
@@ -2678,6 +2687,10 @@ namespace TacSim.UI
             _sailingTopLoopBtnLbl = _sailingTopLoopBtn.GetComponentInChildren<Text>();
             ConfigureTopStripButtonLabel(_sailingTopLoopBtn);
             _sailingTopLoopBtn.gameObject.SetActive(false);
+            _sailingBackhaulBtn = CreateButton(row2.transform, "Queue Backhaul", new Color(0.16f, 0.46f, 0.56f), () => TriggerQueueDestinationBackhaul());
+            _sailingBackhaulBtnLbl = _sailingBackhaulBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_sailingBackhaulBtn);
+            _sailingBackhaulBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
                 OnCommandSubmitted?.Invoke("+ship/orders"));
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
@@ -9472,6 +9485,47 @@ namespace TacSim.UI
                         _boundTradeState.HoldMassLimitTonnes);
                 }
             }
+            // Wave MV: Destination Market Top Bids & Best Backhaul Brief (prevents empty return deadheading)
+            SailingBackhaulSummarySnapshot = string.Empty;
+            _hasDestBackhaul = false;
+            _cachedDestBackhaul = default;
+            if (_boundTradeState.TryEvaluateDestinationBackhaulBrief(destCode, out var destBrief))
+            {
+                _cachedDestBackhaul = destBrief;
+                _hasDestBackhaul = destBrief.HasBackhaul;
+                var bhSb = new System.Text.StringBuilder(192);
+                if (!string.IsNullOrEmpty(destBrief.TopBidsSummary))
+                {
+                    sb.AppendFormat("<color=#66DDFF><b>DEST TOP BIDS ({0}):</b></color> {1}\n",
+                        MushProtocol.EscapeUnityRichText(destBrief.DestPortName),
+                        MushProtocol.EscapeUnityRichText(destBrief.TopBidsSummary));
+                    bhSb.Append($"TOP BIDS ({destBrief.DestPortName}): {destBrief.TopBidsSummary}");
+                }
+                if (destBrief.HasBackhaul)
+                {
+                    sb.AppendFormat("<color=#77FFBB><b>BACKHAUL FROM {0}:</b></color> {1}\n",
+                        MushProtocol.EscapeUnityRichText(destBrief.DestPortName.ToUpperInvariant()),
+                        MushProtocol.EscapeUnityRichText(destBrief.BackhaulSummary));
+                    if (bhSb.Length > 0) bhSb.Append(" | ");
+                    bhSb.Append($"BACKHAUL: {destBrief.BackhaulSummary}");
+                }
+                SailingBackhaulSummarySnapshot = bhSb.ToString();
+            }
+            if (_sailingBackhaulBtn != null)
+            {
+                _sailingBackhaulBtn.gameObject.SetActive(_hasDestBackhaul);
+                if (_hasDestBackhaul)
+                {
+                    bool blocked = IsSailingUndockBlocked(out string blockedLbl);
+                    _sailingBackhaulBtn.interactable = !blocked;
+                    if (_sailingBackhaulBtnLbl != null)
+                    {
+                        _sailingBackhaulBtnLbl.text = blocked
+                            ? blockedLbl
+                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0):0}cr)";
+                    }
+                }
+            }
             if (_boundTradeState.SailingOrderLines.Count > 0)
             {
                 sb.AppendLine("<color=#88EEAA><b>QUEUED STANDING ORDERS:</b></color>");
@@ -9503,6 +9557,28 @@ namespace TacSim.UI
                 s.BuyAskMinor,
                 s.SellPortId,
                 s.SellBidMinor,
+                includeConsumableFill: false,
+                viaKirkwood: false);
+            if (cmds.Count == 0) return false;
+            for (int i = 0; i < cmds.Count; i++)
+                OnCommandSubmitted?.Invoke(cmds[i]);
+            OnCommandSubmitted?.Invoke("+ship/orders");
+            return true;
+        }
+
+        private bool TriggerQueueDestinationBackhaul()
+        {
+            if (!_hasDestBackhaul || _boundTradeState == null || IsSailingUndockBlocked(out _))
+                return false;
+            var b = _cachedDestBackhaul;
+            if (b.LoadableQty <= 0 || string.IsNullOrEmpty(b.GoodSlug) || string.IsNullOrEmpty(b.SellPortId))
+                return false;
+            var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                b.GoodSlug,
+                b.LoadableQty,
+                b.BuyAskMinor,
+                b.SellPortId,
+                b.SellBidMinor,
                 includeConsumableFill: false,
                 viaKirkwood: false);
             if (cmds.Count == 0) return false;
