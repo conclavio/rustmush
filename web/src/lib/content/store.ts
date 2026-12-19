@@ -50,8 +50,12 @@ export interface StationItemCatalogEntry {
   room: string;
 }
 
+export type StationCategory = "station" | "relay_compound" | "surface_site";
+
 export interface StationCatalogEntry {
   pack_id: string;
+  name?: string;
+  category?: StationCategory | string;
   repo_path?: string;
   version: number;
   latched_version: number | null;

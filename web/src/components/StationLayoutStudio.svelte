@@ -700,6 +700,27 @@
 
     {#if walkability}
       <div class="walkability-bar" aria-label="Station walkability and pathfinder controls">
+        <span
+          class="category-pill"
+          class:relay={blueprint.category === "relay_compound"}
+          class:surface={blueprint.category === "surface_site"}
+          data-testid="station-category-badge"
+        >
+          {blueprint.category === "relay_compound"
+            ? "Relay Compound"
+            : blueprint.category === "surface_site"
+              ? "Surface Site"
+              : "Hub Station"}
+        </span>
+        {#if blueprint.crossPackExits.length > 0}
+          <span
+            class="cross-pack-pill"
+            data-testid="station-cross-pack-links"
+            title={blueprint.crossPackExits.map((e) => `${e.id}: ${e.from} -> ${e.to}`).join("; ")}
+          >
+            Cross-Pack Portals: {blueprint.crossPackExits.length}
+          </span>
+        {/if}
         <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
           Walkability {walkability.walkabilityScore}% ({walkability.reachableCount}/{walkability.totalRooms} reachable)
         </span>
@@ -1719,6 +1740,34 @@
   }
   .swatch.room {
     background: #38bdf8;
+  }
+  .category-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+  }
+  .category-pill.relay {
+    background: rgba(167, 139, 250, 0.18);
+    border-color: rgba(167, 139, 250, 0.55);
+    color: #c4b5fd;
+  }
+  .category-pill.surface {
+    background: rgba(251, 191, 36, 0.16);
+    border-color: rgba(251, 191, 36, 0.45);
+    color: #fde68a;
+  }
+  .cross-pack-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(45, 212, 191, 0.14);
+    border: 1px solid rgba(45, 212, 191, 0.45);
+    color: #5eead4;
   }
   .inspector-pane {
     display: flex;

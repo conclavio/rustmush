@@ -83,6 +83,8 @@ namespace TacSim.UI
     public sealed class StudioStationEntry
     {
         public string PackId = string.Empty;
+        public string Name = string.Empty;
+        public string Category = "station";
         public string RepoPath = string.Empty;
         public int Version = 1;
         public int? LatchedVersion;
@@ -264,6 +266,8 @@ namespace TacSim.UI
                     var st = new StudioStationEntry
                     {
                         PackId = s.Str("pack_id", string.Empty),
+                        Name = s.Str("name", string.Empty),
+                        Category = s.Str("category", "station"),
                         RepoPath = s.Str("repo_path", string.Empty),
                         Version = s.Int("version", 1),
                         LatchedVersion = s.ContainsKey("latched_version") && !s["latched_version"].IsNull
