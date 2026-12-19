@@ -2,14 +2,21 @@
   // Visual Combat Scenarios, Frontier Raiders, and Space Picket Cast Studio
   // (Content Studio PR 24).
   import type { JsonValue } from "$lib/proto";
+  import type { CatalogData } from "$lib/content/store";
   import type { ComponentDocShape } from "$lib/content/catalog-editor";
   import {
     RAMP_REACH_CELLS,
+    alignPicketInterceptVector,
     analyzePicketCast,
     analyzeProvingScenarios,
     analyzeRaidersDoc,
+    auditPicketCast,
+    auditProvingScenarios,
+    auditRaidersEncounter,
     mutateRaiderUnits,
     mutateScenarioSpawn,
+    repairProvingScenarios,
+    repairRaidersEncounter,
     updatePicketActor,
     updateRaiderParty,
   } from "$lib/content/encounter-studio";
@@ -17,10 +24,12 @@
   let {
     documentJson,
     shape,
+    catalog = null,
     onChange,
   }: {
     documentJson: JsonValue;
     shape: ComponentDocShape;
+    catalog?: CatalogData | null;
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -42,6 +51,30 @@
   );
 
   const picketReport = $derived(shape === "picket_cast" ? analyzePicketCast(documentJson) : null);
+  const raidersAudit = $derived(
+    shape === "raiders_table" ? auditRaidersEncounter(documentJson, catalog) : null,
+  );
+  const scenariosAudit = $derived(
+    shape === "proving_scenarios" ? auditProvingScenarios(documentJson, catalog) : null,
+  );
+  const picketAudit = $derived(
+    shape === "picket_cast" ? auditPicketCast(documentJson, catalog) : null,
+  );
+
+  function handleRepairRaiders(): void {
+    const res = repairRaidersEncounter(documentJson);
+    if (res.fixedCount > 0) onChange(res.doc);
+  }
+
+  function handleRepairScenarios(): void {
+    const res = repairProvingScenarios(documentJson);
+    if (res.fixedCount > 0) onChange(res.doc);
+  }
+
+  function handleAlignPicket(): void {
+    const res = alignPicketInterceptVector(documentJson);
+    if (res.fixedCount > 0) onChange(res.doc);
+  }
 </script>
 
 <div class="enc-studio">
@@ -61,6 +94,29 @@
         {/each}
       </div>
     </div>
+
+    {#if raidersAudit}
+      <div class="enc-audit" class:warn={raidersAudit.findings.length > 0} data-testid="raiders-audit">
+        <div class="card-head">
+          <span>
+            Raider Cross-Pack Health: <strong>{raidersAudit.encounterScore}%</strong>
+            ({raidersAudit.errorCount} errors, {raidersAudit.warningCount} warnings)
+          </span>
+          {#if raidersAudit.findings.length > 0}
+            <button type="button" class="fix-btn" onclick={handleRepairRaiders}>
+              Normalize Raider Party Bounds
+            </button>
+          {/if}
+        </div>
+        {#if raidersAudit.findings.length > 0}
+          <ul class="audit-list">
+            {#each raidersAudit.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
 
     {#if activeParty}
       {@const maxOff = Math.max(
@@ -269,6 +325,29 @@
       </div>
     </div>
 
+    {#if scenariosAudit}
+      <div class="enc-audit" class:warn={scenariosAudit.findings.length > 0} data-testid="scenarios-audit">
+        <div class="card-head">
+          <span>
+            Scenario Cross-Pack Health: <strong>{scenariosAudit.encounterScore}%</strong>
+            ({scenariosAudit.errorCount} errors, {scenariosAudit.warningCount} warnings)
+          </span>
+          {#if scenariosAudit.findings.length > 0}
+            <button type="button" class="fix-btn" onclick={handleRepairScenarios}>
+              Mirror &amp; Clamp Scenario Spawns
+            </button>
+          {/if}
+        </div>
+        {#if scenariosAudit.findings.length > 0}
+          <ul class="audit-list">
+            {#each scenariosAudit.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+
     {#if activeScenario}
       {@const allPts = [...activeScenario.red, ...activeScenario.blue]}
       {@const minX = allPts.length > 0 ? Math.min(...allPts.map((p) => p[0])) - 5 : 90}
@@ -337,6 +416,29 @@
         </span>
       {/if}
     </div>
+
+    {#if picketAudit}
+      <div class="enc-audit" class:warn={picketAudit.findings.length > 0} data-testid="picket-audit">
+        <div class="card-head">
+          <span>
+            Picket Intercept &amp; Hash Health: <strong>{picketAudit.encounterScore}%</strong>
+            ({picketAudit.errorCount} errors, {picketAudit.warningCount} warnings)
+          </span>
+          {#if picketAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" || f.code === "WIDE_MISS_CPA")}
+            <button type="button" class="fix-btn" onclick={handleAlignPicket}>
+              Align Raider Intercept Vector
+            </button>
+          {/if}
+        </div>
+        {#if picketAudit.findings.length > 0}
+          <ul class="audit-list">
+            {#each picketAudit.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
 
     <div class="svg-card">
       <svg viewBox="0 0 320 190" class="enc-svg" aria-label="Orbital picket intercept radar">
@@ -421,6 +523,42 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .enc-audit {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(63, 185, 80, 0.08);
+    border: 1px solid rgba(63, 185, 80, 0.3);
+    font-size: 11px;
+    color: #c9d1d9;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .enc-audit.warn {
+    background: rgba(210, 153, 34, 0.1);
+    border-color: rgba(210, 153, 34, 0.45);
+  }
+  .audit-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .audit-list li.err {
+    color: #ff7b72;
+  }
+  .fix-btn {
+    background: rgba(56, 139, 253, 0.18);
+    border: 1px solid rgba(88, 166, 255, 0.55);
+    color: #79c0ff;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
   }
   .enc-head,
   .card-head {
