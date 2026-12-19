@@ -870,5 +870,242 @@ namespace TacSim.UI
             rep.WarningCount = rep.Findings.Count - errs;
             rep.EncounterScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 8);
         }
+
+        private static string NextUniqueEncounterKey(IEnumerable<string> existing, string baseKey)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (existing != null)
+            {
+                foreach (string k in existing)
+                    if (!string.IsNullOrEmpty(k)) seen.Add(k);
+            }
+            string clean = string.IsNullOrWhiteSpace(baseKey) ? "item" : baseKey.Trim();
+            string first = clean + "_copy";
+            if (!seen.Contains(first)) return first;
+            int n = 2;
+            while (seen.Contains(first + "_" + n)) n++;
+            return first + "_" + n;
+        }
+
+        public static JsonNode DuplicateRaiderParty(JsonNode doc, int partyIndex, out int newIndex, out string newId)
+        {
+            newIndex = -1;
+            newId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["raiders"].AsArray();
+            if (rawList == null || partyIndex < 0 || partyIndex >= rawList.Count) return doc;
+            var existingIds = new List<string>(rawList.Count);
+            for (int i = 0; i < rawList.Count; i++)
+                existingIds.Add(rawList[i].IsObject ? rawList[i].Str("id", $"raider_{i}") : $"raider_{i}");
+            string baseId = rawList[partyIndex].IsObject ? rawList[partyIndex].Str("id", $"raider_{partyIndex}") : $"raider_{partyIndex}";
+            newId = NextUniqueEncounterKey(existingIds, baseId);
+            var clone = doc.Clone();
+            var oldList = clone["raiders"].AsArray();
+            var copy = oldList[partyIndex].Clone();
+            copy["id"] = JsonNode.FromString(newId);
+            string lbl = copy.Str("label", string.Empty);
+            if (!string.IsNullOrWhiteSpace(lbl))
+                copy["label"] = JsonNode.FromString(lbl.Trim() + " (Copy)");
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldList.Count; i++)
+            {
+                updated.Add(oldList[i]);
+                if (i == partyIndex) updated.Add(copy);
+            }
+            clone["raiders"] = updated;
+            newIndex = partyIndex + 1;
+            return clone;
+        }
+
+        public static JsonNode RemoveRaiderParty(JsonNode doc, int partyIndex, out bool removed, out int nextIndex)
+        {
+            removed = false;
+            nextIndex = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["raiders"].AsArray();
+            if (rawList == null || rawList.Count <= 1 || partyIndex < 0 || partyIndex >= rawList.Count)
+            {
+                nextIndex = rawList != null ? Math.Max(0, Math.Min(partyIndex, rawList.Count - 1)) : 0;
+                return doc;
+            }
+            var clone = doc.Clone();
+            var oldList = clone["raiders"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldList.Count; i++)
+            {
+                if (i == partyIndex) continue;
+                updated.Add(oldList[i]);
+            }
+            clone["raiders"] = updated;
+            removed = true;
+            nextIndex = Math.Min(partyIndex, updated.Count - 1);
+            return clone;
+        }
+
+        public static JsonNode UpdateRaiderPartyCells(
+            JsonNode doc,
+            int partyIndex,
+            int? carrierX = null,
+            int? carrierY = null,
+            int? rampX = null,
+            int? rampY = null,
+            string site = null)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["raiders"].AsArray();
+            if (rawList == null || partyIndex < 0 || partyIndex >= rawList.Count || !rawList[partyIndex].IsObject) return doc;
+            var clone = doc.Clone();
+            var party = clone["raiders"][partyIndex];
+            if (site != null) party["site"] = JsonNode.FromString(site);
+            if (carrierX.HasValue || carrierY.HasValue || rampX.HasValue || rampY.HasValue)
+            {
+                if (!party["carrier"].IsObject) party["carrier"] = JsonNode.NewObject();
+                var carrier = party["carrier"];
+                if (carrierX.HasValue || carrierY.HasValue)
+                {
+                    var curC = carrier["cell"].AsArray();
+                    int cx = carrierX ?? (curC != null && curC.Count >= 2 ? curC[0].AsInt(20) : 20);
+                    int cy = carrierY ?? (curC != null && curC.Count >= 2 ? curC[1].AsInt(0) : 0);
+                    var nc = JsonNode.NewArray(); nc.Add(JsonNode.FromLong(cx)); nc.Add(JsonNode.FromLong(cy));
+                    carrier["cell"] = nc;
+                }
+                if (rampX.HasValue || rampY.HasValue)
+                {
+                    var curR = carrier["ramp"].AsArray();
+                    int rx = rampX ?? (curR != null && curR.Count >= 2 ? curR[0].AsInt(22) : 22);
+                    int ry = rampY ?? (curR != null && curR.Count >= 2 ? curR[1].AsInt(0) : 0);
+                    var nr = JsonNode.NewArray(); nr.Add(JsonNode.FromLong(rx)); nr.Add(JsonNode.FromLong(ry));
+                    carrier["ramp"] = nr;
+                }
+            }
+            return clone;
+        }
+
+        public static JsonNode MutateScenarioSpawn(JsonNode doc, int scenarioIndex, string side, bool add, int x = 104, int y = 97, int removeIndex = -1)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            string normSide = string.Equals(side, "blue", StringComparison.OrdinalIgnoreCase) ? "blue" : "red";
+            var rawList = doc["scenarios"].AsArray();
+            if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count || !rawList[scenarioIndex].IsObject) return doc;
+            var rawCells = rawList[scenarioIndex][normSide].AsArray();
+            if (!add && (rawCells == null || rawCells.Count <= 1 || removeIndex < 0 || removeIndex >= rawCells.Count))
+                return doc;
+
+            var clone = doc.Clone();
+            var sc = clone["scenarios"][scenarioIndex];
+            var oldCells = sc[normSide].AsArray();
+            var updated = JsonNode.NewArray();
+            if (oldCells != null)
+            {
+                for (int i = 0; i < oldCells.Count; i++)
+                {
+                    if (!add && i == removeIndex) continue;
+                    updated.Add(oldCells[i]);
+                }
+            }
+            if (add)
+            {
+                var pt = JsonNode.NewArray();
+                pt.Add(JsonNode.FromLong(Math.Max(0, Math.Min(255, x))));
+                pt.Add(JsonNode.FromLong(Math.Max(0, Math.Min(255, y))));
+                updated.Add(pt);
+            }
+            sc[normSide] = updated;
+            return clone;
+        }
+
+        public static JsonNode UpdateScenarioSpawnCell(JsonNode doc, int scenarioIndex, string side, int cellIndex, int x, int y)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            string normSide = string.Equals(side, "blue", StringComparison.OrdinalIgnoreCase) ? "blue" : "red";
+            var rawList = doc["scenarios"].AsArray();
+            if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count || !rawList[scenarioIndex].IsObject) return doc;
+            var rawCells = rawList[scenarioIndex][normSide].AsArray();
+            if (rawCells == null || cellIndex < 0 || cellIndex >= rawCells.Count) return doc;
+
+            var clone = doc.Clone();
+            var oldCells = clone["scenarios"][scenarioIndex][normSide].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldCells.Count; i++)
+            {
+                if (i == cellIndex)
+                {
+                    var pt = JsonNode.NewArray();
+                    pt.Add(JsonNode.FromLong(Math.Max(0, Math.Min(255, x))));
+                    pt.Add(JsonNode.FromLong(Math.Max(0, Math.Min(255, y))));
+                    updated.Add(pt);
+                }
+                else
+                {
+                    updated.Add(oldCells[i]);
+                }
+            }
+            clone["scenarios"][scenarioIndex][normSide] = updated;
+            return clone;
+        }
+
+        public static JsonNode UpdateProvingScenarioMeta(JsonNode doc, int scenarioIndex, string name = null, string mode = null)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["scenarios"].AsArray();
+            if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count || !rawList[scenarioIndex].IsObject) return doc;
+            var clone = doc.Clone();
+            var sc = clone["scenarios"][scenarioIndex];
+            if (name != null) sc["name"] = JsonNode.FromString(name);
+            if (mode == "skirmish" || mode == "hold") sc["mode"] = JsonNode.FromString(mode);
+            return clone;
+        }
+
+        public static JsonNode DuplicateProvingScenario(JsonNode doc, int scenarioIndex, out int newIndex, out string newName)
+        {
+            newIndex = -1;
+            newName = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["scenarios"].AsArray();
+            if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count) return doc;
+            var existingNames = new List<string>(rawList.Count);
+            for (int i = 0; i < rawList.Count; i++)
+                existingNames.Add(rawList[i].IsObject ? rawList[i].Str("name", $"scenario_{i}") : $"scenario_{i}");
+            string baseName = rawList[scenarioIndex].IsObject ? rawList[scenarioIndex].Str("name", $"scenario_{scenarioIndex}") : $"scenario_{scenarioIndex}";
+            newName = NextUniqueEncounterKey(existingNames, baseName);
+            var clone = doc.Clone();
+            var oldList = clone["scenarios"].AsArray();
+            var copy = oldList[scenarioIndex].Clone();
+            copy["name"] = JsonNode.FromString(newName);
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldList.Count; i++)
+            {
+                updated.Add(oldList[i]);
+                if (i == scenarioIndex) updated.Add(copy);
+            }
+            clone["scenarios"] = updated;
+            newIndex = scenarioIndex + 1;
+            return clone;
+        }
+
+        public static JsonNode RemoveProvingScenario(JsonNode doc, int scenarioIndex, out bool removed, out int nextIndex)
+        {
+            removed = false;
+            nextIndex = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var rawList = doc["scenarios"].AsArray();
+            if (rawList == null || rawList.Count <= 1 || scenarioIndex < 0 || scenarioIndex >= rawList.Count)
+            {
+                nextIndex = rawList != null ? Math.Max(0, Math.Min(scenarioIndex, rawList.Count - 1)) : 0;
+                return doc;
+            }
+            var clone = doc.Clone();
+            var oldList = clone["scenarios"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldList.Count; i++)
+            {
+                if (i == scenarioIndex) continue;
+                updated.Add(oldList[i]);
+            }
+            clone["scenarios"] = updated;
+            removed = true;
+            nextIndex = Math.Min(scenarioIndex, updated.Count - 1);
+            return clone;
+        }
     }
 }
