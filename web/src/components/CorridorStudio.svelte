@@ -48,6 +48,7 @@
   import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
+  import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
 
   let {
     documentJson,
@@ -593,6 +594,11 @@
                 + Add Vendor
               </button>
             </div>
+            <StorefrontEconomicsPanel
+              portDef={activeEntry.def}
+              goods={catalog?.goods ?? []}
+              onPatchDef={(nextDef) => commitDef(nextDef)}
+            />
             {#each portVendors as vendor, vIdx (vIdx)}
               <div class="sub-card">
                 <div class="field-grid">
