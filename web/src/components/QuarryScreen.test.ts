@@ -757,7 +757,7 @@ describe("QuarryScreen's side pane", () => {
     within(portfolio).getByRole("button", { name: "Plot" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ahuna");
     within(portfolio).getByRole("button", { name: "Renew" }).click();
-    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
     within(portfolio).getByRole("button", { name: "Stake Block" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+claim/stake");
   });
@@ -1333,7 +1333,7 @@ describe("QuarryScreen's side pane", () => {
     expect(claimCards[1]?.textContent).toContain("need 25t");
 
     await fireEvent.click(within(claims).getByRole("button", { name: "Renew Ready (Blk C)" }));
-    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
     r.unmount();
   });
 
@@ -1704,7 +1704,7 @@ describe("QuarryScreen's side pane", () => {
     expect(s2.focusComposer).toHaveBeenCalledWith("+tv/1 mine stop");
     r2.unmount();
 
-    // 3. Stopping run disables Stop Run; low battery without plan disables Auto-Fill Plan
+    // 3. Review B-144: Stopping run disables Stop Run; 15% low battery keeps Auto-Fill Plan enabled (server has no 25% floor)
     const s3 = makeApp(
       {
         slot: 1,
@@ -1723,7 +1723,7 @@ describe("QuarryScreen's side pane", () => {
     );
     const r3 = render(QuarryScreen, { props: { app: s3.app } });
     const autoGroup3 = screen.getByRole("group", { name: "surface automation controls" });
-    expect((autoGroup3.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement).disabled).toBe(true);
+    expect((autoGroup3.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement).disabled).toBe(false);
     const stoppingBtn = autoGroup3.querySelector("button.sp-auto-btn.danger") as HTMLButtonElement;
     expect(stoppingBtn.disabled).toBe(true);
     expect(stoppingBtn.textContent).toContain("Stopping... (2/5)");
@@ -1770,7 +1770,7 @@ describe("QuarryScreen's side pane", () => {
     expect(bay.focusComposer).toHaveBeenCalledWith("+tv/1 launch go");
     r1.unmount();
 
-    // 2. Rig deployed on ground with 4/6t hopper -> shows Dump Spoil (4t) prefilling +tv/1 dump go
+    // 2. Review B-142: Rig deployed on ground with 4/6t hopper -> shows Dump Spoil (4t) prefilling bare `+tv/1 dump` preview
     const ground = makeRigApp(
       { slot: 1, mark: "#1", cell: [3, 3], charge_pct: 80, hopper: "4 of 6 t", act: null, leg: null, line: "1  #1  bat 80%  hopper 4 of 6 t", run: null, queued: null, plan: null },
       [],
@@ -1781,7 +1781,7 @@ describe("QuarryScreen's side pane", () => {
     const dumpBtn = autoGroup2.querySelector("button.sp-auto-btn.dump") as HTMLButtonElement;
     expect(dumpBtn.textContent).toContain("Dump Spoil (4t)");
     await fireEvent.click(dumpBtn);
-    expect(ground.focusComposer).toHaveBeenCalledWith("+tv/1 dump go");
+    expect(ground.focusComposer).toHaveBeenCalledWith("+tv/1 dump");
     r2.unmount();
   });
 
@@ -2069,11 +2069,11 @@ describe("QuarryScreen's side pane", () => {
 
     const renewBtn1 = within(claims).getByRole("button", { name: "Renew Ready (1/2: Blk C)" });
     await fireEvent.click(renewBtn1);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C");
 
     const renewBtn2 = within(claims).getByRole("button", { name: "Renew Ready (2/2: Blk B)" });
     await fireEvent.click(renewBtn2);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew occator_rim B go");
+    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew occator_rim B");
 
     // 2. Work Floor navigator targets Kerwan Floor block A (-25t) and prefills canonical venue `+ship/plan kerwan` (B-96)
     s1.focusComposer.mockClear();
@@ -2268,5 +2268,71 @@ describe("QuarryScreen's side pane", () => {
     expect(shipBar.textContent).toContain("1-Way OK (Est. ~8t+ RT; laden return higher)");
     expect(shipBar.textContent).not.toContain("Round-Trip OK");
     rg.unmount();
+  });
+
+  it("Review PR 4: B-142 labels Away rigs accurately without Launch/Unload and B-144 includes empty hoppers in fleet totals", () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    rawSite.site.family = "metals";
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [
+      {
+        slot: 1,
+        mark: "#1",
+        cell: [2, 2],
+        charge_pct: 80,
+        hopper: "2 of 6 t",
+        act: null,
+        leg: null,
+        line: "Rig 1: (2, 2), charge 80 %, hopper 2 of 6 t.",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+      {
+        slot: 2,
+        mark: "#2",
+        cell: null,
+        charge_pct: 90,
+        hopper: "empty",
+        act: null,
+        leg: null,
+        line: "Rig 2: away, charge 90 %, hopper empty.",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+    ];
+    rawSite.site.readings = [];
+    const quarry = new QuarryStore();
+    quarry.mode = "site";
+    quarry.rig = 2;
+    quarry.applySite(rawSite, Date.now());
+    const app = {
+      quarry,
+      focusComposer: vi.fn(),
+      refreshQuarry: vi.fn(),
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: true },
+        trade: { venueId: "ceres", voyage: null },
+        miningClaimLines: [],
+      },
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+    const rigsCol = document.querySelector(".rigs") as HTMLElement;
+    expect(rigsCol.textContent).toContain("Away");
+    expect(rigsCol.textContent).not.toContain("In Bay");
+    expect(within(rigsCol).queryByRole("button", { name: "Launch" })).toBeNull();
+    // Fleet triage ignores Away rig (no Bay launch suggested) -> All Clear
+    const bar = screen.getByRole("status", { name: "surface fleet triage" });
+    expect(bar.textContent).toContain("All Clear");
+    // B-144: Empty rig hopper ("empty") stays in fleet capacity total: 2/12t (not 2/6t!)
+    const fleetExt = screen.getByLabelText("fleet extraction estimator");
+    expect(fleetExt.textContent).toContain("2/12t");
+    r.unmount();
   });
 });

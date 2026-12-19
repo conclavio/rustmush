@@ -18,6 +18,7 @@
     groundPoint,
     groundPrintRows,
     icNow,
+    isSiteRigAway,
     matchGroundSiteClaim,
     parseGroundPassage,
     pickBestSurfaceReading,
@@ -492,7 +493,10 @@
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     return block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
   });
-  const activeRigInBay = $derived(Boolean(activeSurfaceRig && activeSurfaceRig.cell === null));
+  const activeRigAway = $derived(Boolean(activeSurfaceRig && isSiteRigAway(activeSurfaceRig)));
+  const activeRigInBay = $derived(
+    Boolean(activeSurfaceRig && activeSurfaceRig.cell === null && !activeRigAway),
+  );
   const autoFillPlanTargets = $derived.by((): string[] => {
     if (q.mode === "ground" || !block) return [];
     const pool = filteredOrderedReadings.length > 0 ? filteredOrderedReadings : orderedReadings;
@@ -506,21 +510,34 @@
     return rigPrefill(surfacePipeline.rigSlot, body);
   });
 
+  // Review B-144: Server has no 25% battery floor for core/drill/plan; only block on full hopper or 0% dead battery.
   const surfaceDrillBlockedReason = $derived(
     surfacePipeline?.hopperFull
       ? "Hopper full — unload or recover rig first"
-      : surfacePipeline?.lowBattery
-        ? `Low battery (${surfacePipeline.chargePct}%) — recover rig to recharge`
+      : surfacePipeline && surfacePipeline.chargePct <= 0
+        ? "Battery depleted (0%) — recover rig to recharge"
         : null,
   );
   const fleetExtractionSummary = $derived.by(() => {
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     let fleetLoadedT = 0;
     let fleetCapT = 0;
-    for (const r of block.rigs) {
+    let knownUnitCapT = 0;
+    const parsedHoppers = block.rigs.map((r) => {
       const h = parseHopperText(r.hopper);
+      if (h.cap > 0 && knownUnitCapT === 0) knownUnitCapT = h.cap;
+      return { r, h };
+    });
+    for (const { r, h } of parsedHoppers) {
       fleetLoadedT += Math.max(0, h.loaded);
-      fleetCapT += Math.max(0, h.cap);
+      // Review B-144: Server sends `"empty"` (without capacity) for 0t hoppers; infer capacity so empty rigs stay in fleet total.
+      const cap =
+        h.cap > 0
+          ? h.cap
+          : /^\s*empty\s*$/i.test(r.hopper ?? "")
+            ? (knownUnitCapT > 0 ? knownUnitCapT : 6)
+            : 0;
+      fleetCapT += Math.max(0, cap);
     }
     if (fleetCapT <= 0) return null;
     const maxHoldT =
@@ -897,8 +914,11 @@
               {r.line}
             </button>
             {#if status}
+              {@const rigIsAway = isSiteRigAway(r)}
               <div class="rig-vitals-strip">
-                {#if r.cell === null}
+                {#if rigIsAway}
+                  <span class="rig-pill away">Away</span>
+                {:else if r.cell === null}
                   <span class="rig-pill bay">In Bay</span>
                   <button
                     type="button"
@@ -919,13 +939,13 @@
                   <button
                     type="button"
                     class="mini-pin-btn warn"
-                    title={`Prefill ${rigPrefill(r.slot, "dump go")}`}
-                    onclick={() => prefill(rigPrefill(r.slot, "dump go"))}
+                    title={`Prefill ${rigPrefill(r.slot, "dump")}`}
+                    onclick={() => prefill(rigPrefill(r.slot, "dump"))}
                   >
                     Dump
                   </button>
                 {/if}
-                {#if r.cell === null && status.hopperLoadedT > 0}
+                {#if r.cell === null && !rigIsAway && status.hopperLoadedT > 0}
                   <button
                     type="button"
                     class="mini-pin-btn"
@@ -1415,16 +1435,18 @@
                 >
                   {activeSurfaceRig.plan.state === "ended" ? "Strike Plan" : "Clear Plan"} ({activeSurfaceRig.plan.step}/{activeSurfaceRig.plan.steps})
                 </button>
-              {:else if !activeRigInBay && autoFillPlanCommand}
+              {:else if !activeRigInBay && !activeRigAway && autoFillPlanCommand}
                 <button
                   type="button"
                   class="sp-auto-btn ready"
-                  disabled={surfacePipeline.lowBattery}
-                  title={surfacePipeline.lowBattery
-                    ? `Low battery (${surfacePipeline.chargePct}%) — recover rig to recharge before filing fill plan`
-                    : `Prefill ${autoFillPlanCommand}`}
+                  disabled={surfacePipeline.chargePct <= 0}
+                  title={surfacePipeline.chargePct <= 0
+                    ? "Battery depleted (0%) — recover rig to recharge before filing fill plan"
+                    : surfacePipeline.lowBattery
+                      ? `Low battery (${surfacePipeline.chargePct}%) — server checks exact charge; ${autoFillPlanCommand}`
+                      : `Prefill ${autoFillPlanCommand}`}
                   onclick={() => {
-                    if (!surfacePipeline.lowBattery && autoFillPlanCommand) prefill(autoFillPlanCommand);
+                    if (surfacePipeline.chargePct > 0 && autoFillPlanCommand) prefill(autoFillPlanCommand);
                   }}
                 >
                   Auto-Fill Plan ({autoFillPlanTargets.join(",")})
@@ -1445,12 +1467,12 @@
                   {activeSurfaceRig.run.stop ? "Stopping..." : "Stop Run"} ({activeSurfaceRig.run.k}/{activeSurfaceRig.run.cycles})
                 </button>
               {/if}
-              {#if !activeRigInBay && surfacePipeline.hopperT > 0}
+              {#if !activeRigInBay && !activeRigAway && surfacePipeline.hopperT > 0}
                 <button
                   type="button"
                   class="sp-auto-btn dump"
-                  title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "dump go")}`}
-                  onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "dump go"))}
+                  title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "dump")}`}
+                  onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "dump"))}
                 >
                   Dump Spoil ({surfacePipeline.hopperT}t)
                 </button>

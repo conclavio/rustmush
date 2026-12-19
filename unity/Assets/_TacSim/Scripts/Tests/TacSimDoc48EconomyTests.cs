@@ -4278,7 +4278,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("PLAN LIVE (3/9)", hud.Overlays.SurfaceAutomationStatusSnapshot);
                 StringAssert.Contains("RUN ACTIVE (2/5)", hud.Overlays.SurfaceAutomationStatusSnapshot);
 
-                // 3. Stopping run disables STOP RUN; low battery without plan disables AUTO-FILL
+                // 3. Review B-144: Stopping run disables STOP RUN; 15% low battery keeps AUTO-FILL interactable with caution label (server has no 25% floor)
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4302,7 +4302,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSurfaceStopRunInteractable);
                 Assert.AreEqual("STOPPING... (2/5)", hud.Overlays.SurfaceStopRunLabelSnapshot);
                 Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanVisible);
-                Assert.IsFalse(hud.Overlays.IsSurfaceAutoPlanInteractable);
+                Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanInteractable);
                 Assert.AreEqual("LOW BAT (15%) — PLAN", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
             }
             finally
@@ -4614,7 +4614,7 @@ namespace TacSim.Tests
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
 
                 // 1. Hold has 40t free -> ceil(40/4) = 10 laser cycles (~10m to fill)
-                StringAssert.Contains("~10 laser cycles (~10m to fill)", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("~10 laser cycles (~10m IC to fill)", hud.Overlays.OrbitalCollarSnapshot);
 
                 // 2. Multi-ore hold (20t strategic @ Stickney 820cr + 40t ice @ Ceres 50cr = 18400cr vs single-port Stickney 20*820 + 40*20 = 17200cr -> Split Bonus +1200cr)
                 Assert.IsTrue(hud.Overlays.IsOrbitalOreReturnBarVisible);
@@ -7179,6 +7179,116 @@ namespace TacSim.Tests
                 Assert.AreEqual("occator", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Occator Rim"));
                 Assert.AreEqual("rheasilvia", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Rheasilvia Commons"));
                 Assert.AreEqual("urvara", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Urvara Reach"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR4_ServerAuthentic_B141_B142_B144()
+        {
+            var rootGo = new GameObject("ReviewPR4Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var surface = coord.SurfaceStage;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var overlays = coord.Hud.Overlays;
+                var solar = coord.Hud.SolarMap;
+
+                // B-144c: Real server license purchase & extension lines with `ic_stamp` colon (`05-12 08:30`) parse cleanly
+                var boughtStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
+                {
+                    "The Freeport Registry licenses you to prospect at its sites until 05-12 08:30: 2500.00cr paid, account #42."
+                });
+                Assert.IsTrue(boughtStanding.HasLicense);
+                Assert.AreEqual("active", boughtStanding.LicenseState);
+                Assert.AreEqual("05-12 08:30", boughtStanding.LicenseUntil);
+                Assert.AreEqual("2500.00cr", boughtStanding.LicenseFeeText);
+
+                var extendedStanding = TacSimEconomyParsers.ParseAccountStandingLines(new[]
+                {
+                    "The Freeport Registry extends your license to 10-27 14:45: 2500.00cr paid."
+                });
+                Assert.IsTrue(extendedStanding.HasLicense);
+                Assert.AreEqual("active", extendedStanding.LicenseState);
+                Assert.AreEqual("10-27 14:45", extendedStanding.LicenseUntil);
+
+                // B-144a + B-144b + B-142a: 15% charge stays drillable, "empty" hopper stays in fleet capacity (2/12t), Away rig is labeled AWAY and skipped by triage
+                surface.EnterSurfaceMode();
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Kerwan Floor"", ""family"": ""metals"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1: (2, 2), charge 15 %, hopper 2 of 6 t."" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 95, ""hopper"": ""empty"", ""line"": ""Rig 2: away, charge 95 %, hopper empty."" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""A1"", ""m"": 90, ""dir"": ""N"", ""line"": ""Rich metals pocket"" }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSurfaceHud();
+
+                Assert.IsTrue(overlays.IsSurfaceDrillInteractable, "15% battery must not disable Core/Drill (server has no 25% floor)");
+                Assert.IsTrue(overlays.IsSurfaceAutoPlanInteractable, "15% battery must not disable Auto-Fill Plan");
+                StringAssert.Contains("2/12t", overlays.SurfaceFleetExtractionSnapshot, "Empty hopper rig must remain counted in fleet total");
+                StringAssert.Contains("AWAY", overlays.SurfaceRigButtonLabelsSnapshot, "Away rig must be tagged AWAY, not BAY");
+                StringAssert.DoesNotContain("BAY", overlays.SurfaceRigButtonLabelsSnapshot);
+
+                // B-144d + B-142c: Belt Autopilot disables during active port voyage; preview license state handled cleanly
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""credits_minor"": 500000,
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Dray"", ""docked"": false,
+                        ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""eta_text"": ""3h 15m"" },
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 20, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                trade.IngestServerLine("The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go", 1f, out _);
+                solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""kind"": ""sky.chart.v1"", ""mode"": ""system"", ""now_ic"": 1000,
+                    ""bodies"": [{ ""id"": ""ceres"", ""name"": ""Ceres"", ""x_km"": 414000000, ""y_km"": 0, ""z_km"": 0, ""radius_km"": 470 }],
+                    ""ports"": [{ ""id"": ""ceres"", ""name"": ""Ceres Freeport"", ""body"": ""ceres"" }]
+                }")));
+                Assert.IsFalse(solar.IsClusterAutopilotInteractable, "Belt Autopilot must disable during an active port voyage");
+                StringAssert.Contains("UNDER WAY", solar.ClusterAutopilotButtonLabelSnapshot);
+                StringAssert.Contains("2500.00cr", solar.ClusterLicenseStatusSnapshot);
+
+                // B-141a + B-141c + B-141h: Drones out disables rock approach buttons; laser busy on B disables Extract on A; IC fill time labeled
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 8.0,
+                    ""contacts"": [
+                        { ""id"": ""ship.42"", ""kind"": ""ship"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 300,
+                    ""mining"": {
+                        ""cluster"": ""ceres_halo"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 1,
+                        ""laser"": { ""rock"": ""B"", ""family"": ""volatiles"", ""started_ic"": 100, ""due_ic"": 160, ""yield_t"": 4 }
+                    }
+                }"));
+                overlays.SetHelmSeatedVisible(true);
+                overlays.SetOpsDrawerExpanded(true);
+                overlays.RefreshSpaceFireCard();
+                overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.0);
+
+                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "Drones out must disable rock approach buttons");
+                Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Active laser on Rock B must disable Extract on Rock A");
+                Assert.AreEqual("LASER BUSY (ROCK B)", overlays.OrbitalCollarPrimaryLabel);
+                StringAssert.Contains("m IC to fill", overlays.OrbitalCollarSnapshot);
             }
             finally
             {

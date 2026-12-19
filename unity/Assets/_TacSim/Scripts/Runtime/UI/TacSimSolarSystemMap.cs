@@ -53,7 +53,8 @@ namespace TacSim.UI
             if (_cachedClusters.Count == 0) return false;
             bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
-            if (hullWrecked || dockingActive || IsShipDockedForClusterAutopilot()) return false;
+            bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+            if (hullWrecked || dockingActive || underway || IsShipDockedForClusterAutopilot()) return false;
             string cmd = _cachedClusters[0].AutopilotCommand;
             if (string.IsNullOrEmpty(cmd)) return false;
             OnCommandRequested?.Invoke(cmd);
@@ -1188,7 +1189,9 @@ namespace TacSim.UI
             bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
             bool docked = IsShipDockedForClusterAutopilot();
-            bool canAutopilot = !hullWrecked && !dockingActive && !docked;
+            // Review B-144: Disable Belt Autopilot while the ship is already on an active port voyage.
+            bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
+            bool canAutopilot = !hullWrecked && !dockingActive && !docked && !underway;
             _activeClusterAutopilotCmd = canAutopilot ? target.AutopilotCommand : string.Empty;
             _clusterAutopilotBtn.gameObject.SetActive(true);
             _clusterAutopilotBtn.interactable = canAutopilot;
@@ -1198,9 +1201,11 @@ namespace TacSim.UI
                     ? "BELT: HULL WRECKED"
                     : dockingActive
                         ? "BELT: DOCKING"
-                        : docked
-                            ? "BELT: UNDOCK FIRST"
-                            : $"AUTOPILOT: {target.Label.ToUpperInvariant()}";
+                        : underway
+                            ? "BELT: UNDER WAY"
+                            : docked
+                                ? "BELT: UNDOCK FIRST"
+                                : $"AUTOPILOT: {target.Label.ToUpperInvariant()}";
             }
             if (_clusterAutopilotBtnImg != null)
             {
@@ -1251,6 +1256,14 @@ namespace TacSim.UI
                 ClusterLicenseStatusSnapshot = $"License: Grace — {standing.LicenseDetail}";
                 _activeClusterLicenseCmd = "+license/buy go";
                 btnLabel = "RENEW LICENSE";
+                btnCol = new Color(0.58f, 0.42f, 0.10f);
+            }
+            else if (string.Equals(standing.LicenseState, "preview", StringComparison.OrdinalIgnoreCase))
+            {
+                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "QUOTE";
+                ClusterLicenseStatusSnapshot = $"License: {badge} — {standing.LicenseDetail}";
+                _activeClusterLicenseCmd = "+license/buy go";
+                btnLabel = "BUY LICENSE (2500cr)";
                 btnCol = new Color(0.58f, 0.42f, 0.10f);
             }
             else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))

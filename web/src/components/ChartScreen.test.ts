@@ -1408,6 +1408,17 @@ describe("ChartScreen quest destination guidance", () => {
     expect(licBar4.textContent).toContain("License: Active (140d left)");
     expect(screen.queryByRole("button", { name: /License/i })).toBeNull();
     r4.unmount();
+
+    // 5. Review B-142: Preview state renders amber Quote badge + server fee/expiry detail (not red "Required" fallback)
+    const preview = makeLicApp([
+      "The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go",
+    ]);
+    const r5 = render(ChartScreen, { props: { app: preview.app } });
+    const licBar5 = screen.getByRole("status", { name: "prospecting license readiness" });
+    expect(licBar5.className).toContain("warn");
+    expect(licBar5.textContent).toContain("2500.00cr");
+    expect(licBar5.textContent).toContain("05-12 08:30");
+    r5.unmount();
   });
 
   it("Wave NP: Solar Chart filters orbital belts by Core/Frontier risk posture, flags Syndicate Risk, and offers 1-click Autopilot Best Belt", async () => {

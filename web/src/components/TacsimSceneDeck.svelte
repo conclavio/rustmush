@@ -96,6 +96,7 @@
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
     isOrbitalRockBloomRisk,
+    isOrbitalRockFamilyDepleted,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalRock,
     pickNextOrbitalTarget,
@@ -2055,6 +2056,16 @@
         showButton: true,
       };
     }
+    if (lic.state === "preview") {
+      return {
+        tone: "warn" as const,
+        pillLabel: lic.badgeLabel || "License Quote",
+        buttonLabel: "Buy License",
+        command: "+license/buy go",
+        disabled: false,
+        showButton: true,
+      };
+    }
     if (lic.state === "suspended") {
       return {
         tone: "bad" as const,
@@ -2095,8 +2106,20 @@
       estValueCr: valMinor > 0 ? Math.round(valMinor / 100) : 0,
     };
   });
+  // Review B-141: Check depletion against the selected ore family when one is active, not only total reserves.
   const activeCollarRockDepleted = $derived(
+    isOrbitalRockFamilyDepleted(activeCollarAssay?.assay, activeMineFamilyOption?.familyToken),
+  );
+  const activeCollarTotalDepleted = $derived(
     Boolean(activeCollarAssay && activeCollarAssay.assay.totalReserveTonnes <= 0),
+  );
+  // Review B-141: Ship carries a single mining laser; disable Extract when it is already cycling on another rock.
+  const laserBusyOtherRock = $derived(
+    Boolean(
+      orbitalCollar?.anyLaserActive &&
+        !orbitalCollar?.laserActive &&
+        orbitalCollar?.activeLaserRock,
+    ),
   );
   const activeCollarRockBloomRisk = $derived(
     Boolean(
@@ -2738,7 +2761,7 @@
               <strong>{orbitalCollar.rockLabel}</strong>
               {#if orbitalCollarSpectralMarket}
                 <span class="oc-pill spectral">
-                  {orbitalCollarSpectralMarket.spectralCode}: {orbitalCollarSpectralMarket.compositionSummary} · {orbitalCollarSpectralMarket.topOreLabel} {Math.floor(orbitalCollarSpectralMarket.bestBidMinor / 100)}cr/t @ {orbitalCollarSpectralMarket.bestPortLabel}
+                  {orbitalCollarSpectralMarket.spectralCode}: {orbitalCollarSpectralMarket.compositionSummary} · {orbitalCollarSpectralMarket.topOreLabel} {Math.floor(orbitalCollarSpectralMarket.bestBidMinor / 100)}cr/t{#if !orbitalCollarSpectralMarket.isLiveBulletin}{" "}(Ref){/if} @ {orbitalCollarSpectralMarket.bestPortLabel}
                 </span>
               {/if}
               <span class="oc-range">
@@ -2780,7 +2803,7 @@
                 {#if orbitalCollar.matched && !orbitalHoldTelemetry.isFull && orbitalHoldTelemetry.freeT > 0}
                   {@const cyclesToFill = Math.ceil(orbitalHoldTelemetry.freeT / 4)}
                   <span class="oc-pill cycles">
-                    ~{cyclesToFill} laser cycles (~{cyclesToFill}m to fill)
+                    ~{cyclesToFill} laser cycles (~{cyclesToFill}m IC to fill)
                   </span>
                 {/if}
               {/if}
@@ -2796,11 +2819,11 @@
               {/if}
               {#if activeCollarRockDepleted}
                 <span class="oc-pill depleted" role="alert">
-                  Rock Depleted — Switch Rock
+                  {activeCollarTotalDepleted ? "Rock Depleted — Switch Rock" : "Ore Family Depleted — Switch Family"}
                 </span>
               {:else if activeCollarRockBloomRisk}
                 <span class="oc-pill bloom-risk">
-                  +18 Bloom Heat Risk (Held)
+                  {activeCollarAssay?.assay.tenureKind === "held" ? "+18 Bloom Heat Risk (Held)" : "+18 Bloom Heat Risk (Frontier)"}
                 </span>
               {/if}
               {#if orbitalBloomHeat > 0}
@@ -2849,39 +2872,45 @@
               <button
                 type="button"
                 class="oc-cta"
-                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(laserBusyOtherRock && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
                 aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
-                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) || (activeCollarRockDepleted && orbitalCollar.matched) || (orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)}
+                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) || (activeCollarRockDepleted && orbitalCollar.matched) || (laserBusyOtherRock && orbitalCollar.matched) || (orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)}
                 data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
                 title={spaceHullWrecked
                   ? "Hull wrecked — systems offline"
                   : dockingActive
                     ? "6-DOF docking approach active — abort dock first"
                     : activeCollarRockDepleted && orbitalCollar.matched
-                      ? "Asteroid reserves depleted (0t) — approach another rock"
-                      : Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
-                        ? "Cargo hold is full — plan return to port before extracting more ore"
-                        : orbitalCollar.laserActive && orbitalCollar.matched && orbitalDroneBayGuard.blockReason
-                          ? orbitalDroneBayGuard.blockReason
-                          : spaceBurnDry && !orbitalCollar.matched
-                            ? "Out of propellant (0 m/s dV)"
-                            : orbitalCollarResolvedPrimaryCmd}
+                      ? (activeCollarTotalDepleted
+                          ? "Asteroid reserves depleted (0t) — approach another rock"
+                          : "Selected ore family depleted on this rock — switch ore family or rock")
+                      : laserBusyOtherRock && orbitalCollar.matched
+                        ? `Mining laser is already cycling on Rock ${orbitalCollar.activeLaserRock}`
+                        : Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
+                          ? "Cargo hold is full — plan return to port before extracting more ore"
+                          : orbitalCollar.laserActive && orbitalCollar.matched && orbitalDroneBayGuard.blockReason
+                            ? orbitalDroneBayGuard.blockReason
+                            : spaceBurnDry && !orbitalCollar.matched
+                              ? "Out of propellant (0 m/s dV)"
+                              : orbitalCollarResolvedPrimaryCmd}
                 data-collar-state={orbitalCollar.matched
                   ? "matched"
                   : orbitalCollar.inEnvelope
                     ? "collar"
                     : "approach"}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)) {
+                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(laserBusyOtherRock && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)) {
                     sendTacCmd(orbitalCollarResolvedPrimaryCmd);
                   }
                 }}
               >
                 {activeCollarRockDepleted && orbitalCollar.matched
-                  ? "Rock Depleted"
-                  : orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne
-                    ? orbitalDroneBayGuard.bulkLabel
-                    : orbitalCollarResolvedPrimaryLabel}
+                  ? (activeCollarTotalDepleted ? "Rock Depleted" : "Family Depleted")
+                  : laserBusyOtherRock && orbitalCollar.matched
+                    ? `Laser Busy (Rock ${orbitalCollar.activeLaserRock})`
+                    : orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne
+                      ? orbitalDroneBayGuard.bulkLabel
+                      : orbitalCollarResolvedPrimaryLabel}
               </button>
               {#if orbitalCollar.matched && !orbitalCollar.laserActive}
                 <button
@@ -3016,18 +3045,20 @@
                   type="button"
                   class="qbtn oc-best-assay-btn"
                   class:active={bestAssayedRockAction.isMatchedBest}
-                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry || bestAssayedRockAction.isMatchedBest}
+                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry || orbitalDroneBayGuard.stationHeld || bestAssayedRockAction.isMatchedBest}
                   title={bestAssayedRockAction.isMatchedBest
                     ? `Matched to top assayed rock (${bestAssayedRockAction.rockId})`
                     : spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : spaceBurnDry
-                          ? "Out of propellant (0 m/s dV)"
-                          : bestAssayedRockAction.command}
+                        : orbitalDroneBayGuard.stationHeld
+                          ? (orbitalDroneBayGuard.stationHoldReason ?? "Collector drones out — hold station")
+                          : spaceBurnDry
+                            ? "Out of propellant (0 m/s dV)"
+                            : bestAssayedRockAction.command}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !bestAssayedRockAction.isMatchedBest) {
+                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !orbitalDroneBayGuard.stationHeld && !bestAssayedRockAction.isMatchedBest) {
                       sendTacCmd(bestAssayedRockAction.command);
                     }
                   }}
@@ -3039,16 +3070,18 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry}
+                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry || orbitalDroneBayGuard.stationHeld}
                   title={spaceHullWrecked
                     ? "Hull wrecked — drive offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : orbitalNextRock.approachCmd}
+                      : orbitalDroneBayGuard.stationHeld
+                        ? (orbitalDroneBayGuard.stationHoldReason ?? "Collector drones out — hold station")
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : orbitalNextRock.approachCmd}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry) {
+                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !orbitalDroneBayGuard.stationHeld) {
                       sendTacCmd(orbitalNextRock.approachCmd);
                     }
                   }}
@@ -3106,18 +3139,20 @@
                 class="cr-chip"
                 class:active={rk.isMatched || rk.isApproaching || rk.isLaserActive}
                 class:high-value={rk.market?.spectralCode === "M-TYPE"}
-                disabled={spaceHullWrecked || dockingActive || spaceBurnDry || rk.isMatched}
+                disabled={spaceHullWrecked || dockingActive || spaceBurnDry || orbitalDroneBayGuard.stationHeld || rk.isMatched}
                 title={spaceHullWrecked
                   ? "Hull wrecked — drive offline"
                   : dockingActive
                     ? "6-DOF docking active — abort dock first"
                     : rk.isMatched
                       ? `Velocity matched to Rock ${rk.rockId}`
-                      : spaceBurnDry
-                        ? "Out of propellant (0 m/s dV)"
-                        : rk.approachCmd}
+                      : orbitalDroneBayGuard.stationHeld
+                        ? (orbitalDroneBayGuard.stationHoldReason ?? "Collector drones out — hold station")
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : rk.approachCmd}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !rk.isMatched) {
+                  if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !orbitalDroneBayGuard.stationHeld && !rk.isMatched) {
                     sendTacCmd(rk.approachCmd);
                   }
                 }}
@@ -3130,7 +3165,7 @@
                   <span class="cr-dist">{rk.rangeM >= 1000 ? `${(rk.rangeM / 1000).toFixed(1)} km` : `${rk.rangeM} m`}</span>
                 {/if}
                 {#if rk.market}
-                  <span class="cr-val">{rk.market.topOreLabel} {Math.floor(rk.market.bestBidMinor / 100)}cr/t</span>
+                  <span class="cr-val">{rk.market.topOreLabel} {Math.floor(rk.market.bestBidMinor / 100)}cr/t{#if !rk.market.isLiveBulletin}{" "}Ref{/if}</span>
                 {/if}
                 {#if rk.assay}
                   <span class="cr-assay">{rk.assay.totalReserveTonnes}t · {rk.assay.tenureLabel}</span>
@@ -3149,21 +3184,23 @@
               <button
                 type="button"
                 class="cr-top-cta"
-                disabled={spaceHullWrecked || dockingActive || spaceBurnDry}
+                disabled={spaceHullWrecked || dockingActive || spaceBurnDry || orbitalDroneBayGuard.stationHeld}
                 title={spaceHullWrecked
                   ? "Hull wrecked — drive offline"
                   : dockingActive
                     ? "6-DOF docking active — abort dock first"
-                    : spaceBurnDry
-                      ? "Out of propellant (0 m/s dV)"
-                      : topValueClusterRock.approachCmd}
+                    : orbitalDroneBayGuard.stationHeld
+                      ? (orbitalDroneBayGuard.stationHoldReason ?? "Collector drones out — hold station")
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : topValueClusterRock.approachCmd}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && !spaceBurnDry) {
+                  if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !orbitalDroneBayGuard.stationHeld) {
                     sendTacCmd(topValueClusterRock.approachCmd);
                   }
                 }}
               >
-                Approach Top Ore: Rock {topValueClusterRock.rockId} ({Math.floor(topValueClusterRock.market.bestBidMinor / 100)}cr/t)
+                Approach Top Ore: Rock {topValueClusterRock.rockId} ({Math.floor(topValueClusterRock.market.bestBidMinor / 100)}cr/t{#if !topValueClusterRock.market.isLiveBulletin}{" "}Ref{/if})
               </button>
             {/if}
           </div>
@@ -3255,21 +3292,18 @@
                   <button
                     type="button"
                     class="qbtn"
-                    class:active={!spaceHullWrecked && !dockingActive && app.tacsim.spaceFire.thrustPermille === 0}
+                    class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
                     disabled={spaceHullWrecked ||
-                      dockingActive ||
                       !spaceCanMove ||
                       (app.tacsim.spaceFire.thrustPermille !== null &&
                         app.tacsim.spaceFire.thrustPermille <= 0)}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
-                      : dockingActive
-                        ? "6-DOF docking approach active — abort dock first"
-                        : !spaceCanMove
-                          ? "Requires Command or Helm bridge station"
-                          : "+helm/thrust 0"}
+                      : !spaceCanMove
+                        ? "Requires Command or Helm bridge station"
+                        : "+helm/thrust 0"}
                     onclick={() => {
-                      if (!spaceHullWrecked && !dockingActive && spaceCanMove) {
+                      if (!spaceHullWrecked && spaceCanMove) {
                         onCmd("+helm/thrust 0");
                       }
                     }}>Heave To (0%)</button
@@ -3528,7 +3562,7 @@
                       <div class="sv-fill heat" style="width: {spaceVitals.heatPct}%"></div>
                     </div>
                   </div>
-                  {#if !spaceHullWrecked && !dockingActive && spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
+                  {#if !spaceHullWrecked && spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
                     <button
                       type="button"
                       class="qbtn danger"
@@ -3556,16 +3590,14 @@
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || dockingActive || burnCutIdle}
+                    disabled={spaceHullWrecked || burnCutIdle}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
-                      : dockingActive
-                        ? "6-DOF docking approach active — abort dock first"
-                        : burnCutIdle
-                          ? "Throttle already at 0%"
-                          : "+helm/thrust 0"}
+                      : burnCutIdle
+                        ? "Throttle already at 0%"
+                        : "+helm/thrust 0"}
                     onclick={() => {
-                      if (!spaceHullWrecked && !dockingActive) {
+                      if (!spaceHullWrecked) {
                         onCmd("+helm/thrust 0");
                       }
                     }}>Cut Burn</button
@@ -3731,7 +3763,8 @@
                         app.tacsim.spaceFire.thrustPermille <= 0}
                       {@const alertDockBlocked =
                         dockingActive &&
-                        alert.actionCommand.startsWith("+helm/")}
+                        alert.actionCommand.startsWith("+helm/") &&
+                        alert.actionCommand !== "+helm/thrust 0"}
                       <button
                         type="button"
                         class="qbtn"

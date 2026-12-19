@@ -2483,8 +2483,9 @@ namespace TacSim.UI
             @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Review B-144: `ic_stamp` contains a colon (`05-12 08:30`), so match up to `: <fee> paid`.
         private static readonly Regex RxLicBought = new Regex(
-            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+([^:]+):\s*([^,]+?)\s+paid",
+            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+(.+?):\s*([\d.,]+\s*cr)\s+paid",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxLicNoneFee = new Regex(
