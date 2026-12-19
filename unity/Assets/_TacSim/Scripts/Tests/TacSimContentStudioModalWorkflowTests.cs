@@ -621,5 +621,48 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void CorridorView_VoyageSensitivityAndTradeLegBuilder_MatchWebParity()
+        {
+            var host = new GameObject("CorridorSensitivityHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimCorridorView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.Add(new StudioGoodEntry { Id = "metals", Label = "Metals", Stowage = "stow.bulk" });
+                cat.Goods.Add(new StudioGoodEntry { Id = "water", Label = "Water", Stowage = "stow.bulk" });
+                var laneDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 55, ""requires"": [] },
+                    ""entries"": {
+                        ""ceres_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Ceres"", ""location"": ""ceres_freeport"", ""vendors"": [{ ""org"": ""ceres_ex"", ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }], ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [] }] } },
+                        ""stickney_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Stickney"", ""location"": ""stickney_yards"", ""vendors"": [{ ""org"": ""stickney_ex"", ""stock"": [], ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 200, ""intake"": 90 }] }] } },
+                        ""route_c_s"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_freeport"", ""to"": ""stickney_yards"", ""duration_days"": 4.0 } }
+                    }
+                }");
+
+                view.Refresh(laneDoc, "ceres_port", cat);
+                view.SetMode(CorridorVisualMode.Arbitrage);
+                view.SetVoyageSensitivity(60, 1.5);
+                Assert.IsNotNull(view.LastVoyageReport);
+                Assert.AreEqual(60, view.LastVoyageReport.HoldFillPct);
+                Assert.AreEqual(1.5, view.LastVoyageReport.FuelCostMultiplier, 0.001);
+                Assert.AreEqual(1200, view.LastVoyageReport.BestLeg.NetProfitCr);
+                Assert.AreEqual(20.0, view.LastVoyageReport.BestLeg.RoiPct, 0.01);
+                Assert.AreEqual(48, view.LastVoyageReport.BestLeg.BreakEvenFillPct.Value);
+                StringAssert.Contains("Fill 60%", view.TelemetryText);
+                StringAssert.Contains("Fuel 1.5x", view.TelemetryText);
+
+                Assert.IsTrue(view.TriggerUpsertTradeLeg("ceres_port", "stickney_port", "water", 30.0, 90.0));
+                Assert.IsNotNull(committed);
+                Assert.AreEqual(2, committed["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].Count);
+                Assert.AreEqual(2, committed["entries"]["stickney_port"]["def"]["vendors"][0]["bids"].Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

@@ -484,6 +484,40 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, integrity.WarningCount, $"tpl={tid} warnings");
                 Assert.AreEqual("room.s01_dock", qm.Checkpoints[0].RoomEntry, $"tpl={tid}");
             }
+
+            // Corridor voyage sensitivity & quick trade leg upsert parity
+            var cvs = fx["corridorVoyageSensitivity"];
+            var cvsExp = cvs["expected"];
+            var sensGoods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "metals", Label = "Metals", Stowage = "stow.bulk" },
+                new StudioGoodEntry { Id = "water", Label = "Water", Stowage = "stow.bulk" },
+            };
+            var sensRep = TacSimCorridorVoyageModel.Simulate(
+                cvs["doc"],
+                sensGoods,
+                "dray",
+                cvs.Int("holdFillPct", 100),
+                cvs.Double("fuelCostMultiplier", 1.0));
+            Assert.IsNotNull(sensRep.BestLeg);
+            Assert.AreEqual(cvsExp.Int("unitsLoaded", 0), sensRep.BestLeg.UnitsLoaded);
+            Assert.AreEqual(cvsExp.Int("operatingCostCr", 0), sensRep.BestLeg.OperatingCostCr);
+            Assert.AreEqual(cvsExp.Int("netProfitCr", 0), sensRep.BestLeg.NetProfitCr);
+            Assert.AreEqual(cvsExp.Int("capitalRequiredCr", 0), sensRep.BestLeg.CapitalRequiredCr);
+            Assert.AreEqual(cvsExp.Double("roiPct", 0.0), sensRep.BestLeg.RoiPct, 0.01);
+            Assert.AreEqual(cvsExp.Int("breakEvenFillPct", 0), sensRep.BestLeg.BreakEvenFillPct.Value);
+
+            var upsertedDoc = TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
+                cvs["doc"], "ceres_port", "stickney_port", "water", 30.0, 90.0, out bool legApplied, 120, 75);
+            Assert.IsTrue(legApplied);
+            var afterRep = TacSimCorridorVoyageModel.Simulate(
+                upsertedDoc,
+                sensGoods,
+                "dray",
+                cvs.Int("holdFillPct", 100),
+                cvs.Double("fuelCostMultiplier", 1.0));
+            Assert.AreEqual(cvsExp.Int("afterUpsertLegCount", 0), afterRep.Legs.Count);
+            Assert.AreEqual(cvsExp.Int("afterUpsertProfitableCount", 0), afterRep.ProfitableLegCount);
         }
     }
 }

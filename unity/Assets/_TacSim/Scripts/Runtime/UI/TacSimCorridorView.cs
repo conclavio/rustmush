@@ -44,6 +44,8 @@ namespace TacSim.UI
         public GameObject Root => _root;
         public CorridorVisualMode ActiveMode { get; private set; } = CorridorVisualMode.Map;
         public string SelectedVoyageHullId { get; private set; } = "dray";
+        public int VoyageHoldFillPct { get; private set; } = 100;
+        public double VoyageFuelCostMultiplier { get; private set; } = 1.0;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
@@ -87,6 +89,30 @@ namespace TacSim.UI
         {
             SelectedVoyageHullId = string.IsNullOrEmpty(hullId) ? "dray" : hullId;
             if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
+        }
+
+        public void SetVoyageSensitivity(int holdFillPct, double fuelCostMultiplier)
+        {
+            VoyageHoldFillPct = Math.Max(10, Math.Min(100, holdFillPct));
+            VoyageFuelCostMultiplier = Math.Round(Math.Max(0.25, Math.Min(4.0, fuelCostMultiplier)), 2, MidpointRounding.AwayFromZero);
+            if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
+        }
+
+        public bool TriggerUpsertTradeLeg(
+            string buyPortId,
+            string sellPortId,
+            string goodId,
+            double askCr,
+            double bidCr,
+            int stockQty = 100,
+            int bidIntake = 80)
+        {
+            if (_doc == null) return false;
+            var next = TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
+                _doc, buyPortId, sellPortId, goodId, askCr, bidCr, out bool applied, stockQty, bidIntake);
+            if (!applied) return false;
+            _onCommitDoc?.Invoke(next, $"Balanced trade leg {goodId}: {buyPortId} ({askCr:0.##} cr) -> {sellPortId} ({bidCr:0.##} cr).");
+            return true;
         }
 
         public void Refresh(JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
@@ -630,7 +656,12 @@ namespace TacSim.UI
         private void RenderArbitrage()
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
-            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(_doc, _catalog.Goods, SelectedVoyageHullId);
+            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(
+                _doc,
+                _catalog.Goods,
+                SelectedVoyageHullId,
+                VoyageHoldFillPct,
+                VoyageFuelCostMultiplier);
             int loops = 0;
             for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
 
@@ -638,10 +669,11 @@ namespace TacSim.UI
             string mismatchNote = LastVoyageReport.IncompatibleLegCount > 0
                 ? $" | Hold mismatches: {LastVoyageReport.IncompatibleLegCount}"
                 : string.Empty;
+            string sensNote = $" | Fill {LastVoyageReport.HoldFillPct}% | Fuel {LastVoyageReport.FuelCostMultiplier:0.0}x | Profitable {LastVoyageReport.ProfitableLegCount}/{LastVoyageReport.Legs.Count}";
             _telemetryText.text = loops > 0
-                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads.{mismatchNote}"
+                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads.{mismatchNote}{sensNote}"
                 : rows.Count > 0
-                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}{mismatchNote}"
+                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}{mismatchNote}{sensNote}"
                     : "No overlapping vendor asks and bids in this corridor document.";
 
             int count = Math.Min(rows.Count, 8);

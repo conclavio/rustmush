@@ -191,4 +191,100 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(visibleCards).toHaveLength(1);
     expect(visibleCards[0]!.textContent).toContain("ceres_stickney");
   });
+
+  it("adjusts voyage fuel/fill sensitivity live and applies balanced trade legs from Arbitrage tab", async () => {
+    const onChange = vi.fn();
+    const catalog = emptyCatalog();
+    catalog.goods = [
+      {
+        id: "metals",
+        label: "Metals",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
+        reference_major: 100,
+      },
+      {
+        id: "water",
+        label: "Water",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
+        reference_major: 30,
+      },
+    ];
+    const laneDoc = {
+      manifest: { id: "tacsim.lane.ceres_phobos", version: 55, requires: [] },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            venue: "Ceres",
+            location: "ceres_freeport",
+            vendors: [
+              {
+                org: "org_ceres",
+                stock: [{ good: "metals", qty: 200 }],
+                asks: [{ good: "metals", price_major: 100 }],
+                bids: [],
+              },
+            ],
+          },
+        },
+        stickney_port: {
+          kind: "port",
+          def: {
+            venue: "Stickney",
+            location: "stickney_yards",
+            vendors: [
+              {
+                org: "org_stickney",
+                stock: [],
+                asks: [],
+                bids: [{ good: "metals", price_major: 200, intake: 90 }],
+              },
+            ],
+          },
+        },
+        route_c_s: {
+          kind: "route",
+          def: { from: "ceres_freeport", to: "stickney_yards", duration_days: 4 },
+        },
+      },
+    };
+
+    render(CorridorStudio, {
+      documentJson: laneDoc,
+      catalog,
+      onChange,
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: /Trade Arbitrage/i }));
+    expect(screen.getByTestId("voyage-sensitivity-controls")).toBeTruthy();
+    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("1/1 profitable");
+
+    const fillSlider = screen.getByLabelText("Hold fill percentage") as HTMLInputElement;
+    await fireEvent.input(fillSlider, { target: { value: "20" } });
+    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("0/1 profitable");
+
+    const goodSelect = screen.getByLabelText("Trade leg commodity") as HTMLSelectElement;
+    await fireEvent.change(goodSelect, { target: { value: "water" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Apply Trade Leg" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const nextDoc = onChange.mock.calls[0]![0] as {
+      entries: {
+        ceres_port: { def: { vendors: Array<{ asks: Array<{ good: string }> }> } };
+        stickney_port: { def: { vendors: Array<{ bids: Array<{ good: string }> }> } };
+      };
+    };
+    expect(nextDoc.entries.ceres_port.def.vendors[0]!.asks.some((a) => a.good === "water")).toBe(true);
+    expect(nextDoc.entries.stickney_port.def.vendors[0]!.bids.some((b) => b.good === "water")).toBe(true);
+  });
 });

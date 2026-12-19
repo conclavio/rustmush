@@ -578,5 +578,57 @@
       { "id": "passenger_charter", "checkpoints": 2, "estimatedMinutes": 8.0, "pacingScore": 100 },
       { "id": "surface_survey", "checkpoints": 3, "estimatedMinutes": 19.0, "pacingScore": 100 }
     ]
+  },
+  "corridorVoyageSensitivity": {
+    "doc": {
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres",
+            "location": "ceres_freeport",
+            "vendors": [
+              {
+                "org": "ceres_ex",
+                "stock": [{ "good": "metals", "qty": 200 }],
+                "asks": [{ "good": "metals", "price_major": 100 }],
+                "bids": []
+              }
+            ]
+          }
+        },
+        "stickney_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Stickney",
+            "location": "stickney_yards",
+            "vendors": [
+              {
+                "org": "stickney_ex",
+                "stock": [],
+                "asks": [],
+                "bids": [{ "good": "metals", "price_major": 200, "intake": 90 }]
+              }
+            ]
+          }
+        },
+        "route_c_s": {
+          "kind": "route",
+          "def": { "from": "ceres_freeport", "to": "stickney_yards", "duration_days": 4.0 }
+        }
+      }
+    },
+    "holdFillPct": 60,
+    "fuelCostMultiplier": 1.5,
+    "expected": {
+      "unitsLoaded": 60,
+      "operatingCostCr": 4800,
+      "netProfitCr": 1200,
+      "capitalRequiredCr": 6000,
+      "roiPct": 20.0,
+      "breakEvenFillPct": 48,
+      "afterUpsertLegCount": 2,
+      "afterUpsertProfitableCount": 1
+    }
   }
 }

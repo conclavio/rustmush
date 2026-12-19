@@ -6,23 +6,79 @@
   import {
     FREIGHTER_HULL_PRESETS,
     simulateCorridorVoyages,
+    upsertCorridorTradeLeg,
   } from "../lib/content/corridor-voyage-sim";
 
   let {
     documentJson,
     goods = [],
+    onApplyDoc,
   }: {
     documentJson: JsonValue | null;
     goods?: ReadonlyArray<
       Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage?: string }
     >;
+    onApplyDoc?: (nextDoc: JsonValue) => void;
   } = $props();
 
   let selectedHullId = $state("dray");
+  let holdFillPct = $state(100);
+  let fuelCostMultiplier = $state(1.0);
+  let legBuyPort = $state("");
+  let legSellPort = $state("");
+  let legGoodId = $state("");
+  let legAskCr = $state(100);
+  let legBidCr = $state(160);
+  let legStatus = $state("");
+
+  const portOptions = $derived.by(() => {
+    const out: Array<{ id: string; venue: string }> = [];
+    if (documentJson && typeof documentJson === "object" && !Array.isArray(documentJson)) {
+      const entries = (documentJson as Record<string, unknown>).entries;
+      if (entries && typeof entries === "object" && !Array.isArray(entries)) {
+        for (const [id, raw] of Object.entries(entries as Record<string, unknown>)) {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const rec = raw as Record<string, unknown>;
+          if (rec.kind !== "port") continue;
+          const def = rec.def as Record<string, unknown> | undefined;
+          const vendors = Array.isArray(def?.vendors) ? def!.vendors : [];
+          if (vendors.length === 0) continue;
+          out.push({ id, venue: String(def?.venue ?? id) });
+        }
+      }
+    }
+    return out.sort((a, b) => a.id.localeCompare(b.id));
+  });
+
+  const resolvedBuyPort = $derived(legBuyPort || portOptions[0]?.id || "");
+  const resolvedSellPort = $derived(
+    legSellPort || portOptions.find((p) => p.id !== resolvedBuyPort)?.id || "",
+  );
+  const resolvedGoodId = $derived(legGoodId || goods[0]?.id || "metals");
 
   const report = $derived(
-    simulateCorridorVoyages(documentJson, goods, selectedHullId),
+    simulateCorridorVoyages(documentJson, goods, selectedHullId, {
+      holdFillPct,
+      fuelCostMultiplier,
+    }),
   );
+
+  function handleApplyTradeLeg(): void {
+    if (!documentJson || !onApplyDoc) return;
+    const res = upsertCorridorTradeLeg(documentJson, {
+      buyPortId: resolvedBuyPort,
+      sellPortId: resolvedSellPort,
+      goodId: resolvedGoodId,
+      askCr: legAskCr,
+      bidCr: legBidCr,
+    });
+    if (!res.applied) {
+      legStatus = res.reason ?? "Could not update trade leg.";
+      return;
+    }
+    legStatus = `Balanced ${resolvedGoodId}: ${resolvedBuyPort} (${legAskCr} cr) → ${resolvedSellPort} (${legBidCr} cr).`;
+    onApplyDoc(res.doc);
+  }
 </script>
 
 {#if report.legs.length > 0}
@@ -43,6 +99,9 @@
         <span class="chip">
           Median: <strong>{report.medianNetPerDayCr.toLocaleString()} cr/d</strong>
         </span>
+        <span class="chip" data-testid="voyage-profitable-chip">
+          {report.profitableLegCount}/{report.legs.length} profitable
+        </span>
         {#if report.incompatibleLegCount > 0}
           <span class="chip warn">{report.incompatibleLegCount} hold mismatch</span>
         {/if}
@@ -53,6 +112,82 @@
         {/if}
       </div>
     </div>
+
+    <div class="sensitivity-bar" data-testid="voyage-sensitivity-controls">
+      <label class="sens-slider">
+        <span>Hold Fill: <strong>{report.holdFillPct}%</strong></span>
+        <input
+          type="range"
+          min="10"
+          max="100"
+          step="5"
+          aria-label="Hold fill percentage"
+          bind:value={holdFillPct}
+        />
+      </label>
+      <label class="sens-slider">
+        <span>Fuel / Op Cost: <strong>{report.fuelCostMultiplier.toFixed(2)}x</strong></span>
+        <input
+          type="range"
+          min="0.5"
+          max="2.5"
+          step="0.25"
+          aria-label="Fuel cost multiplier"
+          bind:value={fuelCostMultiplier}
+        />
+      </label>
+    </div>
+
+    {#if onApplyDoc && portOptions.length >= 2}
+      <div class="leg-builder" data-testid="quick-trade-leg-builder">
+        <strong>Quick Trade Leg:</strong>
+        <select
+          aria-label="Trade leg buy port"
+          value={resolvedBuyPort}
+          onchange={(e) => (legBuyPort = (e.currentTarget as HTMLSelectElement).value)}
+        >
+          {#each portOptions as p (p.id)}
+            <option value={p.id}>Buy @ {p.venue}</option>
+          {/each}
+        </select>
+        <select
+          aria-label="Trade leg sell port"
+          value={resolvedSellPort}
+          onchange={(e) => (legSellPort = (e.currentTarget as HTMLSelectElement).value)}
+        >
+          {#each portOptions as p (p.id)}
+            <option value={p.id}>Sell @ {p.venue}</option>
+          {/each}
+        </select>
+        <select
+          aria-label="Trade leg commodity"
+          value={resolvedGoodId}
+          onchange={(e) => (legGoodId = (e.currentTarget as HTMLSelectElement).value)}
+        >
+          {#if goods.length === 0}
+            <option value="metals">metals</option>
+          {:else}
+            {#each goods as g (g.id)}
+              <option value={g.id}>{g.label || g.id}</option>
+            {/each}
+          {/if}
+        </select>
+        <label class="price-input">
+          <span>Ask</span>
+          <input type="number" min="1" aria-label="Trade leg ask price" bind:value={legAskCr} />
+        </label>
+        <label class="price-input">
+          <span>Bid</span>
+          <input type="number" min="1" aria-label="Trade leg bid price" bind:value={legBidCr} />
+        </label>
+        <button type="button" class="apply-leg-btn" onclick={handleApplyTradeLeg}>
+          Apply Trade Leg
+        </button>
+        {#if legStatus}
+          <span class="muted">{legStatus}</span>
+        {/if}
+      </div>
+    {/if}
 
     {#if report.warnings.length > 0}
       <div class="voyage-warns" role="status">
@@ -73,6 +208,8 @@
             <th>Net Profit</th>
             <th>Net / Day</th>
             <th>Risk-Adj / Day</th>
+            <th>Return</th>
+            <th>Break-Even</th>
           </tr>
         </thead>
         <tbody>
@@ -97,6 +234,12 @@
               </td>
               <td><strong>{leg.netProfitPerDayCr.toLocaleString()} cr/d</strong></td>
               <td>{leg.riskAdjustedPerDayCr.toLocaleString()} cr/d</td>
+              <td class:pos={leg.roiPct > 0} class:neg={leg.roiPct <= 0}>
+                {leg.roiPct >= 0 ? "+" : ""}{leg.roiPct.toFixed(1)}%
+              </td>
+              <td>
+                {leg.breakEvenFillPct !== null ? `${leg.breakEvenFillPct}%` : "N/A"}
+              </td>
             </tr>
           {/each}
         </tbody>
@@ -198,5 +341,44 @@
   .mini-tag.warn {
     background: rgba(180, 83, 9, 0.35);
     color: #fde68a;
+  }
+  .sensitivity-bar,
+  .leg-builder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 7px;
+    border-radius: 4px;
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+  }
+  .sens-slider,
+  .price-input {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #cbd5e1;
+  }
+  .leg-builder select,
+  .price-input input {
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #f8fafc;
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+  .price-input input {
+    width: 64px;
+  }
+  .apply-leg-btn {
+    background: rgba(16, 185, 129, 0.22);
+    border: 1px solid #10b981;
+    color: #a7f3d0;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
   }
 </style>
