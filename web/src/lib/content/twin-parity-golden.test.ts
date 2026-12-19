@@ -158,7 +158,12 @@ import {
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
-import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkability";
+import {
+  addEmergencyBulkheadEscape,
+  analyzeStationEvacuation,
+  extractMultiDeckStack,
+  findShortestRoomPath,
+} from "./station-walkability";
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import {
   applyArmorDistributionProfile,
@@ -2118,5 +2123,64 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(swHeavy.envelopeVerdict).toBe(urSec.sweepHeavyTwinAc.envelopeVerdict);
     expect(swHeavy.rows[2]?.survivabilityMarginS).toBe(urSec.sweepHeavyTwinAc.row1000MarginS);
     expect(swHeavy.rows[3]?.survivabilityMarginS).toBe(urSec.sweepHeavyTwinAc.row1500MarginS);
+
+    // Station Emergency Evacuation & Airlock Bottleneck Simulator (engine #44)
+    const evSec = FIXTURE.stationEvacuationAndBottlenecks;
+    const evacStationDoc: JsonValue = {
+      manifest: { id: "neighborhood.evac_test", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: {
+            name: "Evac Hub",
+            floors: [
+              { index: 0, name: "Dock Deck", z_offset_m: 0, height_m: 4.5 },
+              { index: 1, name: "Ops Deck", z_offset_m: 4.5, height_m: 4.5 },
+            ],
+          },
+        },
+        "room.airlock": { kind: "room", def: { name: "Docking Airlock", kind: "indoor", markers: ["port.dock"], surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+        "room.concourse": { kind: "room", def: { name: "Central Concourse", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+        "room.market": { kind: "room", def: { name: "Market Hall", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[40, 0], [50, 10]] } } },
+        "room.clinic": { kind: "room", def: { name: "Med Bay", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[20, 20], [30, 30]] } } },
+        "room.vault": { kind: "room", def: { name: "Isolated Vault", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[60, 0], [70, 10]] } } },
+        "room.ops": { kind: "room", def: { name: "Operations Deck", kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+        "exit.e1": { kind: "exit", def: { from: "room.airlock", to: "room.concourse", names: ["east", "west"], portal: { mode: "door" } } },
+        "exit.e2": { kind: "exit", def: { from: "room.concourse", to: "room.market", names: ["east", "west"], portal: { mode: "door" } } },
+        "exit.e3": { kind: "exit", def: { from: "room.concourse", to: "room.clinic", names: ["north", "south"], portal: { mode: "door" } } },
+        "exit.e4": { kind: "exit", def: { from: "room.concourse", to: "room.ops", names: ["up", "down"], portal: { mode: "stair" } } },
+      },
+    };
+    const evBefore = analyzeStationEvacuation(extractStationBlueprint(evacStationDoc));
+    expect(evBefore.publicRoomCount).toBe(evSec.beforeEscape.publicRoomCount);
+    expect(evBefore.evacuableCount).toBe(evSec.beforeEscape.evacuableCount);
+    expect(evBefore.trappedRoomIds).toHaveLength(evSec.beforeEscape.trappedCount);
+    expect(evBefore.priorityFixRoomId).toBe(evSec.beforeEscape.priorityFixRoomId);
+    expect(evBefore.worstEvacuableRoomId).toBe(evSec.beforeEscape.worstEvacuableRoomId);
+    expect(evBefore.maxEvacuationS).toBe(evSec.beforeEscape.maxEvacuationS);
+    expect(evBefore.averageEvacuationS).toBe(evSec.beforeEscape.averageEvacuationS);
+    expect(evBefore.bottleneckRoomId).toBe(evSec.beforeEscape.bottleneckRoomId);
+    expect(evBefore.bottleneckTrafficCount).toBe(evSec.beforeEscape.bottleneckTrafficCount);
+    expect(evBefore.bottleneckSharePct).toBe(evSec.beforeEscape.bottleneckSharePct);
+    expect(evBefore.safetyScore).toBe(evSec.beforeEscape.safetyScore);
+    expect(evBefore.safetyGrade).toBe(evSec.beforeEscape.safetyGrade);
+
+    const escaped = addEmergencyBulkheadEscape(evacStationDoc);
+    expect(escaped.exitId.length).toBeGreaterThan(0);
+    expect(escaped.fromRoomId).toBe("room.vault");
+    expect(escaped.toEgressId).toBe("room.airlock");
+
+    const evAfter = analyzeStationEvacuation(extractStationBlueprint(escaped.doc));
+    expect(evAfter.publicRoomCount).toBe(evSec.afterEscape.publicRoomCount);
+    expect(evAfter.evacuableCount).toBe(evSec.afterEscape.evacuableCount);
+    expect(evAfter.trappedRoomIds).toHaveLength(evSec.afterEscape.trappedCount);
+    expect(evAfter.worstEvacuableRoomId).toBe(evSec.afterEscape.worstEvacuableRoomId);
+    expect(evAfter.maxEvacuationS).toBe(evSec.afterEscape.maxEvacuationS);
+    expect(evAfter.averageEvacuationS).toBe(evSec.afterEscape.averageEvacuationS);
+    expect(evAfter.bottleneckRoomId).toBe(evSec.afterEscape.bottleneckRoomId);
+    expect(evAfter.bottleneckTrafficCount).toBe(evSec.afterEscape.bottleneckTrafficCount);
+    expect(evAfter.bottleneckSharePct).toBe(evSec.afterEscape.bottleneckSharePct);
+    expect(evAfter.safetyScore).toBe(evSec.afterEscape.safetyScore);
+    expect(evAfter.safetyGrade).toBe(evSec.afterEscape.safetyGrade);
   });
 });

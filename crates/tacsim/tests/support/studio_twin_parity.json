@@ -1352,5 +1352,34 @@
       "row1000MarginS": 74.3,
       "row1500MarginS": -513.9
     }
+  },
+  "stationEvacuationAndBottlenecks": {
+    "beforeEscape": {
+      "publicRoomCount": 6,
+      "evacuableCount": 5,
+      "trappedCount": 1,
+      "priorityFixRoomId": "room.vault",
+      "worstEvacuableRoomId": "room.clinic",
+      "maxEvacuationS": 31.6,
+      "averageEvacuationS": 21.5,
+      "bottleneckRoomId": "room.concourse",
+      "bottleneckTrafficCount": 3,
+      "bottleneckSharePct": 75.0,
+      "safetyScore": 65,
+      "safetyGrade": "C"
+    },
+    "afterEscape": {
+      "publicRoomCount": 6,
+      "evacuableCount": 6,
+      "trappedCount": 0,
+      "worstEvacuableRoomId": "room.vault",
+      "maxEvacuationS": 37.2,
+      "averageEvacuationS": 24.1,
+      "bottleneckRoomId": "room.concourse",
+      "bottleneckTrafficCount": 3,
+      "bottleneckSharePct": 60.0,
+      "safetyScore": 100,
+      "safetyGrade": "A"
+    }
   }
 }

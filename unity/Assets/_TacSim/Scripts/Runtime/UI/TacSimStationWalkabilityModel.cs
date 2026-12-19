@@ -757,5 +757,344 @@ namespace TacSim.UI
                 default: return "back";
             }
         }
+
+        public sealed class StudioEvacuationRoomRow
+        {
+            public string RoomId = string.Empty;
+            public string Name = string.Empty;
+            public int FloorIndex;
+            public bool IsEgress;
+            public bool Trapped;
+            public double? EvacuationSeconds;
+            public int HopsToEgress;
+            public string NearestEgressId = string.Empty;
+            public int TransitTrafficCount;
+        }
+
+        public sealed class StudioStationEvacuationReport
+        {
+            public readonly List<string> EgressRoomIds = new List<string>();
+            public int PublicRoomCount;
+            public int EvacuableCount;
+            public readonly List<string> TrappedRoomIds = new List<string>();
+            public double MaxEvacuationS;
+            public double AverageEvacuationS;
+            public string WorstEvacuableRoomId = string.Empty;
+            public string PriorityFixRoomId = string.Empty;
+            public string BottleneckRoomId = string.Empty;
+            public int BottleneckTrafficCount;
+            public double BottleneckSharePct;
+            public int SafetyScore = 100;
+            public string SafetyGrade = "A";
+            public readonly List<StudioEvacuationRoomRow> Rooms = new List<StudioEvacuationRoomRow>();
+        }
+
+        private static bool IsEgressRoom(StationRoomInfo r)
+        {
+            if (r == null) return false;
+            if (r.Markers.Contains("port.dock") || r.Markers.Contains("airlock") || r.Markers.Contains("egress"))
+                return true;
+            string hay = ((r.Id ?? string.Empty) + " " + (r.Name ?? string.Empty)).ToLowerInvariant();
+            return hay.Contains("airlock") || hay.Contains("dock") || hay.Contains("berth") ||
+                   hay.Contains("pad") || hay.Contains("hangar") || hay.Contains("landing");
+        }
+
+        public static StudioStationEvacuationReport AnalyzeEvacuation(StationBlueprint blueprint)
+        {
+            var rep = new StudioStationEvacuationReport();
+            if (blueprint == null || blueprint.Rooms.Count == 0) return rep;
+
+            var roomMap = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            var roomSet = new HashSet<string>(StringComparer.Ordinal);
+            var allIds = new List<string>(blueprint.Rooms.Count);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                var r = blueprint.Rooms[i];
+                roomMap[r.Id] = r;
+                roomSet.Add(r.Id);
+                allIds.Add(r.Id);
+            }
+            allIds.Sort(StringComparer.Ordinal);
+
+            var deckZ = new Dictionary<int, double>();
+            for (int i = 0; i < blueprint.Decks.Count; i++)
+                deckZ[blueprint.Decks[i].Index] = blueprint.Decks[i].ZOffsetM;
+
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                var r = blueprint.Rooms[i];
+                if (r.Access != "restricted" && IsEgressRoom(r))
+                    rep.EgressRoomIds.Add(r.Id);
+            }
+            rep.EgressRoomIds.Sort(StringComparer.Ordinal);
+            if (rep.EgressRoomIds.Count == 0)
+            {
+                string defStart = ResolveDefaultStartRoom(blueprint);
+                if (!string.IsNullOrEmpty(defStart)) rep.EgressRoomIds.Add(defStart);
+            }
+            var egressSet = new HashSet<string>(rep.EgressRoomIds, StringComparer.Ordinal);
+
+            var revAdj = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
+            for (int i = 0; i < allIds.Count; i++)
+                revAdj[allIds[i]] = new Dictionary<string, double>(StringComparer.Ordinal);
+
+            double CalcStepSeconds(string fromId, string toId, string portalMode, double? explicitDistM, double? dzM)
+            {
+                roomMap.TryGetValue(fromId, out var rFrom);
+                roomMap.TryGetValue(toId, out var rTo);
+                bool crossDeck = rFrom != null && rTo != null && rFrom.FloorIndex != rTo.FloorIndex;
+                double horizM = 10.0;
+                if (explicitDistM.HasValue && explicitDistM.Value > 0.0)
+                {
+                    horizM = explicitDistM.Value;
+                }
+                else if (rFrom != null && rTo != null)
+                {
+                    double fx = (rFrom.X0 + rFrom.X1) * 0.5;
+                    double fy = (rFrom.Y0 + rFrom.Y1) * 0.5;
+                    double tx = (rTo.X0 + rTo.X1) * 0.5;
+                    double ty = (rTo.Y0 + rTo.Y1) * 0.5;
+                    horizM = Math.Max(4.0, Math.Sqrt((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy)));
+                }
+                double vertM = 0.0;
+                if (crossDeck)
+                {
+                    if (dzM.HasValue)
+                    {
+                        vertM = Math.Abs(dzM.Value);
+                    }
+                    else if (rFrom != null && rTo != null)
+                    {
+                        double zf = deckZ.TryGetValue(rFrom.FloorIndex, out double dzf) ? dzf : rFrom.FloorIndex * 4.5;
+                        double zt = deckZ.TryGetValue(rTo.FloorIndex, out double dzt) ? dzt : rTo.FloorIndex * 4.5;
+                        vertM = Math.Abs(zt - zf);
+                    }
+                }
+                double doorOverhead = portalMode == "open" ? 0.0 : DoorTraversalS;
+                return Math.Round(horizM / WalkSpeedMps + vertM / VerticalClimbSpeedMps + doorOverhead, 1, MidpointRounding.AwayFromZero);
+            }
+
+            void AddRevEdge(string fromId, string toId, double sec)
+            {
+                var bucket = revAdj[toId];
+                if (!bucket.TryGetValue(fromId, out double prev) || sec < prev)
+                    bucket[fromId] = sec;
+            }
+
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                if (!string.IsNullOrWhiteSpace(ex.Lock)) continue;
+                string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
+                string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
+                if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                string pMode = string.IsNullOrEmpty(ex.PortalMode) ? "door" : ex.PortalMode;
+                double? explDist = ex.DistanceM.HasValue && ex.DistanceM.Value > 0f ? (double?)ex.DistanceM.Value : null;
+                double? dz = ex.DzM.HasValue ? (double?)ex.DzM.Value : null;
+                AddRevEdge(f, t, CalcStepSeconds(f, t, pMode, explDist, dz));
+                if (ex.Names.Count >= 2)
+                    AddRevEdge(t, f, CalcStepSeconds(t, f, pMode, explDist, dz.HasValue ? (double?)(-dz.Value) : null));
+            }
+
+            var dist = new Dictionary<string, double>(StringComparer.Ordinal);
+            var hops = new Dictionary<string, int>(StringComparer.Ordinal);
+            var nextHop = new Dictionary<string, string>(StringComparer.Ordinal);
+            var nearestEgress = new Dictionary<string, string>(StringComparer.Ordinal);
+            var settled = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < rep.EgressRoomIds.Count; i++)
+            {
+                string eid = rep.EgressRoomIds[i];
+                dist[eid] = 0.0;
+                hops[eid] = 0;
+                nearestEgress[eid] = eid;
+            }
+
+            for (int iter = 0; iter < allIds.Count; iter++)
+            {
+                string cur = string.Empty;
+                double bestD = double.PositiveInfinity;
+                int bestH = int.MaxValue;
+                for (int i = 0; i < allIds.Count; i++)
+                {
+                    string id = allIds[i];
+                    if (settled.Contains(id) || !dist.TryGetValue(id, out double d)) continue;
+                    int h = hops.TryGetValue(id, out int hv) ? hv : 0;
+                    if (d < bestD - 1e-6 || (Math.Abs(d - bestD) <= 1e-6 && (h < bestH || (h == bestH && string.CompareOrdinal(id, cur) < 0))))
+                    {
+                        bestD = d;
+                        bestH = h;
+                        cur = id;
+                    }
+                }
+                if (string.IsNullOrEmpty(cur)) break;
+                settled.Add(cur);
+                string curEgress = nearestEgress.TryGetValue(cur, out string ce) ? ce : cur;
+                foreach (var kv in revAdj[cur])
+                {
+                    string prevId = kv.Key;
+                    if (settled.Contains(prevId)) continue;
+                    double nd = Math.Round(bestD + kv.Value, 1, MidpointRounding.AwayFromZero);
+                    int nh = bestH + 1;
+                    bool hasOld = dist.TryGetValue(prevId, out double oldD);
+                    int oldH = hops.TryGetValue(prevId, out int oh) ? oh : int.MaxValue;
+                    string oldNext = nextHop.TryGetValue(prevId, out string on) ? on : string.Empty;
+                    if (!hasOld || nd < oldD - 1e-6 || (Math.Abs(nd - oldD) <= 1e-6 && (nh < oldH || (nh == oldH && string.CompareOrdinal(cur, oldNext) < 0))))
+                    {
+                        dist[prevId] = nd;
+                        hops[prevId] = nh;
+                        nextHop[prevId] = cur;
+                        nearestEgress[prevId] = curEgress;
+                    }
+                }
+            }
+
+            var publicRooms = new List<StationRoomInfo>();
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+                if (blueprint.Rooms[i].Access != "restricted") publicRooms.Add(blueprint.Rooms[i]);
+            publicRooms.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+
+            var traffic = new Dictionary<string, int>(StringComparer.Ordinal);
+            double evacSum = 0.0;
+            int nonEgressEvac = 0;
+
+            for (int i = 0; i < publicRooms.Count; i++)
+            {
+                var r = publicRooms[i];
+                if (!dist.TryGetValue(r.Id, out double d))
+                {
+                    rep.TrappedRoomIds.Add(r.Id);
+                    continue;
+                }
+                rep.EvacuableCount++;
+                evacSum += d;
+                if (!egressSet.Contains(r.Id))
+                {
+                    nonEgressEvac++;
+                    if (d > rep.MaxEvacuationS + 1e-6 || (Math.Abs(d - rep.MaxEvacuationS) <= 1e-6 && (string.IsNullOrEmpty(rep.WorstEvacuableRoomId) || string.CompareOrdinal(r.Id, rep.WorstEvacuableRoomId) < 0)))
+                    {
+                        rep.MaxEvacuationS = d;
+                        rep.WorstEvacuableRoomId = r.Id;
+                    }
+                    string cursor = r.Id;
+                    int guard = 0;
+                    while (nextHop.TryGetValue(cursor, out string nxt) && guard++ < allIds.Count)
+                    {
+                        if (!egressSet.Contains(nxt))
+                            traffic[nxt] = (traffic.TryGetValue(nxt, out int tc) ? tc : 0) + 1;
+                        cursor = nxt;
+                    }
+                }
+            }
+
+            for (int i = 0; i < publicRooms.Count; i++)
+            {
+                string id = publicRooms[i].Id;
+                int tc = traffic.TryGetValue(id, out int v) ? v : 0;
+                if (tc > rep.BottleneckTrafficCount)
+                {
+                    rep.BottleneckTrafficCount = tc;
+                    rep.BottleneckRoomId = id;
+                }
+            }
+
+            rep.PublicRoomCount = publicRooms.Count;
+            rep.BottleneckSharePct = nonEgressEvac > 0 && rep.BottleneckTrafficCount > 0
+                ? Math.Round((rep.BottleneckTrafficCount / (double)nonEgressEvac) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+            rep.AverageEvacuationS = rep.EvacuableCount > 0
+                ? Math.Round(evacSum / rep.EvacuableCount, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+            rep.PriorityFixRoomId = rep.TrappedRoomIds.Count > 0 ? rep.TrappedRoomIds[0] : rep.WorstEvacuableRoomId;
+
+            int penalty = rep.TrappedRoomIds.Count * 25;
+            if (rep.MaxEvacuationS > 90.0) penalty += 20;
+            else if (rep.MaxEvacuationS > 60.0) penalty += 10;
+            if (rep.BottleneckSharePct >= 75.0 && rep.BottleneckTrafficCount >= 3) penalty += 10;
+            rep.SafetyScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.SafetyGrade = rep.SafetyScore >= 90 ? "A" : rep.SafetyScore >= 75 ? "B" : rep.SafetyScore >= 60 ? "C" : rep.SafetyScore >= 40 ? "D" : "F";
+
+            for (int i = 0; i < publicRooms.Count; i++)
+            {
+                var r = publicRooms[i];
+                bool ok = dist.TryGetValue(r.Id, out double d);
+                rep.Rooms.Add(new StudioEvacuationRoomRow
+                {
+                    RoomId = r.Id,
+                    Name = r.Name,
+                    FloorIndex = r.FloorIndex,
+                    IsEgress = egressSet.Contains(r.Id),
+                    Trapped = !ok,
+                    EvacuationSeconds = ok ? (double?)d : null,
+                    HopsToEgress = hops.TryGetValue(r.Id, out int hv) ? hv : 0,
+                    NearestEgressId = nearestEgress.TryGetValue(r.Id, out string ne) ? ne : string.Empty,
+                    TransitTrafficCount = traffic.TryGetValue(r.Id, out int tc) ? tc : 0,
+                });
+            }
+
+            return rep;
+        }
+
+        public static JsonNode AddEmergencyBulkheadEscape(
+            JsonNode doc,
+            out string createdExitId,
+            out string srcRoomId,
+            out string toEgressId,
+            string fromRoomId = "")
+        {
+            createdExitId = string.Empty;
+            srcRoomId = string.Empty;
+            toEgressId = string.Empty;
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            if (bp == null) return doc;
+            var evac = AnalyzeEvacuation(bp);
+
+            StationRoomInfo srcRoom = null;
+            string candSrc = !string.IsNullOrEmpty(fromRoomId) ? fromRoomId : evac.PriorityFixRoomId;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+                if (string.Equals(bp.Rooms[i].Id, candSrc, StringComparison.Ordinal)) { srcRoom = bp.Rooms[i]; break; }
+            if (srcRoom == null && !string.IsNullOrEmpty(evac.PriorityFixRoomId))
+            {
+                for (int i = 0; i < bp.Rooms.Count; i++)
+                    if (string.Equals(bp.Rooms[i].Id, evac.PriorityFixRoomId, StringComparison.Ordinal)) { srcRoom = bp.Rooms[i]; break; }
+            }
+            if (srcRoom == null || evac.EgressRoomIds.Count == 0 || evac.EgressRoomIds.Contains(srcRoom.Id))
+                return doc;
+
+            double sx = (srcRoom.X0 + srcRoom.X1) * 0.5;
+            double sy = (srcRoom.Y0 + srcRoom.Y1) * 0.5;
+            string bestEgressId = evac.EgressRoomIds[0];
+            bool bestSameDeck = false;
+            double bestDist = double.PositiveInfinity;
+            for (int i = 0; i < evac.EgressRoomIds.Count; i++)
+            {
+                string eid = evac.EgressRoomIds[i];
+                StationRoomInfo er = null;
+                for (int j = 0; j < bp.Rooms.Count; j++)
+                    if (string.Equals(bp.Rooms[j].Id, eid, StringComparison.Ordinal)) { er = bp.Rooms[j]; break; }
+                if (er == null) continue;
+                bool sameDeck = er.FloorIndex == srcRoom.FloorIndex;
+                double ex = (er.X0 + er.X1) * 0.5;
+                double ey = (er.Y0 + er.Y1) * 0.5;
+                double d = Math.Sqrt((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy));
+                if ((sameDeck && !bestSameDeck) || (sameDeck == bestSameDeck && d < bestDist))
+                {
+                    bestSameDeck = sameDeck;
+                    bestDist = d;
+                    bestEgressId = eid;
+                }
+            }
+
+            srcRoomId = srcRoom.Id;
+            toEgressId = bestEgressId;
+            return TacSimStationLayoutModel.AddExit(
+                doc,
+                srcRoom.Id,
+                bestEgressId,
+                out createdExitId,
+                mode: "hatch",
+                forwardName: "emergency hatch;hatch;evac",
+                reverseName: "emergency hatch;hatch;back");
+        }
     }
 }

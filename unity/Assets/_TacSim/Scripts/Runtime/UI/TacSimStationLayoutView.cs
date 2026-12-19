@@ -65,6 +65,7 @@ namespace TacSim.UI
         public string CompanionPortId => _companionPortId;
         public StationBlueprint CurrentBlueprint => _blueprint;
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
+        public TacSimStationWalkabilityModel.StudioStationEvacuationReport LastEvacuationReport { get; private set; }
         public StudioMultiDeckStackSummary LastMultiDeckStack { get; private set; }
         public StudioShortestPathResult LastWalkRoute { get; private set; }
         public StudioStationProseLintReport LastProseLintReport { get; private set; }
@@ -152,6 +153,7 @@ namespace TacSim.UI
             }
 
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            LastEvacuationReport = TacSimStationWalkabilityModel.AnalyzeEvacuation(_blueprint);
             LastMultiDeckStack = TacSimStationWalkabilityModel.ExtractMultiDeckStack(_blueprint);
             LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
             RenderDecks();
@@ -863,6 +865,7 @@ namespace TacSim.UI
 
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
             if (LastWalkabilityReport == null) LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            if (LastEvacuationReport == null) LastEvacuationReport = TacSimStationWalkabilityModel.AnalyzeEvacuation(_blueprint);
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             LastDetailAuditReport = TacSimStationDetailAuditModel.Audit(_blueprint);
             LastPortBindingReport = TacSimStationPortBindingAuditModel.Audit(_blueprint, _catalog);
@@ -872,7 +875,8 @@ namespace TacSim.UI
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
                     ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles})"
                     : string.Empty;
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
+                string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);
@@ -923,6 +927,15 @@ namespace TacSim.UI
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(updated, $"Healed station walkability ({fixedCount} fix(es)).");
             return fixedCount;
+        }
+
+        public string TriggerAddEmergencyBulkheadEscape(string fromRoomId = "")
+        {
+            if (_doc == null) return string.Empty;
+            var updated = TacSimStationWalkabilityModel.AddEmergencyBulkheadEscape(_doc, out string exitId, out string src, out string dst, fromRoomId);
+            if (!string.IsNullOrEmpty(exitId))
+                _onCommitDoc?.Invoke(updated, $"Wired emergency escape hatch ({exitId}) from {src} to {dst}.");
+            return exitId;
         }
 
         public int TriggerAutoArrangeActiveDeck()

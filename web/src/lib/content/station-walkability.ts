@@ -738,3 +738,378 @@ export function repairAllWalkabilityIssues(
 
   return { doc: curDoc, fixedCount };
 }
+
+export interface StationEvacuationRoomRow {
+  roomId: string;
+  name: string;
+  floorIndex: number;
+  isEgress: boolean;
+  trapped: boolean;
+  evacuationSeconds: number | null;
+  hopsToEgress: number;
+  nearestEgressId: string;
+  transitTrafficCount: number;
+}
+
+export type StationEvacuationGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface StationEvacuationReport {
+  egressRoomIds: string[];
+  publicRoomCount: number;
+  evacuableCount: number;
+  trappedRoomIds: string[];
+  maxEvacuationS: number;
+  averageEvacuationS: number;
+  worstEvacuableRoomId: string;
+  priorityFixRoomId: string;
+  bottleneckRoomId: string;
+  bottleneckTrafficCount: number;
+  bottleneckSharePct: number;
+  safetyScore: number;
+  safetyGrade: StationEvacuationGrade;
+  rooms: StationEvacuationRoomRow[];
+}
+
+function roundAwayFromZeroWalk(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function compareOrdinalWalk(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isEgressRoom(r: StationRoomNode): boolean {
+  if (
+    r.markers.includes("port.dock") ||
+    r.markers.includes("airlock") ||
+    r.markers.includes("egress")
+  ) {
+    return true;
+  }
+  return /airlock|dock|berth|pad|hangar|landing/i.test(`${r.id} ${r.name}`);
+}
+
+/**
+ * Multi-source emergency evacuation & choke-point bottleneck simulator across all
+ * decks of a station blueprint using exact walk-speed, climb-speed, and door-overhead kinematics.
+ */
+export function analyzeStationEvacuation(
+  blueprint: StationBlueprint | null,
+): StationEvacuationReport {
+  const empty: StationEvacuationReport = {
+    egressRoomIds: [],
+    publicRoomCount: 0,
+    evacuableCount: 0,
+    trappedRoomIds: [],
+    maxEvacuationS: 0,
+    averageEvacuationS: 0,
+    worstEvacuableRoomId: "",
+    priorityFixRoomId: "",
+    bottleneckRoomId: "",
+    bottleneckTrafficCount: 0,
+    bottleneckSharePct: 0,
+    safetyScore: 100,
+    safetyGrade: "A",
+    rooms: [],
+  };
+  if (!blueprint || blueprint.rooms.length === 0) return empty;
+
+  const roomMap = new Map<string, StationRoomNode>();
+  const roomSet = new Set<string>();
+  for (const r of blueprint.rooms) {
+    roomMap.set(r.id, r);
+    roomSet.add(r.id);
+  }
+  const deckZByIndex = new Map<number, number>();
+  for (const d of blueprint.decks) deckZByIndex.set(d.index, d.zOffsetM);
+
+  const egressRoomIds = blueprint.rooms
+    .filter((r) => r.access !== "restricted" && isEgressRoom(r))
+    .map((r) => r.id)
+    .sort(compareOrdinalWalk);
+  if (egressRoomIds.length === 0) {
+    const defStart = resolveDefaultStartRoom(blueprint);
+    if (defStart) egressRoomIds.push(defStart);
+  }
+  const egressSet = new Set(egressRoomIds);
+
+  // Reverse directed graph: edge `to -> from` with stepSeconds of moving `from -> to`
+  const revAdj = new Map<string, Map<string, number>>();
+  for (const r of blueprint.rooms) revAdj.set(r.id, new Map<string, number>());
+
+  const calcStepSeconds = (
+    fromId: string,
+    toId: string,
+    portalMode: string,
+    explicitDistM: number | null,
+    dzM: number | null,
+  ): number => {
+    const rFrom = roomMap.get(fromId);
+    const rTo = roomMap.get(toId);
+    const crossDeck = Boolean(rFrom && rTo && rFrom.floorIndex !== rTo.floorIndex);
+    let horizM = 10.0;
+    if (explicitDistM !== null && Number.isFinite(explicitDistM) && explicitDistM > 0) {
+      horizM = explicitDistM;
+    } else if (rFrom && rTo) {
+      const fx = (rFrom.rect[0] + rFrom.rect[2]) / 2;
+      const fy = (rFrom.rect[1] + rFrom.rect[3]) / 2;
+      const tx = (rTo.rect[0] + rTo.rect[2]) / 2;
+      const ty = (rTo.rect[1] + rTo.rect[3]) / 2;
+      horizM = Math.max(4.0, Math.hypot(tx - fx, ty - fy));
+    }
+    let vertM = 0.0;
+    if (crossDeck) {
+      if (dzM !== null && Number.isFinite(dzM)) {
+        vertM = Math.abs(dzM);
+      } else if (rFrom && rTo) {
+        const zf = deckZByIndex.get(rFrom.floorIndex) ?? rFrom.floorIndex * 4.5;
+        const zt = deckZByIndex.get(rTo.floorIndex) ?? rTo.floorIndex * 4.5;
+        vertM = Math.abs(zt - zf);
+      }
+    }
+    const doorOverhead = portalMode === "open" ? 0 : STATION_DOOR_TRAVERSAL_S;
+    return (
+      roundAwayFromZeroWalk(
+        (horizM / STATION_WALK_SPEED_MPS + vertM / STATION_VERTICAL_CLIMB_SPEED_MPS + doorOverhead) * 10,
+      ) / 10
+    );
+  };
+
+  const addRevEdge = (fromId: string, toId: string, sec: number) => {
+    const bucket = revAdj.get(toId);
+    if (!bucket) return;
+    const prev = bucket.get(fromId);
+    if (prev === undefined || sec < prev) bucket.set(fromId, sec);
+  };
+
+  for (const ex of blueprint.exits) {
+    if (ex.lock && ex.lock.trim().length > 0) continue;
+    const f = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
+    const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
+    if (!f || !t || f === t) continue;
+    const portalMode = ex.portalMode || "door";
+    const explicitDist =
+      typeof ex.distanceM === "number" && Number.isFinite(ex.distanceM) && ex.distanceM > 0
+        ? ex.distanceM
+        : null;
+    const fwdSec = calcStepSeconds(f, t, portalMode, explicitDist, ex.dzM);
+    addRevEdge(f, t, fwdSec);
+    if (ex.names.length >= 2) {
+      const revSec = calcStepSeconds(
+        t,
+        f,
+        portalMode,
+        explicitDist,
+        ex.dzM !== null ? -ex.dzM : null,
+      );
+      addRevEdge(t, f, revSec);
+    }
+  }
+
+  // Deterministic multi-source Dijkstra on reverse graph
+  const dist = new Map<string, number>();
+  const hops = new Map<string, number>();
+  const nextHop = new Map<string, string>();
+  const nearestEgress = new Map<string, string>();
+  const settled = new Set<string>();
+  const allIds = blueprint.rooms.map((r) => r.id).sort(compareOrdinalWalk);
+
+  for (const eid of egressRoomIds) {
+    dist.set(eid, 0);
+    hops.set(eid, 0);
+    nearestEgress.set(eid, eid);
+  }
+
+  for (let iter = 0; iter < allIds.length; iter++) {
+    let cur = "";
+    let bestD = Number.POSITIVE_INFINITY;
+    let bestH = Number.POSITIVE_INFINITY;
+    for (const id of allIds) {
+      if (settled.has(id)) continue;
+      const d = dist.get(id);
+      if (d === undefined) continue;
+      const h = hops.get(id) ?? 0;
+      if (
+        d < bestD - 1e-6 ||
+        (Math.abs(d - bestD) <= 1e-6 && (h < bestH || (h === bestH && compareOrdinalWalk(id, cur) < 0)))
+      ) {
+        bestD = d;
+        bestH = h;
+        cur = id;
+      }
+    }
+    if (!cur) break;
+    settled.add(cur);
+    const incoming = revAdj.get(cur);
+    if (!incoming) continue;
+    const curEgress = nearestEgress.get(cur) ?? cur;
+    for (const [prevId, stepSec] of incoming.entries()) {
+      if (settled.has(prevId)) continue;
+      const nd = roundAwayFromZeroWalk((bestD + stepSec) * 10) / 10;
+      const nh = bestH + 1;
+      const oldD = dist.get(prevId);
+      const oldH = hops.get(prevId) ?? Number.POSITIVE_INFINITY;
+      const oldNext = nextHop.get(prevId) ?? "";
+      if (
+        oldD === undefined ||
+        nd < oldD - 1e-6 ||
+        (Math.abs(nd - oldD) <= 1e-6 &&
+          (nh < oldH || (nh === oldH && compareOrdinalWalk(cur, oldNext) < 0)))
+      ) {
+        dist.set(prevId, nd);
+        hops.set(prevId, nh);
+        nextHop.set(prevId, cur);
+        nearestEgress.set(prevId, curEgress);
+      }
+    }
+  }
+
+  const publicRooms = blueprint.rooms
+    .filter((r) => r.access !== "restricted")
+    .sort((a, b) => compareOrdinalWalk(a.id, b.id));
+
+  const traffic = new Map<string, number>();
+  const trappedRoomIds: string[] = [];
+  let evacuablesSum = 0;
+  let evacuablesCount = 0;
+  let nonEgressEvacuableCount = 0;
+  let maxEvacuationS = 0;
+  let worstEvacuableRoomId = "";
+
+  for (const r of publicRooms) {
+    const d = dist.get(r.id);
+    if (d === undefined) {
+      trappedRoomIds.push(r.id);
+      continue;
+    }
+    evacuablesCount++;
+    evacuablesSum += d;
+    if (!egressSet.has(r.id)) {
+      nonEgressEvacuableCount++;
+      if (d > maxEvacuationS + 1e-6 || (Math.abs(d - maxEvacuationS) <= 1e-6 && (!worstEvacuableRoomId || compareOrdinalWalk(r.id, worstEvacuableRoomId) < 0))) {
+        maxEvacuationS = d;
+        worstEvacuableRoomId = r.id;
+      }
+      // Trace intermediate transit nodes along evacuation route
+      let cursor = r.id;
+      let guard = 0;
+      while (nextHop.has(cursor) && guard++ < allIds.length) {
+        const nxt = nextHop.get(cursor)!;
+        if (!egressSet.has(nxt)) {
+          traffic.set(nxt, (traffic.get(nxt) ?? 0) + 1);
+        }
+        cursor = nxt;
+      }
+    }
+  }
+
+  let bottleneckRoomId = "";
+  let bottleneckTrafficCount = 0;
+  for (const id of publicRooms.map((r) => r.id)) {
+    const t = traffic.get(id) ?? 0;
+    if (t > bottleneckTrafficCount) {
+      bottleneckTrafficCount = t;
+      bottleneckRoomId = id;
+    }
+  }
+  const bottleneckSharePct =
+    nonEgressEvacuableCount > 0 && bottleneckTrafficCount > 0
+      ? roundAwayFromZeroWalk((bottleneckTrafficCount / nonEgressEvacuableCount) * 1000) / 10
+      : 0;
+
+  const averageEvacuationS =
+    evacuablesCount > 0 ? roundAwayFromZeroWalk((evacuablesSum / evacuablesCount) * 10) / 10 : 0;
+  const priorityFixRoomId = trappedRoomIds[0] ?? worstEvacuableRoomId;
+
+  let penalty = trappedRoomIds.length * 25;
+  if (maxEvacuationS > 90) penalty += 20;
+  else if (maxEvacuationS > 60) penalty += 10;
+  if (bottleneckSharePct >= 75 && bottleneckTrafficCount >= 3) penalty += 10;
+  const safetyScore = Math.max(0, Math.min(100, 100 - penalty));
+  const safetyGrade: StationEvacuationGrade =
+    safetyScore >= 90 ? "A" : safetyScore >= 75 ? "B" : safetyScore >= 60 ? "C" : safetyScore >= 40 ? "D" : "F";
+
+  const rooms: StationEvacuationRoomRow[] = publicRooms.map((r) => {
+    const d = dist.get(r.id);
+    return {
+      roomId: r.id,
+      name: r.name,
+      floorIndex: r.floorIndex,
+      isEgress: egressSet.has(r.id),
+      trapped: d === undefined,
+      evacuationSeconds: d !== undefined ? d : null,
+      hopsToEgress: hops.get(r.id) ?? 0,
+      nearestEgressId: nearestEgress.get(r.id) ?? "",
+      transitTrafficCount: traffic.get(r.id) ?? 0,
+    };
+  });
+
+  return {
+    egressRoomIds,
+    publicRoomCount: publicRooms.length,
+    evacuableCount: evacuablesCount,
+    trappedRoomIds,
+    maxEvacuationS,
+    averageEvacuationS,
+    worstEvacuableRoomId,
+    priorityFixRoomId,
+    bottleneckRoomId,
+    bottleneckTrafficCount,
+    bottleneckSharePct,
+    safetyScore,
+    safetyGrade,
+    rooms,
+  };
+}
+
+/**
+ * 1-click safety fix: wire a bidirectional emergency bulkhead escape hatch (`mode: "hatch"`)
+ * from a trapped or slowest-evacuation room straight to the nearest egress / airlock room.
+ */
+export function addEmergencyBulkheadEscape(
+  doc: JsonValue,
+  fromRoomId?: string,
+): { doc: JsonValue; exitId: string; fromRoomId: string; toEgressId: string } {
+  const bp = extractStationBlueprint(doc);
+  if (!bp) return { doc, exitId: "", fromRoomId: "", toEgressId: "" };
+  const evac = analyzeStationEvacuation(bp);
+  const srcId = fromRoomId && bp.rooms.some((r) => r.id === fromRoomId) ? fromRoomId : evac.priorityFixRoomId;
+  if (!srcId || evac.egressRoomIds.length === 0 || evac.egressRoomIds.includes(srcId)) {
+    return { doc, exitId: "", fromRoomId: srcId || "", toEgressId: "" };
+  }
+  const srcRoom = bp.rooms.find((r) => r.id === srcId);
+  if (!srcRoom) return { doc, exitId: "", fromRoomId: "", toEgressId: "" };
+
+  const sx = (srcRoom.rect[0] + srcRoom.rect[2]) / 2;
+  const sy = (srcRoom.rect[1] + srcRoom.rect[3]) / 2;
+  let bestEgressId = evac.egressRoomIds[0]!;
+  let bestSameDeck = false;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const eid of evac.egressRoomIds) {
+    const er = bp.rooms.find((r) => r.id === eid);
+    if (!er) continue;
+    const sameDeck = er.floorIndex === srcRoom.floorIndex;
+    const ex = (er.rect[0] + er.rect[2]) / 2;
+    const ey = (er.rect[1] + er.rect[3]) / 2;
+    const d = Math.hypot(ex - sx, ey - sy);
+    if ((sameDeck && !bestSameDeck) || (sameDeck === bestSameDeck && d < bestDist)) {
+      bestSameDeck = sameDeck;
+      bestDist = d;
+      bestEgressId = eid;
+    }
+  }
+
+  const res = addStationExit(doc, {
+    from: srcId,
+    to: bestEgressId,
+    forwardName: "emergency hatch;hatch;evac",
+    reverseName: "emergency hatch;hatch;back",
+    mode: "hatch",
+  });
+  return {
+    doc: res.doc,
+    exitId: res.exitId,
+    fromRoomId: srcId,
+    toEgressId: bestEgressId,
+  };
+}
