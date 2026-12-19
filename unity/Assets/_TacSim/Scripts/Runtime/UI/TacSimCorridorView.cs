@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
+        public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -150,10 +151,18 @@ namespace TacSim.UI
             if (TryFindRelayNetworkDef(out var relayDef))
             {
                 LastOuterBodiesReport = null;
+                LastRegionBiomeAudit = null;
                 RenderRelayNetwork(relayDef);
                 return;
             }
             LastRelayReport = null;
+            if (TryFindRegionDef(out var regionId, out var regionDef))
+            {
+                LastOuterBodiesReport = null;
+                RenderRegionBiome(regionId, regionDef);
+                return;
+            }
+            LastRegionBiomeAudit = null;
             var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
             if (map.Ports.Count == 0 && map.Routes.Count == 0)
             {
@@ -283,6 +292,76 @@ namespace TacSim.UI
             if (_doc == null) return 0;
             var next = TacSimRelayCoverageAuditModel.SyncCoverage(_doc, _catalog?.Stations, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} relay station coverage ref(s).");
+            return fixedCount;
+        }
+
+        private bool TryFindRegionDef(out string regionId, out JsonNode regionDef)
+        {
+            regionId = string.Empty;
+            regionDef = null;
+            if (_doc == null || !_doc["entries"].IsObject) return false;
+            foreach (var kv in _doc["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "region" && kv.Value["def"].IsObject)
+                {
+                    var d = kv.Value["def"];
+                    if (d["background"].IsObject)
+                    {
+                        regionId = kv.Key;
+                        regionDef = d;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private void RenderRegionBiome(string regionId, JsonNode regionDef)
+        {
+            var summary = TacSimStationProseLinterModel.AnalyzeRegionBiome(regionDef);
+            var audit = TacSimStationProseLinterModel.AuditRegionBiome(regionDef);
+            LastRegionBiomeAudit = audit;
+            _headerText.text = $"Region Biome & Theme Studio — {summary.Name} ({regionId})";
+            _telemetryText.text =
+                $"Body: {(string.IsNullOrEmpty(summary.Body) ? "unset" : summary.Body)}  |  Extent: {summary.WidthM:0}x{summary.HeightM:0}m ({audit.GridCols}x{audit.GridRows} cells)  |  Surface: {summary.Surface}  |  Relief: {summary.ReliefCm}cm / {summary.ReliefPeriodCm}cm ({audit.ReliefGradePct:0.#}%)  |  Biome Health: {audit.BiomeScore}%";
+
+            EnsureTiles(4);
+            ActiveTileCount = 4;
+            string[] keys = { "extent", "surface", "theme", "audit" };
+            string[] labels =
+            {
+                $"Extent & Grid\n{summary.WidthM:0}x{summary.HeightM:0}m ({audit.GridCols}x{audit.GridRows})",
+                $"Surface & Relief\n{summary.Surface} | {summary.ReliefCm}cm ({audit.ReliefGradePct:0.#}%)",
+                $"Theme Rules\n{summary.ThemeName} ({summary.BannedTerms.Count} banned)",
+                $"Biome Health\n{audit.BiomeScore}% ({audit.ErrorCount} err / {audit.WarningCount} warn)",
+            };
+            Color[] colors =
+            {
+                new Color(0.14f, 0.28f, 0.44f),
+                new Color(0.24f, 0.28f, 0.16f),
+                new Color(0.22f, 0.18f, 0.36f),
+                audit.ErrorCount > 0 ? new Color(0.45f, 0.14f, 0.16f) : new Color(0.12f, 0.32f, 0.22f),
+            };
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < 4;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(i * 0.25f, 0.15f), new Vector2((i + 1) * 0.25f, 0.85f), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+                _tileKeys[i] = keys[i];
+                _tileImages[i].color = colors[i];
+                _tileLabels[i].text = labels[i];
+            }
+            _detailText.text = audit.Findings.Count > 0
+                ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
+                : $"Region biome & 2350 theme guardrails healthy ({summary.BannedTerms.Count} banned terms).";
+        }
+
+        public int TriggerNormalizeRegionBiome()
+        {
+            if (_doc == null) return 0;
+            var next = TacSimStationProseLinterModel.NormalizeRegionBiomeBounds(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} region biome / theme field(s).");
             return fixedCount;
         }
 

@@ -232,3 +232,246 @@ export function patchRegionTheme(
   Object.assign(theme, patch);
   return { ...def, theme };
 }
+
+export const VALID_REGION_SURFACES = [
+  "regolith",
+  "basalt",
+  "ice",
+  "dust",
+  "rock",
+] as const;
+
+export type RegionBiomeAuditFindingCode =
+  | "INVALID_EXTENT"
+  | "INVALID_RESOLUTION"
+  | "NON_ALIGNED_GRID"
+  | "UNKNOWN_SURFACE"
+  | "INVALID_RELIEF_BOUNDS"
+  | "STEEP_BACKGROUND_RELIEF"
+  | "MISSING_BODY_REF"
+  | "MISSING_THEME_GUARDRAILS";
+
+export interface RegionBiomeAuditFinding {
+  severity: "error" | "warning";
+  code: RegionBiomeAuditFindingCode;
+  message: string;
+}
+
+export interface RegionBiomeAuditReport {
+  gridCols: number;
+  gridRows: number;
+  reliefGradePct: number;
+  errorCount: number;
+  warningCount: number;
+  biomeScore: number;
+  findings: RegionBiomeAuditFinding[];
+}
+
+/** Audit a `kind: "region"` biome, extent/grid alignment, relief bounds, and 2350 theme rules. */
+export function auditRegionBiome(def: Record<string, unknown>): RegionBiomeAuditReport {
+  const findings: RegionBiomeAuditFinding[] = [];
+  const extRaw = Array.isArray(def.extent) ? def.extent : null;
+  const p0 = extRaw && Array.isArray(extRaw[0]) ? extRaw[0] : null;
+  const p1 = extRaw && Array.isArray(extRaw[1]) ? extRaw[1] : null;
+  const x0 = Number(p0?.[0] ?? 0);
+  const y0 = Number(p0?.[1] ?? 0);
+  const x1 = Number(p1?.[0] ?? 0);
+  const y1 = Number(p1?.[1] ?? 0);
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  if (!extRaw || dx <= 0 || dy <= 0) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_EXTENT",
+      message: `Region extent [${x0},${y0}] -> [${x1},${y1}] must have positive width and height.`,
+    });
+  }
+
+  const resCm = Number(def.ground_resolution_cm ?? 0);
+  if (!Number.isFinite(resCm) || resCm <= 0) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_RESOLUTION",
+      message: `ground_resolution_cm (${resCm}) must be positive (standard: 1000 cm).`,
+    });
+  }
+
+  const widthM = Math.max(0, dx);
+  const heightM = Math.max(0, dy);
+  const gridCols = resCm > 0 ? Math.round((widthM * 100) / resCm) : 0;
+  const gridRows = resCm > 0 ? Math.round((heightM * 100) / resCm) : 0;
+  if (
+    resCm > 0 &&
+    widthM > 0 &&
+    heightM > 0 &&
+    ((widthM * 100) % resCm !== 0 || (heightM * 100) % resCm !== 0)
+  ) {
+    findings.push({
+      severity: "warning",
+      code: "NON_ALIGNED_GRID",
+      message: `Extent ${widthM}×${heightM}m does not divide evenly by ${resCm} cm resolution.`,
+    });
+  }
+
+  const bg = isRecord(def.background) ? def.background : {};
+  const surface = String(bg.surface ?? "").trim();
+  if (!VALID_REGION_SURFACES.includes(surface as (typeof VALID_REGION_SURFACES)[number])) {
+    findings.push({
+      severity: "warning",
+      code: "UNKNOWN_SURFACE",
+      message: `Surface biome "${surface || "(empty)"}" is not in standard palette (${VALID_REGION_SURFACES.join(", ")}).`,
+    });
+  }
+
+  const reliefCm = Number(bg.relief_cm ?? 0);
+  const periodCm = Number(bg.relief_period_cm ?? 1000);
+  if (reliefCm < 0 || periodCm < 100) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_RELIEF_BOUNDS",
+      message: `Relief (${reliefCm} cm) must be >= 0 and period (${periodCm} cm) must be >= 100 cm.`,
+    });
+  }
+
+  const reliefGradePct =
+    periodCm > 0 && reliefCm > 0
+      ? Math.round((reliefCm / (periodCm * 0.5)) * 1000) / 10
+      : 0;
+  if (reliefGradePct > 45) {
+    findings.push({
+      severity: "warning",
+      code: "STEEP_BACKGROUND_RELIEF",
+      message: `Background relief slope (${reliefGradePct}%) exceeds 45% baseline vehicle climb envelope.`,
+    });
+  }
+
+  const body = String(def.body ?? "").trim();
+  if (!body) {
+    findings.push({
+      severity: "warning",
+      code: "MISSING_BODY_REF",
+      message: "Region is missing an orbital body identifier (e.g. ceres, luna, mars).",
+    });
+  }
+
+  const theme = isRecord(def.theme) ? def.theme : {};
+  const banned = Array.isArray(theme.banned)
+    ? theme.banned.filter((s): s is string => typeof s === "string")
+    : [];
+  const hasYouSee = banned.some((b) => b.trim().toLowerCase() === "you see");
+  const pov = String(theme.pov_rules ?? "").trim();
+  if (!hasYouSee || !pov) {
+    findings.push({
+      severity: "warning",
+      code: "MISSING_THEME_GUARDRAILS",
+      message: !hasYouSee
+        ? 'Theme banned list should include "you see" to enforce present-tense 2350 narration.'
+        : "Theme pov_rules is empty; specify narration guidelines for room builders.",
+    });
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const biomeScore = Math.max(0, 100 - errorCount * 22 - warningCount * 9);
+  return {
+    gridCols,
+    gridRows,
+    reliefGradePct,
+    errorCount,
+    warningCount,
+    biomeScore,
+    findings,
+  };
+}
+
+/** 1-click normalizer repairing invalid extent, resolution, surface, relief bounds, and 2350 theme guardrails. */
+export function normalizeRegionBiomeBounds(
+  def: Record<string, unknown>,
+): { def: Record<string, unknown>; fixedCount: number } {
+  const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
+  let fixedCount = 0;
+
+  // Extent ordering / non-degenerate bounds
+  const extRaw = Array.isArray(next.extent) ? next.extent : null;
+  const p0 = extRaw && Array.isArray(extRaw[0]) ? extRaw[0] : null;
+  const p1 = extRaw && Array.isArray(extRaw[1]) ? extRaw[1] : null;
+  let x0 = Number(p0?.[0] ?? 0);
+  let y0 = Number(p0?.[1] ?? 0);
+  let x1 = Number(p1?.[0] ?? 400);
+  let y1 = Number(p1?.[1] ?? 400);
+  if (!extRaw || x1 <= x0 || y1 <= y0) {
+    const loX = Math.min(x0, x1);
+    const hiX = Math.max(x0, x1);
+    const loY = Math.min(y0, y1);
+    const hiY = Math.max(y0, y1);
+    x0 = loX;
+    y0 = loY;
+    x1 = hiX > loX ? hiX : loX + 400;
+    y1 = hiY > loY ? hiY : loY + 400;
+    next.extent = [
+      [x0, y0],
+      [x1, y1],
+    ];
+    fixedCount++;
+  }
+
+  const resCm = Number(next.ground_resolution_cm ?? 0);
+  if (!Number.isFinite(resCm) || resCm <= 0) {
+    next.ground_resolution_cm = 1000;
+    fixedCount++;
+  }
+
+  const bg = isRecord(next.background) ? { ...next.background } : {};
+  let bgDirty = !isRecord(next.background);
+  const surface = String(bg.surface ?? "").trim();
+  if (!VALID_REGION_SURFACES.includes(surface as (typeof VALID_REGION_SURFACES)[number])) {
+    bg.surface = "regolith";
+    bgDirty = true;
+    fixedCount++;
+  }
+  let reliefCm = Number(bg.relief_cm ?? 0);
+  let periodCm = Number(bg.relief_period_cm ?? 1000);
+  if (!Number.isFinite(periodCm) || periodCm < 100) {
+    periodCm = 1000;
+    bg.relief_period_cm = periodCm;
+    bgDirty = true;
+    fixedCount++;
+  }
+  if (!Number.isFinite(reliefCm) || reliefCm < 0) {
+    reliefCm = 0;
+    bg.relief_cm = reliefCm;
+    bgDirty = true;
+    fixedCount++;
+  }
+  const maxReliefCm = Math.floor(periodCm * 0.5 * 0.45);
+  if (reliefCm > maxReliefCm) {
+    bg.relief_cm = maxReliefCm;
+    bgDirty = true;
+    fixedCount++;
+  }
+  if (bgDirty) next.background = bg;
+
+  const theme = isRecord(next.theme) ? { ...next.theme } : {};
+  let themeDirty = !isRecord(next.theme);
+  if (!String(theme.name ?? "").trim()) {
+    theme.name = "TacSim 2350";
+    themeDirty = true;
+    fixedCount++;
+  }
+  const banned = Array.isArray(theme.banned)
+    ? theme.banned.filter((s): s is string => typeof s === "string")
+    : [];
+  if (!banned.some((b) => b.trim().toLowerCase() === "you see")) {
+    theme.banned = [...banned, "you see"];
+    themeDirty = true;
+    fixedCount++;
+  }
+  if (!String(theme.pov_rules ?? "").trim()) {
+    theme.pov_rules = 'Present tense, no second person, no "you see"; no named NPCs in a room desc.';
+    themeDirty = true;
+    fixedCount++;
+  }
+  if (themeDirty) next.theme = theme;
+
+  return { def: next, fixedCount };
+}

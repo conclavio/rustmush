@@ -41,6 +41,24 @@ namespace TacSim.UI
         public readonly List<string> BannedTerms = new List<string>();
     }
 
+    public sealed class StudioRegionBiomeFinding
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioRegionBiomeAuditReport
+    {
+        public int GridCols;
+        public int GridRows;
+        public double ReliefGradePct;
+        public int ErrorCount;
+        public int WarningCount;
+        public int BiomeScore = 100;
+        public readonly List<StudioRegionBiomeFinding> Findings = new List<StudioRegionBiomeFinding>();
+    }
+
     /// <summary>
     /// Pure C# parity Station Theme Prose Linter &amp; Region Biome/Theme analyzer
     /// (mirrors `web/src/lib/content/station-prose-linter.ts`).
@@ -219,6 +237,288 @@ namespace TacSim.UI
             if (res.BannedTerms.Count == 0)
                 res.BannedTerms.AddRange(DefaultBannedTerms);
             return res;
+        }
+
+        public static readonly string[] ValidRegionSurfaces =
+        {
+            "regolith", "basalt", "ice", "dust", "rock",
+        };
+
+        private static bool IsValidSurface(string surface)
+        {
+            for (int i = 0; i < ValidRegionSurfaces.Length; i++)
+            {
+                if (string.Equals(ValidRegionSurfaces[i], surface, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        public static StudioRegionBiomeAuditReport AuditRegionBiome(JsonNode def)
+        {
+            var rep = new StudioRegionBiomeAuditReport();
+            if (def == null || !def.IsObject) return rep;
+
+            double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            var ext = def["extent"].AsArray();
+            bool hasExt = ext != null && ext.Count >= 2;
+            if (hasExt)
+            {
+                var p0 = ext[0].AsArray();
+                var p1 = ext[1].AsArray();
+                if (p0 != null && p0.Count >= 2 && p1 != null && p1.Count >= 2)
+                {
+                    x0 = p0[0].AsDouble(0);
+                    y0 = p0[1].AsDouble(0);
+                    x1 = p1[0].AsDouble(0);
+                    y1 = p1[1].AsDouble(0);
+                }
+                else
+                {
+                    hasExt = false;
+                }
+            }
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            if (!hasExt || dx <= 0 || dy <= 0)
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = true,
+                    Code = "INVALID_EXTENT",
+                    Message = $"Region extent [{x0},{y0}] -> [{x1},{y1}] must have positive width and height.",
+                });
+            }
+
+            int resCm = def.Int("ground_resolution_cm", 0);
+            if (resCm <= 0)
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = true,
+                    Code = "INVALID_RESOLUTION",
+                    Message = $"ground_resolution_cm ({resCm}) must be positive (standard: 1000 cm).",
+                });
+            }
+
+            double widthM = Math.Max(0.0, dx);
+            double heightM = Math.Max(0.0, dy);
+            rep.GridCols = resCm > 0 ? (int)Math.Round((widthM * 100.0) / resCm) : 0;
+            rep.GridRows = resCm > 0 ? (int)Math.Round((heightM * 100.0) / resCm) : 0;
+            if (resCm > 0 && widthM > 0 && heightM > 0 &&
+                (((long)Math.Round(widthM * 100.0)) % resCm != 0 || ((long)Math.Round(heightM * 100.0)) % resCm != 0))
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = false,
+                    Code = "NON_ALIGNED_GRID",
+                    Message = $"Extent {widthM}x{heightM}m does not divide evenly by {resCm} cm resolution.",
+                });
+            }
+
+            var bg = def["background"];
+            string surface = bg.IsObject ? bg.Str("surface", string.Empty).Trim() : string.Empty;
+            if (!IsValidSurface(surface))
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = false,
+                    Code = "UNKNOWN_SURFACE",
+                    Message = $"Surface biome \"{surface}\" is not in standard palette.",
+                });
+            }
+
+            int reliefCm = bg.IsObject ? bg.Int("relief_cm", 0) : 0;
+            int periodCm = bg.IsObject ? bg.Int("relief_period_cm", 1000) : 1000;
+            if (reliefCm < 0 || periodCm < 100)
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = true,
+                    Code = "INVALID_RELIEF_BOUNDS",
+                    Message = $"Relief ({reliefCm} cm) must be >= 0 and period ({periodCm} cm) must be >= 100 cm.",
+                });
+            }
+
+            rep.ReliefGradePct = (periodCm > 0 && reliefCm > 0)
+                ? Math.Round((reliefCm / (periodCm * 0.5)) * 100.0, 1)
+                : 0.0;
+            if (rep.ReliefGradePct > 45.0)
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = false,
+                    Code = "STEEP_BACKGROUND_RELIEF",
+                    Message = $"Background relief slope ({rep.ReliefGradePct:0.#}%) exceeds 45% baseline climb envelope.",
+                });
+            }
+
+            string body = def.Str("body", string.Empty).Trim();
+            if (string.IsNullOrEmpty(body))
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = false,
+                    Code = "MISSING_BODY_REF",
+                    Message = "Region is missing an orbital body identifier.",
+                });
+            }
+
+            var theme = def["theme"];
+            var banned = new List<string>();
+            if (theme.IsObject) ContentStudioCatalog.ReadStringList(theme["banned"], banned);
+            bool hasYouSee = false;
+            for (int i = 0; i < banned.Count; i++)
+            {
+                if (string.Equals(banned[i].Trim(), "you see", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasYouSee = true;
+                    break;
+                }
+            }
+            string pov = theme.IsObject ? theme.Str("pov_rules", string.Empty).Trim() : string.Empty;
+            if (!hasYouSee || string.IsNullOrEmpty(pov))
+            {
+                rep.Findings.Add(new StudioRegionBiomeFinding
+                {
+                    IsError = false,
+                    Code = "MISSING_THEME_GUARDRAILS",
+                    Message = !hasYouSee
+                        ? "Theme banned list should include \"you see\" to enforce 2350 narration."
+                        : "Theme pov_rules is empty.",
+                });
+            }
+
+            int errs = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+                if (rep.Findings[i].IsError) errs++;
+            rep.ErrorCount = errs;
+            rep.WarningCount = rep.Findings.Count - errs;
+            rep.BiomeScore = Math.Max(0, 100 - rep.ErrorCount * 22 - rep.WarningCount * 9);
+            return rep;
+        }
+
+        public static JsonNode NormalizeRegionBiomeBounds(JsonNode docOrDef, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (docOrDef == null || !docOrDef.IsObject) return docOrDef;
+            var next = docOrDef.Clone();
+            JsonNode def = next;
+            if (next["entries"].IsObject)
+            {
+                foreach (var kv in next["entries"].AsObject())
+                {
+                    if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "region" && kv.Value["def"].IsObject)
+                    {
+                        def = kv.Value["def"];
+                        break;
+                    }
+                }
+            }
+
+            int fixes = 0;
+            double x0 = 0, y0 = 0, x1 = 400, y1 = 400;
+            var ext = def["extent"].AsArray();
+            bool extValid = false;
+            if (ext != null && ext.Count >= 2)
+            {
+                var p0 = ext[0].AsArray();
+                var p1 = ext[1].AsArray();
+                if (p0 != null && p0.Count >= 2 && p1 != null && p1.Count >= 2)
+                {
+                    x0 = p0[0].AsDouble(0);
+                    y0 = p0[1].AsDouble(0);
+                    x1 = p1[0].AsDouble(400);
+                    y1 = p1[1].AsDouble(400);
+                    extValid = x1 > x0 && y1 > y0;
+                }
+            }
+            if (!extValid)
+            {
+                double loX = Math.Min(x0, x1);
+                double hiX = Math.Max(x0, x1);
+                double loY = Math.Min(y0, y1);
+                double hiY = Math.Max(y0, y1);
+                if (hiX <= loX) hiX = loX + 400;
+                if (hiY <= loY) hiY = loY + 400;
+                var newExt = JsonNode.NewArray();
+                var a0 = JsonNode.NewArray(); a0.Add(JsonNode.FromDouble(loX)); a0.Add(JsonNode.FromDouble(loY));
+                var a1 = JsonNode.NewArray(); a1.Add(JsonNode.FromDouble(hiX)); a1.Add(JsonNode.FromDouble(hiY));
+                newExt.Add(a0); newExt.Add(a1);
+                def["extent"] = newExt;
+                fixes++;
+            }
+
+            if (def.Int("ground_resolution_cm", 0) <= 0)
+            {
+                def["ground_resolution_cm"] = JsonNode.FromLong(1000);
+                fixes++;
+            }
+
+            if (!def["background"].IsObject)
+                def["background"] = JsonNode.NewObject();
+            var bg = def["background"];
+            if (!IsValidSurface(bg.Str("surface", string.Empty).Trim()))
+            {
+                bg["surface"] = JsonNode.FromString("regolith");
+                fixes++;
+            }
+            int periodCm = bg.Int("relief_period_cm", 1000);
+            if (periodCm < 100)
+            {
+                periodCm = 1000;
+                bg["relief_period_cm"] = JsonNode.FromLong(periodCm);
+                fixes++;
+            }
+            int reliefCm = bg.Int("relief_cm", 0);
+            if (reliefCm < 0)
+            {
+                reliefCm = 0;
+                bg["relief_cm"] = JsonNode.FromLong(0);
+                fixes++;
+            }
+            int maxRelief = (int)Math.Floor(periodCm * 0.5 * 0.45);
+            if (reliefCm > maxRelief)
+            {
+                bg["relief_cm"] = JsonNode.FromLong(maxRelief);
+                fixes++;
+            }
+
+            if (!def["theme"].IsObject)
+                def["theme"] = JsonNode.NewObject();
+            var theme = def["theme"];
+            if (string.IsNullOrWhiteSpace(theme.Str("name", string.Empty)))
+            {
+                theme["name"] = JsonNode.FromString("TacSim 2350");
+                fixes++;
+            }
+            var banned = new List<string>();
+            ContentStudioCatalog.ReadStringList(theme["banned"], banned);
+            bool hasYouSee = false;
+            for (int i = 0; i < banned.Count; i++)
+            {
+                if (string.Equals(banned[i].Trim(), "you see", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasYouSee = true;
+                    break;
+                }
+            }
+            if (!hasYouSee)
+            {
+                banned.Add("you see");
+                var bArr = JsonNode.NewArray();
+                for (int i = 0; i < banned.Count; i++) bArr.Add(JsonNode.FromString(banned[i]));
+                theme["banned"] = bArr;
+                fixes++;
+            }
+            if (string.IsNullOrWhiteSpace(theme.Str("pov_rules", string.Empty)))
+            {
+                theme["pov_rules"] = JsonNode.FromString("Present tense, no second person, no \"you see\"; no named NPCs in a room desc.");
+                fixes++;
+            }
+
+            fixedCount = fixes;
+            return next;
         }
 
         private static bool ContainsWholePhrase(string lowerText, string lowerTerm)

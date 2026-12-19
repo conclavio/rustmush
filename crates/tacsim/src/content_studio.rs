@@ -792,14 +792,15 @@ fn shipped_docs() -> Vec<DocSpec> {
             bytes,
         });
     }
-    // Station, relay compound, and surface-site neighborhood packs (`atlas/neighborhood.*.json`).
+    // Station, relay compound, and surface-site neighborhood & region packs (`atlas/*.json`).
     for (pack_id, bytes) in STATION_SOURCES
         .iter()
         .chain(SITE_SOURCES.iter())
         .chain(WIDE_SITE_SOURCES.iter())
         .chain(crate::relay_content::RELAY_STATION_SOURCES.iter())
+        .chain(crate::relay_content::RELAY_REGION_SOURCES.iter())
     {
-        if !pack_id.starts_with("neighborhood.") {
+        if !pack_id.starts_with("neighborhood.") && !pack_id.starts_with("region.") {
             continue;
         }
         let repo_path = match *pack_id {
@@ -820,6 +821,22 @@ fn shipped_docs() -> Vec<DocSpec> {
             "neighborhood.phobos_exchange" => "atlas/neighborhood.phobos_exchange.json",
             "neighborhood.kirkwood_depot" => "atlas/neighborhood.kirkwood_depot.json",
             "neighborhood.mercury_relay" => "atlas/neighborhood.mercury_relay.json",
+            "region.ceres_freeport" => "atlas/region.ceres_freeport.json",
+            "region.stickney_yards" => "atlas/region.stickney_yards.json",
+            "region.aitken_highport" => "atlas/region.aitken_highport.json",
+            "region.voltaire_anchorage" => "atlas/region.voltaire_anchorage.json",
+            "region.ligeia_terminal" => "atlas/region.ligeia_terminal.json",
+            "region.isidis_concession" => "atlas/region.isidis_concession.json",
+            "region.freeport_commons" => "atlas/region.freeport_commons.json",
+            "region.kerwan_floor" => "atlas/region.kerwan_floor.json",
+            "region.ahuna_flank" => "atlas/region.ahuna_flank.json",
+            "region.juling_shadow" => "atlas/region.juling_shadow.json",
+            "region.occator_rim" => "atlas/region.occator_rim.json",
+            "region.rheasilvia_commons" => "atlas/region.rheasilvia_commons.json",
+            "region.urvara_reach" => "atlas/region.urvara_reach.json",
+            "region.kirkwood_depot" => "atlas/region.kirkwood_depot.json",
+            "region.mercury_relay" => "atlas/region.mercury_relay.json",
+            _ if pack_id.starts_with("region.") => "atlas/region.json",
             _ => "atlas/neighborhood.json",
         };
         docs.push(DocSpec {
@@ -866,6 +883,9 @@ fn infer_repo_path(id: &str) -> String {
     }
     if let Some(slug) = id.strip_prefix("neighborhood.") {
         return format!("atlas/neighborhood.{slug}.json");
+    }
+    if let Some(slug) = id.strip_prefix("region.") {
+        return format!("atlas/region.{slug}.json");
     }
     if let Some(slug) = id.strip_prefix("tacsim.cast.") {
         return format!("cast/{slug}.json");
@@ -5756,6 +5776,69 @@ mod tests {
                     Some(expected_rooms)
                 );
 
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, pack_id)
+                else {
+                    return Err(format!("expected Document for {pack_id}").into());
+                };
+                check_eq!(repo_path, format!("atlas/{pack_id}.json"));
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    pack,
+                    digest,
+                    ..
+                }) = check_document(ctx, pack_id, content, false)
+                else {
+                    return Err(format!("expected Checked for {pack_id}").into());
+                };
+                check!(refusals.is_empty(), "{pack_id} refusals: {refusals:?}");
+                check!(pack.is_some(), "{pack_id} signed pack missing");
+                check!(digest.is_some(), "{pack_id} digest missing");
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn atlas_region_biome_packs_expose_load_and_validate_cleanly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let catalog = build_catalog_from_world(ctx.w);
+            let packs = catalog
+                .get("packs")
+                .and_then(Value::as_array)
+                .ok_or("catalog missing packs array")?;
+            let region_packs: Vec<&str> = packs
+                .iter()
+                .filter_map(|p| p.get("id").and_then(Value::as_str))
+                .filter(|id| id.starts_with("region."))
+                .collect();
+            check_eq!(region_packs.len(), 15);
+
+            for pack_id in [
+                "region.ceres_freeport",
+                "region.stickney_yards",
+                "region.aitken_highport",
+                "region.voltaire_anchorage",
+                "region.ligeia_terminal",
+                "region.isidis_concession",
+                "region.freeport_commons",
+                "region.kerwan_floor",
+                "region.ahuna_flank",
+                "region.juling_shadow",
+                "region.occator_rim",
+                "region.rheasilvia_commons",
+                "region.urvara_reach",
+                "region.kirkwood_depot",
+                "region.mercury_relay",
+            ] {
+                check!(
+                    region_packs.contains(&pack_id),
+                    "expected {pack_id} in catalog.packs"
+                );
                 let InvokeResult::ContentStudio(ContentStudioResponse::Document {
                     repo_path,
                     content,

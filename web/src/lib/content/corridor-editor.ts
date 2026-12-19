@@ -10,6 +10,7 @@ export type CorridorFilter =
   | "location"
   | "body"
   | "relay"
+  | "region"
   | "room"
   | "feature";
 
@@ -230,6 +231,27 @@ export function extractCorridorEntries(
         kind: "feature",
         label: name,
         subtitle: `feature · ${featKind}`,
+        readOnly: false,
+        def,
+      });
+    } else if (kind === "region") {
+      const name = typeof def.name === "string" ? def.name : id;
+      const body = typeof def.body === "string" && def.body ? def.body : "sol";
+      const bg = asRecord(def.background);
+      const surface = typeof bg.surface === "string" ? bg.surface : "regolith";
+      const ext = Array.isArray(def.extent) ? def.extent : null;
+      const p0 = ext && Array.isArray(ext[0]) ? ext[0] : [0, 0];
+      const p1 = ext && Array.isArray(ext[1]) ? ext[1] : [0, 0];
+      const w = Math.abs(Number(p1[0] ?? 0) - Number(p0[0] ?? 0));
+      const h = Math.abs(Number(p1[1] ?? 0) - Number(p0[1] ?? 0));
+      out.push({
+        id,
+        kind: "region",
+        label: name,
+        subtitle:
+          w > 0 && h > 0
+            ? `${body} · ${surface} · ${w}×${h}m`
+            : `${body} · ${surface} · region`,
         readOnly: false,
         def,
       });
