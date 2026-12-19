@@ -683,3 +683,99 @@ async fn in3_a_works_re_termed_after_a_booking_cancels_it_and_returns_the_bookin
         "nothing is paid to the Yards"
     );
 }
+
+/// **Review B-153**: `+works/deliver <order>=all` and comma-separated multi-item
+/// `+works/deliver <order>=<good> <qty>, <good2> <qty2>` move multiple bill lines into
+/// escrow in a single atomic authoritative action without hitting the `c.owed` settling lock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b153_works_deliver_all_and_multi_item_move_in_one_action() {
+    let mut rig = stocked_tuned(|cfg| {
+        cfg.packs.push(tacsim::PackSource {
+            name: "<test tacsim.test.works>".into(),
+            bytes: recipes(),
+        });
+    });
+    let (captain, captain_row) = prospector(&mut rig, "BatchDeliver", 1, "Red Finch");
+    let _account = mint(&mut rig, captain);
+    seed_hold(&mut rig, &captain_row, ALLOYS, 48, 9_750);
+    seed_hold(&mut rig, &captain_row, FITTINGS, 12, 9_751);
+    sail_to_stickney(&mut rig, &[(captain, &captain_row, 9_752)]);
+    let hold = hold_vault_of(&rig.tw, &captain_row);
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    rig.tw
+        .world_mut()
+        .move_to(captain, counter)
+        .expect("to the counter");
+
+    // (1) Explicit comma-separated multi-item delivery moves both goods in one action.
+    let order_a = booked(&mut rig, captain, "+works/order hauler_plant");
+    let dup = run(
+        &mut rig.tw,
+        captain,
+        &format!("+works/deliver {order_a}={ALLOYS} 4, {ALLOYS} 2"),
+    );
+    assert!(dup.contains("once in a single delivery"), "{dup}");
+
+    let out_a = typed_in(
+        &mut rig,
+        captain,
+        &format!("+works/deliver {order_a}={ALLOYS} 24, {FITTINGS} 6"),
+        1,
+    );
+    assert!(
+        out_a.contains("24 structural_alloys, 6 industrial_parts move into order")
+            && out_a.contains("'s escrow."),
+        "{out_a}"
+    );
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), ALLOYS),
+        24
+    );
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), FITTINGS),
+        6
+    );
+
+    // (2) `=all` moves every held shortfall in one atomic action and starts the order.
+    let order_b = booked(&mut rig, captain, "+works/order hauler_plant");
+    let out_b = typed_in(
+        &mut rig,
+        captain,
+        &format!("+works/deliver {order_b}=all"),
+        1,
+    );
+    assert!(
+        out_b.contains("24 structural_alloys, 6 industrial_parts move into order")
+            && out_b.contains("'s escrow."),
+        "{out_b}"
+    );
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0);
+    assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 0);
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), ALLOYS),
+        24
+    );
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), FITTINGS),
+        6
+    );
+    settle(&mut rig, 2);
+    assert_eq!(
+        *order_of(&mut rig, order_a).state(),
+        WorkOrderState::Running
+    );
+    assert_eq!(
+        *order_of(&mut rig, order_b).state(),
+        WorkOrderState::Running
+    );
+
+    // (3) `=all` on an empty hold refuses cleanly without staging an owed move.
+    let order_c = booked(&mut rig, captain, "+works/order hauler_plant");
+    let empty = run(
+        &mut rig.tw,
+        captain,
+        &format!("+works/deliver {order_c}=all"),
+    );
+    assert!(empty.contains("carries none of order"), "{empty}");
+    assert!(contract(&rig, order_c).owed.is_none());
+}

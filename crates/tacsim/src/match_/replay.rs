@@ -309,6 +309,21 @@ pub struct ReplayShot {
     pub outcome: ShotOutcome,
 }
 
+/// **One wreck** (16b cut I.1; review B-192): when a unit became a wreck, its
+/// roster index, and the authoritative killer's roster index when the ledger
+/// carried one (`None` for unattributed wrecks or off-roster causes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayWreck {
+    /// The `unit_destroyed` line's arena millisecond.
+    pub t_ms: i64,
+    /// The wrecked unit's roster index.
+    pub unit: u16,
+    /// The authoritative killer's roster index, or `None` when unattributed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<u16>,
+}
+
 /// **One finished match, as a replay** (16b cut I.1) — what
 /// [`ReplayFold::finish`] answers, what [`Replay::to_document`] writes and what
 /// the ring holds.
@@ -351,8 +366,8 @@ pub struct Replay {
     pub keyframes: Vec<Keyframe>,
     /// The shots, in firing order.
     pub shots: Vec<ReplayShot>,
-    /// The wrecks, as `(t_ms, roster index)`, in tape order; at most one a unit.
-    pub destroyed: Vec<(i64, u16)>,
+    /// The wrecks, in tape order; at most one a unit.
+    pub destroyed: Vec<ReplayWreck>,
     /// Whether anything was left out: a roster past [`REPLAY_MAX_UNITS`], a
     /// keyframe or shot past a cap or the byte budget, or a lost chunk.
     /// Exactly `!cut.is_empty()` on every replay the fold writes.
@@ -532,12 +547,17 @@ impl ReplayFold {
             // miss, not a shot in flight.
             EventKind::Hit { shot_seq, .. } => self.resolve(*shot_seq, ShotOutcome::Hit),
             EventKind::Miss { shot_seq, .. } => self.resolve(*shot_seq, ShotOutcome::Miss),
-            EventKind::UnitDestroyed { unit, .. } => {
+            EventKind::UnitDestroyed { unit, by } => {
                 if !self.sealed(ReplayCut::Keyframes)
                     && let Some(at) = self.index.get(unit).copied()
-                    && !self.replay.destroyed.iter().any(|(_, held)| *held == at)
+                    && !self.replay.destroyed.iter().any(|w| w.unit == at)
                 {
-                    self.replay.destroyed.push((event.t_ms, at));
+                    let killer = by.and_then(|who| self.index.get(&who).copied());
+                    self.replay.destroyed.push(ReplayWreck {
+                        t_ms: event.t_ms,
+                        unit: at,
+                        by: killer,
+                    });
                 }
             }
             EventKind::MatchEnded { .. } | EventKind::Aborted | EventKind::Void => {
@@ -581,7 +601,7 @@ impl ReplayFold {
         self.replay.shots.retain(|shot| shot.t_ms <= held);
         let kept = self.replay.shots.len();
         self.pending.retain(|_, at| *at < kept);
-        self.replay.destroyed.retain(|(when, _)| *when <= held);
+        self.replay.destroyed.retain(|w| w.t_ms <= held);
     }
 
     /// **The replay** (16b cut I.1), under the result's own outcome and reason
@@ -712,9 +732,13 @@ impl Replay {
     ///   "end_ms": 272000, "outcome": "red", "reason": "elimination", "mode": "skirmish",
     ///   "roster": [{ "callsign": "RA", "team": "red" }, …],
     ///   "keyframes": [[0, [[6, 97, 90], [249, 97, 270]]], [5000, [[8, 97, 90], null]]],
-    ///   "shots": [[35250, 0, 1, "hit"], …], "destroyed": [[41000, 1]],
+    ///   "shots": [[35250, 0, 1, "hit"], …], "destroyed": [[41000, 1, 0]],
     ///   "truncated": false, "cut": [] }
     /// ```
+    ///
+    /// Each `destroyed` row carries `[t_ms, victim_idx, killer_idx_or_null]`
+    /// (review B-192); readers also accept legacy 2-element `[t_ms, victim_idx]`
+    /// rows as `by: None`.
     ///
     /// `cut` names each cause of a `truncated` replay once, in [`ReplayCut`]'s
     /// order (`roster`, `keyframes`, `shots`, `page`).
@@ -734,7 +758,7 @@ impl Replay {
         let destroyed: Vec<serde_json::Value> = self
             .destroyed
             .iter()
-            .map(|(t_ms, unit)| serde_json::json!([t_ms, unit]))
+            .map(|w| serde_json::json!([w.t_ms, w.unit, w.by]))
             .collect();
         serde_json::json!({
             "record": REPLAY_RECORD,
@@ -839,12 +863,14 @@ impl Replay {
                 (on_roster(shot.shooter) && on_roster(shot.target)).then_some(shot)
             })
             .collect();
-        let destroyed: Vec<(i64, u16)> = array("destroyed")
+        let destroyed: Vec<ReplayWreck> = array("destroyed")
             .iter()
             .filter_map(|row| {
                 let row = row.as_array()?;
                 let at = small(row.get(1))?;
-                on_roster(at).then_some((row.first()?.as_i64()?, at))
+                let t_ms = row.first()?.as_i64()?;
+                let by = small(row.get(2)).filter(|killer| on_roster(*killer));
+                on_roster(at).then_some(ReplayWreck { t_ms, unit: at, by })
             })
             .collect();
         // The causes, each once and in order; a `truncated` document that
@@ -945,7 +971,7 @@ impl Replay {
     fn wrecked_by(&self, at: u16, t_ms: i64) -> bool {
         self.destroyed
             .iter()
-            .any(|(when, held)| *held == at && *when <= t_ms)
+            .any(|w| w.unit == at && w.t_ms <= t_ms)
     }
 }
 
@@ -1337,8 +1363,8 @@ pub fn replay_lines(
     let wrecked: Vec<&str> = replay
         .destroyed
         .iter()
-        .filter(|(when, _)| after(*when))
-        .map(|(_, at)| replay.callsign(*at))
+        .filter(|w| after(w.t_ms))
+        .map(|w| replay.callsign(w.unit))
         .collect();
     if !wrecked.is_empty() {
         lines.push(format!(
@@ -2156,7 +2182,14 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(replay.destroyed, vec![(7_000, 3)]);
+        assert_eq!(
+            replay.destroyed,
+            vec![ReplayWreck {
+                t_ms: 7_000,
+                unit: 3,
+                by: Some(0),
+            }]
+        );
         assert_eq!(replay.end_ms, 10_500, "the end line's");
         assert_eq!(
             (replay.outcome, replay.reason.as_str()),
@@ -2371,7 +2404,7 @@ mod tests {
             document["shots"][0],
             serde_json::json!([6_000, 0, 2, "flying"])
         );
-        assert_eq!(document["destroyed"], serde_json::json!([[7_000, 3]]));
+        assert_eq!(document["destroyed"], serde_json::json!([[7_000, 3, null]]));
         assert_eq!(document["cut"], serde_json::json!([]));
         assert_eq!(Replay::from_document(&document), Some(replay.clone()));
         // A cut replay round-trips its causes; a `truncated` document naming
@@ -2537,7 +2570,7 @@ mod tests {
             replay.shots.iter().all(|shot| shot.t_ms <= kept_ms),
             "a shot past the last keyframe"
         );
-        assert!(replay.destroyed.iter().all(|(when, _)| *when <= kept_ms));
+        assert!(replay.destroyed.iter().all(|w| w.t_ms <= kept_ms));
     }
 
     /// **The keyframe cap covers the configured hour with two summaries of
@@ -2976,5 +3009,92 @@ mod tests {
         ] {
             assert_eq!(ask(bad), None, "{bad:?}");
         }
+    }
+
+    /// **Review B-192**: authoritative killer roster index is preserved on
+    /// `destroyed` rows (`[t_ms, victim, killer_or_null]`), off-roster killers
+    /// read as `None`, and legacy 2-element `[t_ms, victim]` documents still
+    /// decode cleanly.
+    #[test]
+    fn b192_replay_wreck_preserves_authoritative_killer_and_reads_legacy_rows() {
+        let mut fold = yard_fold();
+        fold.absorb(&summary(
+            5_000,
+            &[(RA, 6, 4), (RB, 2, 9), (BA, 36, 14), (BB, 14, 7)],
+        ));
+        fold.absorb(&event(
+            1,
+            6_000,
+            EventKind::UnitDestroyed {
+                unit: BB,
+                by: Some(RA),
+            },
+        ));
+        fold.absorb(&event(
+            2,
+            7_000,
+            EventKind::UnitDestroyed { unit: BA, by: None },
+        ));
+        fold.absorb(&event(
+            3,
+            8_000,
+            EventKind::UnitDestroyed {
+                unit: RB,
+                by: Some(ObjId(999)),
+            },
+        ));
+        let replay = fold.finish(MatchOutcome::Red, "elimination");
+        assert_eq!(
+            replay.destroyed,
+            vec![
+                ReplayWreck {
+                    t_ms: 6_000,
+                    unit: 3,
+                    by: Some(0),
+                },
+                ReplayWreck {
+                    t_ms: 7_000,
+                    unit: 2,
+                    by: None,
+                },
+                ReplayWreck {
+                    t_ms: 8_000,
+                    unit: 1,
+                    by: None,
+                },
+            ]
+        );
+
+        let mut doc = replay.to_document();
+        assert_eq!(
+            doc["destroyed"],
+            serde_json::json!([[6_000, 3, 0], [7_000, 2, null], [8_000, 1, null]])
+        );
+        let round = Replay::from_document(&doc).expect("round-trips");
+        assert_eq!(round.destroyed, replay.destroyed);
+
+        // Legacy 2-element rows and out-of-range killer indices decode safely.
+        doc["destroyed"] = serde_json::json!([[6_000, 3], [7_000, 2, 99], [8_000, 1, 0]]);
+        let legacy = Replay::from_document(&doc).expect("reads legacy rows");
+        assert_eq!(
+            legacy.destroyed,
+            vec![
+                ReplayWreck {
+                    t_ms: 6_000,
+                    unit: 3,
+                    by: None,
+                },
+                ReplayWreck {
+                    t_ms: 7_000,
+                    unit: 2,
+                    by: None,
+                },
+                ReplayWreck {
+                    t_ms: 8_000,
+                    unit: 1,
+                    by: Some(0),
+                },
+            ]
+        );
     }
 }

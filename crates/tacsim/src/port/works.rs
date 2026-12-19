@@ -103,7 +103,7 @@ const LOT_PAGE: usize = 256;
 /// The usage line.
 pub const WORKS_USAGE: &str = "Usage: +works · +works/quote <recipe> [qty] · \
                                +works/order <recipe> [qty][=<org>] · \
-                               +works/deliver <order>=<good> <qty> · +works/buy <order>[=<good>] · \
+                               +works/deliver <order>=<good> <qty>[, ...]|all · +works/buy <order>[=<good>] · \
                                +yard/fund <recipe>=<org> · +works/collect <order> · \
                                +works/cancel <order>";
 /// `+works`'s help: a works's fittings and parts. Every line holds the 120-column floor.
@@ -113,6 +113,7 @@ pub const WORKS_HELP: &str = concat!(
     "+works/order <recipe> [qty][=<org>]  book it: an escrow and the booking fee (one slot-day, forfeit on a cancel).\n",
     "                                     =<org> books it for an organization you act for.\n",
     "+works/deliver <order>=<good> <qty>  move bill goods from your docked hold into the escrow (a part as its lots);\n",
+    "                                     pass comma-separated items or `=all` to deliver every held shortfall at once.\n",
     "                                     the order starts when the bill is covered.\n",
     "+works/buy <order>[=<good>]          buy the bill's next short line (or that good's) at this port's asks, straight\n",
     "                                     into the escrow from your own account, with no hold. A good stocked with no\n",
@@ -129,6 +130,7 @@ pub const YARD_HELP: &str = concat!(
     "+yard/order <recipe>[=<org>]        book one hull: an escrow and the booking fee (one slot-day, forfeit on a\n",
     "                                    cancel). =<org> books her for an organization you act for.\n",
     "+yard/deliver <order>=<good> <qty>  move bill goods from your docked hold into the escrow (a part as its lots);\n",
+    "                                    pass comma-separated items or `=all` to deliver every held shortfall at once.\n",
     "                                    the work starts when the bill is covered.\n",
     "+yard/buy <order>[=<good>]          buy the bill's next short line (or that good's) at this port's asks, straight\n",
     "                                    into the escrow from your own account. A yard part is listed to you first,\n",
@@ -1472,34 +1474,166 @@ fn mine(ctx: &Ctx<'_>, front: Front, raw: &str) -> Result<(FacilityRecord, Works
     Ok((facility, c))
 }
 
+type MovedBundle = (Vec<Goods>, Vec<(LotId, CanonicalId, u64)>);
+
+/// Collect all held bill shortfalls for `c` from `from` into one atomic move bundle.
+fn collect_all_held_deliveries(
+    ctx: &Ctx<'_>,
+    c: &WorksContract,
+    from: EndpointRef,
+) -> Result<(MovedBundle, Vec<(CanonicalId, u64)>), String> {
+    let mut moved_goods: Vec<Goods> = Vec::new();
+    let mut moved_lots: Vec<(LotId, CanonicalId, u64)> = Vec::new();
+    let mut summary: Vec<(CanonicalId, u64)> = Vec::new();
+    let mut any_short = false;
+    let source_lots = escrow_lots(ctx, from);
+
+    for line in &c.bill {
+        let have = pooled(ctx, c.escrow(), &line.good);
+        let need = line.units.saturating_sub(have);
+        if need == 0 {
+            continue;
+        }
+        any_short = true;
+        // Doc 39 cut IN.9: a part moves as its lots, one each, never as a pool.
+        if crate::port_tick::is_part(&line.good) {
+            let room_lots = MAX_MOVE_LOTS.saturating_sub(moved_lots.len());
+            if room_lots == 0 {
+                continue;
+            }
+            let take_cap = usize::try_from(need).unwrap_or(usize::MAX).min(room_lots);
+            let lots: Vec<_> = source_lots
+                .iter()
+                .filter(|(lot, held, _)| *held == line.good && clean_part(ctx, *lot))
+                .take(take_cap)
+                .cloned()
+                .collect();
+            if !lots.is_empty() {
+                let count = u64::try_from(lots.len()).unwrap_or(0);
+                moved_lots.extend(lots);
+                summary.push((line.good.clone(), count));
+            }
+        } else {
+            let carried = pooled(ctx, from, &line.good);
+            let take = need.min(carried);
+            if take > 0 {
+                moved_goods.push(Goods {
+                    good: line.good.clone(),
+                    units: take,
+                });
+                summary.push((line.good.clone(), take));
+            }
+        }
+    }
+
+    if !any_short {
+        return Err(format!("Order {}'s bill is already covered.", c.id));
+    }
+    if moved_goods.is_empty() && moved_lots.is_empty() {
+        return Err(format!(
+            "That hold carries none of order {}'s short bill goods.",
+            c.id
+        ));
+    }
+    Ok(((moved_goods, moved_lots), summary))
+}
+
+/// Parse and validate one or more comma-separated `<good> <qty>` items into one atomic move bundle.
+fn collect_explicit_deliveries(
+    ctx: &Ctx<'_>,
+    c: &WorksContract,
+    from: EndpointRef,
+    right: &str,
+) -> Result<(MovedBundle, Vec<(CanonicalId, u64)>), String> {
+    let mut parsed: Vec<(CanonicalId, u64)> = Vec::new();
+    let mut seen: BTreeSet<CanonicalId> = BTreeSet::new();
+    for segment in right.split(',') {
+        let mut words = segment.split_whitespace();
+        let good = words
+            .next()
+            .and_then(|w| CanonicalId::new(w).ok())
+            .ok_or(WORKS_USAGE)?;
+        let units = words
+            .next()
+            .and_then(|w| w.parse::<u64>().ok())
+            .filter(|u| *u > 0)
+            .ok_or(WORKS_USAGE)?;
+        if words.next().is_some() {
+            return Err(WORKS_USAGE.to_owned());
+        }
+        if !seen.insert(good.clone()) {
+            return Err(format!("List {} once in a single delivery.", good.as_str()));
+        }
+        parsed.push((good, units));
+    }
+    if parsed.is_empty() || parsed.len() > MAX_BILL_LINES {
+        return Err(WORKS_USAGE.to_owned());
+    }
+
+    let mut moved_goods: Vec<Goods> = Vec::new();
+    let mut moved_lots: Vec<(LotId, CanonicalId, u64)> = Vec::new();
+    let mut summary: Vec<(CanonicalId, u64)> = Vec::new();
+    let mut cached_lots: Option<Vec<(LotId, CanonicalId, u64)>> = None;
+
+    for (good, units) in parsed {
+        let line = c
+            .bill
+            .iter()
+            .find(|g| g.good == good)
+            .ok_or("That good is not on the order's bill.")?;
+        let have = pooled(ctx, c.escrow(), &good);
+        if have.saturating_add(units) > line.units {
+            return Err(format!(
+                "The bill takes {} {}; the escrow holds {have}.",
+                line.units,
+                good.as_str()
+            ));
+        }
+        let carried = pooled(ctx, from, &good);
+        if carried < units {
+            return Err(format!(
+                "That hold carries {carried} {}, not {units}.",
+                good.as_str()
+            ));
+        }
+        // Doc 39 cut IN.9: a part moves as its lots, one each, never as a pool.
+        if crate::port_tick::is_part(&good) {
+            let source_lots = cached_lots.get_or_insert_with(|| escrow_lots(ctx, from));
+            let lots: Vec<_> = source_lots
+                .iter()
+                .filter(|(lot, held, _)| *held == good && clean_part(ctx, *lot))
+                .take(usize::try_from(units).unwrap_or(usize::MAX))
+                .cloned()
+                .collect();
+            if u64::try_from(lots.len()).unwrap_or(0) < units {
+                return Err(format!(
+                    "That hold carries no {units} loose {} lots fit to build with.",
+                    good.as_str()
+                ));
+            }
+            if moved_lots.len().saturating_add(lots.len()) > MAX_MOVE_LOTS {
+                return Err(format!(
+                    "One delivery can move at most {MAX_MOVE_LOTS} part lots at a time."
+                ));
+            }
+            moved_lots.extend(lots);
+        } else {
+            moved_goods.push(Goods {
+                good: good.clone(),
+                units,
+            });
+        }
+        summary.push((good, units));
+    }
+
+    Ok(((moved_goods, moved_lots), summary))
+}
+
 fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let (left, right) = raw.split_once('=').ok_or(WORKS_USAGE)?;
     let (facility, mut c) = mine(ctx, front, left)?;
     if c.requester != ctx.actor && !mush_economy::acts_for(ctx.w, ctx.actor, &c.beneficiary) {
         return Err(NO_ORDER.to_owned());
-    }
-    let mut words = right.split_whitespace();
-    let good = words
-        .next()
-        .and_then(|w| CanonicalId::new(w).ok())
-        .ok_or(WORKS_USAGE)?;
-    let units = words
-        .next()
-        .and_then(|w| w.parse::<u64>().ok())
-        .filter(|u| *u > 0)
-        .ok_or(WORKS_USAGE)?;
-    let line = c
-        .bill
-        .iter()
-        .find(|g| g.good == good)
-        .ok_or("That good is not on the order's bill.")?;
-    let have = pooled(ctx, c.escrow(), &good);
-    if have.saturating_add(units) > line.units {
-        return Err(format!(
-            "The bill takes {} {}; the escrow holds {have}.",
-            line.units,
-            good.as_str()
-        ));
     }
     if c.order
         .and_then(|o| work_order(ctx, o))
@@ -1516,46 +1650,29 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
         let entry = here(ctx, front)?.0;
         docked_hold(ctx.w, ctx.actor, &entry, true)?
     };
-    let carried = pooled(ctx, from, &good);
-    if carried < units {
-        return Err(format!(
-            "That hold carries {carried} {}, not {units}.",
-            good.as_str()
-        ));
-    }
-    // Doc 39 cut IN.9: a part moves as its lots, one each, never as a pool.
-    let moved = if crate::port_tick::is_part(&good) {
-        let lots: Vec<_> = escrow_lots(ctx, from)
-            .into_iter()
-            .filter(|(lot, held, _)| *held == good && clean_part(ctx, *lot))
-            .take(usize::try_from(units).unwrap_or(usize::MAX))
-            .collect();
-        if u64::try_from(lots.len()).unwrap_or(0) < units {
-            return Err(format!(
-                "That hold carries no {units} loose {} lots fit to build with.",
-                good.as_str()
-            ));
-        }
-        (Vec::new(), lots)
+    let (moved, summary) = if right.trim().eq_ignore_ascii_case("all") {
+        collect_all_held_deliveries(ctx, &c, from)?
     } else {
-        (
-            vec![Goods {
-                good: good.clone(),
-                units,
-            }],
-            Vec::new(),
-        )
+        collect_explicit_deliveries(ctx, &c, from, right)?
     };
     let (by, escrow) = (ctx.actor, c.escrow());
     owe(ctx, &mut c, by, (from, escrow), moved, Then::Supplied)?;
-    say(
-        ctx,
+    let line = if summary.len() == 1 {
+        let (good, units) = &summary[0];
         format!(
             "{units} {} moves into order {}{INTO_ESCROW}",
             good.as_str(),
             c.id
-        ),
-    );
+        )
+    } else {
+        let list = summary
+            .iter()
+            .map(|(good, units)| format!("{units} {}", good.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{list} move into order {}{INTO_ESCROW}", c.id)
+    };
+    say(ctx, line);
     Ok(())
 }
 
@@ -3367,17 +3484,28 @@ impl ActionProvider for WorksProvider {
             to,
             &incoming,
         )?;
-        for row in &owed.goods {
-            let available = self
-                .inventory
-                .available(txn, from, &row.good)
-                .map_err(|_| refused("the goods cannot be read"))?;
-            if available < row.units {
-                return Err(refused("the goods are no longer there to move"));
+        if !owed.goods.is_empty() {
+            let mut moves: Vec<(CanonicalId, u64)> = Vec::with_capacity(owed.goods.len());
+            for row in &owed.goods {
+                let available = self
+                    .inventory
+                    .available(txn, from, &row.good)
+                    .map_err(|_| refused("the goods cannot be read"))?;
+                if available < row.units {
+                    return Err(refused("the goods are no longer there to move"));
+                }
+                moves.push((row.good.clone(), row.units));
             }
-            self.inventory
-                .transfer(txn, from, to, &row.good, row.units)
-                .map_err(|_| refused("the goods could not be moved"))?;
+            if moves.len() == 1 {
+                let (good, units) = &moves[0];
+                self.inventory
+                    .transfer(txn, from, to, good, *units)
+                    .map_err(|_| refused("the goods could not be moved"))?;
+            } else {
+                self.inventory
+                    .transfer_many(txn, from, to, &moves)
+                    .map_err(|_| refused("the goods could not be moved"))?;
+            }
         }
         // A part moves as its lot; a bulk lot is pooled first (`Then::Pooled`: a bundle
         // mutates a pool's tally once, so it cannot be moved and dissolved in one act).
