@@ -67,6 +67,13 @@ function asStringList(val: unknown): string[] {
     : [];
 }
 
+function normalizeLocalNpcRef(rawRef: string, manifestId: string): string {
+  const trimmed = rawRef.trim();
+  if (!trimmed || !manifestId) return trimmed;
+  const prefix = `${manifestId}.`;
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+}
+
 /**
  * Audit every `crew_offer`, `crew_for_hire`, and `passenger` entry in a cast,
  * crew, or passenger pack JSON document.
@@ -76,6 +83,8 @@ export function auditCharterContracts(
   portsCatalog: readonly PortCatalogEntry[] = [],
 ): CharterContractAuditReport {
   const root = asRecord(doc);
+  const manifest = asRecord(root.manifest);
+  const manifestId = String(manifest.id ?? "").trim();
   const entries = asRecord(root.entries);
 
   const npcCommandsById = new Map<string, string[]>();
@@ -110,7 +119,7 @@ export function auditCharterContracts(
     const def = asRecord(e.def);
 
     if (kind === "crew_offer" || kind === "crew_for_hire") {
-      const npcId = String(def.npc ?? "").trim();
+      const npcId = normalizeLocalNpcRef(String(def.npc ?? ""), manifestId);
       const terms =
         kind === "crew_offer" && def.terms && typeof def.terms === "object"
           ? asRecord(def.terms)
@@ -182,7 +191,7 @@ export function auditCharterContracts(
         });
       }
     } else if (kind === "passenger") {
-      const npcId = String(def.npc ?? "").trim();
+      const npcId = normalizeLocalNpcRef(String(def.npc ?? ""), manifestId);
       const origin = String(def.origin ?? "").trim();
       const destination = String(def.destination ?? "").trim();
 
@@ -313,6 +322,8 @@ export function repairCharterContracts(doc: JsonValue): {
   fixedCount: number;
 } {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const manifest = asRecord(clone.manifest);
+  const manifestId = String(manifest.id ?? "").trim();
   const entries = asRecord(clone.entries);
   let fixedCount = 0;
 
@@ -340,7 +351,7 @@ export function repairCharterContracts(doc: JsonValue): {
         terms.duties = validUniqueDuties;
         fixedCount++;
       }
-      const npcId = String(def.npc ?? "").trim();
+      const npcId = normalizeLocalNpcRef(String(def.npc ?? ""), manifestId);
       const npcEntry = asRecord(entries[npcId]);
       if (npcEntry.kind === "npc") {
         const npcDef = asRecord(npcEntry.def);
@@ -420,7 +431,7 @@ export function repairCharterContracts(doc: JsonValue): {
         }
       }
 
-      const npcId = String(def.npc ?? "").trim();
+      const npcId = normalizeLocalNpcRef(String(def.npc ?? ""), manifestId);
       const npcEntry = asRecord(entries[npcId]);
       if (npcEntry.kind === "npc") {
         const npcDef = asRecord(npcEntry.def);

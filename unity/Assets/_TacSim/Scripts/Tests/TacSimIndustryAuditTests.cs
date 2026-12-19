@@ -127,6 +127,26 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(fixedCount, 1);
             var after = TacSimIndustryAuditModel.Audit(healed, goods);
             Assert.IsFalse(after.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
+
+            // Deduplicates repeated facility capabilities & respects positive fractional units without false error
+            var dupFac = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.dup"", ""version"": 1 },
+                ""entries"": {
+                    ""r1"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": """",
+                            ""requires"": [""tacsim.works"", ""tacsim.works""],
+                            ""work_units"": 4,
+                            ""inputs"": [{ ""commodity"": ""carbon_ore"", ""units"": 0.5 }],
+                            ""outputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 2 }]
+                        }
+                    }
+                }
+            }");
+            var dupRep = TacSimIndustryAuditModel.Audit(dupFac, goods);
+            Assert.AreEqual(1, dupRep.Facilities[0].RecipeCount);
+            Assert.IsFalse(dupRep.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
         }
     }
 }

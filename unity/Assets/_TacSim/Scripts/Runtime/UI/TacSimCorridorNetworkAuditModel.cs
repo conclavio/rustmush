@@ -198,7 +198,7 @@ namespace TacSim.UI
                 var bestRev = PickFastest(revList);
                 double maxDur = Math.Max(bestFwd.DurationSeconds, bestRev.DurationSeconds);
                 double diff = Math.Abs(bestFwd.DurationSeconds - bestRev.DurationSeconds);
-                int deltaPct = maxDur > 0.0 ? (int)Math.Round(diff / maxDur * 100.0) : 0;
+                int deltaPct = maxDur > 0.0 ? (int)Math.Round(diff / maxDur * 100.0, MidpointRounding.AwayFromZero) : 0;
                 bool propMismatch = Math.Abs(bestFwd.Propellant - bestRev.Propellant) > 0.001;
 
                 if ((deltaPct > 15 && diff >= 60.0) || propMismatch)
@@ -270,7 +270,7 @@ namespace TacSim.UI
                         string oid = orgs[j].Str("id", string.Empty).Trim();
                         if (!string.IsNullOrEmpty(oid)) orgIds.Add(oid);
                         double cap = orgs[j].Double("capital_major", 0.0);
-                        if (cap > 0.0) portCap += (long)Math.Round(cap);
+                        if (cap > 0.0) portCap += (long)Math.Round(cap, MidpointRounding.AwayFromZero);
                     }
                 }
                 rep.TotalCorridorCapitalCr += portCap;
@@ -287,7 +287,7 @@ namespace TacSim.UI
                         var v = vendors[j];
                         if (!v.IsObject) continue;
                         string vorg = v.Str("org", string.Empty).Trim();
-                        if (!string.IsNullOrEmpty(vorg) && orgIds.Count > 0 && !orgIds.Contains(vorg))
+                        if (!string.IsNullOrEmpty(vorg) && !orgIds.Contains(vorg))
                             AddFinding(rep, "error", "UNASSIGNED_VENDOR_ORG", portId, $"Port '{venue}' vendor org '{vorg}' is not declared.");
 
                         var asks = v["asks"].AsArray();
@@ -372,8 +372,8 @@ namespace TacSim.UI
             for (int i = 0; i < rep.AsymmetricPairs.Count; i++)
             {
                 var p = rep.AsymmetricPairs[i];
-                long avgSec = Math.Max(1L, (long)Math.Round((p.ForwardSeconds + p.ReverseSeconds) / 2.0));
-                long avgProp = Math.Max(0L, (long)Math.Round((p.ForwardPropellant + p.ReversePropellant) / 2.0));
+                long avgSec = Math.Max(1L, (long)Math.Round((p.ForwardSeconds + p.ReverseSeconds) / 2.0, MidpointRounding.AwayFromZero));
+                long avgProp = Math.Max(0L, (long)Math.Round((p.ForwardPropellant + p.ReversePropellant) / 2.0, MidpointRounding.AwayFromZero));
 
                 ApplyRouteSymmetry(entries[p.ForwardRouteId], avgSec, avgProp);
                 ApplyRouteSymmetry(entries[p.ReverseRouteId], avgSec, avgProp);
@@ -389,13 +389,13 @@ namespace TacSim.UI
             var def = entry["def"];
             if (!def.IsObject) return;
             var legs = def["legs"].AsArray();
+            long targetTotal = (legs != null && legs.Count > 0) ? Math.Max(legs.Count, avgSec) : avgSec;
             if (legs != null && legs.Count > 0)
             {
-                long targetTotal = Math.Max(legs.Count, avgSec);
                 long prefix = 0L;
                 for (int i = 0; i < legs.Count - 1; i++)
                 {
-                    if (legs[i].IsObject) prefix += Math.Max(0L, (long)Math.Round(legs[i].Double("base_s", 0.0)));
+                    if (legs[i].IsObject) prefix += Math.Max(0L, (long)Math.Round(legs[i].Double("base_s", 0.0), MidpointRounding.AwayFromZero));
                 }
                 if (targetTotal - prefix >= 1L)
                 {
@@ -417,7 +417,7 @@ namespace TacSim.UI
                     {
                         long remaining = legs.Count - 1 - i;
                         long maxAllowed = targetTotal - allocated - remaining;
-                        long share = Math.Max(1L, Math.Min(maxAllowed, (long)Math.Round((weights[i] / weightSum) * targetTotal)));
+                        long share = Math.Max(1L, Math.Min(maxAllowed, (long)Math.Round((weights[i] / weightSum) * targetTotal, MidpointRounding.AwayFromZero)));
                         if (legs[i].IsObject) legs[i]["base_s"] = JsonNode.FromLong(share);
                         allocated += share;
                     }
@@ -426,7 +426,7 @@ namespace TacSim.UI
                 }
             }
             if (def["duration_seconds"] != null && !def["duration_seconds"].IsNull)
-                def["duration_seconds"] = JsonNode.FromLong(avgSec);
+                def["duration_seconds"] = JsonNode.FromLong(targetTotal);
             if ((def["propellant"] != null && !def["propellant"].IsNull) || avgProp > 0L)
                 def["propellant"] = JsonNode.FromLong(avgProp);
         }
@@ -451,10 +451,22 @@ namespace TacSim.UI
 
         private static RawRoute PickFastest(List<RawRoute> list)
         {
-            var best = list[0];
+            RawRoute best = null;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var cand = list[i];
+                if (cand.DurationSeconds <= 0.0) continue;
+                if (best == null || cand.DurationSeconds < best.DurationSeconds ||
+                    (cand.DurationSeconds == best.DurationSeconds && string.CompareOrdinal(cand.RouteId, best.RouteId) < 0))
+                    best = cand;
+            }
+            if (best != null) return best;
+            best = list[0];
             for (int i = 1; i < list.Count; i++)
             {
-                if (list[i].DurationSeconds < best.DurationSeconds) best = list[i];
+                if (list[i].DurationSeconds < best.DurationSeconds ||
+                    (list[i].DurationSeconds == best.DurationSeconds && string.CompareOrdinal(list[i].RouteId, best.RouteId) < 0))
+                    best = list[i];
             }
             return best;
         }

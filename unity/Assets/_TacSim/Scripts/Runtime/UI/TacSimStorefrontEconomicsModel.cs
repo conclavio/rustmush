@@ -186,8 +186,16 @@ namespace TacSim.UI
                             string g = aArr[i].Str("good", string.Empty);
                             double p = aArr[i].Double("price_major", 0.0);
                             if (string.IsNullOrEmpty(g)) continue;
-                            if (p > 0.0) askByGood[g] = p;
-                            else { askByGood[g] = 0.0; unpricedGoods.Add(g); }
+                            if (p > 0.0)
+                            {
+                                if (!askByGood.TryGetValue(g, out double prev) || prev <= 0.0 || p < prev)
+                                    askByGood[g] = p;
+                            }
+                            else
+                            {
+                                if (!askByGood.ContainsKey(g)) askByGood[g] = 0.0;
+                                unpricedGoods.Add(g);
+                            }
                         }
                     }
 
@@ -202,8 +210,18 @@ namespace TacSim.UI
                             double p = bArr[i].Double("price_major", 0.0);
                             double intake = Math.Max(0.0, bArr[i].Double("intake", 0.0));
                             if (string.IsNullOrEmpty(g)) continue;
-                            if (p > 0.0) bidByGood[g] = (p, intake);
-                            else { bidByGood[g] = (0.0, intake); unpricedGoods.Add(g); }
+                            if (p > 0.0)
+                            {
+                                if (!bidByGood.TryGetValue(g, out var prev) || p > prev.price)
+                                    bidByGood[g] = (p, intake);
+                                else if (p == prev.price)
+                                    bidByGood[g] = (p, prev.intake + intake);
+                            }
+                            else
+                            {
+                                if (!bidByGood.ContainsKey(g)) bidByGood[g] = (0.0, intake);
+                                unpricedGoods.Add(g);
+                            }
                         }
                     }
 
@@ -239,7 +257,7 @@ namespace TacSim.UI
                         bool inverted = hasAsk && askP > 0.0 && hasBid && bidI.price > 0.0 && bidI.price >= askP;
                         bool askWithoutStock = hasAsk && qty <= 0.0;
                         double? spreadPct = (hasAsk && askP > 0.0 && hasBid && bidI.price > 0.0)
-                            ? (double?)Math.Round(((askP - bidI.price) / askP) * 100.0, 1)
+                            ? (double?)Math.Round(((askP - bidI.price) / askP) * 100.0, 1, MidpointRounding.AwayFromZero)
                             : null;
 
                         if (unpriced)
@@ -324,15 +342,15 @@ namespace TacSim.UI
                                 ve.Warnings.Add($"Mill '{ore} -> {into}' has identical input and output good.");
                             if (rawROre <= 0 || rawRProd <= 0 || rawPerDay <= 0.0)
                                 ve.Warnings.Add($"Mill '{ore} -> {into}' requires positive ratio ({rawROre}:{rawRProd}) and per_ic_day_t ({rawPerDay:0.#}).");
-                            double outT = Math.Round((perDay * rProd) / rOre, 2);
+                            double outT = Math.Round((perDay * rProd) / rOre, 2, MidpointRounding.AwayFromZero);
 
                             double oreCost = ResolveInputCost(ore);
                             double withCost = !string.IsNullOrEmpty(withGood) ? ResolveInputCost(withGood) : 0.0;
                             double prodPrice = ResolveOutputPrice(into);
                             double inputPerOut = ((double)rOre / rProd) * oreCost +
                                 (!string.IsNullOrEmpty(withGood) && withPerRatio > 0 ? ((double)withPerRatio / rProd) * withCost : 0.0);
-                            double margin = Math.Round(prodPrice - inputPerOut, 1);
-                            int dailyProfit = (int)Math.Round(outT * margin);
+                            double margin = Math.Round(prodPrice - inputPerOut, 1, MidpointRounding.AwayFromZero);
+                            int dailyProfit = (int)Math.Round(outT * margin, MidpointRounding.AwayFromZero);
                             ve.DailyMillProfitCr += dailyProfit;
 
                             if (margin < 0)
@@ -350,7 +368,7 @@ namespace TacSim.UI
                                 WithPerRatio = withPerRatio,
                                 RatioOre = rOre,
                                 RatioProduct = rProd,
-                                YieldPct = Math.Round((rProd / (double)rOre) * 100.0, 1),
+                                YieldPct = Math.Round((rProd / (double)rOre) * 100.0, 1, MidpointRounding.AwayFromZero),
                                 BatchT = batchT,
                                 PerIcDayT = perDay,
                                 FloorT = floorT,
@@ -365,14 +383,14 @@ namespace TacSim.UI
                         }
                     }
 
-                    ve.StockValuationCr = Math.Round(ve.StockValuationCr);
-                    ve.BidLiabilityCr = Math.Round(ve.BidLiabilityCr);
+                    ve.StockValuationCr = Math.Round(ve.StockValuationCr, MidpointRounding.AwayFromZero);
+                    ve.BidLiabilityCr = Math.Round(ve.BidLiabilityCr, MidpointRounding.AwayFromZero);
                     if (cap > 0.0 && ve.BidLiabilityCr > cap * 5.0)
                     {
                         ve.Warnings.Add($"Bid intake liability ({ve.BidLiabilityCr:0} cr) exceeds 5x org capital ({cap:0} cr).");
                     }
                     ve.CapitalCoveragePct = ve.BidLiabilityCr > 0
-                        ? (int)Math.Min(999, Math.Round((cap / ve.BidLiabilityCr) * 100.0))
+                        ? (int)Math.Min(999, Math.Round((cap / ve.BidLiabilityCr) * 100.0, MidpointRounding.AwayFromZero))
                         : 100;
 
                     rep.TotalStockValuationCr += ve.StockValuationCr;
@@ -404,7 +422,7 @@ namespace TacSim.UI
             if (!portDef.IsObject) return doc;
 
             var vendors = portDef["vendors"].AsArray();
-            if (vendors == null) return next;
+            if (vendors == null) return doc;
 
             var minAsk = new Dictionary<string, double>(StringComparer.Ordinal);
             for (int i = 0; i < vendors.Count; i++)
@@ -468,7 +486,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static JsonNode RepairPortStorefrontIssues(
@@ -493,7 +511,7 @@ namespace TacSim.UI
             }
 
             var vendors = portDef["vendors"].AsArray();
-            if (vendors == null) return next;
+            if (vendors == null) return doc;
 
             int qtySeed = Math.Max(1, starterStockQty);
             for (int vIdx = 0; vIdx < vendors.Count; vIdx++)
@@ -527,7 +545,7 @@ namespace TacSim.UI
                         if (asks[i].Double("price_major", 0.0) <= 0.0)
                         {
                             double refP = refByGood.TryGetValue(g, out double rp) ? rp : 100.0;
-                            asks[i]["price_major"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(refP)));
+                            asks[i]["price_major"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(refP, MidpointRounding.AwayFromZero)));
                             repairReport.RepairedPrices++;
                         }
                         if (!stockTotals.TryGetValue(g, out double qty) || qty <= 0.0)
@@ -570,7 +588,7 @@ namespace TacSim.UI
 
             next = RepairPortInvertedSpreads(next, portId, targetSpreadPct, out int fixedSpreads);
             repairReport.FixedSpreads = fixedSpreads;
-            return next;
+            return repairReport.TotalFixed > 0 ? next : doc;
         }
     }
 }

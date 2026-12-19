@@ -108,6 +108,23 @@ namespace TacSim.Tests
             long sum = 0;
             for (int i = 0; i < legs.Count; i++) sum += legs[i].Long("base_s", 0);
             Assert.That(sum, Is.EqualTo(90000L));
+
+            // Flags UNASSIGNED_VENDOR_ORG when port orgs is empty and ignores 0s broken routes during fastest-pair selection
+            var edgeDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.lane.edge"", ""version"": 1 },
+                ""entries"": {
+                    ""a"": { ""kind"": ""location"", ""def"": { ""label"": ""A"" } },
+                    ""b"": { ""kind"": ""location"", ""def"": { ""label"": ""B"" } },
+                    ""p_a"": { ""kind"": ""port"", ""def"": { ""location"": ""a"", ""venue"": ""A"", ""orgs"": [], ""vendors"": [{ ""org"": ""undeclared_org"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 40 }, { ""good"": ""provisions"", ""price_major"": 10 }], ""bids"": [] }] } },
+                    ""p_b"": { ""kind"": ""port"", ""def"": { ""location"": ""b"", ""venue"": ""B"", ""orgs"": [{ ""id"": ""o"", ""capital_major"": 200000 }], ""vendors"": [{ ""org"": ""o"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 40 }, { ""good"": ""provisions"", ""price_major"": 10 }], ""bids"": [] }] } },
+                    ""ab_ok"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""b"", ""legs"": [{ ""to"": ""b"", ""base_s"": 100000 }], ""propellant"": 4 } },
+                    ""ab_zero"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""b"", ""legs"": [{ ""to"": ""b"", ""base_s"": 0 }], ""propellant"": 4 } },
+                    ""ba_ok"": { ""kind"": ""route"", ""def"": { ""from"": ""b"", ""to"": ""a"", ""legs"": [{ ""to"": ""a"", ""base_s"": 100000 }], ""propellant"": 4 } }
+                }
+            }");
+            var edgeRep = TacSimCorridorNetworkAuditModel.Audit(edgeDoc);
+            Assert.That(edgeRep.Findings.Exists(f => f.Code == "UNASSIGNED_VENDOR_ORG" && f.EntryId == "p_a"), Is.True);
+            Assert.That(edgeRep.AsymmetricPairs.Count, Is.EqualTo(0));
         }
     }
 }

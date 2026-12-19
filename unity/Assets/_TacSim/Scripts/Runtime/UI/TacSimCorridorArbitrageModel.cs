@@ -46,6 +46,7 @@ namespace TacSim.UI
         public string To = string.Empty;
         public double DurationDays;
         public int MaxHazard;
+        public int MaxInterdiction;
     }
 
     public sealed class CorridorMapSummary
@@ -60,7 +61,7 @@ namespace TacSim.UI
         public string Tenure = "open";
         public string Holder = string.Empty;
         public int WorkedPermille;
-        public int WorkedPct => Math.Max(0, Math.Min(100, (int)Math.Round(WorkedPermille / 10.0)));
+        public int WorkedPct => Math.Max(0, Math.Min(100, (int)Math.Round(WorkedPermille / 10.0, MidpointRounding.AwayFromZero)));
     }
 
     public static class TacSimCorridorArbitrageModel
@@ -100,6 +101,7 @@ namespace TacSim.UI
                     string to = def.Str("to", def.Str("destination", string.Empty));
                     double durS = def.Double("duration_seconds", 0.0);
                     int maxHazard = 0;
+                    int maxInterdiction = 0;
                     var legs = def["legs"].AsArray();
                     if (legs != null && legs.Count > 0)
                     {
@@ -109,6 +111,8 @@ namespace TacSim.UI
                             sumS += legs[i].Double("base_s", 0.0);
                             int h = legs[i].Int("hazard", 0);
                             if (h > maxHazard) maxHazard = h;
+                            int intr = legs[i].Int("interdiction", 0);
+                            if (intr > maxInterdiction) maxInterdiction = intr;
                         }
                         if (durS <= 0.0) durS = sumS;
                     }
@@ -117,12 +121,15 @@ namespace TacSim.UI
                         RouteId = kv.Key,
                         From = from,
                         To = to,
-                        DurationDays = Math.Round(durS / 86400.0, 1),
+                        DurationDays = Math.Round(durS / 86400.0, 1, MidpointRounding.AwayFromZero),
                         MaxHazard = maxHazard,
+                        MaxInterdiction = maxInterdiction,
                     });
                 }
             }
 
+            summary.Ports.Sort((a, b) => string.CompareOrdinal(a.PortId, b.PortId));
+            summary.Routes.Sort((a, b) => string.CompareOrdinal(a.RouteId, b.RouteId));
             return summary;
         }
 
@@ -225,13 +232,19 @@ namespace TacSim.UI
                 var asks = kv.Value;
                 Quote bestBuy = asks[0];
                 for (int i = 1; i < asks.Count; i++)
-                    if (asks[i].PriceCr < bestBuy.PriceCr) bestBuy = asks[i];
+                    if (asks[i].PriceCr < bestBuy.PriceCr ||
+                        (asks[i].PriceCr == bestBuy.PriceCr && string.CompareOrdinal(asks[i].PortId, bestBuy.PortId) < 0))
+                        bestBuy = asks[i];
                 Quote bestSell = bids[0];
                 for (int i = 1; i < bids.Count; i++)
-                    if (bids[i].PriceCr > bestSell.PriceCr) bestSell = bids[i];
+                    if (bids[i].PriceCr > bestSell.PriceCr ||
+                        (bids[i].PriceCr == bestSell.PriceCr &&
+                         (bids[i].Intake > bestSell.Intake ||
+                          (bids[i].Intake == bestSell.Intake && string.CompareOrdinal(bids[i].PortId, bestSell.PortId) < 0))))
+                        bestSell = bids[i];
 
-                double unitMargin = Math.Round(bestSell.PriceCr - bestBuy.PriceCr, 2);
-                double marginPct = bestBuy.PriceCr > 0.0 ? Math.Round((unitMargin / bestBuy.PriceCr) * 100.0, 1) : 0.0;
+                double unitMargin = Math.Round(bestSell.PriceCr - bestBuy.PriceCr, 2, MidpointRounding.AwayFromZero);
+                double marginPct = bestBuy.PriceCr > 0.0 ? Math.Round((unitMargin / bestBuy.PriceCr) * 100.0, 1, MidpointRounding.AwayFromZero) : 0.0;
 
                 double massKg = 1000.0;
                 double volL = 1000.0;
@@ -248,7 +261,7 @@ namespace TacSim.UI
                 var hold = TacSimContentStudioModel.ComputeHoldStowage(massKg, volL, stow);
                 bool useDrayP = hold.DrayMaxUnits == 0 && hold.DrayPMaxUnits > 0;
                 int cap = useDrayP ? hold.DrayPMaxUnits : Math.Max(1, hold.DrayMaxUnits);
-                int fullProfit = (int)Math.Round(unitMargin * cap);
+                int fullProfit = (int)Math.Round(unitMargin * cap, MidpointRounding.AwayFromZero);
 
                 locByPort.TryGetValue(bestBuy.PortId, out string buyLoc);
                 locByPort.TryGetValue(bestSell.PortId, out string sellLoc);
@@ -256,9 +269,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(buyLoc) && !string.IsNullOrEmpty(sellLoc))
                 {
                     if (routeDaysByPair.TryGetValue(buyLoc + "->" + sellLoc, out double d1))
-                        routeDays = Math.Round(d1, 1);
+                        routeDays = Math.Round(d1, 1, MidpointRounding.AwayFromZero);
                     else if (routeDaysByPair.TryGetValue(sellLoc + "->" + buyLoc, out double d2))
-                        routeDays = Math.Round(d2, 1);
+                        routeDays = Math.Round(d2, 1, MidpointRounding.AwayFromZero);
                 }
 
                 rows.Add(new CorridorArbitrageRow
@@ -278,12 +291,16 @@ namespace TacSim.UI
                     HoldShipLabel = useDrayP ? "Dray-P" : "Dray",
                     FullHoldProfitCr = fullProfit,
                     RouteDays = routeDays,
-                    ProfitPerDayCr = routeDays.HasValue && routeDays.Value > 0.0 ? (int?)Math.Round(fullProfit / routeDays.Value) : null,
+                    ProfitPerDayCr = routeDays.HasValue && routeDays.Value > 0.0 ? (int?)Math.Round(fullProfit / routeDays.Value, MidpointRounding.AwayFromZero) : null,
                     IsSamePortLoop = string.Equals(bestBuy.PortId, bestSell.PortId, StringComparison.Ordinal) && unitMargin > 0.0,
                 });
             }
 
-            rows.Sort((a, b) => b.FullHoldProfitCr.CompareTo(a.FullHoldProfitCr));
+            rows.Sort((a, b) =>
+            {
+                int cmp = b.FullHoldProfitCr.CompareTo(a.FullHoldProfitCr);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.GoodId, b.GoodId);
+            });
             return rows;
         }
 

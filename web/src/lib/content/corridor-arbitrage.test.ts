@@ -131,6 +131,17 @@ describe("corridor-arbitrage", () => {
     };
     const loopRows = computeCorridorArbitrage(loopDoc, SAMPLE_GOODS);
     expect(loopRows[0]?.isSamePortLoop).toBe(true);
+
+    // Tied bid prices prefer higher intake deterministically
+    const tieDoc = {
+      entries: {
+        p1: { kind: "port", def: { venue: "P1", vendors: [{ asks: [{ good: "metals", price_major: 100 }], bids: [{ good: "metals", price_major: 150, intake: 20 }] }] } },
+        p2: { kind: "port", def: { venue: "P2", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 150, intake: 90 }] }] } },
+      },
+    };
+    const tieRows = computeCorridorArbitrage(tieDoc, SAMPLE_GOODS);
+    expect(tieRows[0]?.sellPortId).toBe("p2");
+    expect(tieRows[0]?.bidIntake).toBe(90);
   });
 
   it("maps mining site claim blocks to tenure heatmap styling and depletion percentage", () => {

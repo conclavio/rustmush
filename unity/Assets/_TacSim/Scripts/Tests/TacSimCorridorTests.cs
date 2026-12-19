@@ -88,6 +88,20 @@ namespace TacSim.Tests
 
             var cycled = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(doc, "commons_port", "A");
             Assert.AreEqual("held", cycled["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
+
+            // Deterministic tie-breaking by intake & MaxInterdiction parity
+            var tieDoc = JsonNode.Parse(@"{
+                ""entries"": {
+                    ""p1"": { ""kind"": ""port"", ""def"": { ""venue"": ""P1"", ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [{ ""good"": ""metals"", ""price_major"": 150, ""intake"": 20 }] }] } },
+                    ""p2"": { ""kind"": ""port"", ""def"": { ""venue"": ""P2"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 150, ""intake"": 90 }] }] } },
+                    ""r1"": { ""kind"": ""route"", ""def"": { ""from"": ""p1"", ""to"": ""p2"", ""legs"": [{ ""to"": ""p2"", ""base_s"": 86400, ""hazard"": 2, ""interdiction"": 5 }] } }
+                }
+            }");
+            var tieArb = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(tieDoc, goods);
+            Assert.AreEqual("p2", tieArb[0].SellPortId);
+            Assert.AreEqual(90, tieArb[0].BidIntake);
+            var tieMap = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(tieDoc);
+            Assert.AreEqual(5, tieMap.Routes[0].MaxInterdiction);
         }
 
         [Test]
