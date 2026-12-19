@@ -4,7 +4,7 @@
 //! - Factions & Standing (`+factions`, `+standing`)
 //! - Progress Clocks, Territory & Chronicle (`+clocks`, `+territory`, `+chronicle`)
 //! - Compliance, Legal Record, End-User Registry & Support Tickets (`+record`, `+impounded`, `+enduser`, `+debts`, `+jobs`, `+request`)
-//! - Scene, Timestop, Recap Archive & Informant Intel (`+scene`, `+timestop`, `+recap`, `+intel`, `+npc/relationship`, `+npc/lore`)
+//! - Scene, Timestop, Recap Archive & Informant Intel (`+scene`, `+timestop/who`, `+recap`, `+intel`, `+npc/relationship`, `+npc/lore`)
 //! - Worldgen Site Proposal Studio (`+build`, `+build/status`, `+build/show`, `+build/place`, `+build/go`, `+build/withdraw`)
 
 use std::collections::VecDeque;
@@ -13,7 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::Key;
@@ -80,7 +80,7 @@ impl WorldDeskTab {
             Self::Factions => &["+factions", "+standing"],
             Self::Territory => &["+clocks", "+territory", "+chronicle"],
             Self::Compliance => &["+record", "+enduser", "+debts", "+jobs"],
-            Self::SceneIntel => &["+scene", "+timestop", "+recap", "+intel"],
+            Self::SceneIntel => &["+scene", "+timestop/who", "+recap", "+intel"],
             Self::SiteStudio => &["+build", "+build/status"],
         }
     }
@@ -92,6 +92,8 @@ pub struct DeskAction {
     pub label: &'static str,
     pub command: &'static str,
     pub prefill_only: bool,
+    /// When true, pressing Enter once arms the row and a second Enter executes it.
+    pub confirm_required: bool,
 }
 
 const FACTION_ACTIONS: [DeskAction; 4] = [
@@ -99,21 +101,25 @@ const FACTION_ACTIONS: [DeskAction; 4] = [
         label: "List All Factions",
         command: "+factions",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Check My Standing",
         command: "+standing",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Inspect Specific Faction...",
         command: "+faction ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Read Corridor Chronicle",
         command: "+chronicle",
         prefill_only: false,
+        confirm_required: false,
     },
 ];
 
@@ -122,21 +128,25 @@ const TERRITORY_ACTIONS: [DeskAction; 4] = [
         label: "Refresh Progress Clocks",
         command: "+clocks",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Territory & Isidis Status",
         command: "+territory",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Corridor Chronicle",
         command: "+chronicle",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Check Faction Standing",
         command: "+standing",
         prefill_only: false,
+        confirm_required: false,
     },
 ];
 
@@ -145,36 +155,43 @@ const COMPLIANCE_ACTIONS: [DeskAction; 7] = [
         label: "Legal Record & Impounds",
         command: "+record",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Support Tickets & Requests",
         command: "+jobs",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "End-User Registry Status",
         command: "+enduser",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Apply for End-User Clearance",
         command: "+enduser/apply",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Inspect Arrears & Debts",
         command: "+debts",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Pay Outstanding Debts",
-        command: "+debts/pay",
-        prefill_only: false,
+        label: "Pay Outstanding Debt...",
+        command: "+debts/pay ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Open Support Ticket...",
         command: "+request ",
         prefill_only: true,
+        confirm_required: false,
     },
 ];
 
@@ -183,41 +200,49 @@ const SCENE_INTEL_ACTIONS: [DeskAction; 8] = [
         label: "Current Scene Status",
         command: "+scene",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Timestop Status",
-        command: "+timestop",
-        prefill_only: false,
-    },
-    DeskAction {
-        label: "Timestop Roster",
+        label: "Timestop Status & Roster",
         command: "+timestop/who",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Recent Scene Recap",
         command: "+recap",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Recap Archive",
         command: "+recap/archive",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Informant Intel Briefings",
         command: "+intel",
         prefill_only: false,
+        confirm_required: false,
+    },
+    DeskAction {
+        label: "Clear Intel Briefings",
+        command: "+intel/clear",
+        prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Contact Relationship...",
         command: "+npc/relationship ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Contact Lore...",
         command: "+npc/lore ",
         prefill_only: true,
+        confirm_required: false,
     },
 ];
 
@@ -226,36 +251,43 @@ const SITE_STUDIO_ACTIONS: [DeskAction; 7] = [
         label: "List Site Proposals",
         command: "+build",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Proposal Status",
         command: "+build/status",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Inspect Active Proposal",
         command: "+build/show",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Start New Site Proposal...",
         command: "+build/place ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Answer Proposal Prompt...",
         command: "+build/answer ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Submit Proposal (+build/go)",
-        command: "+build/go",
-        prefill_only: false,
+        label: "Submit Proposal (+build/go)...",
+        command: "+build/go ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Withdraw Proposal",
-        command: "+build/withdraw",
-        prefill_only: false,
+        label: "Withdraw Proposal...",
+        command: "+build/withdraw ",
+        prefill_only: true,
+        confirm_required: false,
     },
 ];
 
@@ -275,6 +307,8 @@ pub struct WorldDeskState {
     pub open: bool,
     pub tab: WorldDeskTab,
     pub cursor: usize,
+    /// Armed action row awaiting a second Enter confirmation.
+    pub armed_idx: Option<usize>,
     pub log_scroll: usize,
     pub log_lines: VecDeque<String>,
     pub active_clocks: usize,
@@ -289,6 +323,7 @@ impl WorldDeskState {
         self.open = true;
         self.tab = tab;
         self.cursor = 0;
+        self.armed_idx = None;
         self.log_scroll = 0;
         self.tab
             .refresh_queries()
@@ -299,6 +334,7 @@ impl WorldDeskState {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.armed_idx = None;
     }
 
     /// Observe incoming `OutputEvent::Sys` lines while the desk is open to populate
@@ -351,6 +387,9 @@ impl WorldDeskState {
             ..Default::default()
         };
         let actions = self.current_actions();
+        if !matches!(key, Key::Enter) {
+            self.armed_idx = None;
+        }
         match key {
             Key::Esc | Key::Char('q') => {
                 self.open = false;
@@ -415,15 +454,21 @@ impl WorldDeskState {
                     .map(|s| (*s).to_string())
                     .collect();
             }
-            Key::Char('x') if self.tab == WorldDeskTab::SceneIntel => {
-                out.commands.push("+intel/clear".to_string());
-            }
             Key::Enter => {
                 if let Some(act) = actions.get(self.cursor) {
                     if act.prefill_only {
+                        self.armed_idx = None;
                         out.prefill_input = Some(act.command.to_string());
                         self.open = false;
+                    } else if act.confirm_required {
+                        if self.armed_idx == Some(self.cursor) {
+                            self.armed_idx = None;
+                            out.commands.push(act.command.to_string());
+                        } else {
+                            self.armed_idx = Some(self.cursor);
+                        }
                     } else {
+                        self.armed_idx = None;
                         out.commands.push(act.command.to_string());
                     }
                 }
@@ -435,7 +480,25 @@ impl WorldDeskState {
 
     /// Render the centered World Affairs Desk modal.
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        if !self.open || area.width < 48 || area.height < 16 {
+        if !self.open || area.width < 4 || area.height < 3 {
+            return;
+        }
+        if area.width < 48 || area.height < 16 {
+            frame.render_widget(Clear, area);
+            let block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Cyan))
+                .title(format!(" World Affairs: {} ", self.tab.label()));
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    "Esc: close — resize window to view",
+                    Style::default().fg(Color::Yellow),
+                )))
+                .wrap(Wrap { trim: true }),
+                inner,
+            );
             return;
         }
         let w = area.width.min(96);
@@ -490,16 +553,25 @@ impl WorldDeskState {
         )));
         for (idx, act) in actions.iter().enumerate() {
             let sel = idx == self.cursor;
+            let armed = self.armed_idx == Some(idx);
             let mark = if sel { "> " } else { "  " };
-            let st = if sel {
+            let st = if armed {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else if sel {
                 Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };
-            let suffix = if act.prefill_only {
+            let suffix = if armed {
+                format!(" [Confirm: press Enter again for {}]", act.command)
+            } else if act.prefill_only {
                 format!(" [composer: {}]", act.command.trim())
+            } else if act.confirm_required {
+                format!(" ({} — confirm)", act.command)
             } else {
                 format!(" ({})", act.command)
             };
@@ -539,10 +611,24 @@ impl WorldDeskState {
         };
         frame.render_widget(Paragraph::new(log_rows), log_inner);
 
+        let footer_text = if let Some(armed) = self.armed_idx.and_then(|i| actions.get(i)) {
+            format!(
+                "Press Enter again to run {} — any other key cancels",
+                armed.command
+            )
+        } else {
+            "1-5 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close"
+                .to_string()
+        };
+        let footer_color = if self.armed_idx.is_some() {
+            Color::Yellow
+        } else {
+            Color::Cyan
+        };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "1-5 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close",
-                Style::default().fg(Color::Cyan),
+                footer_text,
+                Style::default().fg(footer_color),
             ))),
             footer_area,
         );
@@ -574,5 +660,92 @@ mod tests {
         assert_eq!(desk.tab, WorldDeskTab::SiteStudio);
         let _ = desk.handle_key(Key::Esc);
         assert!(!desk.open);
+    }
+
+    #[test]
+    fn t10_no_refresh_or_single_enter_mutates_and_small_terminal_draws() {
+        const READ_ONLY_ALLOWLIST: &[&str] = &[
+            "+factions",
+            "+standing",
+            "+chronicle",
+            "+clocks",
+            "+territory",
+            "+record",
+            "+jobs",
+            "+enduser",
+            "+debts",
+            "+scene",
+            "+timestop/who",
+            "+recap",
+            "+recap/archive",
+            "+intel",
+            "+build",
+            "+build/status",
+            "+build/show",
+        ];
+        for &tab in &WorldDeskTab::ALL {
+            for &q in tab.refresh_queries() {
+                assert!(
+                    READ_ONLY_ALLOWLIST.contains(&q),
+                    "WorldDeskTab::{tab:?} refresh query `{q}` must be read-only"
+                );
+            }
+            let mut desk = WorldDeskState::default();
+            let _ = desk.open_on(tab);
+            let count = desk.current_actions().len();
+            for row in 0..count {
+                desk.open = true;
+                desk.tab = tab;
+                desk.cursor = row;
+                desk.armed_idx = None;
+                let act = desk.current_actions()[row];
+                let out = desk.handle_key(Key::Enter);
+                for cmd in &out.commands {
+                    assert!(
+                        READ_ONLY_ALLOWLIST.contains(&cmd.as_str()),
+                        "WorldDeskTab::{tab:?} row `{}` single Enter emitted mutating `{cmd}`",
+                        act.label
+                    );
+                }
+                if act.confirm_required {
+                    assert!(
+                        out.commands.is_empty(),
+                        "1st Enter must only arm `{}`",
+                        act.command
+                    );
+                    assert_eq!(desk.armed_idx, Some(row));
+                    // Moving or pressing another key disarms
+                    let _ = desk.handle_key(Key::PgDn);
+                    assert_eq!(desk.armed_idx, None);
+                    // Re-arm and confirm on 2nd consecutive Enter
+                    let _ = desk.handle_key(Key::Enter);
+                    let out2 = desk.handle_key(Key::Enter);
+                    assert_eq!(out2.commands, vec![act.command.to_string()]);
+                }
+            }
+        }
+        // B-99: hidden `x` key on SceneIntel must NOT send +intel/clear
+        let mut desk = WorldDeskState::default();
+        let _ = desk.open_on(WorldDeskTab::SceneIntel);
+        let x_out = desk.handle_key(Key::Char('x'));
+        assert!(x_out.commands.is_empty());
+
+        // B-145: short terminal still renders a visible close hint
+        let backend = ratatui::backend::TestBackend::new(30, 8);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal
+            .draw(|f| desk.draw(f, f.area()))
+            .expect("draw tiny world desk");
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(
+            text.contains("Esc"),
+            "compact fallback must render Esc hint: {text}"
+        );
     }
 }

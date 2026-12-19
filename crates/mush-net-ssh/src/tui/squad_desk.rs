@@ -14,7 +14,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::Key;
@@ -88,7 +88,7 @@ impl SquadDeskTab {
             Self::LogLaw => &["+hull/box", "+law", "+notes"],
             Self::QuartersRelay => &["+home", "+guest", "+seat/list", "+relay"],
             Self::TravelCommand => &["+travel/status", "+stakeout", "+orders", "+seat/list"],
-            Self::FoundryMuster => &["+relaypair", "+relayfleet", "+muster"],
+            Self::FoundryMuster => &["+relayfleet"],
             Self::FieldRigs => &["+field", "+tv/bay"],
         }
     }
@@ -99,36 +99,43 @@ const PARTY_ACTIONS: [DeskAction; 7] = [
         label: "Inspect Party Roster",
         command: "+party",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Create Squadron...",
         command: "+party/create ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Invite Pilot...",
         command: "+party/invite ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Accept Party Invite",
         command: "+party/accept",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Decline Party Invite",
         command: "+party/decline",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Set Member Role...",
         command: "+party/role ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Leave Party",
         command: "+party/leave",
         prefill_only: false,
+        confirm_required: true,
     },
 ];
 
@@ -137,31 +144,37 @@ const LOG_LAW_ACTIONS: [DeskAction; 6] = [
         label: "Hull Black Box Log",
         command: "+hull/box",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Customs & Law Receipts",
         command: "+law",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "File Law Report...",
         command: "+law/report ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "List Character Notes",
         command: "+notes",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Add Character Note...",
         command: "+note ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Disband Party (Leader)",
         command: "+party/disband",
         prefill_only: false,
+        confirm_required: true,
     },
 ];
 
@@ -170,41 +183,49 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 8] = [
         label: "Quarters & Home Status",
         command: "+home",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Guest List",
         command: "+guest",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Control Billets (+seat/list)",
         command: "+seat/list",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Current Focus Billet",
         command: "+focus",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Release Focus Billet",
         command: "+focus/release",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Corridor Relay Status",
         command: "+relay",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Relay Outbox",
         command: "+relay/outbox",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Relay Delivery Receipts",
         command: "+relay/receipts",
         prefill_only: false,
+        confirm_required: false,
     },
 ];
 
@@ -213,89 +234,106 @@ const TRAVEL_COMMAND_ACTIONS: [DeskAction; 9] = [
         label: "Atlas Travel Status",
         command: "+travel/status",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Cancel Travel Route",
         command: "+travel/cancel",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Checkpoint Stakeout Status",
         command: "+stakeout",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "End Stakeout",
         command: "+stakeout/end",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Intercept Status",
         command: "+intercept",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Release Intercept",
         command: "+intercept/release",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Standing Orders",
         command: "+orders",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Acknowledge Orders",
-        command: "+orders/ack",
-        prefill_only: false,
+        label: "Acknowledge Order...",
+        command: "+orders/ack ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Accept / Activate Seat...",
         command: "+seat/accept ",
         prefill_only: true,
+        confirm_required: false,
     },
 ];
 
 const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 8] = [
     DeskAction {
-        label: "Relay Pair Foundry",
+        label: "Open Relay Pair Foundry",
         command: "+relaypair",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
-        label: "Foundry Stock",
+        label: "Fabricate Relay Stock",
         command: "+relaypair/stock",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
-        label: "Discover Relay Pairs",
-        command: "+relaypair/discover",
-        prefill_only: false,
+        label: "Discover Relay Pair...",
+        command: "+relaypair/discover ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
         label: "Mobile Relay Fleet",
         command: "+relayfleet",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Fund Relay Fleet",
+        label: "Fund Relay Fleet (60,000 cr)",
         command: "+relayfleet/fund",
         prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
-        label: "Consent Fleet Charter",
-        command: "+relayfleet/consent yes",
-        prefill_only: false,
+        label: "Consent Fleet Charter...",
+        command: "+relayfleet/consent ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Operation Muster Roster",
-        command: "+muster",
-        prefill_only: false,
+        label: "Inspect Operation Muster...",
+        command: "+muster ",
+        prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Lock Operation Muster",
-        command: "+muster/lock",
-        prefill_only: false,
+        label: "Lock Operation Muster...",
+        command: "+muster/lock ",
+        prefill_only: true,
+        confirm_required: false,
     },
 ];
 
@@ -304,36 +342,43 @@ const FIELD_RIGS_ACTIONS: [DeskAction; 7] = [
         label: "Tactical Field Status",
         command: "+field",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Set Field Fire ROE...",
+        label: "Order Unit to Fire...",
         command: "+field/fire ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Mark Field Contact...",
+        label: "Mark/Clear Field Contact...",
         command: "+field/mark ",
         prefill_only: true,
+        confirm_required: false,
     },
     DeskAction {
-        label: "Clear Field Mark...",
-        command: "+field/void ",
-        prefill_only: true,
+        label: "Void Friendly-Fire Standing",
+        command: "+field/void",
+        prefill_only: false,
+        confirm_required: true,
     },
     DeskAction {
         label: "Dray-P Rig Bay Status",
         command: "+tv/bay",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Inspect Rig Leases",
         command: "+tv/lease",
         prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Toggle Rig Telemetry Quiet",
         command: "+tv/quiet",
         prefill_only: false,
+        confirm_required: true,
     },
 ];
 
@@ -353,6 +398,8 @@ pub struct SquadDeskState {
     pub open: bool,
     pub tab: SquadDeskTab,
     pub cursor: usize,
+    /// Armed action row awaiting a second Enter confirmation.
+    pub armed_idx: Option<usize>,
     pub log_scroll: usize,
     pub log_lines: VecDeque<String>,
 }
@@ -363,6 +410,7 @@ impl SquadDeskState {
         self.open = true;
         self.tab = tab;
         self.cursor = 0;
+        self.armed_idx = None;
         self.log_scroll = 0;
         self.tab
             .refresh_queries()
@@ -373,6 +421,7 @@ impl SquadDeskState {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.armed_idx = None;
     }
 
     /// Capture incoming `OutputEvent::Sys` lines into the desk's scrollable live output pane.
@@ -412,6 +461,9 @@ impl SquadDeskState {
             ..Default::default()
         };
         let actions = self.current_actions();
+        if !matches!(key, Key::Enter) {
+            self.armed_idx = None;
+        }
         match key {
             Key::Esc | Key::Char('q') => {
                 self.open = false;
@@ -479,9 +531,18 @@ impl SquadDeskState {
             Key::Enter => {
                 if let Some(act) = actions.get(self.cursor) {
                     if act.prefill_only {
+                        self.armed_idx = None;
                         out.prefill_input = Some(act.command.to_string());
                         self.open = false;
+                    } else if act.confirm_required {
+                        if self.armed_idx == Some(self.cursor) {
+                            self.armed_idx = None;
+                            out.commands.push(act.command.to_string());
+                        } else {
+                            self.armed_idx = Some(self.cursor);
+                        }
                     } else {
+                        self.armed_idx = None;
                         out.commands.push(act.command.to_string());
                     }
                 }
@@ -493,7 +554,25 @@ impl SquadDeskState {
 
     /// Draw the centered Squad & Operations Desk modal.
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        if !self.open || area.width < 52 || area.height < 16 {
+        if !self.open || area.width < 4 || area.height < 3 {
+            return;
+        }
+        if area.width < 52 || area.height < 16 {
+            frame.render_widget(Clear, area);
+            let block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Yellow))
+                .title(format!(" Squad & Ops: {} ", self.tab.label()));
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    "Esc: close — resize window to view",
+                    Style::default().fg(Color::Yellow),
+                )))
+                .wrap(Wrap { trim: true }),
+                inner,
+            );
             return;
         }
         let w = area.width.min(100);
@@ -548,16 +627,25 @@ impl SquadDeskState {
         )));
         for (idx, act) in actions.iter().enumerate() {
             let sel = idx == self.cursor;
+            let armed = self.armed_idx == Some(idx);
             let mark = if sel { "> " } else { "  " };
-            let st = if sel {
+            let st = if armed {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else if sel {
                 Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };
-            let suffix = if act.prefill_only {
+            let suffix = if armed {
+                format!(" [Confirm: press Enter again for {}]", act.command)
+            } else if act.prefill_only {
                 format!(" [composer: {}]", act.command.trim())
+            } else if act.confirm_required {
+                format!(" ({} — confirm)", act.command)
             } else {
                 format!(" ({})", act.command)
             };
@@ -597,10 +685,24 @@ impl SquadDeskState {
         };
         frame.render_widget(Paragraph::new(log_rows), log_inner);
 
+        let footer_text = if let Some(armed) = self.armed_idx.and_then(|i| actions.get(i)) {
+            format!(
+                "Press Enter again to run {} — any other key cancels",
+                armed.command
+            )
+        } else {
+            "1-6 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close"
+                .to_string()
+        };
+        let footer_color = if self.armed_idx.is_some() {
+            Color::Yellow
+        } else {
+            Color::Cyan
+        };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                "1-6 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close",
-                Style::default().fg(Color::Cyan),
+                footer_text,
+                Style::default().fg(footer_color),
             ))),
             footer_area,
         );
@@ -628,5 +730,98 @@ mod tests {
         assert_eq!(q2, vec!["+field", "+tv/bay"]);
         let out2 = desk.handle_key(Key::Enter);
         assert_eq!(out2.commands, vec!["+field"]);
+    }
+
+    #[test]
+    fn t10_no_refresh_or_single_enter_mutates_and_field_rows_match_server() {
+        const READ_ONLY_ALLOWLIST: &[&str] = &[
+            "+party",
+            "+hull/box",
+            "+law",
+            "+notes",
+            "+home",
+            "+guest",
+            "+seat/list",
+            "+focus",
+            "+relay",
+            "+relay/outbox",
+            "+relay/receipts",
+            "+travel/status",
+            "+stakeout",
+            "+intercept",
+            "+orders",
+            "+relayfleet",
+            "+field",
+            "+tv/bay",
+            "+tv/lease",
+        ];
+        for &tab in &SquadDeskTab::ALL {
+            for &q in tab.refresh_queries() {
+                assert!(
+                    READ_ONLY_ALLOWLIST.contains(&q),
+                    "SquadDeskTab::{tab:?} refresh query `{q}` must be read-only"
+                );
+            }
+            let mut desk = SquadDeskState::default();
+            let _ = desk.open_on(tab);
+            let count = desk.current_actions().len();
+            for row in 0..count {
+                desk.open = true;
+                desk.tab = tab;
+                desk.cursor = row;
+                desk.armed_idx = None;
+                let act = desk.current_actions()[row];
+                assert!(
+                    !act.command.contains("consent yes"),
+                    "must never bake `yes` into consent action"
+                );
+                let out = desk.handle_key(Key::Enter);
+                for cmd in &out.commands {
+                    assert!(
+                        READ_ONLY_ALLOWLIST.contains(&cmd.as_str()),
+                        "SquadDeskTab::{tab:?} row `{}` single Enter emitted mutating `{cmd}`",
+                        act.label
+                    );
+                }
+                if act.confirm_required {
+                    assert!(
+                        out.commands.is_empty(),
+                        "1st Enter must only arm `{}`",
+                        act.command
+                    );
+                    let out2 = desk.handle_key(Key::Enter);
+                    assert_eq!(out2.commands, vec![act.command.to_string()]);
+                }
+            }
+        }
+        // B-101: verify +field/void takes no arg and requires confirmation
+        let mut desk = SquadDeskState::default();
+        let _ = desk.open_on(SquadDeskTab::FieldRigs);
+        let void_act = desk
+            .current_actions()
+            .iter()
+            .find(|a| a.command.trim() == "+field/void")
+            .expect("+field/void row");
+        assert_eq!(void_act.command, "+field/void");
+        assert!(!void_act.prefill_only);
+        assert!(void_act.confirm_required);
+
+        // B-145: short terminal still renders a visible close hint
+        let backend = ratatui::backend::TestBackend::new(30, 8);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal
+            .draw(|f| desk.draw(f, f.area()))
+            .expect("draw tiny squad desk");
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(
+            text.contains("Esc"),
+            "compact fallback must render Esc hint: {text}"
+        );
     }
 }

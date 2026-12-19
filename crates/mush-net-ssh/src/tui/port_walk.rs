@@ -1144,6 +1144,8 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
+    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85).
+    armed_drawer_action: Option<String>,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -1281,6 +1283,7 @@ impl PortWalkState {
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
             drawer: None,
+            armed_drawer_action: None,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
             inv_category: super::trade_desk::InventoryCategoryFilter::All,
@@ -1502,6 +1505,8 @@ impl PortWalkState {
         self.stowage_details.clear();
         self.supply_details.clear();
         self.cargo_lots.clear();
+        // B-145: switching or unassigning ships must not diff the new hull against the old hull.
+        self.last_trade_snapshot = None;
     }
 
     /// Update Wave N custom avatar sprite hex tints for the local player and room occupants.
@@ -1671,6 +1676,7 @@ impl PortWalkState {
     ) {
         self.stop_motion();
         self.drawer = Some(kind);
+        self.armed_drawer_action = None;
         self.cursor_row = 0;
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
@@ -1696,6 +1702,7 @@ impl PortWalkState {
 
     pub fn close_drawer(&mut self) {
         self.drawer = None;
+        self.armed_drawer_action = None;
         self.editing_hull_name = false;
         self.drawer_log_scroll = 0;
     }
@@ -3650,6 +3657,9 @@ impl PortWalkState {
                         self.pending_pack_requests.push(slug);
                     }
                 }
+                if ship_changed {
+                    self.last_trade_snapshot = None;
+                }
                 let stowage_val = ship_obj.get("stowage");
                 if let Some(st) = stowage_val.and_then(Value::as_object) {
                     let old_kg = self.stowage.cargo_kg;
@@ -3855,6 +3865,24 @@ impl PortWalkState {
                         });
                     }
                 }
+                let sim_my_unit = sim_obj.get("my_unit").and_then(Value::as_str).map(sanitize);
+                let sim_max_ai = sim_obj
+                    .get("max_ai_per_side")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(6);
+                // B-108: seed local setup builder from server-reported SimulatorState.
+                if let Some(ref unit_name) = sim_my_unit
+                    && let Some(idx) =
+                        super::ground_tactics::SIM_CHASSIS_DOSSIERS
+                            .iter()
+                            .position(|d| {
+                                d.id.eq_ignore_ascii_case(unit_name)
+                                    || d.title.eq_ignore_ascii_case(unit_name)
+                            })
+                {
+                    self.sim_chassis_idx = idx;
+                }
+                self.sim_ai_count = self.sim_ai_count.clamp(1, sim_max_ai.clamp(1, 6));
                 self.simulator = Some(SimulatorState {
                     is_ship_sim: sim_obj
                         .get("is_ship_sim")
@@ -3869,10 +3897,7 @@ impl PortWalkState {
                         .and_then(Value::as_str)
                         .map(sanitize),
                     max_pods: sim_obj.get("max_pods").and_then(Value::as_u64).unwrap_or(2),
-                    max_ai_per_side: sim_obj
-                        .get("max_ai_per_side")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(6),
+                    max_ai_per_side: sim_max_ai,
                     relay_delay_s: sim_obj
                         .get("relay_delay_s")
                         .and_then(Value::as_u64)
@@ -3892,7 +3917,7 @@ impl PortWalkState {
                         .map(sanitize)
                         .unwrap_or_default(),
                     my_team: sim_obj.get("my_team").and_then(Value::as_str).map(sanitize),
-                    my_unit: sim_obj.get("my_unit").and_then(Value::as_str).map(sanitize),
+                    my_unit: sim_my_unit,
                     slots,
                     tournaments,
                     last_debrief: sim_obj
@@ -6134,6 +6159,15 @@ impl PortWalkState {
             return out;
         }
 
+        // Clear any pending drawer confirmation arm unless the user presses the confirming key.
+        let keep_arm = matches!(
+            (kind, &key),
+            (PortDrawerKind::Sailing, Key::Char('x' | 'u')) | (PortDrawerKind::Trade, Key::Enter)
+        );
+        if !keep_arm {
+            self.armed_drawer_action = None;
+        }
+
         match key {
             Key::Esc | Key::Ctrl('t') => {
                 self.close_drawer();
@@ -6501,8 +6535,17 @@ impl PortWalkState {
                 }
                 Key::Char('u') => {
                     if let Some((dest_id, _, _)) = CORRIDORS.get(self.corridor_idx) {
-                        out.commands.push(format!("+ship/undock {dest_id}"));
-                        self.push_drawer_log(format!("> +ship/undock {dest_id}"));
+                        let arm_key = format!("sailing:undock:{dest_id}");
+                        if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
+                            self.armed_drawer_action = None;
+                            out.commands.push(format!("+ship/undock {dest_id}"));
+                            self.push_drawer_log(format!("> +ship/undock {dest_id}"));
+                        } else {
+                            self.armed_drawer_action = Some(arm_key);
+                            self.push_drawer_log(format!(
+                                "[Confirm] Press u again to run +ship/undock {dest_id} (any other key cancels)."
+                            ));
+                        }
                     }
                 }
                 Key::Char('o') => {
@@ -6518,8 +6561,18 @@ impl PortWalkState {
                     self.push_drawer_log("> +ship/order resume".to_string());
                 }
                 Key::Char('x') => {
-                    out.commands.push("+ship/order clear".to_string());
-                    self.push_drawer_log("> +ship/order clear".to_string());
+                    const ARM_KEY: &str = "sailing:clear";
+                    if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
+                        self.armed_drawer_action = None;
+                        out.commands.push("+ship/order clear".to_string());
+                        self.push_drawer_log("> +ship/order clear".to_string());
+                    } else {
+                        self.armed_drawer_action = Some(ARM_KEY.to_string());
+                        self.push_drawer_log(
+                            "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
+                                .to_string(),
+                        );
+                    }
                 }
                 Key::Char('w') => {
                     for cmd in super::trade_desk::build_turnaround_commands(true, true) {
@@ -6713,27 +6766,49 @@ impl PortWalkState {
                     out.commands.push(cmd);
                 }
                 Key::Char('d' | 'D') => {
-                    let tiers = super::ground_tactics::SIM_AI_CLASS_TIERS;
-                    self.sim_ai_class_idx = (self.sim_ai_class_idx + 1) % tiers.len();
-                    let (code, lbl) = tiers[self.sim_ai_class_idx];
-                    let cmd = format!("SIM AI CLASS {code}");
-                    self.push_drawer_log(format!("[Sim] AI Core Cap: {lbl} ({cmd})"));
-                    out.commands.push(cmd);
+                    // B-108: onboard ship simulators reject `SIM AI CLASS` (`ship_sim.rs:1479`).
+                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
+                        self.push_drawer_log(
+                            "[Sim] AI Core Class is unavailable in onboard ship simulator bays."
+                                .to_string(),
+                        );
+                    } else {
+                        let tiers = super::ground_tactics::SIM_AI_CLASS_TIERS;
+                        self.sim_ai_class_idx = (self.sim_ai_class_idx + 1) % tiers.len();
+                        let (code, lbl) = tiers[self.sim_ai_class_idx];
+                        let cmd = format!("SIM AI CLASS {code}");
+                        self.push_drawer_log(format!("[Sim] AI Core Cap: {lbl} ({cmd})"));
+                        out.commands.push(cmd);
+                    }
                 }
                 Key::Char('p' | 'P') => {
-                    let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
-                    self.sim_doctrine_idx = (self.sim_doctrine_idx + 1) % profiles.len();
-                    let prof = profiles[self.sim_doctrine_idx];
-                    let cmd = format!("SIM MIND Standard PROFILE {prof}");
-                    self.push_drawer_log(format!("[Sim] Doctrine Profile: {prof}"));
-                    out.commands.push(cmd);
+                    // B-108: onboard ship simulators reject `SIM MIND` (`ship_sim.rs:1487`).
+                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
+                        self.push_drawer_log(
+                            "[Sim] Mind Doctrine profiles are unavailable in onboard ship simulator bays."
+                                .to_string(),
+                        );
+                    } else {
+                        let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
+                        self.sim_doctrine_idx = (self.sim_doctrine_idx + 1) % profiles.len();
+                        let prof = profiles[self.sim_doctrine_idx];
+                        let cmd = format!("SIM MIND Standard PROFILE {prof}");
+                        self.push_drawer_log(format!("[Sim] Doctrine Profile: {prof}"));
+                        out.commands.push(cmd);
+                    }
                 }
                 Key::Char('H') => {
                     out.commands.push("SIM HISTORY".to_string());
                     self.push_drawer_log("> SIM HISTORY".to_string());
                 }
                 Key::Char('e' | 'E') => {
-                    if let Some(latest) = self.sim_history_matches.first() {
+                    // B-108: onboard ship simulators reject `SIM REPLAY` (`ship_sim.rs:1837`).
+                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
+                        self.push_drawer_log(
+                            "[Sim] Match replay is unavailable in onboard ship simulator bays."
+                                .to_string(),
+                        );
+                    } else if let Some(latest) = self.sim_history_matches.first() {
                         let cmd = format!("SIM REPLAY {}", latest.match_id);
                         self.push_drawer_log(format!("> {cmd}"));
                         out.commands.push(cmd);
@@ -7058,21 +7133,52 @@ impl PortWalkState {
         let Some(opp) = opps.get(self.cursor_row) else {
             return;
         };
+        // B-64: refuse non-orderable goods (Parts/Kits) and remote buy ports.
+        if !super::trade_desk::is_standing_orderable_good(&opp.good) {
+            self.armed_drawer_action = None;
+            self.push_drawer_log(format!(
+                "[Arbitrage] {} cannot be filed as a standing order.",
+                opp.good
+            ));
+            return;
+        }
+        if !self
+            .current_venue
+            .as_deref()
+            .is_some_and(|cv| cv.eq_ignore_ascii_case(&opp.buy_port_id))
+        {
+            self.armed_drawer_action = None;
+            self.push_drawer_log(format!(
+                "[Arbitrage] Dock at {} before filing this buy order.",
+                opp.buy_port_name
+            ));
+            return;
+        }
         let preset = self.active_trade_qty_setting();
         let qty = if preset == 0 {
             opp.avail_qty.clamp(1, 20)
         } else {
             preset.min(opp.avail_qty).max(1)
         };
-        let cmds = super::trade_desk::build_arbitrage_sailing_loop(
-            opp,
-            qty,
-            self.current_venue.as_deref(),
-        );
-        for cmd in cmds {
-            self.push_drawer_log(format!("> {cmd}"));
-            out.commands.push(cmd);
+        let buy_cmd = super::trade_desk::build_arbitrage_buy_leg(opp, qty);
+        let arm_key = format!("arb:{}:{}:{qty}", opp.good, opp.sell_port_id);
+        if self.armed_drawer_action.as_deref() != Some(arm_key.as_str()) {
+            let est_cost =
+                super::trade_desk::format_minor_credits(opp.buy_minor.saturating_mul(qty));
+            self.armed_drawer_action = Some(arm_key);
+            self.push_drawer_log(format!(
+                "[Confirm] Press Enter again to queue `{buy_cmd}` (est. {est_cost}, sell at {}; any other key cancels).",
+                opp.sell_port_name
+            ));
+            return;
         }
+        self.armed_drawer_action = None;
+        self.push_drawer_log(format!("> {buy_cmd}"));
+        self.push_drawer_log(format!(
+            "[Arbitrage] Queued buy leg only; depart for {} after buy confirms.",
+            opp.sell_port_id
+        ));
+        out.commands.push(buy_cmd);
     }
 
     fn trigger_focused_interactable(
@@ -9968,23 +10074,37 @@ impl PortWalkState {
                 }
                 let dossiers = super::ground_tactics::SIM_CHASSIS_DOSSIERS;
                 let chassis = dossiers[self.sim_chassis_idx % dossiers.len()];
+                let unit_label = self
+                    .simulator
+                    .as_ref()
+                    .and_then(|s| s.my_unit.as_deref())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(chassis.title);
+                let is_ship_sim = self.simulator.as_ref().is_some_and(|s| s.is_ship_sim);
                 let mode_str = if self.sim_mode_hold {
                     "Hold"
                 } else {
                     "Skirmish"
                 };
-                let tiers = super::ground_tactics::SIM_AI_CLASS_TIERS;
-                let (_, tier_lbl) = tiers[self.sim_ai_class_idx % tiers.len()];
-                let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
-                let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
-                let replay_tag = self.sim_history_matches.first().map_or_else(
-                    || "H:history".to_string(),
-                    |m| format!("e:replay #{} ({})", m.match_id, m.badge),
-                );
-                let builder_line = format!(
-                    "Setup: u:{} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | {replay_tag}",
-                    chassis.title, self.sim_ai_count, self.sim_ai_count,
-                );
+                let builder_line = if is_ship_sim {
+                    format!(
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:history",
+                        self.sim_ai_count, self.sim_ai_count,
+                    )
+                } else {
+                    let tiers = super::ground_tactics::SIM_AI_CLASS_TIERS;
+                    let (_, tier_lbl) = tiers[self.sim_ai_class_idx % tiers.len()];
+                    let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
+                    let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
+                    let replay_tag = self.sim_history_matches.first().map_or_else(
+                        || "H:history".to_string(),
+                        |m| format!("e:replay #{} ({})", m.match_id, m.badge),
+                    );
+                    format!(
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | {replay_tag}",
+                        self.sim_ai_count, self.sim_ai_count,
+                    )
+                };
                 lines.push(Line::from(Span::styled(
                     truncate_str(&builder_line, inner_w),
                     Style::default().fg(Color::LightCyan),
@@ -18291,6 +18411,117 @@ mod tests {
         assert!(
             !pb_txt.contains("#3 Bo"),
             "My Best filters out Bo: {pb_txt}"
+        );
+    }
+
+    #[test]
+    fn b64_b85_b108_b145_sailing_confirm_arbitrage_ship_sim_and_hull_swap() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        // Hydrate with ship #9 at ceres + market bulletins + onboard ship simulator
+        let _ = st.observe_port_trade(
+            &serde_json::json!({
+                "venue": "ceres",
+                "balance_minor": 500_000,
+                "ship": {
+                    "hull_id": "#9",
+                    "hull_name": "Copperfinch",
+                    "docked": true,
+                    "stowage": {
+                        "cargo_kg": 10000,
+                        "cargo_limit_kg": 40000,
+                        "reaction_kg": 5000,
+                        "reaction_limit_kg": 10000,
+                        "stores_days": 20,
+                        "stores_limit_days": 40
+                    }
+                },
+                "market_bulletins": {
+                    "by_good": {
+                        "metals": [
+                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "ask_qty": 25, "is_current_port": true },
+                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "bid_qty": 20, "is_current_port": false }
+                        ]
+                    }
+                },
+                "simulator": {
+                    "is_ship_sim": true,
+                    "my_unit": "striker",
+                    "max_ai_per_side": 2,
+                    "match_state": "lobby",
+                    "slots": []
+                }
+            }),
+            now,
+        );
+        let _ = st.drain_trade_deltas();
+
+        // B-145: switching ship hull_id resets snapshot and emits ZERO bogus deltas
+        let _ = st.observe_port_trade(
+            &serde_json::json!({
+                "venue": "ceres",
+                "balance_minor": 500_000,
+                "ship": {
+                    "hull_id": "#12",
+                    "hull_name": "Ironlark",
+                    "docked": true,
+                    "stowage": {
+                        "cargo_kg": 25000,
+                        "cargo_limit_kg": 60000,
+                        "reaction_kg": 9000,
+                        "reaction_limit_kg": 20000,
+                        "stores_days": 50,
+                        "stores_limit_days": 80
+                    }
+                }
+            }),
+            now,
+        );
+        assert!(
+            st.drain_trade_deltas().is_empty(),
+            "hull swap must not emit bogus cargo/fuel/stores delta toasts"
+        );
+
+        // B-85: Sailing `x` and `u` require 2-step confirmation
+        let mut q = Vec::new();
+        st.open_drawer(PortDrawerKind::Sailing, &[], &mut q, now);
+        let x1 = st.handle_key(Key::Char('x'), false, false, &[], now);
+        assert!(x1.commands.is_empty(), "1st `x` must only arm");
+        let _ = st.handle_key(Key::Down, false, false, &[], now); // cancels arm
+        let x2 = st.handle_key(Key::Char('x'), false, false, &[], now);
+        assert!(x2.commands.is_empty(), "re-arms after cancel");
+        let x3 = st.handle_key(Key::Char('x'), false, false, &[], now);
+        assert_eq!(x3.commands, vec!["+ship/order clear"]);
+
+        let u1 = st.handle_key(Key::Char('u'), false, false, &[], now);
+        assert!(u1.commands.is_empty(), "1st `u` must only arm");
+        let u2 = st.handle_key(Key::Char('u'), false, false, &[], now);
+        assert_eq!(u2.commands.len(), 1);
+        assert!(u2.commands[0].starts_with("+ship/undock "));
+
+        // B-64: Arbitrage Enter requires 2-step confirm and files ONLY buy leg (short=hold)
+        st.open_trade_subtab(3, &[], &mut q, now);
+        let a1 = st.handle_key(Key::Enter, false, false, &[], now);
+        assert!(a1.commands.is_empty(), "1st Enter on arbitrage must arm");
+        let a2 = st.handle_key(Key::Enter, false, false, &[], now);
+        assert_eq!(a2.commands, vec!["+ship/order buy metals 5 short=hold"]);
+
+        // B-108: Onboard ship simulator blocks d/p/e
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut q, now);
+        assert!(
+            st.handle_key(Key::Char('d'), false, false, &[], now)
+                .commands
+                .is_empty()
+        );
+        assert!(
+            st.handle_key(Key::Char('p'), false, false, &[], now)
+                .commands
+                .is_empty()
+        );
+        assert!(
+            st.handle_key(Key::Char('e'), false, false, &[], now)
+                .commands
+                .is_empty()
         );
     }
 }

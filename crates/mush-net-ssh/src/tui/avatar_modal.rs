@@ -13,7 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
@@ -345,20 +345,34 @@ impl AvatarModalState {
         self.open = false;
     }
 
+    /// Clear all cached avatar state on character switch or reconnect (B-38).
+    pub fn reset(&mut self) {
+        self.open = false;
+        self.self_id = None;
+        self.saved_self = AvatarProfile::default();
+        self.draft = AvatarProfile::default();
+        self.room_avatars.clear();
+        self.cursor = 0;
+        self.status_line.clear();
+    }
+
     /// Apply a `"tacsim.avatar"` `Keyframe` payload.
     pub fn apply_keyframe(&mut self, data: &Value) {
         let Some(obj) = data.as_object() else {
             return;
         };
-        if let Some(sid) = obj.get("self_id").and_then(Value::as_str) {
-            self.self_id = Some(sanitize(sid));
-        }
+        self.self_id = obj.get("self_id").and_then(Value::as_str).map(sanitize);
         if let Some(raw) = obj.get("self_avatar").and_then(Value::as_str)
             && let Some(parsed) = AvatarProfile::parse(raw)
         {
             self.saved_self = parsed.clone();
             if !self.open {
                 self.draft = parsed;
+            }
+        } else {
+            self.saved_self = AvatarProfile::default();
+            if !self.open {
+                self.draft = AvatarProfile::default();
             }
         }
         self.room_avatars.clear();
@@ -562,7 +576,25 @@ impl AvatarModalState {
 
     /// Draw the centered Character Avatar Customizer modal.
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        if !self.open || area.width < 40 || area.height < 16 {
+        if !self.open || area.width < 4 || area.height < 3 {
+            return;
+        }
+        if area.width < 40 || area.height < 16 {
+            frame.render_widget(Clear, area);
+            let block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Cyan))
+                .title(" Avatar Customizer ");
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    "Esc: close — resize window to view",
+                    Style::default().fg(Color::Yellow),
+                )))
+                .wrap(Wrap { trim: true }),
+                inner,
+            );
             return;
         }
         let w = area.width.min(72);
@@ -737,5 +769,51 @@ mod tests {
             "updates": { "#77": null }
         }));
         assert!(!modal.room_avatars.contains_key("#77"));
+    }
+
+    #[test]
+    fn b38_reset_clears_character_state_and_small_terminal_draws() {
+        let mut modal = AvatarModalState::default();
+        modal.apply_keyframe(&json!({
+            "self_id": "#42",
+            "self_avatar": "v1:a=astra;p=a8323c;x=f0b83c",
+            "avatars": { "#42": "v1:a=astra;p=a8323c;x=f0b83c" }
+        }));
+        assert_eq!(modal.saved_self.archetype().wire_id, "astra");
+        modal.open_modal();
+
+        // Character switch reset wipes all prior state
+        modal.reset();
+        assert!(!modal.open);
+        assert!(modal.self_id.is_none());
+        assert!(modal.room_avatars.is_empty());
+        assert_eq!(modal.saved_self, AvatarProfile::default());
+
+        // Keyframe with null self_avatar resets saved_self back to default
+        modal.apply_keyframe(&json!({
+            "self_id": "#99",
+            "self_avatar": null,
+            "avatars": {}
+        }));
+        assert_eq!(modal.saved_self, AvatarProfile::default());
+
+        // B-145: short terminal still renders a visible close hint
+        modal.open_modal();
+        let backend = ratatui::backend::TestBackend::new(28, 6);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal
+            .draw(|f| modal.draw(f, f.area()))
+            .expect("draw tiny avatar modal");
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(
+            text.contains("Esc"),
+            "compact fallback must render Esc hint: {text}"
+        );
     }
 }

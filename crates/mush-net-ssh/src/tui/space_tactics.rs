@@ -114,7 +114,7 @@ pub struct SpaceMiningState {
     pub laser_rock: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrbitalContact {
     pub id: String,
     pub label: String,
@@ -155,17 +155,40 @@ impl OrbitalContact {
         )
     }
 
-    /// Wave HL–LR: derelicts, friendlies, and asteroid rocks are non-threats and
-    /// must never be fired on or highlighted as offensive threats.
+    /// True ONLY for contacts explicitly flagged hostile/enemy/foe (B-07).
+    #[must_use]
+    pub fn is_hostile(&self) -> bool {
+        matches!(
+            self.relation.to_ascii_lowercase().as_str(),
+            "hostile" | "enemy" | "foe"
+        )
+    }
+
+    /// Wave HL–LR + B-07: derelicts, asteroid rocks, friendlies, neutrals, and
+    /// unknown contacts are non-threats and must never be fired on as targets.
     #[must_use]
     pub fn is_non_threat(&self) -> bool {
-        self.is_derelict() || self.is_rock() || self.is_friendly()
+        self.is_derelict() || self.is_rock() || !self.is_hostile()
     }
 
     #[must_use]
     pub fn is_hostile_ship(&self) -> bool {
         !self.is_non_threat() && !self.is_torpedo()
     }
+
+    /// True when `+helm/approach <id>` is legal on this contact (disabled derelict
+    /// or cluster asteroid pocket `A|B|C`, B-30).
+    #[must_use]
+    pub fn can_helm_approach(&self) -> bool {
+        self.is_derelict() || is_cluster_pocket_id(&self.id)
+    }
+}
+
+/// True when `id` names a cluster asteroid pocket (`A`, `B`, or `C`) accepted by
+/// `+helm/match` and `+helm/approach` (B-09 / B-30).
+#[must_use]
+pub fn is_cluster_pocket_id(id: &str) -> bool {
+    matches!(id.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -631,8 +654,35 @@ pub struct TorpedoThreatSummary {
     pub zero_defense_lasers: bool,
 }
 
-/// Waves AN, BB, BD, BL, BP, LN, LM: merge & deduplicate torpedoes from `space.holotank`
-/// and `space.cockpit`, split inbound vs friendly outbound, and flag PDC posture warnings.
+fn normalize_torpedo_id(val: Option<&Value>) -> String {
+    let raw = match val {
+        Some(Value::String(s)) => s.trim().to_ascii_lowercase(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => return String::new(),
+    };
+    raw.strip_prefix("torp.").unwrap_or(&raw).to_string()
+}
+
+fn own_holotank_pos(holotank: Option<&Value>) -> (f64, f64, f64) {
+    holotank
+        .and_then(|h| h.get("contacts").and_then(Value::as_array))
+        .and_then(|cs| {
+            cs.iter()
+                .find(|c| c.get("you").and_then(Value::as_bool) == Some(true))
+        })
+        .map_or((0.0, 0.0, 0.0), |c| {
+            (
+                c.get("x_km").and_then(Value::as_f64).unwrap_or(0.0),
+                c.get("y_km").and_then(Value::as_f64).unwrap_or(0.0),
+                c.get("z_km").and_then(Value::as_f64).unwrap_or(0.0),
+            )
+        })
+}
+
+/// Waves AN, BB, BD, BL, BP, LN, LM + B-61: count inbound vs friendly outbound
+/// torpedoes authoritatively from `space.cockpit` (which carries true `relation`
+/// and `torp.<id>`), enrich PDC distance from `space.holotank` relative to own
+/// ship position, and never assume relationless holotank torpedoes are hostile.
 #[must_use]
 pub fn summarize_torpedo_threat(
     snap: &SpaceFireSnapshot,
@@ -646,41 +696,68 @@ pub fn summarize_torpedo_threat(
     let pdc_range_km = holotank
         .and_then(|h| h.get("pdc_range_km").and_then(Value::as_f64))
         .unwrap_or(50.0);
+    let (own_x, own_y, own_z) = own_holotank_pos(holotank);
 
-    let mut seen = std::collections::HashSet::new();
-    let mut summary = TorpedoThreatSummary::default();
-
+    // Index holotank torpedoes by normalized id (handles both numeric `17` and `"torp.17"`).
+    let mut holo_dist_by_id: std::collections::HashMap<String, f64> =
+        std::collections::HashMap::new();
+    let mut holo_explicit: Vec<(String, String, f64, Option<f64>)> = Vec::new();
     if let Some(holo) = holotank
         && let Some(torps) = holo.get("torpedoes").and_then(Value::as_array)
     {
         for t in torps {
-            let id = t
-                .get("id")
+            let norm_id = normalize_torpedo_id(t.get("id"));
+            let dx = t.get("x_km").and_then(Value::as_f64).unwrap_or(0.0) - own_x;
+            let dy = t.get("y_km").and_then(Value::as_f64).unwrap_or(0.0) - own_y;
+            let dz = t.get("z_km").and_then(Value::as_f64).unwrap_or(0.0) - own_z;
+            let dist_km = (dx * dx + dy * dy + dz * dz).sqrt();
+            if !norm_id.is_empty() {
+                holo_dist_by_id.insert(norm_id.clone(), dist_km);
+            }
+            if let Some(rel) = t.get("relation").and_then(Value::as_str) {
+                holo_explicit.push((
+                    norm_id,
+                    rel.to_ascii_lowercase(),
+                    dist_km,
+                    t.get("tti_s").and_then(Value::as_f64),
+                ));
+            }
+        }
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let mut summary = TorpedoThreatSummary::default();
+
+    // 1. Authoritative torpedo IFF comes from `space.cockpit` contacts (`kind == "torpedo"`).
+    if let Some(sc) = space
+        && let Some(contacts) = sc.get("contacts").and_then(Value::as_array)
+    {
+        for c in contacts {
+            if c.get("kind").and_then(Value::as_str) != Some("torpedo") {
+                continue;
+            }
+            let norm_id = normalize_torpedo_id(c.get("id"));
+            if !norm_id.is_empty() && !seen.insert(norm_id.clone()) {
+                continue;
+            }
+            let rel = c
+                .get("relation")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if !id.is_empty() && !seen.insert(id) {
-                continue;
-            }
-            let rel = t
-                .get("relation")
-                .and_then(Value::as_str)
-                .unwrap_or("hostile");
-            let friendly = matches!(
-                rel.to_ascii_lowercase().as_str(),
-                "friendly" | "friend" | "ally" | "own"
-            );
-            if friendly {
+            if matches!(rel.as_str(), "friendly" | "friend" | "ally" | "own") {
                 summary.outbound_count += 1;
-            } else {
+            } else if matches!(rel.as_str(), "hostile" | "enemy" | "foe") {
                 summary.inbound_count += 1;
-                let x = t.get("x_km").and_then(Value::as_f64).unwrap_or(0.0);
-                let y = t.get("y_km").and_then(Value::as_f64).unwrap_or(0.0);
-                let z = t.get("z_km").and_then(Value::as_f64).unwrap_or(0.0);
-                if (x * x + y * y + z * z).sqrt() <= pdc_range_km {
+                let dist_km = c
+                    .get("distance_km")
+                    .and_then(Value::as_f64)
+                    .or_else(|| c.get("range_m").and_then(Value::as_f64).map(|m| m / 1000.0))
+                    .or_else(|| holo_dist_by_id.get(&norm_id).copied());
+                if dist_km.is_some_and(|d| d <= pdc_range_km) {
                     summary.inbound_in_pdc += 1;
                 }
-                if let Some(tti) = t.get("tti_s").and_then(Value::as_f64) {
+                if let Some(tti) = c.get("tti_s").and_then(Value::as_f64) {
                     summary.min_inbound_tti_s = Some(match summary.min_inbound_tti_s {
                         Some(cur) => cur.min(tti),
                         None => tti,
@@ -690,38 +767,23 @@ pub fn summarize_torpedo_threat(
         }
     }
 
-    if let Some(sc) = space
-        && let Some(contacts) = sc.get("contacts").and_then(Value::as_array)
-    {
-        for c in contacts {
-            if c.get("kind").and_then(Value::as_str) != Some("torpedo") {
-                continue;
+    // 2. Holotank torpedoes with an EXPLICIT `relation` not already seen in cockpit.
+    for (norm_id, rel, dist_km, tti_s) in holo_explicit {
+        if !norm_id.is_empty() && !seen.insert(norm_id) {
+            continue;
+        }
+        if matches!(rel.as_str(), "friendly" | "friend" | "ally" | "own") {
+            summary.outbound_count += 1;
+        } else if matches!(rel.as_str(), "hostile" | "enemy" | "foe") {
+            summary.inbound_count += 1;
+            if dist_km <= pdc_range_km {
+                summary.inbound_in_pdc += 1;
             }
-            let id = c
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if !id.is_empty() && !seen.insert(id) {
-                continue;
-            }
-            let rel = c
-                .get("relation")
-                .and_then(Value::as_str)
-                .unwrap_or("hostile");
-            if matches!(
-                rel.to_ascii_lowercase().as_str(),
-                "friendly" | "friend" | "ally" | "own"
-            ) {
-                summary.outbound_count += 1;
-            } else {
-                summary.inbound_count += 1;
-                if let Some(tti) = c.get("tti_s").and_then(Value::as_f64) {
-                    summary.min_inbound_tti_s = Some(match summary.min_inbound_tti_s {
-                        Some(cur) => cur.min(tti),
-                        None => tti,
-                    });
-                }
+            if let Some(tti) = tti_s {
+                summary.min_inbound_tti_s = Some(match summary.min_inbound_tti_s {
+                    Some(cur) => cur.min(tti),
+                    None => tti,
+                });
             }
         }
     }
@@ -801,7 +863,7 @@ pub fn evaluate_space_alpha_strike(
 }
 
 /// Check whether a specific weapon family (`"laser"`, `"tubes"`, `"spinal"`) has at least
-/// one ready, loaded, non-offline offensive mount (Wave GT/HB/HT/LR guards).
+/// one ready, loaded, non-offline offensive mount (Wave GT/HB/HT/LR + B-145 guards).
 #[must_use]
 pub fn has_ready_offensive_family(
     snap: &SpaceFireSnapshot,
@@ -809,26 +871,24 @@ pub fn has_ready_offensive_family(
     locked_non_threat: bool,
     docking_active: bool,
 ) -> bool {
-    if snap.is_wrecked() || docking_active || locked_non_threat {
+    if snap.is_wrecked() || docking_active || locked_non_threat || snap.lock_id.is_none() {
         return false;
-    }
-    if snap.mounts.is_empty() {
-        // Outside a detailed fire payload (e.g. legacy mock tests), permit unless wrecked/docking.
-        return true;
     }
     snap.mounts
         .iter()
         .any(|m| m.family == family && m.is_offensive_ready())
 }
 
-/// Cycle EMCON posture (`ghost -> passive -> standard -> combat -> ghost`).
+/// Cycle EMCON posture (`ghost -> passive -> standard -> combat -> ghost`), recognizing
+/// server `"STD"` abbreviation (B-103).
 #[must_use]
 pub fn next_space_emcon(current: &str) -> &'static str {
     match current.trim().to_ascii_lowercase().as_str() {
         "ghost" => "passive",
         "passive" => "standard",
-        "standard" => "combat",
-        _ => "ghost",
+        "std" | "standard" => "combat",
+        "combat" => "ghost",
+        _ => "standard",
     }
 }
 
@@ -1252,5 +1312,63 @@ mod tests {
         let export = log.format_export();
         assert!(export.contains("[PDC]"));
         assert!(export.contains("[WPN]"));
+    }
+
+    #[test]
+    fn b61_b07_b103_b145_server_shaped_torpedoes_iff_std_emcon_and_no_fire() {
+        // Real server shape: holotank has numeric id and NO relation; cockpit has torp.<id> + relation
+        let space = json!({
+            "hull_pct": 100,
+            "pdc_mode": "AUTO",
+            "emcon": "STD",
+            "contacts": [
+                { "id": "torp.17", "kind": "torpedo", "relation": "friend", "tti_s": 12.0 },
+                { "id": "torp.18", "kind": "torpedo", "relation": "hostile", "tti_s": 9.0 }
+            ]
+        });
+        let holo = json!({
+            "pdc_range_km": 50.0,
+            "contacts": [
+                { "id": "you", "you": true, "x_km": 200.0, "y_km": 0.0, "z_km": 0.0 }
+            ],
+            "torpedoes": [
+                { "id": 17, "x_km": 205.0, "y_km": 0.0, "z_km": 0.0 },
+                { "id": 18, "x_km": 220.0, "y_km": 0.0, "z_km": 0.0 }
+            ]
+        });
+        let snap = SpaceFireSnapshot::decode(&space);
+        let torp = summarize_torpedo_threat(&snap, Some(&space), Some(&holo), false);
+        assert_eq!(torp.outbound_count, 1, "own salvo must count outbound once");
+        assert_eq!(
+            torp.inbound_count, 1,
+            "hostile torpedo must count inbound once"
+        );
+        assert_eq!(
+            torp.inbound_in_pdc, 1,
+            "PDC range must measure from own ship (200,0,0), not origin"
+        );
+
+        // B-103: STD advances to combat
+        assert_eq!(next_space_emcon("STD"), "combat");
+        assert_eq!(next_space_emcon("combat"), "ghost");
+        assert_eq!(next_space_emcon("ghost"), "passive");
+        assert_eq!(next_space_emcon("passive"), "standard");
+
+        // B-07: neutral and unknown contacts are non-threats
+        let neutral = OrbitalContact {
+            id: "n1".into(),
+            relation: "neutral".into(),
+            ..Default::default()
+        };
+        let unknown = OrbitalContact {
+            id: "u1".into(),
+            relation: String::new(),
+            ..Default::default()
+        };
+        assert!(neutral.is_non_threat());
+        assert!(unknown.is_non_threat());
+
+        // B-145: no fire block / empty mounts blocks fire
+        assert!(!has_ready_offensive_family(&snap, "laser", false, false));
     }
 }

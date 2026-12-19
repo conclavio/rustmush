@@ -4790,6 +4790,18 @@ pub fn tab_strip(
     right: &str,
     width: usize,
 ) -> Line<'static> {
+    tab_strip_with_hits(screens, active, right, width).0
+}
+
+/// Same as [`tab_strip`], also returning exact `(start_col, end_col, screen_id)`
+/// ranges relative to column 0 for accurate mouse hit-testing (B-105).
+#[must_use]
+pub fn tab_strip_with_hits(
+    screens: &[(u8, &str, usize)],
+    active: u8,
+    right: &str,
+    width: usize,
+) -> (Line<'static>, Vec<(u16, u16, u8)>) {
     // Doc 19 cut A.3b: a lettered screen's id is its letter's byte, and the
     // strip prints the letter (`Alt+c`); a digit prints as itself.
     let hotkey = |digit: u8| -> String {
@@ -4818,10 +4830,17 @@ pub fn tab_strip(
         "rustmush".to_string(),
         Style::default().add_modifier(Modifier::BOLD),
     )];
+    let mut hits: Vec<(u16, u16, u8)> = Vec::with_capacity(screens.len());
     let mut used = "rustmush".len();
     for &(digit, name, badge) in screens {
         let label = label_of(digit, name, badge, named || digit == active);
-        used += label.chars().count() + 1;
+        let label_len = label.chars().count();
+        let start = used + 1;
+        let end = start + label_len;
+        if start < width {
+            hits.push((start as u16, end.min(width) as u16, digit));
+        }
+        used = end;
         spans.push(Span::raw(" "));
         let style = if digit == active {
             Style::default().add_modifier(Modifier::REVERSED)
@@ -4836,7 +4855,7 @@ pub fn tab_strip(
         spans.push(Span::raw(" ".repeat(width - used - rw)));
         spans.push(dim_span_owned(&right));
     }
-    Line::from(spans)
+    (Line::from(spans), hits)
 }
 
 /// **The sentence painted below the floor** (16b cut AB.1, 16c `Q-AB1`):

@@ -77,21 +77,41 @@ impl InventoryCategoryFilter {
         match self {
             Self::All => true,
             Self::Supplies => is_supply || item.category.eq_ignore_ascii_case("ship_supply"),
-            Self::Ore => {
-                !is_supply
-                    && (item.stowage.eq_ignore_ascii_case("stow.ore")
-                        || item.good.to_ascii_lowercase().contains("ore"))
-            }
-            Self::Trade => {
-                !is_supply
-                    && !item.stowage.eq_ignore_ascii_case("stow.ore")
-                    && !item.good.to_ascii_lowercase().contains("ore")
-            }
+            Self::Ore => !is_supply && is_ore_good(&item.good, &item.stowage),
+            Self::Trade => !is_supply && !is_ore_good(&item.good, &item.stowage),
         }
     }
 }
 
-/// Enriched stowage or locker item row decoded from `port.trade` v2.
+/// True ONLY when `good` / `stowage` represents raw mined ore (never `"core"` parts, B-145).
+#[must_use]
+pub fn is_ore_good(good: &str, stowage: &str) -> bool {
+    if stowage.eq_ignore_ascii_case("stow.ore") {
+        return true;
+    }
+    let norm = normalize_good_code(good);
+    norm == "ore" || norm.ends_with("_ore") || norm.ends_with("-ore")
+}
+
+/// True when `good` is eligible for `+ship/order` standing trade orders (B-64).
+/// Server `port/orders.rs:1256-1263` refuses `Part` and `Kit` categories.
+#[must_use]
+pub fn is_standing_orderable_good(good: &str) -> bool {
+    let norm = normalize_good_code(good);
+    if norm.is_empty() {
+        return false;
+    }
+    let non_orderable = matches!(
+        norm.as_str(),
+        "core" | "kit" | "part" | "chassis" | "frame" | "weapon" | "sensor" | "hull" | "module"
+    ) || norm.ends_with("_kit")
+        || norm.ends_with("_part")
+        || norm.ends_with("_core")
+        || norm.ends_with("_module")
+        || norm.starts_with("kit_")
+        || norm.starts_with("part_");
+    !non_orderable
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StowageItemDetail {
     pub good: String,
@@ -638,6 +658,10 @@ pub fn compute_arbitrage_opportunities(
 ) -> Vec<ArbitrageOpportunity> {
     let mut opps = Vec::new();
     for (good, quotes) in &bulletins.by_good {
+        // B-64: exclude Part/Kit goods that `+ship/order` refuses.
+        if !is_standing_orderable_good(good) {
+            continue;
+        }
         let local_ask = quotes.iter().find(|q| {
             q.best_ask_minor.is_some_and(|p| p > 0)
                 && q.ask_qty > 0
@@ -716,9 +740,15 @@ pub fn estimate_hold_payout_at_port(
                 || q.venue.eq_ignore_ascii_case(&needle)
                 || q.port_name.to_ascii_lowercase().contains(&needle)
         }) && let Some(bid) = q.best_bid_minor
+            && bid > 0
+            && q.bid_qty > 0
         {
-            total = total.saturating_add(bid.saturating_mul(item.qty));
-            matched = true;
+            // B-80: cap sellable quantity by the port's available bid depth.
+            let sellable = item.qty.max(0).min(q.bid_qty);
+            if sellable > 0 {
+                total = total.saturating_add(bid.saturating_mul(sellable));
+                matched = true;
+            }
         }
     }
     matched.then_some(total)
@@ -733,10 +763,7 @@ pub fn best_ore_payout_port(
 ) -> Option<(String, String, i64, i64)> {
     let ore_items: Vec<&StowageItemDetail> = hold_items
         .iter()
-        .filter(|i| {
-            i.stowage.eq_ignore_ascii_case("stow.ore")
-                || i.good.to_ascii_lowercase().contains("ore")
-        })
+        .filter(|i| is_ore_good(&i.good, &i.stowage))
         .collect();
     if ore_items.is_empty() {
         return None;
@@ -746,11 +773,16 @@ pub fn best_ore_payout_port(
         for q in bulletins.quotes_for(&item.good) {
             if let Some(bid) = q.best_bid_minor
                 && bid > 0
+                && q.bid_qty > 0
             {
-                let entry = by_port
-                    .entry(q.port_id.clone())
-                    .or_insert_with(|| (q.port_name.clone(), 0));
-                entry.1 = entry.1.saturating_add(bid.saturating_mul(item.qty));
+                // B-80: cap sellable ore by the port's available bid depth.
+                let sellable = item.qty.max(0).min(q.bid_qty);
+                if sellable > 0 {
+                    let entry = by_port
+                        .entry(q.port_id.clone())
+                        .or_insert_with(|| (q.port_name.clone(), 0));
+                    entry.1 = entry.1.saturating_add(bid.saturating_mul(sellable));
+                }
             }
         }
     }
@@ -812,16 +844,24 @@ pub fn build_turnaround_commands(want_fuel: bool, want_stores: bool) -> Vec<Stri
     cmds
 }
 
-/// Build a 1-click sailing arbitrage loop (`buy` -> `depart` -> `sell` -> `depart`, Wave I).
+/// Build ONLY the guarded buy leg of an arbitrage opportunity (`short=hold` so
+/// a failed/short buy never sails an empty ship out of port, B-64).
+#[must_use]
+pub fn build_arbitrage_buy_leg(opp: &ArbitrageOpportunity, qty: i64) -> String {
+    let q = qty.max(1);
+    format!("+ship/order buy {} {q} short=hold", opp.good)
+}
+
+/// Build a sailing arbitrage loop (`buy` -> `depart` -> `sell` -> `depart`, Wave I).
+/// Uses `short=hold` on the buy leg so an unfilled buy holds in port instead of sailing empty (B-64).
 #[must_use]
 pub fn build_arbitrage_sailing_loop(
     opp: &ArbitrageOpportunity,
     qty: i64,
     return_port: Option<&str>,
 ) -> Vec<String> {
-    let q = qty.max(1);
     let mut cmds = vec![
-        format!("+ship/order buy {} {q} short=partial", opp.good),
+        build_arbitrage_buy_leg(opp, qty),
         format!("+ship/order depart {}", opp.sell_port_id),
         format!("+ship/order sell {} all short=skip", opp.good),
     ];
@@ -874,10 +914,15 @@ pub fn render_sparkline(values: &[i64], utf8: bool) -> String {
 fn parse_cr_token_minor(raw: &str) -> Option<i64> {
     let trimmed = raw
         .trim()
+        .trim_end_matches([',', ';', '.'])
         .trim_end_matches("cr")
         .trim_end_matches("CR")
         .replace(',', "");
-    if trimmed.is_empty() || trimmed == "-" || trimmed == "--" {
+    if trimmed.is_empty()
+        || trimmed == "-"
+        || trimmed == "--"
+        || trimmed.eq_ignore_ascii_case("none")
+    {
         return None;
     }
     if let Some((w, frac)) = trimmed.split_once('.') {
@@ -893,29 +938,72 @@ fn parse_cr_token_minor(raw: &str) -> Option<i64> {
     }
 }
 
-/// Parse `+market/history <good>` lines from the drawer log into a sparkline summary (Wave B).
+/// Extract the good label from a `+market/history` heading line:
+/// - Real server (`mush-market/src/history.rs:268`): `"House prices of {good} here, by IC week, newest first ({n}):"`
+/// - Legacy fixture: `"History for {good}:"`
+fn parse_price_history_heading(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("House prices of ") {
+        let good = rest
+            .split(" here")
+            .next()
+            .unwrap_or(rest)
+            .trim_end_matches(':')
+            .trim();
+        if !good.is_empty() {
+            return Some(good.to_string());
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("History for ") {
+        let good = rest.trim_end_matches(':').trim();
+        if !good.is_empty() {
+            return Some(good.to_string());
+        }
+    }
+    None
+}
+
+/// Parse ONLY the latest `+market/history <good>` block from the drawer log into a
+/// sparkline summary so two goods' histories never merge (Wave B + B-107).
 #[must_use]
 pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHistorySummary> {
-    let mut good_label = String::new();
+    let last_heading = lines
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(idx, raw)| parse_price_history_heading(raw).map(|label| (idx, label)));
+
+    let (start_idx, mut good_label, has_heading) = match last_heading {
+        Some((idx, label)) => (idx + 1, label, true),
+        None => (0, String::new(), false),
+    };
+
     let mut asks = Vec::new();
     let mut bids = Vec::new();
     let mut latest_ask = String::new();
     let mut latest_bid = String::new();
 
-    for raw in lines {
+    for raw in lines.iter().skip(start_idx) {
         let line = raw.trim();
         if line.is_empty() {
+            if has_heading && (!asks.is_empty() || !bids.is_empty()) {
+                break;
+            }
             continue;
         }
-        if let Some(rest) = line.strip_prefix("History for ") {
-            good_label = rest.trim_end_matches(':').trim().to_string();
-            continue;
-        }
-        // Typical server line: `2026-W14   ask 182.50cr   bid 164.00cr` or `wk 14: ask 182cr / bid 164cr`
+        // Typical server line: `  IC-W14: ask 182.50, bid 164.00` or `2026-W14  ask 182.50cr  bid 164.00cr`
         let lower = line.to_ascii_lowercase();
+        let has_ask_kw = lower.contains("ask ");
+        let has_bid_kw = lower.contains("bid ");
+        if !has_ask_kw && !has_bid_kw {
+            if has_heading {
+                break;
+            }
+            continue;
+        }
         let mut found_row = false;
-        if let Some(a_idx) = lower.find("ask") {
-            let after = line[a_idx + 3..].trim_start_matches([':', ' ']);
+        if let Some(a_idx) = lower.find("ask ") {
+            let after = line[a_idx + 4..].trim_start_matches([':', ' ']);
             if let Some(tok) = after.split_whitespace().next()
                 && let Some(minor) = parse_cr_token_minor(tok)
             {
@@ -926,8 +1014,8 @@ pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHi
                 found_row = true;
             }
         }
-        if let Some(b_idx) = lower.find("bid") {
-            let after = line[b_idx + 3..].trim_start_matches([':', ' ']);
+        if let Some(b_idx) = lower.find("bid ") {
+            let after = line[b_idx + 4..].trim_start_matches([':', ' ']);
             if let Some(tok) = after.split_whitespace().next()
                 && let Some(minor) = parse_cr_token_minor(tok)
             {
@@ -1010,24 +1098,61 @@ pub struct SailingOrderEntry {
     pub strike_cmd: String,
 }
 
-/// Parse `+ship/orders` output lines into structured leg cards (Wave I).
+/// Parse ONLY the latest `+ship/orders` block and subsequent pause/resume/clear
+/// notices from the drawer log so old legs never repeat and resumed/cleared state
+/// clears cleanly (Wave I + B-107).
 #[must_use]
 pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
-    let mut out = Vec::new();
+    let mut out: Vec<SailingOrderEntry> = Vec::new();
     let mut paused = false;
     for raw in lines {
         let line = raw.trim();
-        let low = line.to_ascii_lowercase();
-        if low.contains("paused") {
-            paused = true;
+        if line.is_empty() {
+            continue;
         }
-        // Lines look like `1. buy metals 10 ...` or `#1 depart stickney`
+        let low = line.to_ascii_lowercase();
+        // Reset on a fresh `+ship/orders` listing header or explicit clear/empty notice.
+        if low.starts_with("sailing plan") || low.starts_with("orders for ") {
+            out.clear();
+            paused = low.contains("paused");
+            continue;
+        }
+        if low.contains("the sailing plan is cleared")
+            || low.contains("no sailing plan")
+            || low.contains("sailing plan cleared")
+        {
+            out.clear();
+            paused = false;
+            continue;
+        }
+        if low.contains("the sailing plan is paused") || low.contains("while the plan is paused") {
+            paused = true;
+            for entry in &mut out {
+                entry.paused = true;
+            }
+            continue;
+        }
+        if low.contains("the sailing plan runs again")
+            || low.contains("the sailing plan is running")
+            || low.contains("sailing plan resumed")
+        {
+            paused = false;
+            for entry in &mut out {
+                entry.paused = false;
+            }
+            continue;
+        }
+        // Match server rows `"  1. buy Metals, 20 t — pending"` or `"1. buy metals 10 ..."`
         let stripped = line.trim_start_matches('#');
         let digits: String = stripped.chars().take_while(char::is_ascii_digit).collect();
         if digits.is_empty() {
             continue;
         }
-        let rest = stripped[digits.len()..].trim_start_matches(['.', ')', ':', ' ']);
+        let after_digits = &stripped[digits.len()..];
+        if !after_digits.starts_with(['.', ')', ':', ' ']) {
+            continue;
+        }
+        let rest = after_digits.trim_start_matches(['.', ')', ':', ' ']);
         let low_rest = rest.to_ascii_lowercase();
         if !(low_rest.starts_with("buy ")
             || low_rest.starts_with("sell ")
@@ -1039,13 +1164,18 @@ pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
             continue;
         }
         if let Ok(idx) = digits.parse::<usize>() {
-            out.push(SailingOrderEntry {
+            let entry = SailingOrderEntry {
                 index: idx,
                 text: rest.to_string(),
                 paused,
                 skip_cmd: format!("+ship/order skip {idx}"),
                 strike_cmd: format!("+ship/order strike {idx}"),
-            });
+            };
+            if let Some(existing) = out.iter_mut().find(|e| e.index == idx) {
+                *existing = entry;
+            } else {
+                out.push(entry);
+            }
         }
     }
     out
@@ -1286,7 +1416,7 @@ mod tests {
         assert_eq!(
             loop_cmds,
             vec![
-                "+ship/order buy metals 5 short=partial",
+                "+ship/order buy metals 5 short=hold",
                 "+ship/order depart stickney",
                 "+ship/order sell metals all short=skip",
                 "+ship/order depart ceres",
@@ -1359,5 +1489,85 @@ mod tests {
         .expect("pipeline");
         assert_eq!(q.stage_idx, 2);
         assert!(q.nearest_pocket_hint.unwrap().contains("+tv/1 drive B"));
+    }
+
+    #[test]
+    fn b64_b80_b107_b145_server_shaped_history_orders_ore_and_bid_caps() {
+        // B-145: core parts never match as ore; metal_ore does
+        assert!(!is_ore_good("core", "stow.cargo"));
+        assert!(!is_ore_good("reactor_core", ""));
+        assert!(is_ore_good("metal_ore", ""));
+        assert!(is_ore_good("unknown_rock", "stow.ore"));
+
+        // B-64: Part/Kit goods are excluded from standing-order arbitrage
+        assert!(!is_standing_orderable_good("core"));
+        assert!(!is_standing_orderable_good("repair_kit"));
+        assert!(!is_standing_orderable_good("hull_part"));
+        assert!(is_standing_orderable_good("metals"));
+
+        // B-80: estimate_hold_payout_at_port and best_ore_payout_port cap by bid_qty
+        let bulletins = MarketBulletinState::decode(&json!({
+            "by_good": {
+                "core": [
+                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres", "best_ask_minor": 1000, "ask_qty": 5, "is_current_port": true },
+                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 9000, "bid_qty": 5, "is_current_port": false }
+                ],
+                "metal_ore": [
+                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 5000, "bid_qty": 10, "is_current_port": false }
+                ]
+            }
+        }))
+        .expect("bulletins");
+        assert!(
+            compute_arbitrage_opportunities(&bulletins, Some("ceres"), 100_000, 5).is_empty(),
+            "non-orderable core must not appear in arbitrage standing-order opportunities"
+        );
+        let hold = vec![StowageItemDetail {
+            good: "metal_ore".into(),
+            stowage: "stow.ore".into(),
+            qty: 100, // far larger than bid_qty=10
+            ..Default::default()
+        }];
+        assert_eq!(
+            estimate_hold_payout_at_port(&hold, &bulletins, "stickney"),
+            Some(50_000)
+        );
+        let best = best_ore_payout_port(&hold, &bulletins).expect("best ore");
+        assert_eq!(best.2, 50_000);
+
+        // B-107: parse_price_history_lines uses ONLY the last real server heading
+        let hist_lines = vec![
+            "House prices of Water here, by IC week, newest first (2):".to_string(),
+            "  2026-W15: ask 90.00, bid 80.00".to_string(),
+            "  2026-W14: ask 85.00, bid 75.00".to_string(),
+            "House prices of Metals here, by IC week, newest first (2):".to_string(),
+            "  2026-W15: ask 210.00, bid 195.00".to_string(),
+            "  2026-W14: ask 190.00, bid none".to_string(),
+        ];
+        let h = parse_price_history_lines(&hist_lines, true).expect("metals history");
+        assert_eq!(h.good_label, "Metals");
+        assert_eq!(h.sample_count, 2);
+        assert_eq!(h.latest_ask, "210cr");
+
+        // B-107: parse_sailing_orders resets on header/clear and clears paused on resume
+        let order_lines = vec![
+            "Sailing plan for Copperfinch:".to_string(),
+            "  1. buy Water, 10 t — pending".to_string(),
+            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
+            "Sailing plan for Copperfinch:".to_string(),
+            "  1. buy Metals, 20 t — pending".to_string(),
+            "  2. depart Stickney — pending".to_string(),
+            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
+            "The sailing plan runs again from order 1.".to_string(),
+        ];
+        let parsed = parse_sailing_orders(&order_lines);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].index, 1);
+        assert!(parsed[0].text.contains("Metals"));
+        assert!(!parsed[0].paused, "resume must clear paused state");
+
+        let mut cleared_lines = order_lines;
+        cleared_lines.push("The sailing plan is cleared.".to_string());
+        assert!(parse_sailing_orders(&cleared_lines).is_empty());
     }
 }

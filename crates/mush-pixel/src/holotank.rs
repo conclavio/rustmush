@@ -608,7 +608,22 @@ pub fn draw_holotank_inset(
         let range_km = num(holo.get("range_km"))
             .filter(|r| *r > 0.0)
             .unwrap_or(1_000.0);
-        // Optional PDC range ring (crimson when hostile torpedo intrudes, else dim warn)
+        // Own ship coordinates in bubble space (used for PDC range check, B-61).
+        let (own_x, own_y, own_z) = holo
+            .get("contacts")
+            .and_then(Value::as_array)
+            .and_then(|cs| {
+                cs.iter()
+                    .find(|c| c.get("you").and_then(Value::as_bool) == Some(true))
+            })
+            .map_or((0.0, 0.0, 0.0), |c| {
+                (
+                    num(c.get("x_km")).unwrap_or(0.0),
+                    num(c.get("y_km")).unwrap_or(0.0),
+                    num(c.get("z_km")).unwrap_or(0.0),
+                )
+            });
+        // Optional PDC range ring (crimson ONLY when explicitly hostile torpedo intrudes, B-61).
         if let Some(pdc_km) = num(holo.get("pdc_range_km")).filter(|r| *r > 0.0) {
             let pdc_frac = (pdc_km / range_km).clamp(0.05, 1.0);
             let prx = ((rad_x as f64) * pdc_frac).round() as i64;
@@ -618,17 +633,21 @@ pub fn draw_holotank_inset(
                 .and_then(Value::as_array)
                 .is_some_and(|ts| {
                     ts.iter().any(|t| {
-                        let rel = t
-                            .get("relation")
-                            .and_then(Value::as_str)
-                            .unwrap_or("hostile");
-                        if matches!(rel, "friend" | "friendly" | "ally" | "own") {
+                        let is_hostile =
+                            t.get("relation")
+                                .and_then(Value::as_str)
+                                .is_some_and(|rel| {
+                                    rel.eq_ignore_ascii_case("hostile")
+                                        || rel.eq_ignore_ascii_case("enemy")
+                                        || rel.eq_ignore_ascii_case("foe")
+                                });
+                        if !is_hostile {
                             return false;
                         }
-                        let tx = num(t.get("x_km")).unwrap_or(0.0);
-                        let ty = num(t.get("y_km")).unwrap_or(0.0);
-                        let tz = num(t.get("z_km")).unwrap_or(0.0);
-                        (tx * tx + ty * ty + tz * tz).sqrt() <= pdc_km
+                        let dx = num(t.get("x_km")).unwrap_or(0.0) - own_x;
+                        let dy = num(t.get("y_km")).unwrap_or(0.0) - own_y;
+                        let dz = num(t.get("z_km")).unwrap_or(0.0) - own_z;
+                        (dx * dx + dy * dy + dz * dz).sqrt() <= pdc_km
                     })
                 });
             let ring_col = if intruded { HOSTILE } else { WARN };
@@ -693,18 +712,14 @@ pub fn draw_holotank_inset(
                 );
                 let pex = cx + (ex.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pey = cy - (ey.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
-                let friendly = matches!(
-                    t.get("relation").and_then(Value::as_str),
-                    Some("friend" | "friendly" | "ally" | "own")
-                );
-                fill_rect(
-                    frame,
-                    pex - 1,
-                    pey - 1,
-                    2,
-                    2,
-                    if friendly { YOU } else { HOSTILE },
-                );
+                let col = match t.get("relation").and_then(Value::as_str) {
+                    Some("friend" | "friendly" | "ally" | "own") => YOU,
+                    Some("hostile" | "enemy" | "foe") => HOSTILE,
+                    // Server `space.holotank` torpedoes omit `relation`; never paint unknown
+                    // ordnance crimson as hostile (B-61).
+                    _ => WARN,
+                };
+                fill_rect(frame, pex - 1, pey - 1, 2, 2, col);
             }
         }
     }
@@ -813,5 +828,37 @@ mod tests {
         let mut frame = Frame::new(640, 480);
         assert!(pic.draw(&mut frame, &feeds, &Look::default()));
         assert!(frame.count_colours(256) <= 32);
+    }
+
+    #[test]
+    fn b61_relationless_holotank_torpedo_does_not_paint_hostile_crimson() {
+        let mut feeds = HashMap::new();
+        feeds.insert(
+            SPACE_HOLOTANK_FEED.to_owned(),
+            json!({
+                "range_km": 500.0,
+                "pdc_range_km": 50.0,
+                "contacts": [
+                    { "id": "you", "you": true, "x_km": 200.0, "y_km": 0.0, "z_km": 0.0 }
+                ],
+                "torpedoes": [
+                    { "id": 17, "x_km": 205.0, "y_km": 0.0, "z_km": 0.0, "tti_s": 8 }
+                ]
+            }),
+        );
+        let mut frame = Frame::new(160, 120);
+        draw_holotank_inset(&mut frame, (10, 10, 80, 60), &feeds, &Look::default());
+        let mut has_hostile = false;
+        for y in 10..70 {
+            for x in 10..90 {
+                if frame.get(x, y) == HOSTILE {
+                    has_hostile = true;
+                }
+            }
+        }
+        assert!(
+            !has_hostile,
+            "relationless holotank torpedo must not paint HOSTILE crimson or red PDC ring"
+        );
     }
 }

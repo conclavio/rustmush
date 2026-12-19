@@ -947,6 +947,18 @@ impl ContextActionBar {
     /// Render the single-row sci-fi context action bar within `width` columns.
     #[must_use]
     pub fn render_line(&self, width: usize, utf8: bool, color: ColorDepth) -> Line<'static> {
+        self.render_line_with_hits(width, utf8, color).0
+    }
+
+    /// Render the single-row sci-fi context action bar and return exact
+    /// `(start_col, end_col, slot_number)` ranges relative to column 0 (B-105).
+    #[must_use]
+    pub fn render_line_with_hits(
+        &self,
+        width: usize,
+        utf8: bool,
+        color: ColorDepth,
+    ) -> (Line<'static>, Vec<(u16, u16, u8)>) {
         let mono = matches!(color, ColorDepth::None);
         let badge_text = if utf8 {
             format!("◢ {} ◣", self.context.badge())
@@ -963,6 +975,7 @@ impl ContextActionBar {
         };
         let sep = if utf8 { " │ " } else { " | " };
         let mut spans = vec![Span::styled(badge_text.clone(), badge_style)];
+        let mut hits: Vec<(u16, u16, u8)> = Vec::with_capacity(self.slots.len());
         let mut used = badge_text.chars().count();
 
         if let Some(focus) = self.focus_summary.as_deref() {
@@ -1001,6 +1014,7 @@ impl ContextActionBar {
             used += hint.len();
         }
 
+        let sep_len = sep.chars().count();
         for s in &self.slots {
             let is_active = self.active_slot == Some(s.slot);
             let keycap = if mono {
@@ -1017,14 +1031,14 @@ impl ContextActionBar {
                 .as_deref()
                 .map(|b| format!(" ({b})"))
                 .unwrap_or_default();
-            let piece_len = sep.chars().count()
-                + keycap.len()
-                + 1
-                + s.label.chars().count()
-                + badge_tail.chars().count();
+            let piece_len =
+                sep_len + keycap.len() + 1 + s.label.chars().count() + badge_tail.chars().count();
             if used + piece_len > width {
                 break;
             }
+            let slot_start = used + sep_len;
+            let slot_end = used + piece_len;
+            hits.push((slot_start as u16, slot_end as u16, s.slot));
             spans.push(Span::styled(
                 sep.to_string(),
                 if mono {
@@ -1096,7 +1110,7 @@ impl ContextActionBar {
             used += piece_len;
         }
 
-        Line::from(spans)
+        (Line::from(spans), hits)
     }
 }
 
