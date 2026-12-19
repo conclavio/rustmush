@@ -49,6 +49,17 @@ describe("sceneAndNpcIntel (Wave T)", () => {
     expect(state.recapHasOlderArchive).toBe(true);
     expect(state.recapLines).toEqual(['Elena Vance said, "Hold the clamps."']);
 
+    // Review B-43: Real +recap/archive header (`mush-scenes/src/commands.rs:1418`)
+    state = foldSceneAndNpcIntelOutput(
+      state,
+      [
+        "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
+        '  Captain Rook said, "Stand down."',
+      ].join("\n"),
+    ).next;
+    expect(state.recapArchivePage).toBe(2);
+    expect(state.recapLines).toEqual(['Captain Rook said, "Stand down."']);
+
     state = foldSceneAndNpcIntelOutput(
       state,
       [

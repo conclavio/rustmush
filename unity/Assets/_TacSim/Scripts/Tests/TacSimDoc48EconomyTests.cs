@@ -5486,10 +5486,11 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
                 {
-                    "You hold 3 of the 10 listings allowed.",
+                    "Your listings:",
                     "#42 Refined Metals — 10 × 125.00cr [ceres]",
                     "#43 Volatiles — 5 × 35.00cr [ceres]",
-                    "#44 Refined Metals — wanted 15 × 80.00cr [ceres]"
+                    "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
+                    "You hold 3 of the 10 listings a seller may."
                 });
 
                 // 1. Audit flags #42 UNDERCUT (+15.00cr vs 110.00cr), #43 TOP OF BOOK (-5.00cr vs next), #44 OUTBID (-12.00cr vs 92.00cr)
@@ -6388,6 +6389,152 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        [Test]
+        public void ReviewPR2_RealServerParserFormatsAndMarketDeskGuards()
+        {
+            // B-13: Real +party output with `Name (#id)` actor format + stale card clearing on omitted empty section
+            var squad = new TacSimSquadAndLogState();
+            squad.IngestOutput(string.Join("\n", new[]
+            {
+                "Parties you are in:",
+                "  4 Stickney Escort — forming, led by Nadia (#10)",
+                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
+                "      invited: Leila (#15)",
+                "Invitations:",
+                "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)"
+            }));
+            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
+            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
+            Assert.AreEqual("+party/kick 4 #12", TacSimSquadAndLogState.BuildPartyKickCommand("Mitya (#12)", "4"));
+            Assert.AreEqual("+party/uninvite 4 #15", TacSimSquadAndLogState.BuildPartyUninviteCommand("Leila (#15)", "4"));
+            Assert.AreEqual("+party/role 4 #12=Gunner", TacSimSquadAndLogState.BuildPartyRoleCommand("Mitya (#12)", "Gunner", "4"));
+
+            // Fresh +party reply with no Invitations section clears stale invite card
+            squad.IngestOutput(string.Join("\n", new[]
+            {
+                "Parties you are in:",
+                "  4 Stickney Escort — forming, led by Nadia (#10)",
+                "      Nadia (#10) [Lead], Mitya (#12) [Gunner]"
+            }));
+            Assert.AreEqual(1, squad.Snapshot.Parties.Count);
+            Assert.AreEqual(0, squad.Snapshot.Invitations.Count);
+
+            // Fresh +party reply with only Invitations clears stale parties
+            squad.IngestOutput(string.Join("\n", new[]
+            {
+                "Invitations:",
+                "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)"
+            }));
+            Assert.AreEqual(0, squad.Snapshot.Parties.Count);
+            Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
+
+            // B-15: Real +hull/box ic_stamp format `MM-DD HH:MM` (no year)
+            squad.PrepareFreshBlackBoxQuery();
+            squad.IngestOutput(string.Join("\n", new[]
+            {
+                "06-01 08:00 out · surface from the bay of Phoenix",
+                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
+                "06-01 11:30 in · returned",
+                "06-02 04:15 out · port from Ceres Freeport · no seal"
+            }));
+            Assert.AreEqual(3, squad.Snapshot.BlackBoxTrips.Count);
+            Assert.AreEqual("06-01 08:00", squad.Snapshot.BlackBoxTrips[0].Timestamp);
+            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[0].Ungoverned);
+            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[2].HasNoSeal);
+
+            // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
+            squad.IngestOutput(string.Join("\n", new[]
+            {
+                "Your receipts of private sales of restricted goods:",
+                "  sale 104: bought 5 munitions at stickney"
+            }));
+            squad.PrepareLawReportPreview("104");
+            squad.IngestOutput("Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go");
+            Assert.AreEqual("104", squad.Snapshot.PendingReportPreviewQuote);
+            Assert.AreEqual("+law/report 104 go", TacSimSquadAndLogState.BuildLawReportCommand(squad.Snapshot.PendingReportPreviewQuote, confirm: true));
+
+            // B-16: Real +territory holding with comma-formatted IC date (`March 1, 2350`)
+            var affairs = new TacSimWorldAffairsState();
+            affairs.IngestOutput(string.Join("\n", new[]
+            {
+                "Territory:",
+                "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)"
+            }));
+            Assert.AreEqual(1, affairs.Snapshot.Territories.Count);
+            Assert.AreEqual(2, affairs.Snapshot.Territories[0].Holdings.Count);
+            Assert.AreEqual("de facto", affairs.Snapshot.Territories[0].Holdings[0].Kind);
+            Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
+            Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
+            Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
+
+            // B-43: Real +recap/archive header (`Recap of ... (scene #N), archive page P — as you witnessed it:`)
+            var scene = new TacSimSceneAndNpcIntelState();
+            scene.IngestOutput(string.Join("\n", new[]
+            {
+                "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
+                "  Elena Vance said, \"Hold the clamps.\""
+            }));
+            Assert.AreEqual(2, scene.Snapshot.RecapArchivePage);
+            Assert.AreEqual(1, scene.Snapshot.RecapLines.Count);
+
+            // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
+            Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>"));
+
+            // B-18: Real fine in grace line containing `(about 12 real hours)`
+            var debts = TacSimEconomyParsers.ParseDebtLines(new[]
+            {
+                "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)"
+            }, out bool settledEmpty);
+            Assert.IsFalse(settledEmpty);
+            Assert.AreEqual(1, debts.Count);
+            Assert.AreEqual("14", debts[0].Id);
+            Assert.AreEqual("250.00cr", debts[0].AmountText);
+
+            // B-19: Real sailing plan resume & empty/clear wording
+            var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
+            {
+                "The Salt Moth's sailing plan (DR-01), revision 3: paused.",
+                "  1. buy 10t metals — next, at Ceres Freeport",
+                "The sailing plan runs again from order 1."
+            });
+            Assert.AreEqual("running", plan.PlanState);
+
+            var trade = new TacSimTradeAndShipState();
+            trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 3: running.", 1f, out _);
+            trade.IngestServerLine("  1. buy 10t metals — next, at Ceres Freeport", 2f, out _);
+            Assert.Greater(trade.SailingPlanMetaLines.Count, 0);
+            trade.IngestServerLine("No sailing plan is filed for the Salt Moth.", 3f, out _);
+            Assert.AreEqual(0, trade.SailingPlanMetaLines.Count);
+
+            // B-20: Other sellers' +market/list rows without "Your listings:" header are ignored, and non-row lines end the section
+            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
+            {
+                "#901 Refined Metals — 50 × 210.00cr [ceres] at OtherVendor",
+                "Your listings:",
+                "#301 Volatiles — 8 × 95.00cr [ceres] at Captain",
+                "You hold 1 of the 12 listings a seller may.",
+                "#902 Refined Metals — 40 × 205.00cr [ceres] at OtherVendor"
+            });
+            Assert.AreEqual(1, desk.Listings.Count);
+            Assert.AreEqual("301", desk.Listings[0].ListingId);
+
+            // B-42: +sortie/crew lines must not clobber a +bay hull header
+            var bay = TacSimEconomyParsers.ParseBayLines(new[]
+            {
+                "Salt Moth (#99) stands in a workshop.",
+                "  Condition: damaged.",
+                "    hull_front damaged 40/100",
+                "Salt Moth (#99) — crew slot 1: Pilot"
+            });
+            Assert.IsTrue(bay.HasReport);
+            Assert.AreEqual("Salt Moth", bay.HullName);
+            Assert.AreEqual("#99", bay.HullRef);
+            StringAssert.Contains("workshop", bay.FacilitySummary);
+            Assert.AreEqual(1, bay.Sections.Count);
         }
     }
 }

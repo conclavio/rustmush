@@ -6140,7 +6140,8 @@ namespace TacSim.World
                      line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
                      line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
                      line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase))
+                     line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
+                     line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
             {
                 if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
                 SailingPlanMetaLines.Add(line);
@@ -6156,6 +6157,7 @@ namespace TacSim.World
             }
             else if (line.IndexOf("sailing plan is cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      line.IndexOf("Sailing plan cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     line.StartsWith("No sailing plan is filed for", StringComparison.OrdinalIgnoreCase) ||
                      line.IndexOf("no sailing plan", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      line.IndexOf("nothing left to do", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      line.IndexOf("holds no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||

@@ -107,16 +107,18 @@ namespace TacSim.UI
             @"^sale\s+(?<quote>\d+):\s+(?<side>bought|sold)\s+(?<units>\d+)\s+(?<good>.+?)\s+at\s+(?<venue>.+?)(?<rep>\s+\(reported\))?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Review B-17: server emits literal `+law/report <quote> go` (`crates/tacsim/src/port/law_report.rs:103`).
         private static readonly Regex RxLawPreview = new Regex(
-            @"^Report\s+.+?\s+for\s+that\s+sale\..*?\+law/report\s+(?<quote>\d+)\s+go",
+            @"^Report\s+.+?\s+for\s+that\s+sale\..*?\+law/report\s+(?<quote>\d+|<quote>)\s+go",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Review B-15: server `ic_stamp` emits `"MM-DD HH:MM"` (`crates/tacsim/src/port/licence.rs:466-476`).
         private static readonly Regex RxBoxOut = new Regex(
-            @"^(?<ts>\d{4}-\d{2}-\d{2}[^\u00b7]*?)\s+out\s+·\s+(?<rest>.+)$",
+            @"^(?<ts>(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^\u00b7]*?)\s+out\s+·\s+(?<rest>.+)$",
             RegexOptions.Compiled);
 
         private static readonly Regex RxBoxIn = new Regex(
-            @"^(?<ts>\d{4}-\d{2}-\d{2}[^\u00b7]*?)\s+in\s+·\s+(?<rest>.+)$",
+            @"^(?<ts>(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^\u00b7]*?)\s+in\s+·\s+(?<rest>.+)$",
             RegexOptions.Compiled);
 
         private static readonly Regex RxNoteRow = new Regex(
@@ -135,10 +137,15 @@ namespace TacSim.UI
             @"^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$",
             RegexOptions.Compiled);
 
+        private static readonly Regex RxActorDbref = new Regex(
+            @"\((#\d+)\)\s*$",
+            RegexOptions.Compiled);
+
         private readonly SquadAndLogSnapshot _snapshot = new SquadAndLogSnapshot();
         private StreamMode _stream = StreamMode.None;
         private PartyRecordEntry _currentParty;
         private bool _expectingFreshBox;
+        private string _pendingReportDraftQuote = string.Empty;
 
         public SquadAndLogSnapshot Snapshot => _snapshot;
 
@@ -159,6 +166,18 @@ namespace TacSim.UI
             _stream = StreamMode.None;
             _currentParty = null;
             _expectingFreshBox = false;
+            _pendingReportDraftQuote = string.Empty;
+        }
+
+        public void PrepareFreshPartyQuery()
+        {
+            _stream = StreamMode.None;
+            _currentParty = null;
+        }
+
+        public void PrepareLawReportPreview(string quoteId)
+        {
+            _pendingReportDraftQuote = StripNumericId(quoteId);
         }
 
         public void PrepareFreshBlackBoxQuery()
@@ -185,18 +204,31 @@ namespace TacSim.UI
             return RxSafeLabel.IsMatch(clean) ? $"+party/create {clean}" : string.Empty;
         }
 
+        /// <summary>
+        /// Review B-13: Server renders party members and invitees as `Name (#12)`.
+        /// Extract `#12` when present so kick/uninvite/role work against real server rosters.
+        /// </summary>
+        public static string ExtractPartyActorTarget(string rawPlayer)
+        {
+            string trimmed = (rawPlayer ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed)) return string.Empty;
+            var m = RxActorDbref.Match(trimmed);
+            if (m.Success) return m.Groups[1].Value;
+            return RxSafeActor.IsMatch(trimmed) ? trimmed : string.Empty;
+        }
+
         public static string BuildPartyInviteCommand(string rawPlayer, string partyId = null)
         {
-            string who = (rawPlayer ?? string.Empty).Trim();
-            if (!RxSafeActor.IsMatch(who)) return string.Empty;
+            string who = ExtractPartyActorTarget(rawPlayer);
+            if (string.IsNullOrEmpty(who)) return string.Empty;
             string pid = StripNumericId(partyId);
             return string.IsNullOrEmpty(pid) ? $"+party/invite {who}" : $"+party/invite {pid} {who}";
         }
 
         public static string BuildPartyUninviteCommand(string rawPlayer, string partyId = null)
         {
-            string who = (rawPlayer ?? string.Empty).Trim();
-            if (!RxSafeActor.IsMatch(who)) return string.Empty;
+            string who = ExtractPartyActorTarget(rawPlayer);
+            if (string.IsNullOrEmpty(who)) return string.Empty;
             string pid = StripNumericId(partyId);
             return string.IsNullOrEmpty(pid) ? $"+party/uninvite {who}" : $"+party/uninvite {pid} {who}";
         }
@@ -227,16 +259,16 @@ namespace TacSim.UI
 
         public static string BuildPartyKickCommand(string rawPlayer, string partyId = null)
         {
-            string who = (rawPlayer ?? string.Empty).Trim();
-            if (!RxSafeActor.IsMatch(who)) return string.Empty;
+            string who = ExtractPartyActorTarget(rawPlayer);
+            if (string.IsNullOrEmpty(who)) return string.Empty;
             string pid = StripNumericId(partyId);
             return string.IsNullOrEmpty(pid) ? $"+party/kick {who}" : $"+party/kick {pid} {who}";
         }
 
         public static string BuildPartyRoleCommand(string rawPlayer, string rawRole, string partyId = null)
         {
-            string who = (rawPlayer ?? string.Empty).Trim();
-            if (!RxSafeActor.IsMatch(who)) return string.Empty;
+            string who = ExtractPartyActorTarget(rawPlayer);
+            if (string.IsNullOrEmpty(who)) return string.Empty;
             string role = (rawRole ?? string.Empty).Trim();
             if (!string.IsNullOrEmpty(role) && !RxSafeLabel.IsMatch(role)) return string.Empty;
             string pid = StripNumericId(partyId);
@@ -286,6 +318,20 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(rawBlock)) return false;
             string[] lines = rawBlock.Replace("\r\n", "\n").Split('\n');
+            int nonEmptyCount = 0;
+            string firstNonEmpty = string.Empty;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.Length == 0) continue;
+                if (nonEmptyCount == 0) firstNonEmpty = t;
+                nonEmptyCount++;
+            }
+            if (nonEmptyCount > 1 && string.Equals(firstNonEmpty, "Invitations:", StringComparison.Ordinal))
+            {
+                _stream = StreamMode.None;
+                _currentParty = null;
+            }
             bool changed = false;
             for (int i = 0; i < lines.Length; i++)
             {
@@ -315,7 +361,10 @@ namespace TacSim.UI
             }
             if (string.Equals(trimmed, "Parties you are in:", StringComparison.Ordinal))
             {
+                // Review B-13: Server prints "Parties you are in:" BEFORE "Invitations:" and omits
+                // "Invitations:" when empty — clear both lists so stale invites never persist.
                 _snapshot.Parties.Clear();
+                _snapshot.Invitations.Clear();
                 _snapshot.PartyNotice = string.Empty;
                 _currentParty = null;
                 _stream = StreamMode.PartiesMine;
@@ -323,6 +372,8 @@ namespace TacSim.UI
             }
             if (string.Equals(trimmed, "Invitations:", StringComparison.Ordinal))
             {
+                if (_stream != StreamMode.PartiesMine)
+                    _snapshot.Parties.Clear();
                 _snapshot.Invitations.Clear();
                 _snapshot.PartyNotice = string.Empty;
                 _currentParty = null;
@@ -348,7 +399,22 @@ namespace TacSim.UI
             var lp = RxLawPreview.Match(trimmed);
             if (lp.Success)
             {
-                _snapshot.PendingReportPreviewQuote = lp.Groups["quote"].Value;
+                string rawTok = lp.Groups["quote"].Value;
+                string numericTok = StripNumericId(rawTok);
+                if (string.IsNullOrEmpty(numericTok))
+                    numericTok = StripNumericId(_pendingReportDraftQuote);
+                if (string.IsNullOrEmpty(numericTok))
+                {
+                    for (int ri = 0; ri < _snapshot.LawReceipts.Count; ri++)
+                    {
+                        if (!_snapshot.LawReceipts[ri].Reported)
+                        {
+                            numericTok = _snapshot.LawReceipts[ri].QuoteId;
+                            break;
+                        }
+                    }
+                }
+                _snapshot.PendingReportPreviewQuote = numericTok;
                 int idx = trimmed.IndexOf("To file the report", StringComparison.OrdinalIgnoreCase);
                 _snapshot.PendingReportPreviewText = idx > 0 ? trimmed.Substring(0, idx).Trim() : trimmed;
                 return true;

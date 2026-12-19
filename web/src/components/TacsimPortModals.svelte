@@ -65,6 +65,7 @@
     parsePilotConditionLines,
     parseSailingPlanLines,
     parseSortieBoardLines,
+    resolveJobCommandWithHull,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
     WORKS_RECIPES,
@@ -176,8 +177,8 @@
   let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
   let haulQtyDraft = $state<number>(10);
   let haulFeeDraft = $state<number>(250);
-  let workOrderIdDraft = $state<string>("1");
-  let debtIdDraft = $state<string>("1");
+  let workOrderIdDraft = $state<string>("");
+  let debtIdDraft = $state<string>("");
   let postListingOpen = $state<boolean>(false);
   let postTargetDraft = $state<string>("");
   let postPriceCrDraft = $state<number>(250);
@@ -3252,7 +3253,11 @@
                 <button
                   type="button"
                   class="sellbtn sm"
-                  onclick={() => onCmd(`+debts/pay ${debtIdDraft.trim() || "1"}`)}
+                  disabled={!/^\d+$/.test(debtIdDraft.trim())}
+                  onclick={() => {
+                    const id = debtIdDraft.trim();
+                    if (/^\d+$/.test(id)) onCmd(`+debts/pay ${id}`);
+                  }}
                 >
                   Pay Debt
                 </button>
@@ -3547,10 +3552,14 @@
                     {@const job = item.card}
                     {@const econ = item.economics}
                     {@const overHold = econ.hasHoldCheck && !econ.fitsHold}
+                    {@const resolvedPrimaryCmd = resolveJobCommandWithHull(job.primaryCommand, app.tacsim.activeHullRef)}
+                    {@const resolvedPreviewCmd = resolveJobCommandWithHull(job.previewCommand, app.tacsim.activeHullRef)}
+                    {@const missingHullForJob = resolvedPrimaryCmd === null && /<hull>/i.test(job.primaryCommand)}
+                    {@const canSubmitJob = econ.isTakeable && resolvedPrimaryCmd !== null}
                     <div
                       class="action-card"
                       class:synergy={econ.isRouteSynergy && econ.isTakeable}
-                      class:over-hold={!econ.isTakeable}
+                      class:over-hold={!canSubmitJob}
                     >
                       <div class="ac-main">
                         <div class="ac-top">
@@ -3576,11 +3585,11 @@
                         </span>
                       </div>
                       <div class="ac-btns">
-                        {#if job.previewCommand}
+                        {#if job.previewCommand && resolvedPreviewCmd !== null}
                           <button
                             type="button"
                             class="ghost sm"
-                            onclick={() => runQuery(job.previewCommand!)}
+                            onclick={() => runQuery(resolvedPreviewCmd)}
                           >
                             Terms
                           </button>
@@ -3588,17 +3597,25 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          disabled={!econ.isTakeable}
-                          title={!econ.isTakeable
-                            ? overHold
-                              ? econ.holdFitText ?? "Insufficient hold space"
-                              : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                            : job.primaryCommand}
+                          disabled={!canSubmitJob}
+                          title={missingHullForJob
+                            ? "Board or charter a hull before accepting an escort contract"
+                            : !econ.isTakeable
+                              ? overHold
+                                ? econ.holdFitText ?? "Insufficient hold space"
+                                : econ.bondFitText ?? "Insufficient credits for hauler bond"
+                              : resolvedPrimaryCmd ?? undefined}
                           onclick={() => {
-                            if (econ.isTakeable) onCmd(job.primaryCommand);
+                            if (canSubmitJob && resolvedPrimaryCmd) onCmd(resolvedPrimaryCmd);
                           }}
                         >
-                          {!econ.isTakeable ? (overHold ? "Over Hold" : "Short Bond") : job.primaryLabel}
+                          {missingHullForJob
+                            ? "Need Hull"
+                            : !econ.isTakeable
+                              ? overHold
+                                ? "Over Hold"
+                                : "Short Bond"
+                              : job.primaryLabel}
                         </button>
                       </div>
                     </div>
@@ -4786,28 +4803,44 @@
                 <button
                   type="button"
                   class="buybtn sm"
-                  onclick={() => onCmd(`+works/buy ${workOrderIdDraft.trim() || "1"}`)}
+                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
+                  onclick={() => {
+                    const id = workOrderIdDraft.trim();
+                    if (/^\d+$/.test(id)) onCmd(`+works/buy ${id}`);
+                  }}
                 >
                   Pay Works Bill
                 </button>
                 <button
                   type="button"
                   class="sellbtn sm"
-                  onclick={() => onCmd(`+works/collect ${workOrderIdDraft.trim() || "1"}`)}
+                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
+                  onclick={() => {
+                    const id = workOrderIdDraft.trim();
+                    if (/^\d+$/.test(id)) onCmd(`+works/collect ${id}`);
+                  }}
                 >
                   Collect Works
                 </button>
                 <button
                   type="button"
                   class="buybtn sm"
-                  onclick={() => onCmd(`+yard/buy ${workOrderIdDraft.trim() || "1"}`)}
+                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
+                  onclick={() => {
+                    const id = workOrderIdDraft.trim();
+                    if (/^\d+$/.test(id)) onCmd(`+yard/buy ${id}`);
+                  }}
                 >
                   Pay Yard Bill
                 </button>
                 <button
                   type="button"
                   class="sellbtn sm"
-                  onclick={() => onCmd(`+yard/collect ${workOrderIdDraft.trim() || "1"}`)}
+                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
+                  onclick={() => {
+                    const id = workOrderIdDraft.trim();
+                    if (/^\d+$/.test(id)) onCmd(`+yard/collect ${id}`);
+                  }}
                 >
                   Commission Hull
                 </button>

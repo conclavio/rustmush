@@ -275,8 +275,9 @@ namespace TacSim.UI
             @"^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts/pay\s+\d+\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
         private static readonly Regex RxFineLine = new Regex(
-            @"fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due)[^()]*\(\+debts/pay\s+\d+\)",
+            @"fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts/pay\s+\d+\)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // `+ship/orders`: `The Salt Moth's sailing plan (DR-01), revision 3: running.`
@@ -670,6 +671,27 @@ namespace TacSim.UI
             return ranked;
         }
 
+        /// <summary>
+        /// Review B-14: Substitutes the server's `&lt;hull&gt;` placeholder (`+escort/accept N with=&lt;hull&gt;`)
+        /// with the player's actual hull ref and refuses any command that still contains `&lt;` or `&gt;`.
+        /// </summary>
+        public static string ResolveJobCommandWithHull(string rawCmd, string activeHullRef)
+        {
+            string cmd = (rawCmd ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cmd)) return string.Empty;
+            string resolved = cmd;
+            if (resolved.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string hull = (activeHullRef ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(hull) || hull.IndexOf('<') >= 0 || hull.IndexOf('>') >= 0)
+                    return string.Empty;
+                resolved = Regex.Replace(resolved, @"<hull>", hull, RegexOptions.IgnoreCase);
+            }
+            if (resolved.IndexOf('<') >= 0 || resolved.IndexOf('>') >= 0)
+                return string.Empty;
+            return resolved;
+        }
+
         private static void ResolveJobPrimaryAction(string kind, string takeCmd, out string label, out string cmd)
         {
             string trimmed = takeCmd.Trim();
@@ -1007,6 +1029,14 @@ namespace TacSim.UI
                     if (line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase))
                     {
                         plan.PlanState = "paused";
+                        continue;
+                    }
+                    // Review B-19: match real server resume lines (`crates/tacsim/src/port/orders.rs:831, 833`).
+                    if (line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
+                    {
+                        plan.PlanState = "running";
+                        plan.HoldReason = string.Empty;
                         continue;
                     }
                     if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase))
@@ -1608,6 +1638,8 @@ namespace TacSim.UI
             if (rawLines == null || rawLines.Count == 0) return desk;
             var listingsById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var quotesById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` section.
+            bool inPersonalListings = false;
 
             for (int i = 0; i < rawLines.Count; i++)
             {
@@ -1619,8 +1651,24 @@ namespace TacSim.UI
                     string line = lines[j].Trim();
                     if (string.IsNullOrEmpty(line)) continue;
 
+                    if (line.Equals("Your listings:", StringComparison.OrdinalIgnoreCase) ||
+                        line.Equals("Your listings", StringComparison.OrdinalIgnoreCase))
+                    {
+                        inPersonalListings = true;
+                        desk.Listings.Clear();
+                        listingsById.Clear();
+                        desk.EmptyListings = false;
+                        continue;
+                    }
+                    if (line.StartsWith("Listed as ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(":", StringComparison.Ordinal))
+                    {
+                        inPersonalListings = true;
+                        continue;
+                    }
+
                     if (line.Equals("You have nothing listed.", StringComparison.OrdinalIgnoreCase))
                     {
+                        inPersonalListings = false;
                         desk.EmptyListings = true;
                         desk.Listings.Clear();
                         listingsById.Clear();
@@ -1628,6 +1676,7 @@ namespace TacSim.UI
                     }
                     if (line.Equals("You have no orders.", StringComparison.OrdinalIgnoreCase))
                     {
+                        inPersonalListings = false;
                         desk.EmptyOrders = true;
                         desk.Quotes.Clear();
                         quotesById.Clear();
@@ -1637,11 +1686,12 @@ namespace TacSim.UI
                     var cm = RxMineCountRow.Match(line);
                     if (cm.Success)
                     {
+                        inPersonalListings = false;
                         desk.SlotSummary = $"{cm.Groups[1].Value}/{cm.Groups[2].Value} listings";
                         continue;
                     }
 
-                    var bm = RxMineBidRow.Match(line);
+                    var bm = inPersonalListings ? RxMineBidRow.Match(line) : Match.Empty;
                     if (bm.Success)
                     {
                         string id = bm.Groups[1].Value;
@@ -1661,7 +1711,7 @@ namespace TacSim.UI
                         continue;
                     }
 
-                    var am = RxMineAskRow.Match(line);
+                    var am = inPersonalListings ? RxMineAskRow.Match(line) : Match.Empty;
                     if (am.Success)
                     {
                         string id = am.Groups[1].Value;
@@ -1684,6 +1734,7 @@ namespace TacSim.UI
                     var qm = RxOpenQuoteRow.Match(line);
                     if (qm.Success)
                     {
+                        inPersonalListings = false;
                         string id = qm.Groups[1].Value;
                         string summary = qm.Groups[2].Value.Trim();
                         string state = qm.Groups[3].Value.Trim();
@@ -1713,7 +1764,11 @@ namespace TacSim.UI
                         if (quotesById.TryGetValue(id, out int idx)) desk.Quotes[idx] = qCard;
                         else { quotesById[id] = desk.Quotes.Count; desk.Quotes.Add(qCard); }
                         desk.EmptyOrders = false;
+                        continue;
                     }
+
+                    // Review B-20: Stop accepting listing rows at the first non-listing line.
+                    inPersonalListings = false;
                 }
             }
 
@@ -1726,8 +1781,9 @@ namespace TacSim.UI
             @"^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // Review B-42: Tighten fallback bay header so `+sortie/crew` lines (`Mitya (#801): gunner...`) never overwrite the bay report.
         private static readonly Regex RxBayOtherHead = new Regex(
-            @"^(.+?)\s*\((#\d+)\):\s+(.+)$",
+            @"^(.+?)\s*\((#\d+)\):\s+(?:not\s+in\s+a\s+(?:workshop|carrier\s+bay)|stands\s+in\b|(?:workshop|carrier\s+bay|berth|dock|hull|bay)\b)(.*)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxBayCondition = new Regex(

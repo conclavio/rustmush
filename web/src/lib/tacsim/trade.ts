@@ -1498,7 +1498,7 @@ export function computeSmartVendorQuickBuy(
 
   let qty = Math.min(targetAdd, remaining, row.quantity);
   let affordableLimited = false;
-  if (row.unitPriceMinor > 0 && creditsMinor > 0) {
+  if (row.unitPriceMinor > 0 && Number.isFinite(creditsMinor) && creditsMinor >= 0) {
     const maxAfford = Math.floor(creditsMinor / row.unitPriceMinor);
     if (maxAfford < qty) {
       qty = Math.max(0, maxAfford);
@@ -2054,7 +2054,7 @@ export function computeDockedTurnaroundPlan(params: {
   const canBuyAll =
     Boolean(fuel.buyCommand) &&
     Boolean(stores.buyCommand) &&
-    (creditsMinor <= 0 || totalCostMinor <= creditsMinor);
+    (!Number.isFinite(creditsMinor) || creditsMinor < 0 || totalCostMinor <= creditsMinor);
 
   return {
     fuel,
@@ -2316,7 +2316,9 @@ export function computeRouteSupplyTopUps(
 
   if (items.length === 0) return null;
   const totalCostMinor = items.reduce((sum, it) => sum + it.costMinor, 0);
-  const canBuyAll = items.length >= 2 && (creditsMinor <= 0 || totalCostMinor <= creditsMinor);
+  const canBuyAll =
+    items.length >= 2 &&
+    (!Number.isFinite(creditsMinor) || creditsMinor < 0 || totalCostMinor <= creditsMinor);
   return {
     destLabel,
     items,
@@ -2491,7 +2493,7 @@ export function computeVendorQuickBuyPlan(params: {
   let capacityFull = false;
   if (reservedFuelMinor > 0 && effectiveCredits < ask.unitPriceMinor) {
     // Check capacity first so a full hold reports capacityFull accurately.
-    const capProbe = computeSmartVendorQuickBuy(ask, slug, desiredQty, isQuestTarget, goodsById, stowage, 0);
+    const capProbe = computeSmartVendorQuickBuy(ask, slug, desiredQty, isQuestTarget, goodsById, stowage, -1);
     capacityFull = capProbe.capacityFull;
     qty = 0;
   } else {
@@ -2629,8 +2631,10 @@ export function computeBulletinArbitrageOpportunities(opts: {
         if (q.isCurrentPort) continue;
         anyBulletinEvaluated = true;
         if (typeof q.bestBidMinor !== "number" || q.bestBidMinor <= ask.unitPriceMinor) continue;
+        // Review B-55: exhausted remote bid (`bidQty <= 0`) buys zero units — never treat as unlimited.
+        if (q.bidQty <= 0) continue;
         const unitMarginMinor = q.bestBidMinor - ask.unitPriceMinor;
-        const capByBid = q.bidQty > 0 ? Math.min(ask.quantity, q.bidQty) : ask.quantity;
+        const capByBid = Math.min(ask.quantity, q.bidQty);
         const qty = Math.min(capByBid, fitUnits, affordUnits);
         if (qty <= 0) continue;
 

@@ -2991,15 +2991,22 @@ namespace TacSim.UI
                 SetRect(synLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             }
 
+            string activeHullRef = trade != null
+                ? (!string.IsNullOrWhiteSpace(trade.ShipHullId) ? trade.ShipHullId : trade.ShipHullName)
+                : string.Empty;
+
             var jobSummarySb = new StringBuilder();
             for (int i = 0; i < displayJobs.Count; i++)
             {
                 var job = displayJobs[i].Card;
                 var econ = displayJobs[i].Economics;
-                string capCmd = job.PrimaryCommand;
+                // Review B-14: Substitute `<hull>` with active hull ref and never emit literal `<` or `>`.
+                string capCmd = TacSimEconomyParsers.ResolveJobCommandWithHull(job.PrimaryCommand, activeHullRef);
+                bool missingHull = string.IsNullOrEmpty(capCmd) &&
+                    job.PrimaryCommand.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool overHold = econ.HasHoldCheck && !econ.FitsHold;
                 bool shortBond = econ.HasBondCheck && !econ.AffordsBond;
-                bool takeable = econ.IsTakeable;
+                bool takeable = econ.IsTakeable && !string.IsNullOrEmpty(capCmd);
                 Color cardBg = !takeable
                     ? new Color(0.30f, 0.19f, 0.09f, 0.95f)
                     : (econ.IsRouteSynergy
@@ -3019,13 +3026,15 @@ namespace TacSim.UI
                     cardText,
                     11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
-                string btnLabel = !takeable
-                    ? (overHold ? "OVER HOLD" : "SHORT BOND")
-                    : job.PrimaryLabel;
+                string btnLabel = missingHull
+                    ? "NEED HULL"
+                    : (!econ.IsTakeable
+                        ? (overHold ? "OVER HOLD" : "SHORT BOND")
+                        : job.PrimaryLabel);
                 Color btnCol = takeable ? new Color(0.14f, 0.48f, 0.34f) : new Color(0.42f, 0.22f, 0.18f);
                 var btn = CreateButton(card.transform, btnLabel, btnCol, () =>
                 {
-                    if (takeable) _emitCommand?.Invoke(capCmd);
+                    if (takeable && !string.IsNullOrEmpty(capCmd)) _emitCommand?.Invoke(capCmd);
                 });
                 btn.interactable = takeable;
                 if (i == 0)
