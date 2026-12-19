@@ -3,6 +3,7 @@ import type { JsonValue } from "../proto";
 import {
   auditLookSilhouette,
   autoCenterLookFrames,
+  syncLookSizeToModel,
 } from "./look-silhouette-audit";
 
 describe("auditLookSilhouette & autoCenterLookFrames", () => {
@@ -89,5 +90,67 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     expect(after.dollOffsetY).toBe(0);
     expect(after.findings.some((f) => f.code === "OFF_CENTER_DOLL")).toBe(false);
     expect(after.findings.some((f) => f.code === "OFF_CENTER_SPRITE")).toBe(false);
+  });
+
+  it("enforces canonical Rust 2% height / 0.5x-2x width bounds, snaps model size, and shifts muzzles on auto-center", () => {
+    const models = [
+      { id: "mc.lt.fox_biped", size_cm: [963, 1100] as [number, number], asset_pack: "Mechs", bytes: 1000, has_sheet: true },
+    ];
+    // Shipped biped [520, 1100] vs fox_biped [963, 1100]: 1.85x width is valid in Rust check_look!
+    const shippedBiped: JsonValue = {
+      id: "biped",
+      label: "Biped",
+      short: "BP",
+      model: "mc.lt.fox_biped",
+      size_cm: [520, 1100],
+      units: ["tacsim.unit.biped_mk1"],
+    };
+    expect(auditLookSilhouette(shippedBiped, models).findings).toEqual([]);
+
+    // 5% height mismatch must be a hard error, repaired in 1 click by syncLookSizeToModel
+    const tallMismatch: JsonValue = {
+      ...shippedBiped,
+      size_cm: [520, 1160],
+    };
+    const badRep = auditLookSilhouette(tallMismatch, models);
+    expect(badRep.findings.some((f) => f.code === "MODEL_SIZE_MISMATCH" && f.severity === "error")).toBe(true);
+    const snapped = syncLookSizeToModel(tallMismatch, models);
+    expect(snapped.changed).toBe(true);
+    expect(auditLookSilhouette(snapped.doc, models).findings).toEqual([]);
+
+    // Auto-centering an off-center sprite shifts muzzle coordinates by the exact same (dx, dy)
+    const spriteDoc: JsonValue = {
+      id: "muzzle_test",
+      label: "Muzzle Test",
+      short: "MT",
+      size_cm: [400, 200],
+      units: ["tacsim.unit.line_tank"],
+      sprites: {
+        size: [8, 8],
+        anchor: [4, 7],
+        palette: { t: "team", k: "black" },
+        facings: {
+          front: {
+            still: [
+              "tk......",
+              "kt......",
+              "........",
+              "........",
+              "........",
+              "........",
+              "........",
+              "........",
+            ],
+            moving: [],
+            muzzles: { cannon: [1, 0] },
+          },
+        },
+      },
+    };
+    const { doc: centered } = autoCenterLookFrames(spriteDoc);
+    const muzzles = (centered as { sprites: { facings: { front: { muzzles: { cannon: [number, number] } } } } })
+      .sprites.facings.front.muzzles;
+    // Bbox [0..1, 0..1] shifted by (+3, +3) to center [3..4, 3..4] -> muzzle [1,0] becomes [4,3]
+    expect(muzzles.cannon).toEqual([4, 3]);
   });
 });

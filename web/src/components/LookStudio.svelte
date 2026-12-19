@@ -26,6 +26,7 @@
   import {
     auditLookSilhouette,
     autoCenterLookFrames,
+    syncLookSizeToModel,
   } from "$lib/content/look-silhouette-audit";
 
   let {
@@ -328,6 +329,21 @@
               }}
             >
               Auto-Center Frames
+            </button>
+          {/if}
+          {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "MODEL_SIZE_MISMATCH")}
+            <button
+              type="button"
+              onclick={() => {
+                if (!documentJson) return;
+                const { doc: snapped, changed } = syncLookSizeToModel(documentJson, catalog.models);
+                if (changed) {
+                  onChange(snapped);
+                  onStatus?.("Snapped look size_cm to assigned baked model dimensions.");
+                }
+              }}
+            >
+              Match Model Size
             </button>
           {/if}
         </div>

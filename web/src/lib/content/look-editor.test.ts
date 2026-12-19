@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   applyUnitLookToDoc,
+  auditLookUnitBinding,
   buildStarterDoll,
   computeUnitLookCoverage,
   paintDollCell,
   parseUnitLook,
   pruneUnusedLegend,
   resizeDollGrid,
+  syncLookToBoundUnits,
   validateUnitLook,
 } from "./look-editor";
 import { emptyCatalog } from "./store";
@@ -146,5 +148,46 @@ describe("look-editor", () => {
     const cov = computeUnitLookCoverage(cat);
     expect(cov[0]?.coveredByLookId).toBe("crates/mush-pixel/looks/tracked_tank.json");
     expect(cov[1]?.coveredByLookId).toBeNull();
+  });
+
+  it("flags orphan weapon short labels not fitted to bound units and prunes them in syncLookToBoundUnits", () => {
+    const look = parseUnitLook({
+      units: ["tacsim.unit.line_tank_laser"],
+      label: "Laser Tank",
+      short: "LT",
+      size_cm: [700, 250],
+      weapons: { cannon: "105", laser: "LSR" },
+      doll: {
+        view: "top",
+        rows: ["HH"],
+        legend: { H: { section: "hull" } },
+      },
+    })!;
+    const units = [
+      {
+        pack_id: "tacsim.pack.line_tank_laser",
+        repo_path: "units/line_tank_laser.json",
+        unit_id: "tacsim.unit.line_tank_laser",
+        label: "Laser Tank",
+        class: "armour",
+        is_ship: false,
+        total_armor: 400,
+        total_internals: 200,
+        section_count: 1,
+        sections: ["hull"],
+        weapon_count: 1,
+        weapon_slots: ["laser"],
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+    ];
+    const rep = auditLookUnitBinding(look, units);
+    expect(rep.orphanWeaponSlots).toEqual(["cannon"]);
+    expect(rep.findings.some((f) => f.code === "ORPHAN_WEAPON_SHORT_LABEL" && f.severity === "error")).toBe(true);
+
+    const { look: synced, fixedCount } = syncLookToBoundUnits(look, units);
+    expect(fixedCount).toBe(1);
+    expect(synced.weapons).toEqual({ laser: "LSR" });
+    expect(auditLookUnitBinding(synced, units).findings).toEqual([]);
   });
 });
