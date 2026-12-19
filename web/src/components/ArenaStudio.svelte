@@ -2,13 +2,24 @@
   // Visual Tactical Arena Battlefield Map, Waypoint Road Graph Editor,
   // Team Spawn Mirror, and Hold-Objective Fairness Analyzer (Content Studio PR 29).
   import type { JsonValue } from "../lib/proto";
+  import type { CatalogData } from "../lib/content/store";
   import {
+    MAX_ARENA_UNITS,
     MAX_HOLD_RADIUS_CELLS,
+    MAX_KEY_SPOTS,
+    addArenaHoldMode,
+    addArenaKeySpot,
+    addArenaTankSpawn,
     addArenaWaypointNode,
     analyzeArenaPack,
     holdSquareOverlapsEntryZone,
     mirrorRedToBlueSpawns,
     moveArenaKeySpot,
+    removeArenaHoldMode,
+    removeArenaKeySpot,
+    removeArenaTankSpawn,
+    removeArenaWaypointNode,
+    toggleArenaWaypointEdge,
     updateArenaHoldMode,
     updateArenaTankSpawn,
   } from "../lib/content/arena-studio";
@@ -19,9 +30,11 @@
 
   let {
     doc,
+    catalog = null,
     onChange,
   }: {
     doc: JsonValue;
+    catalog?: CatalogData | null;
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -29,9 +42,24 @@
   let newWpX = $state(128);
   let newWpY = $state(140);
   let connectFrom = $state("xroads");
+  let edgeNodeA = $state("muster_red");
+  let edgeNodeB = $state("xroads");
+  let newSpotName = $state("North Ridge");
+  let newSpotX = $state(128);
+  let newSpotY = $state(140);
 
   const report = $derived.by(() => analyzeArenaPack(doc));
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
+  const unitOptions = $derived<string[]>(
+    catalog?.units && catalog.units.length > 0
+      ? catalog.units.map((u) => u.unit_id)
+      : [
+          "tacsim.unit.line_tank",
+          "tacsim.unit.scout_mk1",
+          "tacsim.unit.walker_med",
+          "tacsim.unit.light_tank",
+        ],
+  );
 
   function polylinePoints(nodeIds: string[]): string {
     if (!report) return "";
@@ -92,7 +120,7 @@
         <strong>
           Road-Network Arrival Timing ({routeAudit.routeHealthScore}%):
         </strong>
-        {#each routeAudit.objectives as obj (obj.spotName)}
+        {#each routeAudit.objectives as obj, oIdx (`${obj.spotName}-${oIdx}`)}
           <span class="diag-tag">
             {obj.spotName}: Red {obj.redRoadM}m ({obj.redTankS}s tank / {obj.redScoutS}s scout / {obj.redWalkerS}s walker) vs Blue {obj.blueRoadM}m ({obj.blueTankS}s tank) · Δ {obj.roadDeltaM}m
           </span>
@@ -266,71 +294,122 @@
 
       <!-- Right Controls: Objective Fairness, Key Spots, Waypoint Adder & Spawns -->
       <div class="side-col">
-        {#if report.objectiveFairness.length > 0}
-          <div class="sub-card">
-            <strong>Objective Distance Symmetry</strong>
-            {#each report.objectiveFairness as obj, mIdx (`${obj.spot}-${mIdx}`)}
-              {@const rawMode = arena.modes[mIdx]}
-              <div class="obj-row">
-                <span><strong>{obj.spot}</strong> ({obj.mode}, {obj.radiusM}m, {obj.holdSeconds}s)</span>
-                <span class:ok-txt={obj.balanced && !obj.overlapsEntryZone} class:warn-txt={!obj.balanced || obj.overlapsEntryZone}>
-                  Red {obj.redDistM}m vs Blue {obj.blueDistM}m (Δ {obj.deltaM}m){obj.overlapsEntryZone ? " · overlaps zone" : ""}
-                </span>
-              </div>
-              {#if rawMode}
-                <div class="coord-row">
-                  <select
-                    aria-label="Hold mode {mIdx + 1} spot"
-                    value={rawMode.spot}
-                    onchange={(e) =>
-                      onChange(
-                        updateArenaHoldMode(doc, mIdx, {
-                          spot: (e.currentTarget as HTMLSelectElement).value,
-                        }),
-                      )}
-                  >
-                    {#each arena.keySpots as sp (sp.name)}
-                      <option value={sp.name}>{sp.name}</option>
-                    {/each}
-                  </select>
-                  <input
-                    type="number"
-                    min="1"
-                    max={MAX_HOLD_RADIUS_CELLS}
-                    aria-label="Hold mode {mIdx + 1} radius cells"
-                    value={rawMode.radiusCells}
-                    onchange={(e) =>
-                      onChange(
-                        updateArenaHoldMode(doc, mIdx, {
-                          radiusCells: Number((e.currentTarget as HTMLInputElement).value) || 1,
-                        }),
-                      )}
-                  />
-                  <span class="muted">cells</span>
-                  <input
-                    type="number"
-                    min="10"
-                    max="3600"
-                    step="5"
-                    aria-label="Hold mode {mIdx + 1} hold seconds"
-                    value={Math.round(rawMode.holdMs / 1000)}
-                    onchange={(e) =>
-                      onChange(
-                        updateArenaHoldMode(doc, mIdx, {
-                          holdMs: (Number((e.currentTarget as HTMLInputElement).value) || 10) * 1000,
-                        }),
-                      )}
-                  />
-                  <span class="muted">s hold</span>
-                </div>
-              {/if}
-            {/each}
+        <div class="sub-card">
+          <div class="card-head">
+            <strong>Objective Distance Symmetry ({arena.modes.length})</strong>
+            <button
+              type="button"
+              class="mini-btn"
+              disabled={arena.keySpots.length === 0}
+              onclick={() => onChange(addArenaHoldMode(doc))}
+            >
+              + Hold Mode
+            </button>
           </div>
-        {/if}
+          {#each report.objectiveFairness as obj, mIdx (`${obj.spot}-${mIdx}`)}
+            {@const rawMode = arena.modes[mIdx]}
+            <div class="obj-row">
+              <span><strong>{obj.spot}</strong> ({obj.mode}, {obj.radiusM}m, {obj.holdSeconds}s)</span>
+              <span class:ok-txt={obj.balanced && !obj.overlapsEntryZone} class:warn-txt={!obj.balanced || obj.overlapsEntryZone}>
+                Red {obj.redDistM}m vs Blue {obj.blueDistM}m (Δ {obj.deltaM}m){obj.overlapsEntryZone ? " · overlaps zone" : ""}
+              </span>
+            </div>
+            {#if rawMode}
+              <div class="coord-row">
+                <select
+                  aria-label="Hold mode {mIdx + 1} spot"
+                  value={rawMode.spot}
+                  onchange={(e) =>
+                    onChange(
+                      updateArenaHoldMode(doc, mIdx, {
+                        spot: (e.currentTarget as HTMLSelectElement).value,
+                      }),
+                    )}
+                >
+                  {#each arena.keySpots as sp (sp.name)}
+                    <option value={sp.name}>{sp.name}</option>
+                  {/each}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  max={MAX_HOLD_RADIUS_CELLS}
+                  aria-label="Hold mode {mIdx + 1} radius cells"
+                  value={rawMode.radiusCells}
+                  onchange={(e) =>
+                    onChange(
+                      updateArenaHoldMode(doc, mIdx, {
+                        radiusCells: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                      }),
+                    )}
+                />
+                <span class="muted">cells</span>
+                <input
+                  type="number"
+                  min="10"
+                  max="3600"
+                  step="5"
+                  aria-label="Hold mode {mIdx + 1} hold seconds"
+                  value={Math.round(rawMode.holdMs / 1000)}
+                  onchange={(e) =>
+                    onChange(
+                      updateArenaHoldMode(doc, mIdx, {
+                        holdMs: (Number((e.currentTarget as HTMLInputElement).value) || 10) * 1000,
+                      }),
+                    )}
+                />
+                <span class="muted">s hold</span>
+                <button
+                  type="button"
+                  class="mini-btn danger"
+                  aria-label="Remove hold mode {mIdx + 1}"
+                  disabled={arena.modes.length <= 1}
+                  onclick={() => onChange(removeArenaHoldMode(doc, mIdx))}
+                >
+                  ×
+                </button>
+              </div>
+            {/if}
+          {/each}
+        </div>
 
         <div class="sub-card">
-          <strong>Key Spots ({arena.keySpots.length})</strong>
+          <div class="card-head">
+            <strong>Key Spots ({arena.keySpots.length}/{MAX_KEY_SPOTS})</strong>
+          </div>
+          <div class="wp-add-row">
+            <input
+              type="text"
+              aria-label="New key spot name"
+              placeholder="Spot name"
+              bind:value={newSpotName}
+            />
+            <input
+              type="number"
+              min="0"
+              max={arena.cols - 1}
+              aria-label="New key spot X"
+              bind:value={newSpotX}
+            />
+            <input
+              type="number"
+              min="0"
+              max={arena.rows - 1}
+              aria-label="New key spot Y"
+              bind:value={newSpotY}
+            />
+            <button
+              type="button"
+              class="mini-btn"
+              disabled={arena.keySpots.length >= MAX_KEY_SPOTS || newSpotName.trim().length < 2}
+              onclick={() =>
+                onChange(addArenaKeySpot(doc, newSpotName, newSpotX, newSpotY))}
+            >
+              Add Spot
+            </button>
+          </div>
           {#each arena.keySpots as sp (sp.name)}
+            {@const usedByMode = arena.modes.some((m) => m.spot === sp.name)}
             <div class="coord-row">
               <span class="row-lbl">{sp.name}</span>
               <input
@@ -365,12 +444,22 @@
                     ),
                   )}
               />
+              <button
+                type="button"
+                class="mini-btn danger"
+                aria-label="Remove key spot {sp.name}"
+                disabled={arena.keySpots.length <= 1 || usedByMode}
+                title={usedByMode ? "Referenced by an active hold mode" : "Remove key spot"}
+                onclick={() => onChange(removeArenaKeySpot(doc, sp.name))}
+              >
+                ×
+              </button>
             </div>
           {/each}
         </div>
 
         <div class="sub-card">
-          <strong>Add Connected Waypoint</strong>
+          <strong>Waypoint Graph ({arena.waypointNodes.length} nodes · {arena.waypointEdges.length} edges)</strong>
           <div class="wp-add-row">
             <input type="text" placeholder="id" bind:value={newWpId} />
             <input type="number" min="0" max={arena.cols - 1} bind:value={newWpX} />
@@ -391,12 +480,75 @@
               Add Node
             </button>
           </div>
+          {#if arena.waypointNodes.length >= 2}
+            <div class="wp-add-row">
+              <select aria-label="Edge node A" bind:value={edgeNodeA}>
+                {#each arena.waypointNodes as node (node.id)}
+                  <option value={node.id}>{node.id}</option>
+                {/each}
+              </select>
+              <span class="muted">↔</span>
+              <select aria-label="Edge node B" bind:value={edgeNodeB}>
+                {#each arena.waypointNodes as node (node.id)}
+                  <option value={node.id}>{node.id}</option>
+                {/each}
+              </select>
+              <button
+                type="button"
+                class="mini-btn"
+                disabled={edgeNodeA === edgeNodeB}
+                onclick={() =>
+                  onChange(toggleArenaWaypointEdge(doc, edgeNodeA, edgeNodeB))}
+              >
+                Toggle Edge
+              </button>
+            </div>
+          {/if}
+          <div class="wp-chip-row">
+            {#each arena.waypointNodes as node (node.id)}
+              {@const protectedMuster = node.id === "muster_red" || node.id === "muster_blue"}
+              <span class="wp-chip">
+                {node.id} ({node.x},{node.y})
+                {#if !protectedMuster}
+                  <button
+                    type="button"
+                    class="chip-del"
+                    aria-label="Remove waypoint {node.id}"
+                    onclick={() => onChange(removeArenaWaypointNode(doc, node.id))}
+                  >
+                    ×
+                  </button>
+                {/if}
+              </span>
+            {/each}
+          </div>
         </div>
 
         <div class="sub-card">
-          <strong>Team Spawns ({arena.tanks.length})</strong>
+          <div class="card-head">
+            <strong>Team Spawns ({arena.tanks.length}/{MAX_ARENA_UNITS})</strong>
+            <div class="wp-add-row">
+              <button
+                type="button"
+                class="mini-btn"
+                disabled={arena.tanks.length >= MAX_ARENA_UNITS}
+                onclick={() => onChange(addArenaTankSpawn(doc, "red"))}
+              >
+                + Red Spawn
+              </button>
+              <button
+                type="button"
+                class="mini-btn"
+                disabled={arena.tanks.length >= MAX_ARENA_UNITS}
+                onclick={() => onChange(addArenaTankSpawn(doc, "blue"))}
+              >
+                + Blue Spawn
+              </button>
+            </div>
+          </div>
           <div class="spawn-list">
             {#each arena.tanks as tank (tank.id)}
+              {@const teamSize = tank.team === "red" ? report.redCount : report.blueCount}
               <div class="coord-row">
                 <span class="row-lbl" class:red-txt={tank.team === "red"} class:blue-txt={tank.team === "blue"}>
                   {tank.id}
@@ -405,6 +557,7 @@
                   type="number"
                   min="0"
                   max={arena.cols - 1}
+                  aria-label="Spawn {tank.id} X"
                   value={tank.x}
                   onchange={(e) =>
                     onChange(
@@ -417,6 +570,7 @@
                   type="number"
                   min="0"
                   max={arena.rows - 1}
+                  aria-label="Spawn {tank.id} Y"
                   value={tank.y}
                   onchange={(e) =>
                     onChange(
@@ -425,7 +579,47 @@
                       }),
                     )}
                 />
-                <span class="muted unit-tag">{tank.unit.replace("tacsim.unit.", "")}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="359"
+                  step="15"
+                  aria-label="Spawn {tank.id} heading deg"
+                  value={Math.round(tank.headingMdeg / 1000)}
+                  onchange={(e) =>
+                    onChange(
+                      updateArenaTankSpawn(doc, tank.id, {
+                        headingMdeg: (Number((e.currentTarget as HTMLInputElement).value) || 0) * 1000,
+                      }),
+                    )}
+                />
+                <select
+                  aria-label="Spawn {tank.id} unit"
+                  value={tank.unit}
+                  onchange={(e) =>
+                    onChange(
+                      updateArenaTankSpawn(doc, tank.id, {
+                        unit: (e.currentTarget as HTMLSelectElement).value,
+                      }),
+                    )}
+                >
+                  {#if !unitOptions.includes(tank.unit)}
+                    <option value={tank.unit}>{tank.unit.replace("tacsim.unit.", "")}</option>
+                  {/if}
+                  {#each unitOptions as u (u)}
+                    <option value={u}>{u.replace("tacsim.unit.", "")}</option>
+                  {/each}
+                </select>
+                <button
+                  type="button"
+                  class="mini-btn danger"
+                  aria-label="Remove spawn {tank.id}"
+                  disabled={teamSize <= 1}
+                  title={teamSize <= 1 ? "Each team requires at least one spawn" : "Remove spawn"}
+                  onclick={() => onChange(removeArenaTankSpawn(doc, tank.id))}
+                >
+                  ×
+                </button>
               </div>
             {/each}
           </div>
@@ -473,6 +667,40 @@
     padding: 3px 8px;
     font-size: 11px;
     cursor: pointer;
+  }
+  .mini-btn.danger {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fca5a5;
+  }
+  .mini-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .wp-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .wp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    font-size: 10px;
+    color: #cbd5e1;
+  }
+  .chip-del {
+    background: transparent;
+    border: none;
+    color: #fca5a5;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 11px;
+    line-height: 1;
   }
   .action-btn {
     margin-left: auto;
@@ -582,9 +810,6 @@
   }
   .warn-txt {
     color: #fde68a;
-  }
-  .unit-tag {
-    font-size: 10px;
   }
   .muted {
     color: #94a3b8;

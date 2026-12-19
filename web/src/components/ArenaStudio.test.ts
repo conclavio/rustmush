@@ -74,4 +74,66 @@ describe("CatalogStudio ArenaStudio view", () => {
     await fireEvent.change(radiusInput, { target: { value: "8" } });
     expect(onChange).toHaveBeenCalledTimes(3);
   });
+
+  it("adds/removes key spots, waypoints, hold modes, and team spawns with canonical safety guards", async () => {
+    const onChange = vi.fn();
+    const { getByRole, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: makeArenaDoc(),
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    // Cannot remove the only key spot referenced by an active mode or the only hold mode or the only blue tank
+    expect((getByRole("button", { name: /Remove key spot The Crossroads/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByRole("button", { name: /Remove hold mode 1/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByRole("button", { name: /Remove spawn blue_1/i }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Add a new key spot ("North Ridge")
+    await fireEvent.click(getByRole("button", { name: "Add Spot" }));
+    const withSpot = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: withSpot, catalog: emptyCatalog(), onChange });
+    expect((getByRole("button", { name: /Remove key spot North Ridge/i }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Remove the unreferenced key spot
+    await fireEvent.click(getByRole("button", { name: /Remove key spot North Ridge/i }));
+    const afterRemSpot = onChange.mock.calls[1]![0] as {
+      entries: { "tacsim.arena.proving_ground": { def: { key_spots: Array<{ name: string }> } } };
+    };
+    expect(afterRemSpot.entries["tacsim.arena.proving_ground"].def.key_spots.map((s) => s.name)).toEqual([
+      "The Crossroads",
+    ]);
+
+    // Remove non-muster waypoint "xroads" and verify incident edges are cleaned up
+    await fireEvent.click(getByRole("button", { name: "Remove waypoint xroads" }));
+    const afterRemWp = onChange.mock.calls[2]![0] as {
+      entries: { "tacsim.arena.proving_ground": { def: { waypoints: { nodes: Array<{ id: string }>; edges: unknown[] } } } };
+    };
+    expect(afterRemWp.entries["tacsim.arena.proving_ground"].def.waypoints.nodes.map((n) => n.id)).toEqual([
+      "muster_red",
+      "muster_blue",
+    ]);
+    expect(afterRemWp.entries["tacsim.arena.proving_ground"].def.waypoints.edges).toHaveLength(0);
+
+    // Add a Blue spawn (places inside Blue entry zone with collision-free ID "blue_2")
+    await fireEvent.click(getByRole("button", { name: "+ Blue Spawn" }));
+    const withBlue = onChange.mock.calls[3]![0] as {
+      entries: { "tacsim.arena.proving_ground": { def: { tanks: Array<{ id: string; team: string; x: number }> } } };
+    };
+    const blue2 = withBlue.entries["tacsim.arena.proving_ground"].def.tanks.find((t) => t.id === "blue_2");
+    expect(blue2).toBeTruthy();
+    expect(blue2!.team).toBe("blue");
+    expect(blue2!.x).toBeGreaterThanOrEqual(240);
+
+    // Add a second Hold Mode and then remove it
+    await fireEvent.click(getByRole("button", { name: "+ Hold Mode" }));
+    const withMode = onChange.mock.calls[4]![0] as JsonValue;
+    await rerender({ documentJson: withMode, catalog: emptyCatalog(), onChange });
+    await fireEvent.click(getByRole("button", { name: /Remove hold mode 2/i }));
+    const afterRemMode = onChange.mock.calls[5]![0] as {
+      entries: { "tacsim.arena.proving_ground": { def: { modes: unknown[] } } };
+    };
+    expect(afterRemMode.entries["tacsim.arena.proving_ground"].def.modes).toHaveLength(1);
+  });
 });
