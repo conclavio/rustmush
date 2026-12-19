@@ -37,7 +37,7 @@
 
   let dayOffset = $state(0);
   let targetBodyId = $state("");
-  let driveAccelMg = $state(500);
+  let driveAccelMg = $state(1000);
   let newBodyId = $state("");
   let newBodyKind = $state<"asteroid_cluster" | "moon" | "planet">("asteroid_cluster");
   let removeError = $state("");
@@ -399,9 +399,9 @@
             <label>
               <span>Drive Accel</span>
               <select bind:value={driveAccelMg}>
-                <option value={100}>100 mg (Dray Freighter)</option>
-                <option value={500}>500 mg (Dray-P Fast)</option>
-                <option value={1000}>1000 mg (Dray Full Burn)</option>
+                <option value={100}>100 mg (10% Throttle Cruise)</option>
+                <option value={500}>500 mg (50% Throttle)</option>
+                <option value={1000}>1000 mg (Dray / Dray-P Full Burn)</option>
                 <option value={3000}>3000 mg (Corvette Picket)</option>
               </select>
             </label>

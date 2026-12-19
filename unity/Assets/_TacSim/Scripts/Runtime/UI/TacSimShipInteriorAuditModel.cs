@@ -118,6 +118,7 @@ namespace TacSim.UI
             rep.PayloadCeilingKg = logistics.IsObject ? Math.Max(0.0, logistics.Double("payload_ceiling_kg", 0.0)) : 0.0;
 
             double totalStowKg = 0.0;
+            double provisionsVolL = 0.0;
             var stowage = logistics.IsObject ? logistics["stowage"].AsObject() : null;
             if (stowage != null)
             {
@@ -125,18 +126,27 @@ namespace TacSim.UI
                 {
                     var limits = kv.Value["limits"];
                     double mass = limits.IsObject ? Math.Max(0.0, limits.Double("si.mass_kg", 0.0)) : 0.0;
+                    double vol = limits.IsObject ? Math.Max(0.0, limits.Double("si.volume_l", 0.0)) : 0.0;
                     totalStowKg += mass;
                     if (string.Equals(kv.Key, "provisions", StringComparison.Ordinal) || BayAcceptsTag(kv.Value, "stow.provisions"))
+                    {
                         rep.ProvisionsMassKg += mass;
+                        provisionsVolL += vol;
+                    }
                 }
             }
-            rep.TotalAllocatedPayloadKg = Math.Round(totalStowKg + rep.Berths * occKg);
+            rep.TotalAllocatedPayloadKg = Math.Round(totalStowKg + rep.Berths * occKg, MidpointRounding.AwayFromZero);
             rep.PayloadMarginKg = rep.PayloadCeilingKg > 0 ? rep.PayloadCeilingKg - rep.TotalAllocatedPayloadKg : 0.0;
             if (rep.PayloadCeilingKg > 0 && rep.PayloadMarginKg < 0)
                 AddFinding(rep, true, "PAYLOAD_OVER_CEILING", "Allocated stowage + crew mass exceeds payload_ceiling_kg.");
 
+            // Shipped market/goods.json provisions ration: 4 kg and 10 L per crew-day.
             if (rep.Berths > 0 && rep.ProvisionsMassKg > 0)
-                rep.CrewEnduranceDays = Math.Round(rep.ProvisionsMassKg / (rep.Berths * 2.0), 1);
+            {
+                double massDays = rep.ProvisionsMassKg / (rep.Berths * 4.0);
+                double days = provisionsVolL > 0.0 ? Math.Min(massDays, provisionsVolL / (rep.Berths * 10.0)) : massDays;
+                rep.CrewEnduranceDays = Math.Round(days, 1, MidpointRounding.AwayFromZero);
+            }
 
             if (!interior.IsObject)
             {

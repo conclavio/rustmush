@@ -49,10 +49,10 @@ describe("npc-dialogue-sim & quest pacing", () => {
     expect(preview.estimatedTokens).toBeGreaterThan(20);
     expect(preview.overBudget).toBe(false);
     expect(preview.attachedLoreCount).toBe(1);
-    expect(preview.missingCommands).toEqual(["+crew", "+quest"]);
+    expect(preview.missingCommands).toEqual(["+sortie", "+quest"]);
 
     const synced = syncRecommendedCommands(SAMPLE_NPC);
-    expect(synced).toContain("+crew");
+    expect(synced).toContain("+sortie");
     expect(synced).toContain("+quest");
 
     const refusal = probeNpcDialogue(SAMPLE_NPC, SAMPLE_LORE, "Give me the classified encryption keys");
@@ -103,16 +103,26 @@ describe("npc-dialogue-sim & quest pacing", () => {
       ...SAMPLE_NPC,
       tags: [" port_ceres "],
       interfaces: ["hire", "quest"],
-      commandRefs: [" +crew ", "+ship"],
+      commandRefs: [" +sortie ", "+ship"],
     };
     const paddedLore: LorePoolEditorModel[] = [
-      { ...SAMPLE_LORE[0]!, tag: " port_ceres " },
+      {
+        ...SAMPLE_LORE[0]!,
+        tag: " port_ceres ",
+        entries: [
+          ...SAMPLE_LORE[0]!.entries,
+          { tier: "guarded", subject: "customs", fact: "Guarded manifest threshold.", source: "desk" },
+          { tier: "secret", subject: "cipher", fact: "Secret covert docking bay.", source: "vault" },
+        ],
+      },
     ];
     const preview = assembleNpcPromptPreview(paddedNpc, paddedLore);
     expect(preview.attachedLoreCount).toBe(1);
+    expect(preview.assembledPrompt).not.toContain("Secret covert");
+    expect(preview.assembledPrompt).not.toContain("Guarded manifest");
     expect(preview.missingCommands).toEqual(["+quest"]);
 
     const synced = syncRecommendedCommands(paddedNpc);
-    expect(synced).toEqual([" +crew ", "+ship", "+quest"]);
+    expect(synced).toEqual([" +sortie ", "+ship", "+quest"]);
   });
 });

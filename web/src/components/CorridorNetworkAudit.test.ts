@@ -10,7 +10,7 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
       manifest: { id: "tacsim.lane.audit_test", version: 1, kind: "campaign_seed" },
       entries: {
         ceres_freeport: { kind: "location", def: { label: "Ceres", body: "ceres" } },
-        stickney_yards: { kind: "location", def: { label: "Stickney", body: "phobos" } },
+        ceres_orbital: { kind: "location", def: { label: "Ceres Orbital", body: "ceres" } },
         ceres_port: {
           kind: "port",
           def: {
@@ -27,32 +27,32 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
                 bids: [],
               },
             ],
-            routes: { stickney: ["ceres_stickney"] },
+            routes: { orbital: ["ceres_orbital_fwd"] },
           },
         },
-        stickney_port: {
+        orbital_port: {
           kind: "port",
           def: {
-            location: "stickney_yards",
-            venue: "stickney",
-            orgs: [{ id: "yard", name: "Stickney Yards", capital_major: 200000 }],
+            location: "ceres_orbital",
+            venue: "orbital",
+            orgs: [{ id: "yard", name: "Ceres Orbital Yard", capital_major: 200000 }],
             vendors: [],
-            routes: { ceres: ["stickney_ceres"] },
+            routes: { ceres: ["ceres_orbital_rev"] },
           },
         },
-        ceres_stickney: {
+        ceres_orbital_fwd: {
           kind: "route",
           def: {
             from: "ceres_freeport",
-            to: "stickney_yards",
-            legs: [{ to: "stickney_yards", base_s: 100000 }],
+            to: "ceres_orbital",
+            legs: [{ to: "ceres_orbital", base_s: 100000 }],
             propellant: 4,
           },
         },
-        stickney_ceres: {
+        ceres_orbital_rev: {
           kind: "route",
           def: {
-            from: "stickney_yards",
+            from: "ceres_orbital",
             to: "ceres_freeport",
             legs: [{ to: "ceres_freeport", base_s: 200000 }],
             propellant: 10,
@@ -79,10 +79,10 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
       string,
       Record<string, Record<string, Record<string, unknown>>>
     >;
-    const fwdLegs = updated.entries?.ceres_stickney?.def?.legs as
+    const fwdLegs = updated.entries?.ceres_orbital_fwd?.def?.legs as
       | Array<{ base_s: number }>
       | undefined;
-    const revLegs = updated.entries?.stickney_ceres?.def?.legs as
+    const revLegs = updated.entries?.ceres_orbital_rev?.def?.legs as
       | Array<{ base_s: number }>
       | undefined;
     expect(fwdLegs?.[0]?.base_s).toBe(150000);

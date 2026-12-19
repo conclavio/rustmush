@@ -600,7 +600,7 @@ namespace TacSim.UI
                             if (!IsNumeric(defNode) || dv < min || dv > max || defOffStep)
                             {
                                 double clamped = Math.Max(min, Math.Min(max, dv));
-                                double snapped = min + Math.Round((clamped - min) / step, MidpointRounding.AwayFromZero) * step;
+                                double snapped = min + Math.Floor((clamped - min) / step + 0.5) * step;
                                 snapped = Math.Max(min, Math.Min(max, snapped));
                                 w["default"] = FromNumber(snapped);
                                 fixedCount++;
@@ -1032,7 +1032,7 @@ namespace TacSim.UI
                         double num = IsNumeric(val) ? val.AsDouble() : (spec.DefaultValue != null ? spec.DefaultValue.AsDouble() : spec.Min);
                         double clamped = Math.Max(spec.Min, Math.Min(spec.Max, num));
                         if (spec.Step > 0.0)
-                            clamped = spec.Min + Math.Round((clamped - spec.Min) / spec.Step, MidpointRounding.AwayFromZero) * spec.Step;
+                            clamped = spec.Min + Math.Floor((clamped - spec.Min) / spec.Step + 0.5) * spec.Step;
                         clamped = Math.Max(spec.Min, Math.Min(spec.Max, clamped));
                         if (!IsNumeric(val) || Math.Abs(val.AsDouble() - clamped) > 1e-6)
                         {

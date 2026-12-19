@@ -68,7 +68,7 @@ namespace TacSim.UI
         public static readonly string[] DefaultBannedTerms =
         {
             "warp", "hyperspace", "FTL", "teleport", "alien",
-            "android", "gravity plating", "you see", "you feel", "you hear",
+            "android", "gravity plating", "you see",
         };
 
         public static List<string> FindBannedTermsInText(string text, IReadOnlyList<string> bannedTerms = null)
@@ -140,7 +140,7 @@ namespace TacSim.UI
                         Message = $"Room \"{rm.Name}\" description is very short ({desc.Length} chars).",
                     });
                 }
-                else if (desc.Length > 700)
+                else if (desc.Length > 1200)
                 {
                     report.Findings.Add(new StudioProseLintFinding
                     {

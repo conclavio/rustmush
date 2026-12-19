@@ -305,7 +305,7 @@ namespace TacSim.UI
                 double mKg = goodMass.TryGetValue(g, out double mm) ? mm : 1000.0;
                 double vL = goodVol.TryGetValue(g, out double vv) ? vv : 1000.0;
                 string stow = goodStow.TryGetValue(g, out string st) ? st : string.Empty;
-                int units = Math.Max(1, Math.Min((int)Math.Floor(hull.HoldMassKg / mKg), (int)Math.Floor(hull.HoldVolL / vL)));
+                int holdUnits = Math.Max(1, Math.Min((int)Math.Floor(hull.HoldMassKg / mKg), (int)Math.Floor(hull.HoldVolL / vL)));
                 bool stowIncompatible = !HullAccepts(hull, stow);
 
                 bool sameLoop = string.Equals(buyPort.PortId, sellPort.PortId, StringComparison.Ordinal);
@@ -319,13 +319,15 @@ namespace TacSim.UI
                 bool unreachableRoute = !found && !sameLoop;
                 if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; intr = 0; hops = sameLoop ? 0 : 1; }
                 double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2, MidpointRounding.AwayFromZero);
+                buyPort.Stock.TryGetValue(g, out double buyStock);
+                bool thinMarket = sellIntake > 0 && sellIntake < holdUnits;
+                // B-132: cap saleable load by destination bid intake when intake is declared.
+                int units = sellIntake > 0 ? Math.Min(holdUnits, sellIntake) : holdUnits;
                 int gross = (int)Math.Round(units * (sellPrice - buyPrice), MidpointRounding.AwayFromZero);
                 int opCost = (int)Math.Round(effDays * hull.DailyCostCr, MidpointRounding.AwayFromZero);
                 int net = gross - opCost;
                 int netDay = (int)Math.Round(net / Math.Max(0.5, effDays), MidpointRounding.AwayFromZero);
                 int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15 + intr * 0.1), MidpointRounding.AwayFromZero);
-                buyPort.Stock.TryGetValue(g, out double buyStock);
-                bool thinMarket = sellIntake > 0 && sellIntake < units;
 
                 rep.Legs.Add(new StudioVoyageLegSummary
                 {

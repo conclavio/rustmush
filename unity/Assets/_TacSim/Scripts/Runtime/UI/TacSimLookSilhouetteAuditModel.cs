@@ -3,6 +3,7 @@
 // web/src/lib/content/look-silhouette-audit.ts (PR 49).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -53,21 +54,21 @@ namespace TacSim.UI
             "rear", "rear_left", "left", "front_left"
         };
 
-        private static readonly Dictionary<string, double> MaterialLuminance =
-            new Dictionary<string, double>(StringComparer.Ordinal)
-            {
-                ["team-dark"] = 0.28,
-                ["team"] = 0.48,
-                ["team-light"] = 0.75,
-                ["black"] = 0.06,
-                ["steel-dark"] = 0.24,
-                ["steel"] = 0.44,
-                ["steel-light"] = 0.68,
-                ["pale"] = 0.84,
-                ["rubber"] = 0.14,
-                ["rubber-light"] = 0.30,
-                ["lamp"] = 0.92
-            };
+        private static readonly HashSet<string> KnownSpriteMaterials = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "team-dark", "team", "team-light", "black",
+            "steel-dark", "steel", "steel-light", "pale",
+            "rubber", "rubber-light", "lamp"
+        };
+
+        /// <summary>Relative sRGB luminance matching web look-silhouette-audit.ts `relativeLuminance(resolveMaterialColor(m, "cobalt"))`.</summary>
+        private static double MaterialRelativeLuminance(string material)
+        {
+            if (string.IsNullOrEmpty(material) || !KnownSpriteMaterials.Contains(material))
+                return 0.5;
+            var c = TacSimSpriteSheetModel.ResolveMaterialColor(material, "cobalt");
+            return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        }
 
         private struct GridGeom
         {
@@ -242,13 +243,13 @@ namespace TacSim.UI
                         double minLum = 1.0, maxLum = 0.0;
                         foreach (var m in usedMats)
                         {
-                            double lum = MaterialLuminance.TryGetValue(m, out double v) ? v : 0.5;
+                            double lum = MaterialRelativeLuminance(m);
                             if (lum < minLum) minLum = lum;
                             if (lum > maxLum) maxLum = lum;
                         }
                         rep.LuminanceSpan = Math.Round(maxLum - minLum, 2, MidpointRounding.AwayFromZero);
                         if (usedMats.Count >= 2 && rep.LuminanceSpan < 0.18)
-                            AddFinding(rep, "warn", "LOW_PALETTE_CONTRAST", $"Used sprite materials have low contrast span ({rep.LuminanceSpan:0.##}).");
+                            AddFinding(rep, "warn", "LOW_PALETTE_CONTRAST", string.Format(CultureInfo.InvariantCulture, "Used sprite materials have low contrast span ({0:0.##}).", rep.LuminanceSpan));
                     }
 
                     rep.TeamPixelSharePct = totalOpaque > 0 ? (int)Math.Round(totalTeam * 100.0 / totalOpaque, MidpointRounding.AwayFromZero) : 0;

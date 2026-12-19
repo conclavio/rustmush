@@ -72,6 +72,16 @@ function asRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
+/** Exact attenuation budget after jamming & ECCM recovery (`crates/tacsim/src/arena/perception.rs:541-558`). */
+function jammedAttenuationBudget(
+  sightAtten: number,
+  totalJamCost: number,
+  filterAttenRec: number,
+): number {
+  const effectiveCost = Math.max(0, totalJamCost - Math.max(0, filterAttenRec));
+  return Math.max(0, sightAtten - effectiveCost);
+}
+
 /**
  * Analyze a `sensor` entry definition (`def`) using Doc 16 §9 attenuation and
  * jamming / burn-through arithmetic.
@@ -147,15 +157,16 @@ export function analyzeSensorEwMatrix(
     burnThroughOnePodRangeM = Math.floor(
       (clearRangeM * Math.min(1000, clampedSigPm + REF_FILTER_SIG_PERMILLE)) / 1000,
     );
-    const twoPodPm = Math.round((clampedSigPm * clampedSigPm) / 1000);
+    const twoPodPm = Math.floor((clampedSigPm * clampedSigPm) / 1000);
     burnThroughTwoPodsRangeM = Math.floor(
       (clearRangeM * Math.min(1000, twoPodPm + REF_FILTER_SIG_PERMILLE)) / 1000,
     );
-    const remAtten = Math.max(0, REF_SIGHT_ATTENUATION - clampedAttenCost);
+    const jam1Budget = jammedAttenuationBudget(REF_SIGHT_ATTENUATION, clampedAttenCost, 0);
+    const jam1FilterBudget = jammedAttenuationBudget(REF_SIGHT_ATTENUATION, clampedAttenCost, REF_FILTER_ATTENUATION);
+    const jam2FilterBudget = jammedAttenuationBudget(REF_SIGHT_ATTENUATION, clampedAttenCost * 2, REF_FILTER_ATTENUATION);
     piercesLightWoodsClear = true;
     piercesHeavyWoodsClear = false;
-    restoresLightWoodsUnderJamming =
-      remAtten + REF_FILTER_ATTENUATION >= LIGHT_WOODS_OPACITY;
+    restoresLightWoodsUnderJamming = jam1FilterBudget >= LIGHT_WOODS_OPACITY;
 
     scenarios.push(
       {
@@ -168,7 +179,7 @@ export function analyzeSensorEwMatrix(
         id: "jam1",
         label: "Inside 1x Jamming Bubble",
         rangeM: jammedOnePodRangeM,
-        lightWoodsPierced: remAtten >= LIGHT_WOODS_OPACITY,
+        lightWoodsPierced: jam1Budget >= LIGHT_WOODS_OPACITY,
       },
       {
         id: "jam1_filter",
@@ -180,10 +191,7 @@ export function analyzeSensorEwMatrix(
         id: "jam2_filter",
         label: "2x Stacked Bubbles vs Filter",
         rangeM: burnThroughTwoPodsRangeM,
-        lightWoodsPierced:
-          Math.max(0, REF_SIGHT_ATTENUATION - clampedAttenCost * 2) +
-            REF_FILTER_ATTENUATION >=
-          LIGHT_WOODS_OPACITY,
+        lightWoodsPierced: jam2FilterBudget >= LIGHT_WOODS_OPACITY,
       },
     );
   } else if (role === "filter") {
@@ -225,15 +233,15 @@ export function analyzeSensorEwMatrix(
       (clearRangeM * Math.min(1000, REF_JAM_SIG_PERMILLE + Math.max(0, sigRecPm))) /
         1000,
     );
-    const twoPodPm = Math.round((REF_JAM_SIG_PERMILLE * REF_JAM_SIG_PERMILLE) / 1000);
+    const twoPodPm = Math.floor((REF_JAM_SIG_PERMILLE * REF_JAM_SIG_PERMILLE) / 1000);
     burnThroughTwoPodsRangeM = Math.floor(
       (clearRangeM * Math.min(1000, twoPodPm + Math.max(0, sigRecPm))) / 1000,
     );
+    const jam1RecBudget = jammedAttenuationBudget(REF_SIGHT_ATTENUATION, REF_JAM_ATTENUATION, attenRec);
+    const jam2RecBudget = jammedAttenuationBudget(REF_SIGHT_ATTENUATION, REF_JAM_ATTENUATION * 2, attenRec);
     piercesLightWoodsClear = true;
     piercesHeavyWoodsClear = false;
-    restoresLightWoodsUnderJamming =
-      REF_SIGHT_ATTENUATION - REF_JAM_ATTENUATION + Math.max(0, attenRec) >=
-      LIGHT_WOODS_OPACITY;
+    restoresLightWoodsUnderJamming = jam1RecBudget >= LIGHT_WOODS_OPACITY;
 
     scenarios.push(
       {
@@ -252,10 +260,7 @@ export function analyzeSensorEwMatrix(
         id: "jam2_rec",
         label: "Burn-Through 2x Bubbles",
         rangeM: burnThroughTwoPodsRangeM,
-        lightWoodsPierced:
-          Math.max(0, REF_SIGHT_ATTENUATION - REF_JAM_ATTENUATION * 2) +
-            Math.max(0, attenRec) >=
-          LIGHT_WOODS_OPACITY,
+        lightWoodsPierced: jam2RecBudget >= LIGHT_WOODS_OPACITY,
       },
     );
   } else {
@@ -349,15 +354,17 @@ export function analyzeSensorEwMatrix(
       (clearRangeM * Math.min(1000, REF_JAM_SIG_PERMILLE + REF_FILTER_SIG_PERMILLE)) /
         1000,
     );
-    const twoPodPm = Math.round((REF_JAM_SIG_PERMILLE * REF_JAM_SIG_PERMILLE) / 1000);
+    const twoPodPm = Math.floor((REF_JAM_SIG_PERMILLE * REF_JAM_SIG_PERMILLE) / 1000);
     burnThroughTwoPodsRangeM = Math.floor(
       (clearRangeM * Math.min(1000, twoPodPm + REF_FILTER_SIG_PERMILLE)) / 1000,
     );
 
+    const sightJam1Budget = jammedAttenuationBudget(maxAtten, REF_JAM_ATTENUATION, 0);
+    const sightJam1FilterBudget = jammedAttenuationBudget(maxAtten, REF_JAM_ATTENUATION, REF_FILTER_ATTENUATION);
+    const sightJam2FilterBudget = jammedAttenuationBudget(maxAtten, REF_JAM_ATTENUATION * 2, REF_FILTER_ATTENUATION);
     piercesLightWoodsClear = maxAtten >= LIGHT_WOODS_OPACITY;
     piercesHeavyWoodsClear = maxAtten >= HEAVY_WOODS_OPACITY;
-    restoresLightWoodsUnderJamming =
-      maxAtten - REF_JAM_ATTENUATION + REF_FILTER_ATTENUATION >= LIGHT_WOODS_OPACITY;
+    restoresLightWoodsUnderJamming = sightJam1FilterBudget >= LIGHT_WOODS_OPACITY;
 
     scenarios.push(
       {
@@ -370,7 +377,7 @@ export function analyzeSensorEwMatrix(
         id: "jam1",
         label: "Inside 1x Jamming Bubble",
         rangeM: jammedOnePodRangeM,
-        lightWoodsPierced: maxAtten - REF_JAM_ATTENUATION >= LIGHT_WOODS_OPACITY,
+        lightWoodsPierced: sightJam1Budget >= LIGHT_WOODS_OPACITY,
       },
       {
         id: "jam1_filter",
@@ -382,9 +389,7 @@ export function analyzeSensorEwMatrix(
         id: "jam2_filter",
         label: "2x Bubbles + Mk1 Filter",
         rangeM: burnThroughTwoPodsRangeM,
-        lightWoodsPierced:
-          maxAtten - REF_JAM_ATTENUATION * 2 + REF_FILTER_ATTENUATION >=
-          LIGHT_WOODS_OPACITY,
+        lightWoodsPierced: sightJam2FilterBudget >= LIGHT_WOODS_OPACITY,
       },
     );
   }

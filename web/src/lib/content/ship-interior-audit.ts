@@ -117,15 +117,18 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
 
   const stowage = asObject(logistics?.stowage);
   let provisionsMassKg = 0;
+  let provisionsVolumeL = 0;
   let totalStowageMassKg = 0;
   if (stowage) {
     for (const [bayId, rawBay] of Object.entries(stowage)) {
       const bay = asObject(rawBay);
       const limits = asObject(bay?.limits);
       const mass = Math.max(0, asNumber(limits?.["si.mass_kg"], 0));
+      const vol = Math.max(0, asNumber(limits?.["si.volume_l"], 0));
       totalStowageMassKg += mass;
       if (bayId === "provisions" || bayAcceptsTag(bay, "stow.provisions")) {
         provisionsMassKg += mass;
+        provisionsVolumeL += vol;
       }
     }
   }
@@ -143,10 +146,19 @@ export function analyzeShipInterior(doc: JsonValue): ShipInteriorAuditReport {
     });
   }
 
-  // Standard life-support & dry rations burn: 2 kg per crew berth per day.
+  // Shipped `market/goods.json` provisions ration: 4 kg and 10 L per crew-day.
+  const massEnduranceDays =
+    berths > 0 && provisionsMassKg > 0 ? provisionsMassKg / (berths * 4) : null;
+  const volEnduranceDays =
+    berths > 0 && provisionsVolumeL > 0 ? provisionsVolumeL / (berths * 10) : null;
   const crewEnduranceDays =
-    berths > 0 && provisionsMassKg > 0
-      ? Number((provisionsMassKg / (berths * 2)).toFixed(1))
+    massEnduranceDays !== null
+      ? Number(
+          (volEnduranceDays !== null
+            ? Math.min(massEnduranceDays, volEnduranceDays)
+            : massEnduranceDays
+          ).toFixed(1),
+        )
       : null;
 
   if (!interior) {

@@ -167,7 +167,7 @@ describe("relay-conduct-studio", () => {
     const shortPeriod: JsonValue = {
       policy: {
         bytes_per_unit: 128,
-        short_message_bytes: 512,
+        short_message_bytes: 1024,
         burst_units: 8,
         standard_delay_s: 10,
         deferred_min_s: 120,
@@ -184,5 +184,29 @@ describe("relay-conduct-studio", () => {
     expect(after.errorCount).toBe(0);
     expect(after.windowEndS).toBeLessThanOrEqual(30);
     expect(repairRelayServiceSla(fixed.doc).doc).toBe(fixed.doc);
+  });
+
+  it("enforces fixed 128/1024 unit bounds, burst >= 8, and strictly increasing tariffs (B-138)", () => {
+    const invalid: JsonValue = {
+      policy: {
+        bytes_per_unit: 64,
+        short_message_bytes: 512,
+        burst_units: 4,
+        standard_delay_s: 60,
+        deferred_min_s: 7200,
+        window_period_s: 86400,
+        window_start_s: 0,
+        window_duration_s: 3600,
+      },
+      retail: { standard_minor: 100, priority_minor: 100 },
+      billing: { tariff: { standard_minor: 2500, priority_minor: 2500, sovereign_minor: 2500 }, governments: [] },
+    };
+    const audit = auditRelayServiceSla(invalid);
+    expect(audit.findings.some((f) => f.code === "INVALID_UNIT_OR_BURST")).toBe(true);
+    expect(audit.findings.some((f) => f.code === "INVERTED_RETAIL_TARIFF")).toBe(true);
+    expect(audit.findings.some((f) => f.code === "INVERTED_BILLING_LADDER")).toBe(true);
+    const rep = repairRelayServiceSla(invalid);
+    expect(rep.fixedCount).toBeGreaterThanOrEqual(6);
+    expect(auditRelayServiceSla(rep.doc).errorCount).toBe(0);
   });
 });

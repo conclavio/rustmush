@@ -45,8 +45,7 @@ function makeCorridorDoc(): JsonValue {
         def: {
           from: "ceres",
           to: "stickney",
-          duration_days: 4,
-          hazard: 2,
+          legs: [{ to: "stickney", base_s: 345600, hazard: 2 }],
         },
       },
     },
@@ -136,9 +135,10 @@ describe("corridor-voyage-sim", () => {
     expect(oreLeg?.usedReverseFallback).toBe(false);
     expect(drayRep.incompatibleLegCount).toBe(1);
 
-    // Reverse leg stickney -> ceres has no directed route, so fallback is flagged + thin bid (40 < 100)
+    // Reverse leg stickney -> ceres has no directed route, so fallback is flagged + thin bid (40 < 100) capped at 40 units
     expect(alloyLeg?.usedReverseFallback).toBe(true);
     expect(alloyLeg?.thinMarket).toBe(true);
+    expect(alloyLeg?.unitsLoaded).toBe(40);
     expect(alloyLeg?.stowageIncompatible).toBe(false);
 
     // Switching to Dray-P accepts stow.ore cleanly
@@ -166,7 +166,7 @@ describe("corridor-voyage-sim", () => {
       entries: {
         port_a: { kind: "port", def: { venue: "A", location: "a", vendors: [{ asks: [{ good: "metals", price_major: 100 }], bids: [] }] } },
         port_b: { kind: "port", def: { venue: "B", location: "b", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 250, intake: 60 }] }, { asks: [], bids: [{ good: "metals", price_major: 250, intake: 70 }] }] } },
-        r: { kind: "route", def: { from: "a", to: "b", duration_days: 2 } },
+        r: { kind: "route", def: { from: "a", to: "b", legs: [{ to: "b", base_s: 172800 }] } },
       },
     };
     const mbRep = simulateCorridorVoyages(multiBidDoc, [], "dray");

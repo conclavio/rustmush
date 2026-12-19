@@ -138,6 +138,10 @@ namespace TacSim.UI
                 double fastest = hasOff && hasDef ? Math.Min(offCycle, defCycle) : (hasDef ? defCycle : offCycle);
                 rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / fastest), MidpointRounding.AwayFromZero);
 
+                // Exact `crates/tacsim/src/definitions/space_mount.rs:165` Lorentzian falloff in whole km:
+                // `base_damage * R0^2 / (R0^2 + R^2)`.
+                long r0Km = Math.Max(1L, (long)Math.Floor(halfM / 1000.0));
+                long r0Sq = r0Km * r0Km;
                 int[] probes = { 0, (int)Math.Round(halfM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(defM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(maxM / 1000.0, MidpointRounding.AwayFromZero) };
                 Array.Sort(probes);
                 int prev = -1;
@@ -145,12 +149,13 @@ namespace TacSim.UI
                 {
                     if (probes[i] == prev) continue;
                     prev = probes[i];
-                    double atten = Math.Round(baseDmg * Math.Pow(0.5, (probes[i] * 1000.0) / halfM), 1, MidpointRounding.AwayFromZero);
+                    long rKm = probes[i];
+                    long atten = (long)Math.Floor((baseDmg * r0Sq) / (double)(r0Sq + rKm * rKm));
                     rep.Envelope.Add(new StudioRangeEnvelopePoint
                     {
                         RangeKm = probes[i],
                         Label = $"{probes[i]} km",
-                        MetricValue = $"{atten:0.#} dmg",
+                        MetricValue = $"{atten} dmg",
                         NumericValue = atten
                     });
                 }

@@ -56,6 +56,13 @@ namespace TacSim.UI
         private const int LightWoodsOpacity = 25;
         private const int HeavyWoodsOpacity = 60;
 
+        /// <summary>Exact attenuation budget matching crates/tacsim/src/arena/perception.rs:541-558.</summary>
+        private static int JammedAttenuationBudget(int sightAtten, int totalJamCost, int filterAttenRec)
+        {
+            int effectiveCost = Math.Max(0, totalJamCost - Math.Max(0, filterAttenRec));
+            return Math.Max(0, sightAtten - effectiveCost);
+        }
+
         public static StudioSensorEwReport Analyze(JsonNode def)
         {
             var rep = new StudioSensorEwReport();
@@ -89,15 +96,17 @@ namespace TacSim.UI
                 rep.ClearRangeM = RefSightClearGroundM;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * clampedSig) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, clampedSig + RefFilterSigPermille)) / 1000;
-                int twoPm = (int)Math.Round(clampedSig * clampedSig / 1000.0, MidpointRounding.AwayFromZero);
+                int twoPm = (clampedSig * clampedSig) / 1000;
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + RefFilterSigPermille)) / 1000;
-                int remAtten = Math.Max(0, RefSightAttenuation - clampedAtten);
+                int jam1Budget = JammedAttenuationBudget(RefSightAttenuation, clampedAtten, 0);
+                int jam1FilterBudget = JammedAttenuationBudget(RefSightAttenuation, clampedAtten, RefFilterAttenuation);
+                int jam2FilterBudget = JammedAttenuationBudget(RefSightAttenuation, clampedAtten * 2, RefFilterAttenuation);
                 rep.PiercesLightWoodsClear = true;
-                rep.RestoresLightWoodsUnderJamming = remAtten + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.RestoresLightWoodsUnderJamming = jam1FilterBudget >= LightWoodsOpacity;
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "clear", Label = "Baseline Mk1 Sight", RangeM = rep.ClearRangeM, LightWoodsPierced = true });
-                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = remAtten >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = jam1Budget >= LightWoodsOpacity });
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_filter", Label = "1x Bubble vs Mk1 Filter", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
-                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Stacked Bubbles vs Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = Math.Max(0, RefSightAttenuation - clampedAtten * 2) + RefFilterAttenuation >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Stacked Bubbles vs Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = jam2FilterBudget >= LightWoodsOpacity });
             }
             else if (rep.Role == "filter")
             {
@@ -117,13 +126,15 @@ namespace TacSim.UI
                 rep.ClearRangeM = RefSightClearGroundM;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * RefJamSigPermille) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, RefJamSigPermille + Math.Max(0, sigRec))) / 1000;
-                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0, MidpointRounding.AwayFromZero);
+                int twoPm = (RefJamSigPermille * RefJamSigPermille) / 1000;
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + Math.Max(0, sigRec))) / 1000;
+                int jam1RecBudget = JammedAttenuationBudget(RefSightAttenuation, RefJamAttenuation, attenRec);
+                int jam2RecBudget = JammedAttenuationBudget(RefSightAttenuation, RefJamAttenuation * 2, attenRec);
                 rep.PiercesLightWoodsClear = true;
-                rep.RestoresLightWoodsUnderJamming = RefSightAttenuation - RefJamAttenuation + Math.Max(0, attenRec) >= LightWoodsOpacity;
+                rep.RestoresLightWoodsUnderJamming = jam1RecBudget >= LightWoodsOpacity;
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_raw", Label = "Unfiltered in 1x Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = false });
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_rec", Label = "Burn-Through 1x Bubble", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
-                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_rec", Label = "Burn-Through 2x Bubbles", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = Math.Max(0, RefSightAttenuation - RefJamAttenuation * 2) + Math.Max(0, attenRec) >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_rec", Label = "Burn-Through 2x Bubbles", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = jam2RecBudget >= LightWoodsOpacity });
             }
             else
             {
@@ -172,15 +183,18 @@ namespace TacSim.UI
                 rep.ClearRangeM = (maxRangeM * groundStoppedPm) / 1000;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * RefJamSigPermille) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, RefJamSigPermille + RefFilterSigPermille)) / 1000;
-                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0, MidpointRounding.AwayFromZero);
+                int twoPm = (RefJamSigPermille * RefJamSigPermille) / 1000;
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + RefFilterSigPermille)) / 1000;
+                int sightJam1Budget = JammedAttenuationBudget(maxAtten, RefJamAttenuation, 0);
+                int sightJam1FilterBudget = JammedAttenuationBudget(maxAtten, RefJamAttenuation, RefFilterAttenuation);
+                int sightJam2FilterBudget = JammedAttenuationBudget(maxAtten, RefJamAttenuation * 2, RefFilterAttenuation);
                 rep.PiercesLightWoodsClear = maxAtten >= LightWoodsOpacity;
                 rep.PiercesHeavyWoodsClear = maxAtten >= HeavyWoodsOpacity;
-                rep.RestoresLightWoodsUnderJamming = maxAtten - RefJamAttenuation + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.RestoresLightWoodsUnderJamming = sightJam1FilterBudget >= LightWoodsOpacity;
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "clear", Label = "Open Ground (Stopped)", RangeM = rep.ClearRangeM, LightWoodsPierced = rep.PiercesLightWoodsClear });
-                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = maxAtten - RefJamAttenuation >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = sightJam1Budget >= LightWoodsOpacity });
                 rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_filter", Label = "1x Bubble + Mk1 Filter", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
-                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Bubbles + Mk1 Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = maxAtten - RefJamAttenuation * 2 + RefFilterAttenuation >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Bubbles + Mk1 Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = sightJam2FilterBudget >= LightWoodsOpacity });
             }
 
             return rep;

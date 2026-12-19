@@ -244,12 +244,14 @@ export function analyzeSpaceMountBallistics(
       hasOff && hasDef ? Math.min(offCycle, defCycle) : hasDef ? defCycle : offCycle;
     rep.heatPerMinPermille = Math.round(heat * (60_000 / fastestCycle));
 
+    // Exact `crates/tacsim/src/definitions/space_mount.rs:165` Lorentzian falloff in whole km:
+    // `base_damage * R0^2 / (R0^2 + R^2)`.
+    const r0Km = Math.max(1, Math.floor(halfM / 1000));
     const probeKm = [0, Math.round(halfM / 1000), Math.round(defM / 1000), Math.round(maxM / 1000)];
     const uniqueKm = [...new Set(probeKm)].sort((a, b) => a - b);
     for (const km of uniqueKm) {
-      const attenDmg = Number(
-        (baseDmg * Math.pow(0.5, (km * 1000) / halfM)).toFixed(1),
-      );
+      const r0Sq = r0Km * r0Km;
+      const attenDmg = Math.floor((baseDmg * r0Sq) / (r0Sq + km * km));
       rep.envelope.push({
         rangeKm: km,
         label: `${km} km`,

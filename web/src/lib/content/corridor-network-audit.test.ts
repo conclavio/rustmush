@@ -10,7 +10,7 @@ function buildCorridorFixture(): JsonValue {
     manifest: { id: "tacsim.lane.test", version: 1, kind: "campaign_seed" },
     entries: {
       ceres_freeport: { kind: "location", def: { label: "Ceres", body: "ceres" } },
-      stickney_yards: { kind: "location", def: { label: "Stickney", body: "phobos" } },
+      stickney_yards: { kind: "location", def: { label: "Ceres Rim", body: "ceres" } },
       lost_rock: { kind: "location", def: { label: "Lost Rock", body: "vesta" } },
       ceres_port: {
         kind: "port",
@@ -186,5 +186,23 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     const rep = auditCorridorNetwork(doc);
     expect(rep.findings.some((f) => f.code === "UNASSIGNED_VENDOR_ORG" && f.entryId === "p_a")).toBe(true);
     expect(rep.asymmetricPairs).toHaveLength(0);
+  });
+
+  it("ignores leg.base_s duration asymmetry on inter-body routes (B-133)", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.lane.interbody", version: 1 },
+      entries: {
+        ceres_freeport: { kind: "location", def: { label: "Ceres", body: "ceres" } },
+        stickney_yards: { kind: "location", def: { label: "Stickney", body: "phobos" } },
+        p_c: { kind: "port", def: { location: "ceres_freeport", venue: "ceres", orgs: [{ id: "o", capital_major: 200000 }], vendors: [{ org: "o", asks: [{ good: "propellant", price_major: 40 }, { good: "provisions", price_major: 10 }], bids: [] }] } },
+        p_s: { kind: "port", def: { location: "stickney_yards", venue: "stickney", orgs: [{ id: "o", capital_major: 200000 }], vendors: [{ org: "o", asks: [{ good: "propellant", price_major: 40 }, { good: "provisions", price_major: 10 }], bids: [] }] } },
+        r_fwd: { kind: "route", def: { from: "ceres_freeport", to: "stickney_yards", legs: [{ to: "stickney_yards", base_s: 100000 }], propellant: 0 } },
+        r_rev: { kind: "route", def: { from: "stickney_yards", to: "ceres_freeport", legs: [{ to: "ceres_freeport", base_s: 300000 }], propellant: 0 } },
+      },
+    };
+    const rep = auditCorridorNetwork(doc);
+    expect(rep.asymmetricPairs).toHaveLength(0);
+    const sym = symmetrizeAsymmetricRoutes(doc);
+    expect(sym.fixedCount).toBe(0);
   });
 });

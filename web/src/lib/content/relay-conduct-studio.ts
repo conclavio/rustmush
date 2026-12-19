@@ -114,17 +114,23 @@ export function analyzeRelayService(
   const billPriMinor = Math.max(0, asNumber(tariff.priority_minor, 10000));
   const billSovMinor = Math.max(0, asNumber(tariff.sovereign_minor, 50000));
 
-  if (bytesPerUnit <= 0) {
-    warnings.push("bytes_per_unit must be positive.");
+  if (bytesPerUnit !== 128) {
+    warnings.push("bytes_per_unit must be 128 (fixed runtime constant).");
+  }
+  if (shortMessageBytes !== 1024) {
+    warnings.push("short_message_bytes must be 1024 (fixed runtime constant).");
+  }
+  if (burstUnits < 8 || burstUnits > 1_000_000) {
+    warnings.push("burst_units must be within 8..=1,000,000.");
   }
   if (windowDurationS > windowPeriodS) {
     warnings.push("window_duration_s exceeds window_period_s.");
   }
-  if (retailPriMinor < retailStdMinor) {
-    warnings.push("Retail priority tariff is below standard tariff.");
+  if (retailPriMinor <= retailStdMinor) {
+    warnings.push("Retail priority tariff must strictly exceed standard tariff.");
   }
-  if (billPriMinor < billStdMinor || billSovMinor < billPriMinor) {
-    warnings.push("Billing tariff ladder must satisfy standard <= priority <= sovereign.");
+  if (billPriMinor <= billStdMinor || billSovMinor <= billPriMinor) {
+    warnings.push("Billing tariff ladder must satisfy standard < priority < sovereign.");
   }
 
   const safeSampleBytes = Math.max(1, Math.round(sampleBytes));
@@ -178,8 +184,11 @@ export function updateRelayServiceField(
   const next = cloneJson(doc);
   const root = asObject(next);
   if (!root) return next;
-  const clamped = Math.max(0, Math.round(value));
+  let clamped = Math.max(0, Math.round(value));
   if (section === "policy") {
+    if (field === "bytes_per_unit") clamped = 128;
+    else if (field === "short_message_bytes") clamped = 1024;
+    else if (field === "burst_units") clamped = Math.max(8, Math.min(1_000_000, clamped));
     const p = asObject(root.policy) ?? {};
     p[field] = clamped;
     root.policy = p;
@@ -335,11 +344,11 @@ export function auditRelayServiceSla(
   const startS = Math.round(asNumber(policy.window_start_s, 0));
   const durS = Math.round(asNumber(policy.window_duration_s, 3600));
 
-  if (bytesPerUnit <= 0 || burstUnits <= 0) {
+  if (bytesPerUnit !== 128 || shortMsgBytes !== 1024 || burstUnits < 8 || burstUnits > 1_000_000) {
     findings.push({
       severity: "error",
       code: "INVALID_UNIT_OR_BURST",
-      message: `bytes_per_unit (${bytesPerUnit}) and burst_units (${burstUnits}) must both be positive.`,
+      message: `Relay policy requires bytes_per_unit=128 (got ${bytesPerUnit}), short_message_bytes=1024 (got ${shortMsgBytes}), and burst_units in 8..=1,000,000 (got ${burstUnits}).`,
     });
   }
 
@@ -378,11 +387,11 @@ export function auditRelayServiceSla(
       message: `Retail tariffs (standard=${rStd}, priority=${rPri}) must both be positive.`,
     });
   }
-  if (rPri < rStd) {
+  if (rPri <= rStd) {
     findings.push({
       severity: "error",
       code: "INVERTED_RETAIL_TARIFF",
-      message: `Retail priority (${rPri}) is below standard (${rStd}).`,
+      message: `Retail priority (${rPri}) must strictly exceed standard (${rStd}).`,
     });
   }
 
@@ -396,11 +405,11 @@ export function auditRelayServiceSla(
       message: `Billing tariff tiers (${bStd} / ${bPri} / ${bSov}) must all be positive.`,
     });
   }
-  if (bPri < bStd || bSov < bPri) {
+  if (bPri <= bStd || bSov <= bPri) {
     findings.push({
       severity: "error",
       code: "INVERTED_BILLING_LADDER",
-      message: `Billing tariff ladder (${bStd} / ${bPri} / ${bSov}) must satisfy standard <= priority <= sovereign.`,
+      message: `Billing tariff ladder (${bStd} / ${bPri} / ${bSov}) must satisfy standard < priority < sovereign.`,
     });
   }
 
@@ -457,21 +466,20 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
   const policy = asObject(root.policy) ?? {};
   root.policy = policy;
   let bytesPerUnit = Math.round(asNumber(policy.bytes_per_unit, 0));
-  if (bytesPerUnit <= 0) {
+  if (bytesPerUnit !== 128) {
     bytesPerUnit = 128;
     policy.bytes_per_unit = bytesPerUnit;
     fixedCount++;
   }
   let burstUnits = Math.round(asNumber(policy.burst_units, 0));
-  if (burstUnits <= 0) {
-    burstUnits = 8;
+  if (burstUnits < 8 || burstUnits > 1_000_000) {
+    burstUnits = burstUnits < 8 ? 8 : 1_000_000;
     policy.burst_units = burstUnits;
     fixedCount++;
   }
-  const burstCap = bytesPerUnit * burstUnits;
-  const shortMsg = Math.round(asNumber(policy.short_message_bytes, burstCap));
-  if (shortMsg > burstCap) {
-    policy.short_message_bytes = burstCap;
+  const shortMsg = Math.round(asNumber(policy.short_message_bytes, 0));
+  if (shortMsg !== 1024) {
+    policy.short_message_bytes = 1024;
     fixedCount++;
   }
   let periodS = Math.round(asNumber(policy.window_period_s, 86400));
@@ -513,8 +521,8 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     fixedCount++;
   }
   const rPri = Math.round(asNumber(retail.priority_minor, rStd * 5));
-  if (rPri <= 0 || rPri < rStd) {
-    retail.priority_minor = rStd * 5;
+  if (rPri <= 0 || rPri <= rStd) {
+    retail.priority_minor = Math.max(rStd + 1, rStd * 5);
     fixedCount++;
   }
 
@@ -530,13 +538,13 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
   }
   let bPri = Math.round(asNumber(tariff.priority_minor, bStd * 4));
   let bSov = Math.round(asNumber(tariff.sovereign_minor, bPri * 5));
-  if (bPri <= 0 || bPri < bStd) {
-    bPri = bStd * 4;
+  if (bPri <= 0 || bPri <= bStd) {
+    bPri = Math.max(bStd + 1, bStd * 4);
     tariff.priority_minor = bPri;
     fixedCount++;
   }
-  if (bSov <= 0 || bSov < bPri) {
-    bSov = bPri * 5;
+  if (bSov <= 0 || bSov <= bPri) {
+    bSov = Math.max(bPri + 1, bPri * 5);
     tariff.sovereign_minor = bSov;
     fixedCount++;
   }

@@ -29,6 +29,7 @@ namespace TacSim.UI
         public readonly List<string> CardParams = new List<string>();
         public readonly List<string> ForbiddenSymbols = new List<string>();
         public readonly List<string> ApiCalls = new List<string>();
+        public readonly List<string> UnknownCalls = new List<string>();
         public readonly List<string> TraceTags = new List<string>();
         public int EstimatedOps;
         public readonly List<StudioCoreClassFit> CoreFits = new List<StudioCoreClassFit>();
@@ -47,7 +48,8 @@ namespace TacSim.UI
         public const int MaxSandboxMemoryKeyChars = 24;
         public const int MaxSandboxMemoryKeysClassIII = 128;
 
-        private static readonly string[] KnownApis =
+        // Exact free-function host API registered in crates/tacsim/src/minds/mod.rs:1309-1377.
+        public static readonly string[] KnownApis =
         {
             "space", "space_contact", "space_mount", "course", "course_of",
             "arm", "disarm", "startup", "lock", "fire", "emcon", "hold",
@@ -63,7 +65,16 @@ namespace TacSim.UI
             "fall_back_to_waypoint", "would_overheat",
             "sin_m", "cos_m", "bearing_to", "range_to", "arc", "stand_off_want",
             "rand", "clamp", "isqrt",
-            "trace", "move_to", "stop", "scan", "mine", "dock", "undock", "say", "hail"
+            "trace"
+        };
+
+        private static readonly HashSet<string> KnownApiSet = new HashSet<string>(KnownApis, StringComparer.Ordinal);
+
+        private static readonly HashSet<string> RhaiBuiltinsAndKeywords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "abs", "min", "max", "to_int", "to_float", "to_string", "type_of", "len",
+            "print", "debug", "is_def_fn", "is_def_var", "exit", "take",
+            "if", "while", "for", "switch", "return", "throw", "in", "let", "const", "fn", "private", "try", "catch"
         };
 
         private static readonly string[] ForbiddenCalls =
@@ -257,6 +268,33 @@ namespace TacSim.UI
                     analysis.ApiCalls.Add(KnownApis[i]);
             }
 
+            var localFnSet = new HashSet<string>(analysis.Functions, StringComparer.Ordinal);
+            var forbiddenSet = new HashSet<string>(ForbiddenCalls, StringComparer.Ordinal);
+            var callMatches = Regex.Matches(codeNoStrings, @"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+            for (int i = 0; i < callMatches.Count; i++)
+            {
+                var cm = callMatches[i];
+                string name = cm.Groups[1].Value;
+                int p = cm.Index - 1;
+                while (p >= 0 && char.IsWhiteSpace(codeNoStrings[p])) p--;
+                char prevChar = p >= 0 ? codeNoStrings[p] : '\0';
+                bool isMethodOrModule = prevChar == '.' || prevChar == ':';
+                bool isFnDecl = !isMethodOrModule && p >= 1 &&
+                    codeNoStrings[p - 1] == 'f' && codeNoStrings[p] == 'n' &&
+                    (p - 2 < 0 || !(char.IsLetterOrDigit(codeNoStrings[p - 2]) || codeNoStrings[p - 2] == '_'));
+                if (!string.IsNullOrEmpty(name) &&
+                    !isMethodOrModule &&
+                    !isFnDecl &&
+                    !localFnSet.Contains(name) &&
+                    !KnownApiSet.Contains(name) &&
+                    !RhaiBuiltinsAndKeywords.Contains(name) &&
+                    !forbiddenSet.Contains(name) &&
+                    !analysis.UnknownCalls.Contains(name))
+                {
+                    analysis.UnknownCalls.Add(name);
+                }
+            }
+
             var traceMatches = Regex.Matches(codeOnly, @"\btrace\s*\(\s*""([^""]+)""\s*\)");
             for (int i = 0; i < traceMatches.Count; i++)
             {
@@ -304,6 +342,8 @@ namespace TacSim.UI
                 analysis.Warnings.Add("Unbounded `loop {}` detected; prefer bounded `for` iteration over contacts/weapons.");
             if (analysis.ForbiddenSymbols.Count > 0)
                 analysis.Warnings.Add($"Sandbox-disabled symbol(s) detected ({string.Join(", ", analysis.ForbiddenSymbols)}); script will fail seal or fault at runtime.");
+            if (analysis.UnknownCalls.Count > 0)
+                analysis.Warnings.Add($"Unknown host function call(s) not registered in runtime ({string.Join(", ", analysis.UnknownCalls)}).");
             if (analysis.Functions.Count > MaxSandboxFunctions)
                 analysis.Warnings.Add($"Script defines {analysis.Functions.Count} functions, exceeding the D-UM-25 sandbox limit ({MaxSandboxFunctions}).");
             var longKeys = new List<string>();

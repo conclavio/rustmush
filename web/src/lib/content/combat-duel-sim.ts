@@ -1,10 +1,31 @@
 // Pure DOM-free Combat Duel, Armor Breach / Time-to-Kill (TTK), Thermal
 // Sustainability, Doc 49 CC.2/CC.3 ballistics & beam-vs-armor rules, and Space
 // Torpedo Screen Saturation simulator for the Ship & Combat Unit Designer.
-import { computeCircularHitProbPct } from "./catalog-editor";
+import { computeEngineHitProbPct } from "./catalog-editor";
 import type { UnitShipModel } from "./unit-ship-editor";
 
-export const BEAM_ARMOR_MULTIPLIER = 0.2; // Doc 49 CC.3: beams deal 1/5 damage vs armor, full vs internals
+export const BEAM_ARMOR_PERMILLE = 200; // `crates/tacsim/src/arena/damage.rs:145`
+export const BEAM_ARMOR_MULTIPLIER = BEAM_ARMOR_PERMILLE / 1000; // Doc 49 CC.3: beams deal 1/5 damage vs armor, full vs internals
+
+/** Exact per-hit armor spend and internal overflow matching `crates/tacsim/src/arena/damage.rs:1026-1047`. */
+export function resolveEngineHitDamage(
+  armorRemaining: number,
+  damage: number,
+  isBeam: boolean,
+): { armorSpent: number; internalOverflow: number } {
+  const room = Math.max(0, Math.floor(armorRemaining));
+  const dmg = Math.max(0, Math.floor(damage));
+  if (isBeam) {
+    const against = Math.floor((dmg * BEAM_ARMOR_PERMILLE) / 1000);
+    if (against < room) {
+      return { armorSpent: against, internalOverflow: 0 };
+    }
+    const used = Math.floor((room * 1000 + BEAM_ARMOR_PERMILLE - 1) / BEAM_ARMOR_PERMILLE);
+    return { armorSpent: room, internalOverflow: Math.max(0, dmg - used) };
+  }
+  const spent = Math.min(dmg, room);
+  return { armorSpent: spent, internalOverflow: Math.max(0, dmg - spent) };
+}
 
 export interface WeaponBallisticsPreset {
   id: string;
@@ -29,6 +50,9 @@ export interface DuelTargetPreset {
   armorRear: number;
   internals: number;
   targetRadiusM: number;
+  frontWidthM?: number;
+  sideWidthM?: number;
+  rearWidthM?: number;
 }
 
 export interface WeaponDuelBreakdown {
@@ -159,14 +183,14 @@ export const WEAPON_PRESETS: Record<string, WeaponBallisticsPreset> = {
   },
 };
 
-/** Shipped hull armor & internals (`crates/tacsim/content/units/*.json`). */
+/** Shipped hull armor, internals & silhouette widths (`crates/tacsim/content/units/*.json`). */
 export const DUEL_TARGET_PRESETS: DuelTargetPreset[] = [
-  { id: "line_tank", label: "Line Tank", armorFront: 400, armorSide: 250, armorRear: 150, internals: 200, targetRadiusM: 2.5 },
-  { id: "heavy_mk1", label: "Heavy Tank Mk1", armorFront: 700, armorSide: 450, armorRear: 250, internals: 320, targetRadiusM: 3.0 },
-  { id: "scout_mk1", label: "Scout Recon Mk1", armorFront: 200, armorSide: 140, armorRear: 100, internals: 120, targetRadiusM: 2.0 },
-  { id: "biped_mk1", label: "Biped Walker Mk1", armorFront: 450, armorSide: 300, armorRear: 220, internals: 260, targetRadiusM: 2.6 },
-  { id: "dray", label: "Dray Bulk Hauler", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 6.0 },
-  { id: "corvette", label: "Customs Corvette", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 8.0 },
+  { id: "line_tank", label: "Line Tank", armorFront: 400, armorSide: 250, armorRear: 150, internals: 200, targetRadiusM: 2.5, frontWidthM: 3.5, sideWidthM: 7.0, rearWidthM: 3.5 },
+  { id: "heavy_mk1", label: "Heavy Tank Mk1", armorFront: 700, armorSide: 450, armorRear: 250, internals: 320, targetRadiusM: 3.0, frontWidthM: 4.0, sideWidthM: 7.5, rearWidthM: 4.0 },
+  { id: "scout_mk1", label: "Scout Recon Mk1", armorFront: 200, armorSide: 140, armorRear: 100, internals: 120, targetRadiusM: 2.0, frontWidthM: 2.4, sideWidthM: 4.8, rearWidthM: 2.4 },
+  { id: "biped_mk1", label: "Biped Walker Mk1", armorFront: 450, armorSide: 300, armorRear: 220, internals: 260, targetRadiusM: 2.6, frontWidthM: 5.2, sideWidthM: 5.2, rearWidthM: 5.2 },
+  { id: "dray", label: "Dray Bulk Hauler", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 6.0, frontWidthM: 18.0, sideWidthM: 60.0, rearWidthM: 18.0 },
+  { id: "corvette", label: "Customs Corvette", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 8.0, frontWidthM: 18.0, sideWidthM: 60.0, rearWidthM: 18.0 },
 ];
 
 function lookupWeaponPreset(
@@ -222,10 +246,20 @@ export function facetArmorForUnit(
   return firstSec?.facets[0]?.armor ?? 80;
 }
 
+function silhouetteWidthForUnit(unit: UnitShipModel, facet: "front" | "side" | "rear"): number {
+  const candidates = facet === "side" ? ["left", "right", "side"] : [facet];
+  for (const band of candidates) {
+    const sil = unit.silhouettes.find((s) => s.band === band);
+    if (sil && sil.widthCm > 0) return sil.widthCm / 100;
+  }
+  return unit.isShip ? 18.0 : facet === "side" ? 7.0 : 3.5;
+}
+
 /**
  * Simulate an engagement between the edited unit/ship (`attacker`) and a
- * target preset (or `"mirror"` self-duel) at `rangeM` against `targetFacet`.
- * Applies Doc 49 CC.3 beam-vs-armor 1/5th damage scaling and Q-49-22 ammo endurance.
+ * target unit or preset (`targetUnit` / `"mirror"` / `targetPresetId`) at `rangeM`
+ * against `targetFacet`. Applies `resolution.json` hit curves, Doc 49 CC.3 beam-vs-armor
+ * 1/5th damage scaling (`damage.rs:1026-1047`), and Q-49-22 ammo endurance.
  */
 export function simulateUnitDuel(
   attacker: UnitShipModel,
@@ -233,12 +267,25 @@ export function simulateUnitDuel(
     targetPresetId: string;
     rangeM: number;
     targetFacet: "front" | "side" | "rear";
+    targetUnit?: UnitShipModel | null;
     weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
   },
 ): DuelSimulationResult {
   const rangeM = Math.max(50, Math.min(4000, opts.rangeM));
-  const preset =
-    opts.targetPresetId === "mirror"
+  const preset: DuelTargetPreset = opts.targetUnit
+    ? {
+        id: opts.targetUnit.unitId,
+        label: opts.targetUnit.label || opts.targetUnit.unitId,
+        armorFront: facetArmorForUnit(opts.targetUnit, "front"),
+        armorSide: facetArmorForUnit(opts.targetUnit, "side"),
+        armorRear: facetArmorForUnit(opts.targetUnit, "rear"),
+        internals: Math.max(40, opts.targetUnit.sections[0]?.internals ?? 160),
+        targetRadiusM: opts.targetUnit.isShip ? 6.5 : 2.5,
+        frontWidthM: silhouetteWidthForUnit(opts.targetUnit, "front"),
+        sideWidthM: silhouetteWidthForUnit(opts.targetUnit, "side"),
+        rearWidthM: silhouetteWidthForUnit(opts.targetUnit, "rear"),
+      }
+    : opts.targetPresetId === "mirror"
       ? {
           id: "mirror",
           label: `${attacker.label || attacker.unitId} (Mirror)`,
@@ -247,6 +294,9 @@ export function simulateUnitDuel(
           armorRear: facetArmorForUnit(attacker, "rear"),
           internals: Math.max(40, attacker.sections[0]?.internals ?? 160),
           targetRadiusM: attacker.isShip ? 6.5 : 2.5,
+          frontWidthM: silhouetteWidthForUnit(attacker, "front"),
+          sideWidthM: silhouetteWidthForUnit(attacker, "side"),
+          rearWidthM: silhouetteWidthForUnit(attacker, "rear"),
         }
       : (DUEL_TARGET_PRESETS.find((t) => t.id === opts.targetPresetId) ?? DUEL_TARGET_PRESETS[0]!);
 
@@ -256,6 +306,12 @@ export function simulateUnitDuel(
       : opts.targetFacet === "side"
         ? preset.armorSide
         : preset.armorRear;
+  const targetWidthM =
+    opts.targetFacet === "front"
+      ? (preset.frontWidthM ?? preset.targetRadiusM * 2)
+      : opts.targetFacet === "side"
+        ? (preset.sideWidthM ?? preset.targetRadiusM * 2)
+        : (preset.rearWidthM ?? preset.targetRadiusM * 2);
 
   const weapons: WeaponDuelBreakdown[] = [];
   let totalEffDps = 0;
@@ -268,8 +324,7 @@ export function simulateUnitDuel(
     const wp = lookupWeaponPreset(comp.refId, opts.weaponOverrides);
     const inRange = rangeM <= wp.maxRangeM;
     const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
-    const sigmaM = (rangeM * mrad) / 1000;
-    const hitProbPct = inRange ? computeCircularHitProbPct(sigmaM, preset.targetRadiusM) : 0;
+    const hitProbPct = inRange ? computeEngineHitProbPct(rangeM, mrad, targetWidthM) : 0;
     const cycleS = Math.max(1, wp.cycleMs / 1000);
     const burst = Math.max(1, wp.burstRounds);
     const dmg = Math.max(0, wp.damagePerHit);
@@ -345,7 +400,7 @@ export function simulateUnitDuel(
   // Incoming survivability against benchmark weapons at this range (applying Doc 49 beam armor rule)
   const ownFront = facetArmorForUnit(attacker, "front");
   const ownSide = facetArmorForUnit(attacker, "side");
-  const ownRadius = attacker.isShip ? 6.5 : 2.5;
+  const ownFrontWidthM = silhouetteWidthForUnit(attacker, "front");
   const incomingThreats: IncomingThreatRow[] = [
     lookupWeaponPreset("tacsim.weapon.cannon_105", opts.weaponOverrides),
     lookupWeaponPreset("tacsim.weapon.autocannon_30", opts.weaponOverrides),
@@ -354,7 +409,7 @@ export function simulateUnitDuel(
     const inRange = rangeM <= wp.maxRangeM;
     const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
     const hitProbPct = inRange
-      ? computeCircularHitProbPct((rangeM * mrad) / 1000, ownRadius)
+      ? computeEngineHitProbPct(rangeM, mrad, ownFrontWidthM)
       : 0;
     const rawDps = (Math.max(0, wp.damagePerHit) * Math.max(1, wp.burstRounds)) / Math.max(1, wp.cycleMs / 1000);
     const effDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));

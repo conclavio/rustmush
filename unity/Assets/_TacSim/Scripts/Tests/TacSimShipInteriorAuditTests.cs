@@ -54,7 +54,8 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "engineering" }, rep.UnreachableRoomIds);
             Assert.AreEqual(1, rep.AsymmetricHatches.Count);
             Assert.IsFalse(rep.BerthsInSync);
-            Assert.AreEqual(60.0, rep.CrewEnduranceDays.Value, 0.1);
+            // 480 kg / (4 berths * 4 kg/day) = 30 days
+            Assert.AreEqual(30.0, rep.CrewEnduranceDays.Value, 0.1);
             Assert.AreEqual(120.0, rep.PayloadMarginKg, 0.1);
 
             var fixed1 = TacSimShipInteriorAuditModel.RepairReturnHatch(doc, "airlock", "bridge");
@@ -117,7 +118,8 @@ namespace TacSim.Tests
             Assert.AreEqual(0, rep.AsymmetricHatches.Count);
             Assert.AreEqual(0, rep.UnreachableRoomIds.Count);
             Assert.AreEqual(1, rep.BayRoomCount);
-            Assert.AreEqual(120.0, rep.CrewEnduranceDays.Value, 0.1);
+            // 480 kg / (2 berths * 4 kg/day) = 60 days
+            Assert.AreEqual(60.0, rep.CrewEnduranceDays.Value, 0.1);
             Assert.AreEqual(0, rep.ErrorCount);
             Assert.AreEqual(0, rep.WarningCount);
             Assert.AreEqual(100, rep.ReadinessScore);
