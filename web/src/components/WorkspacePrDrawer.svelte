@@ -6,6 +6,7 @@
     PreflightContentPrResponse,
     PreflightFileReport,
     RepoStatusResponse,
+    StagedStatusFilter,
     StagedWorkspaceFile,
     SubmitContentPrResponse,
     UnifiedDiffSummary,
@@ -18,6 +19,8 @@
     buildStagedPrFiles,
     computeUnifiedDiff,
     fetchContentRepoStatus,
+    filterStagedFiles,
+    filterUnifiedDiffLines,
     formatStagedFileContent,
     fullRepoPath,
     runContentPrPreflight,
@@ -46,6 +49,7 @@
 
   let {
     stagedFiles,
+    preferredSelectedId = "",
     catalogPacks = [],
     codeBoundIds = [],
     checkingAll = false,
@@ -63,6 +67,7 @@
     onError,
   }: {
     stagedFiles: StagedWorkspaceFile[];
+    preferredSelectedId?: string;
     catalogPacks?: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">>;
     codeBoundIds?: ReadonlyArray<string>;
     checkingAll?: boolean;
@@ -127,7 +132,9 @@
 
   let selectedId = $state<string>("");
   let stagedFilterQuery = $state<string>("");
-  let stagedStatusFilter = $state<"all" | "unsigned" | "refused" | "new">("all");
+  let stagedStatusFilter = $state<StagedStatusFilter>("all");
+  let diffChangesOnly = $state<boolean>(false);
+  let diffSearchQuery = $state<string>("");
   let branchSlug = $state<string>("content-update");
   let prTitle = $state<string>("feat(content): Content Studio update");
   let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
@@ -162,6 +169,18 @@
     }
   });
 
+  let lastAppliedPreferredId = "";
+  $effect(() => {
+    if (
+      preferredSelectedId &&
+      preferredSelectedId !== lastAppliedPreferredId &&
+      stagedFiles.some((f) => f.id === preferredSelectedId)
+    ) {
+      lastAppliedPreferredId = preferredSelectedId;
+      selectedId = preferredSelectedId;
+    }
+  });
+
   $effect(() => {
     if (stagedFiles.length === 0) {
       selectedId = "";
@@ -184,6 +203,15 @@
           activeFile.repoPath,
         )
       : null,
+  );
+
+  const visibleDiffLines = $derived(
+    activeDiff
+      ? filterUnifiedDiffLines(activeDiff.lines, {
+          changesOnly: diffChangesOnly,
+          searchQuery: diffSearchQuery,
+        })
+      : [],
   );
 
   const activeSemantic = $derived<SemanticDiffReport | null>(
@@ -220,6 +248,7 @@
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
   const refusedCount = $derived(stagedFiles.filter((f) => f.refusals.length > 0).length);
   const newFileCount = $derived(stagedFiles.filter((f) => f.baselineDoc === null).length);
+  const cascadeCount = $derived(stagedFiles.filter((f) => f.cascade).length);
   const prBlockReason = $derived.by<string | null>(() => {
     if (stagedFiles.length === 0) return "Stage at least one edited content file first.";
     if (refusedCount > 0) return `Resolve ${refusedCount} refused file(s) before opening a PR.`;
@@ -232,19 +261,9 @@
   });
   const canOpenPr = $derived(!busy && prBlockReason === null);
   const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
-  const filteredStagedFiles = $derived.by(() => {
-    const q = stagedFilterQuery.trim().toLowerCase();
-    return stagedFiles.filter((f) => {
-      if (stagedStatusFilter === "unsigned" && f.checked && f.refusals.length === 0) return false;
-      if (stagedStatusFilter === "refused" && f.refusals.length === 0) return false;
-      if (stagedStatusFilter === "new" && f.baselineDoc !== null) return false;
-      if (!q) return true;
-      return (
-        f.id.toLowerCase().includes(q) ||
-        fullRepoPath(f.repoPath).toLowerCase().includes(q)
-      );
-    });
-  });
+  const filteredStagedFiles = $derived.by(() =>
+    filterStagedFiles(stagedFiles, stagedFilterQuery, stagedStatusFilter),
+  );
 
   function classifyServerDiffLine(line: string): "add" | "del" | "meta" | "context" {
     if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@") || line.startsWith("diff ")) {
@@ -669,6 +688,14 @@
           >
             New ({newFileCount})
           </button>
+          <button
+            type="button"
+            class="mini-auto-btn"
+            class:active-pill={stagedStatusFilter === "cascade"}
+            onclick={() => (stagedStatusFilter = "cascade")}
+          >
+            Cascade ({cascadeCount})
+          </button>
         </div>
       {/if}
       {#if stagedFiles.length === 0}
@@ -749,17 +776,51 @@
           </ul>
         </div>
       {/if}
-      <h4>
-        Unified Diff
-        {#if activeDiff}
-          <span class="muted">
-            ({activeDiff.path}: +{activeDiff.added} / -{activeDiff.removed})
-          </span>
+      <div class="diff-head-bar">
+        <h4>
+          Unified Diff
+          {#if activeDiff}
+            <span class="muted">
+              ({activeDiff.path}: +{activeDiff.added} / -{activeDiff.removed})
+            </span>
+          {/if}
+        </h4>
+        {#if activeDiff && activeDiff.lines.length > 0}
+          <div class="diff-controls">
+            <label class="hist-check">
+              <input
+                type="checkbox"
+                aria-label="Show diff changes only"
+                bind:checked={diffChangesOnly}
+              />
+              <span>Changes only</span>
+            </label>
+            <input
+              type="text"
+              class="diff-search-in"
+              placeholder="Filter diff lines..."
+              aria-label="Filter diff lines"
+              bind:value={diffSearchQuery}
+            />
+            <button
+              type="button"
+              class="mini-auto-btn"
+              onclick={() =>
+                void copyTextToClipboard(
+                  visibleDiffLines.map((l) => l.text).join("\n"),
+                  `Copied unified diff for ${activeDiff.path}.`,
+                )}
+            >
+              Copy File Diff
+            </button>
+          </div>
         {/if}
-      </h4>
-      {#if activeDiff && activeDiff.lines.length > 0}
-        <pre class="diff-view">{#each activeDiff.lines as line, idx (idx)}<span class="diff-line {line.kind}">{line.text}
+      </div>
+      {#if activeDiff && visibleDiffLines.length > 0}
+        <pre class="diff-view" data-testid="active-unified-diff">{#each visibleDiffLines as line, idx (idx)}<span class="diff-line {line.kind}">{line.text}
 </span>{/each}</pre>
+      {:else if activeDiff && activeDiff.lines.length > 0}
+        <p class="muted">No diff lines match the current filter.</p>
       {:else if activeFile}
         <p class="muted">No diff lines relative to loaded baseline for {activeFile.repoPath}.</p>
       {:else}
@@ -1348,5 +1409,27 @@
     background: rgba(239, 68, 68, 0.18);
     border-color: rgba(239, 68, 68, 0.5);
     color: #fca5a5;
+  }
+  .diff-head-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .diff-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .diff-search-in {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    min-width: 140px;
   }
 </style>

@@ -311,5 +311,73 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void ModalCascadeReviewAndWorkspaceDiffFiltering_WorkWithWebParity()
+        {
+            var go = new GameObject("StudioCascadeDiffHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    InjectCatalog(ws, JsonNode.Parse(catWire)["d"].ULong("id"));
+
+                    var primaryBase = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4},""entries"":{""keep"":""same"",""price_major"":10}}");
+                    var primaryEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":5},""entries"":{""keep"":""same"",""price_major"":25}}");
+                    var cascadeBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""unchanged_field"":""stay"",""note"":""old""}}");
+                    var cascadePack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":2,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":5}]},""entries"":{""unchanged_field"":""stay"",""note"":""new""}}");
+
+                    modal.Workspace.StageEdit("neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", primaryBase, primaryEdit);
+                    modal.Workspace.MarkChecked(
+                        "neighborhood.ceres_freeport",
+                        "atlas/neighborhood.ceres_freeport.json",
+                        primaryEdit,
+                        "1111111111111111",
+                        new System.Collections.Generic.List<string>(),
+                        new System.Collections.Generic.List<CascadePackEntry>
+                        {
+                            new CascadePackEntry
+                            {
+                                Id = "tacsim.cast.ceres_freeport",
+                                RepoPath = "cast/ceres_freeport.json",
+                                Version = 2,
+                                Digest = "2222222222222222",
+                                Pack = cascadePack,
+                                Baseline = cascadeBase,
+                            }
+                        });
+
+                    // ReviewCascadeInWorkspace focuses cascade pack, sets status filter to cascade, and switches to Workspace tab
+                    Assert.IsTrue(modal.ReviewCascadeInWorkspace());
+                    Assert.AreEqual(ContentStudioTab.Workspace, modal.ActiveTab);
+                    Assert.AreEqual("cascade", modal.WorkspaceStatusFilter);
+                    Assert.AreEqual("tacsim.cast.ceres_freeport", modal.FocusedWorkspacePackId);
+
+                    var filteredFiles = modal.GetFilteredWorkspaceFiles();
+                    Assert.AreEqual(1, filteredFiles.Count);
+                    Assert.AreEqual("tacsim.cast.ceres_freeport", filteredFiles[0].Id);
+
+                    // Changes-only + search filter drops unchanged context lines while keeping matched changed lines
+                    modal.SetWorkspaceFilters("cascade", "", diffChangesOnly: true, diffSearchQuery: "note");
+                    string diff = modal.GetFilteredWorkspaceDiff();
+                    StringAssert.Contains("note", diff);
+                    StringAssert.DoesNotContain("unchanged_field", diff);
+                    StringAssert.DoesNotContain("neighborhood.ceres_freeport", diff);
+
+                    // TriggerResignCascadeAndUnchecked dispatches check requests in dependency order
+                    int sent = modal.TriggerResignCascadeAndUnchecked();
+                    Assert.AreEqual(2, sent);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

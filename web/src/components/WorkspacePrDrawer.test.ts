@@ -281,4 +281,68 @@ describe("WorkspacePrDrawer component", () => {
       "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
     ]);
   });
+
+  it("filters staged cascade packs, focuses preferredSelectedId, and filters unified diff by changes-only and search query", async () => {
+    const { getByRole, getByLabelText, getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        preferredSelectedId: "tacsim.cast.ceres_freeport",
+        stagedFiles: [
+          {
+            id: "neighborhood.ceres_freeport",
+            repoPath: "atlas/neighborhood.ceres_freeport.json",
+            baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4 }, title: "Old" },
+            currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5 }, title: "New" },
+            checked: true,
+            digest: "111111111111",
+            refusals: [],
+            cascade: false,
+            latchedVersion: 4,
+            preserveHistorical: false,
+          },
+          {
+            id: "tacsim.cast.ceres_freeport",
+            repoPath: "cast/ceres_freeport.json",
+            baselineDoc: {
+              manifest: { id: "tacsim.cast.ceres_freeport", version: 1, requires: [{ id: "neighborhood.ceres_freeport", version: 4 }] },
+              entries: { keep_me: "same", price_major: 10 },
+            },
+            currentDoc: {
+              manifest: { id: "tacsim.cast.ceres_freeport", version: 2, requires: [{ id: "neighborhood.ceres_freeport", version: 5 }] },
+              entries: { keep_me: "same", price_major: 25 },
+            },
+            checked: true,
+            digest: "222222222222",
+            refusals: [],
+            cascade: true,
+            latchedVersion: 1,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+
+    // preferredSelectedId automatically selects the cascade file
+    const diffPre = getByTestId("active-unified-diff");
+    expect(diffPre.textContent).toContain("cast/ceres_freeport.json");
+    expect(diffPre.textContent).toContain("keep_me");
+
+    // Cascade (1) filter pill narrows staged list to cascade packs
+    await fireEvent.click(getByRole("button", { name: "Cascade (1)" }));
+    expect(getByRole("heading", { name: "Staged Changes (1/2)" })).toBeTruthy();
+
+    // Changes only drops unchanged context lines (keep_me) while retaining changed lines
+    await fireEvent.click(getByLabelText("Show diff changes only"));
+    expect(getByTestId("active-unified-diff").textContent).not.toContain("keep_me");
+    expect(getByTestId("active-unified-diff").textContent).toContain("price_major");
+
+    // Diff search narrows further to matching lines + hunk/file headers
+    await fireEvent.input(getByLabelText("Filter diff lines"), { target: { value: "price_major" } });
+    const filteredText = getByTestId("active-unified-diff").textContent ?? "";
+    expect(filteredText).toContain("price_major");
+    expect(filteredText).not.toContain("neighborhood.ceres_freeport");
+  });
 });

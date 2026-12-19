@@ -74,6 +74,7 @@
   let refusals = $state<string[]>([]);
   let computedDigest = $state<string | null>(null);
   let cascadePacks = $state<JsonValue[]>([]);
+  let workspaceFocusPackId = $state<string>("");
   let liveIncrementExport = $state<boolean>(false);
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
@@ -1120,10 +1121,40 @@
   {/if}
 
   {#if cascadePacks.length > 0}
-    <div class="banner cascade">
-      <strong>Cascade notice:</strong> Dependent packs require re-signing for this version change:
+    <div class="banner cascade" data-testid="cascade-notice-banner">
+      <strong>Cascade notice:</strong> {cascadePacks.length} dependent pack{cascadePacks.length === 1 ? "" : "s"} require re-signing for this version change:
+      <button
+        type="button"
+        class="small-btn"
+        onclick={() => {
+          const first = cascadePacks[0] as Record<string, unknown> | undefined;
+          workspaceFocusPackId = typeof first?.id === "string" ? first.id : "";
+          subTab = "workspace";
+        }}
+      >
+        Review in PR Workspace
+      </button>
+      {#if uncheckedStagedCount > 0}
+        <button
+          type="button"
+          class="small-btn"
+          disabled={checkingAll}
+          onclick={() => void checkAllStaged()}
+        >
+          {checkingAll ? "Re-Signing..." : `Re-Sign Unchecked (${uncheckedStagedCount})`}
+        </button>
+      {/if}
       {#each cascadePacks as c, i (i)}
         {@const dep = c as Record<string, unknown>}
+        {#if typeof dep.id === "string" && dep.id}
+          <button
+            type="button"
+            class="small-btn"
+            onclick={() => openPackInEditor(String(dep.id))}
+          >
+            Open {dep.id}
+          </button>
+        {/if}
         <button
           type="button"
           class="small-btn"
@@ -1179,6 +1210,7 @@
         />
         <WorkspacePrDrawer
           {stagedFiles}
+          preferredSelectedId={workspaceFocusPackId}
           catalogPacks={catalog.packs}
           codeBoundIds={catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id)}
           {checkingAll}

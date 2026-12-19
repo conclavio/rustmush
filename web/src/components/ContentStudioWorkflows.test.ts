@@ -241,6 +241,8 @@ describe("ContentStudio full user workflows", () => {
     await fireEvent.click(statusPill);
     await waitFor(() => {
       expect(getByText(/Cascade notice:/i)).toBeTruthy();
+      expect(getByRole("button", { name: "Review in PR Workspace" })).toBeTruthy();
+      expect(getByRole("button", { name: "Open tacsim.cast.ceres_freeport" })).toBeTruthy();
       expect(getByRole("button", { name: /Server check status: Server Checked \(aaaaaaaa\)/i })).toBeTruthy();
     });
 
