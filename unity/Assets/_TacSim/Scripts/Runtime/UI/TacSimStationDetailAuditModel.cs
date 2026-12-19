@@ -16,6 +16,17 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioStationRoomDetailMetric
+    {
+        public string RoomId = string.Empty;
+        public string RoomName = string.Empty;
+        public int DeckIndex = 1;
+        public int DetailCount;
+        public int ProseWordCount;
+        public int StorefrontCount;
+        public string Tier = "empty"; // "rich" | "standard" | "sparse" | "empty"
+    }
+
     public sealed class StudioStationDetailAuditReport
     {
         public int TotalRooms;
@@ -25,6 +36,7 @@ namespace TacSim.UI
         public double AvgDetailsPerRoom;
         public int CoveragePct = 100;
         public int DetailScore = 100;
+        public readonly List<StudioStationRoomDetailMetric> Rooms = new List<StudioStationRoomDetailMetric>();
         public readonly List<StudioStationDetailFinding> Findings = new List<StudioStationDetailFinding>();
     }
 
@@ -170,12 +182,27 @@ namespace TacSim.UI
                         }
                     }
                 }
+                string tier = dCount >= 3 ? "rich" : dCount == 2 ? "standard" : dCount == 1 ? "sparse" : "empty";
+                int wordCount = string.IsNullOrWhiteSpace(rm.Desc)
+                    ? 0
+                    : rm.Desc.Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Length;
+                int sfCount = shopsByRoom.TryGetValue(rm.Id, out List<string> sfList) ? sfList.Count : 0;
+                rep.Rooms.Add(new StudioStationRoomDetailMetric
+                {
+                    RoomId = rm.Id,
+                    RoomName = rm.Name,
+                    DeckIndex = rm.FloorIndex,
+                    DetailCount = dCount,
+                    ProseWordCount = wordCount,
+                    StorefrontCount = sfCount,
+                    Tier = tier,
+                });
             }
 
             rep.TotalRooms = blueprint.Rooms.Count;
             rep.EmptyRoomCount = rep.TotalRooms - rep.RoomsWithDetails;
-            rep.CoveragePct = (int)Math.Round((rep.RoomsWithDetails * 100.0) / rep.TotalRooms);
-            rep.AvgDetailsPerRoom = Math.Round((double)rep.TotalDetails / rep.TotalRooms, 1);
+            rep.CoveragePct = (int)Math.Round((rep.RoomsWithDetails * 100.0) / rep.TotalRooms, MidpointRounding.AwayFromZero);
+            rep.AvgDetailsPerRoom = Math.Round((double)rep.TotalDetails / rep.TotalRooms, 1, MidpointRounding.AwayFromZero);
             rep.DetailScore = Math.Max(0, 100 - errors * 15 - warnings * 6);
             return rep;
         }
@@ -255,7 +282,7 @@ namespace TacSim.UI
                 seededRooms++;
             }
 
-            return next;
+            return seededRooms > 0 ? next : doc;
         }
     }
 }

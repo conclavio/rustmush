@@ -286,7 +286,7 @@ export function repairStationPortBindings(
   const freightDeck = blueprint.decks.some((d) => d.index === 0) ? 0 : defaultDeck;
   let nextX = Math.max(200, Math.round(blueprint.bounds.maxX) + 15);
   const baseY = Math.round(blueprint.bounds.minY);
-  const anchorRoomId =
+  let anchorRoomId =
     report.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ??
     blueprint.rooms[0]?.id ??
     "";
@@ -319,7 +319,9 @@ export function repairStationPortBindings(
     nextX += 30;
     fixedCount++;
 
-    if (anchorRoomId && anchorRoomId !== roomId) {
+    if (!anchorRoomId) {
+      anchorRoomId = roomId;
+    } else if (anchorRoomId !== roomId) {
       const slug = roomId.replace(/^room\./, "");
       const exitId = `exit.auto_${slug}`;
       if (!entries![exitId]) {

@@ -59,4 +59,20 @@ describe("storefront-bundle", () => {
     expect(val.ok).toBe(false);
     expect(val.errors.length).toBeGreaterThanOrEqual(3);
   });
+
+  it("rejects inverted or negative vendor bid spreads before staging", () => {
+    const inverted = validateStorefrontBundle({
+      stationSlug: "ceres_freeport",
+      portId: "ceres_port",
+      roomId: "room.c10_slack_line",
+      vendorSlug: "bad_factor",
+      orgName: "Bad Factor",
+      clerkName: "A. Clerk",
+      capitalMajor: 50000,
+      faction: "company",
+      goods: [{ good: "water", askPriceMajor: 100, stockQty: 50, bidPriceMajor: 100 }],
+    });
+    expect(inverted.ok).toBe(false);
+    expect(inverted.errors.some((e) => e.includes("strictly below ask"))).toBe(true);
+  });
 });

@@ -56,6 +56,19 @@ namespace TacSim.Tests
             Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Berth Gantry" && r.Markers.Contains("port.dock") && r.Details.Count >= 2));
             Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Dockmaster Office" && r.Access == "staff"));
 
+            // Pack-prefixed exit room refs render SVG exit lines cleanly
+            var qualifiedDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""struct.main"": { ""kind"": ""structure"", ""def"": { ""name"": ""Ceres"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0 }] } },
+                    ""room.a"": { ""kind"": ""room"", ""def"": { ""name"": ""Alpha"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[0, 0], [20, 15]] } } },
+                    ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Beta"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[25, 0], [45, 15]] } } },
+                    ""exit.ab"": { ""kind"": ""exit"", ""def"": { ""from"": ""neighborhood.ceres_freeport.room.a"", ""to"": ""neighborhood.ceres_freeport.room.b"", ""names"": [""East;e"", ""West;w""] } }
+                }
+            }");
+            string qSvg = TacSimStationAutoLayoutModel.RenderDeckBlueprintSvg(TacSimStationLayoutModel.ParseBlueprint(qualifiedDoc), 0);
+            StringAssert.Contains("<line ", qSvg);
+
             Object.DestroyImmediate(host);
         }
     }

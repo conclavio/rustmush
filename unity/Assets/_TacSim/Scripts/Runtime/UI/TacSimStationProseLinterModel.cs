@@ -332,10 +332,10 @@ namespace TacSim.UI
 
             double widthM = Math.Max(0.0, dx);
             double heightM = Math.Max(0.0, dy);
-            rep.GridCols = resCm > 0 ? (int)Math.Round((widthM * 100.0) / resCm) : 0;
-            rep.GridRows = resCm > 0 ? (int)Math.Round((heightM * 100.0) / resCm) : 0;
+            rep.GridCols = resCm > 0 ? (int)Math.Round((widthM * 100.0) / resCm, MidpointRounding.AwayFromZero) : 0;
+            rep.GridRows = resCm > 0 ? (int)Math.Round((heightM * 100.0) / resCm, MidpointRounding.AwayFromZero) : 0;
             if (resCm > 0 && widthM > 0 && heightM > 0 &&
-                (((long)Math.Round(widthM * 100.0)) % resCm != 0 || ((long)Math.Round(heightM * 100.0)) % resCm != 0))
+                (((long)Math.Round(widthM * 100.0, MidpointRounding.AwayFromZero)) % resCm != 0 || ((long)Math.Round(heightM * 100.0, MidpointRounding.AwayFromZero)) % resCm != 0))
             {
                 rep.Findings.Add(new StudioRegionBiomeFinding
                 {
@@ -370,7 +370,7 @@ namespace TacSim.UI
             }
 
             rep.ReliefGradePct = (periodCm > 0 && reliefCm > 0)
-                ? Math.Round((reliefCm / (periodCm * 0.5)) * 100.0, 1)
+                ? Math.Round((reliefCm / (periodCm * 0.5)) * 100.0, 1, MidpointRounding.AwayFromZero)
                 : 0.0;
             if (rep.ReliefGradePct > 45.0)
             {
@@ -470,6 +470,7 @@ namespace TacSim.UI
                 double hiY = Math.Max(y0, y1);
                 if (hiX <= loX) hiX = loX + 400;
                 if (hiY <= loY) hiY = loY + 400;
+                x0 = loX; y0 = loY; x1 = hiX; y1 = hiY;
                 var newExt = JsonNode.NewArray();
                 var a0 = JsonNode.NewArray(); a0.Add(JsonNode.FromDouble(loX)); a0.Add(JsonNode.FromDouble(loY));
                 var a1 = JsonNode.NewArray(); a1.Add(JsonNode.FromDouble(hiX)); a1.Add(JsonNode.FromDouble(hiY));
@@ -478,9 +479,28 @@ namespace TacSim.UI
                 fixes++;
             }
 
-            if (def.Int("ground_resolution_cm", 0) <= 0)
+            int resCm = def.Int("ground_resolution_cm", 0);
+            if (resCm <= 0)
             {
-                def["ground_resolution_cm"] = JsonNode.FromLong(1000);
+                resCm = 1000;
+                def["ground_resolution_cm"] = JsonNode.FromLong(resCm);
+                fixes++;
+            }
+
+            // Snap non-aligned grid dimensions up to multiples of ground_resolution_cm
+            long widthCm = (long)Math.Round((x1 - x0) * 100.0, MidpointRounding.AwayFromZero);
+            long heightCm = (long)Math.Round((y1 - y0) * 100.0, MidpointRounding.AwayFromZero);
+            if (resCm > 0 && (widthCm % resCm != 0 || heightCm % resCm != 0))
+            {
+                double alignedW = Math.Ceiling(widthCm / (double)resCm) * (resCm / 100.0);
+                double alignedH = Math.Ceiling(heightCm / (double)resCm) * (resCm / 100.0);
+                x1 = x0 + alignedW;
+                y1 = y0 + alignedH;
+                var alignedExt = JsonNode.NewArray();
+                var b0 = JsonNode.NewArray(); b0.Add(JsonNode.FromDouble(x0)); b0.Add(JsonNode.FromDouble(y0));
+                var b1 = JsonNode.NewArray(); b1.Add(JsonNode.FromDouble(x1)); b1.Add(JsonNode.FromDouble(y1));
+                alignedExt.Add(b0); alignedExt.Add(b1);
+                def["extent"] = alignedExt;
                 fixes++;
             }
 
@@ -547,7 +567,7 @@ namespace TacSim.UI
             }
 
             fixedCount = fixes;
-            return next;
+            return fixes > 0 ? next : docOrDef;
         }
 
         private static bool ContainsWholePhrase(string lowerText, string lowerTerm)

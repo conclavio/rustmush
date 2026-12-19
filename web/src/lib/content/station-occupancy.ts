@@ -62,13 +62,29 @@ export function analyzeStationOccupancy(
   }
 
   const roomIds = new Set(blueprint.rooms.map((r) => r.id));
+  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
+  const normalizeRoom = (raw: string): string => {
+    if (!raw) return "";
+    if (roomIds.has(raw)) return raw;
+    if (prefix && raw.startsWith(prefix)) {
+      const stripped = raw.slice(prefix.length);
+      if (roomIds.has(stripped)) return stripped;
+    }
+    const idx = raw.lastIndexOf(".room.");
+    if (idx >= 0) {
+      const candidate = raw.slice(idx + 1);
+      if (roomIds.has(candidate)) return candidate;
+    }
+    return raw;
+  };
   const npcCountByRoom = new Map<string, number>();
   const vendorCountByRoom = new Map<string, number>();
   const itemCountByRoom = new Map<string, number>();
   const findings: OccupancyFinding[] = [];
 
   for (const npc of overlays?.npcs ?? []) {
-    if (!roomIds.has(npc.room)) {
+    const rmId = normalizeRoom(npc.room);
+    if (!roomIds.has(rmId)) {
       findings.push({
         severity: "error",
         code: "ORPHAN_NPC_ROOM",
@@ -78,21 +94,20 @@ export function analyzeStationOccupancy(
       });
       continue;
     }
-    npcCountByRoom.set(npc.room, (npcCountByRoom.get(npc.room) ?? 0) + 1);
+    npcCountByRoom.set(rmId, (npcCountByRoom.get(rmId) ?? 0) + 1);
   }
 
   for (const v of overlays?.vendors ?? []) {
-    if (v.resolvedRoomId && roomIds.has(v.resolvedRoomId)) {
-      vendorCountByRoom.set(
-        v.resolvedRoomId,
-        (vendorCountByRoom.get(v.resolvedRoomId) ?? 0) + 1,
-      );
+    const rmId = normalizeRoom(v.resolvedRoomId ?? "");
+    if (rmId && roomIds.has(rmId)) {
+      vendorCountByRoom.set(rmId, (vendorCountByRoom.get(rmId) ?? 0) + 1);
     }
   }
 
   for (const it of blueprint.items) {
-    if (roomIds.has(it.room)) {
-      itemCountByRoom.set(it.room, (itemCountByRoom.get(it.room) ?? 0) + 1);
+    const rmId = normalizeRoom(it.room);
+    if (roomIds.has(rmId)) {
+      itemCountByRoom.set(rmId, (itemCountByRoom.get(rmId) ?? 0) + 1);
     }
   }
 

@@ -454,9 +454,25 @@ export function normalizeRegionBiomeBounds(
     fixedCount++;
   }
 
-  const resCm = Number(next.ground_resolution_cm ?? 0);
-  if (!Number.isFinite(resCm) || resCm <= 0) {
-    next.ground_resolution_cm = 1000;
+  const rawResCm = Number(next.ground_resolution_cm ?? 0);
+  const resCm = Number.isFinite(rawResCm) && rawResCm > 0 ? Math.round(rawResCm) : 1000;
+  if (!Number.isFinite(rawResCm) || rawResCm <= 0) {
+    next.ground_resolution_cm = resCm;
+    fixedCount++;
+  }
+
+  // Snap non-aligned grid dimensions up to multiples of ground_resolution_cm
+  const widthCm = Math.round((x1 - x0) * 100);
+  const heightCm = Math.round((y1 - y0) * 100);
+  if (resCm > 0 && (widthCm % resCm !== 0 || heightCm % resCm !== 0)) {
+    const alignedW = Math.ceil(widthCm / resCm) * (resCm / 100);
+    const alignedH = Math.ceil(heightCm / resCm) * (resCm / 100);
+    x1 = x0 + alignedW;
+    y1 = y0 + alignedH;
+    next.extent = [
+      [x0, y0],
+      [x1, y1],
+    ];
     fixedCount++;
   }
 

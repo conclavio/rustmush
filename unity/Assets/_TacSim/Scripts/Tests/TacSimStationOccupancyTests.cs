@@ -32,6 +32,20 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "OVERCROWDED_ROOM" && f.RoomId == "room.bar"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "ORPHAN_NPC_ROOM" && f.RoomId == "room.missing"));
             Assert.AreEqual(OccupancyHeatTier.Crowded, rep.Rooms.Find(r => r.RoomId == "room.bar").HeatTier);
+            Assert.AreEqual(1, rep.Decks.Count);
+            Assert.AreEqual(4, rep.Decks[0].NpcCount);
+
+            // Pack-prefixed NPC room refs resolve cleanly + UNPOPULATED_DECK fires when a >=2-room deck has 0 NPCs
+            var emptyCat = ContentStudioCatalog.Empty();
+            var emptyRep = TacSimStationOccupancyModel.Analyze(bp, emptyCat);
+            Assert.IsTrue(emptyRep.Findings.Exists(f => f.Code == "UNPOPULATED_DECK"));
+
+            var qualCat = ContentStudioCatalog.Empty();
+            qualCat.Npcs.Add(new StudioNpcCatalogEntry { EntryId = "n_qual", Name = "Factor", RoomPack = "neighborhood.ceres_freeport", Room = "neighborhood.ceres_freeport.room.market" });
+            var qualRep = TacSimStationOccupancyModel.Analyze(bp, qualCat);
+            Assert.IsFalse(qualRep.Findings.Exists(f => f.Code == "ORPHAN_NPC_ROOM"));
+            Assert.IsFalse(qualRep.Findings.Exists(f => f.Code == "UNSTAFFED_STOREFRONT"));
+            Assert.AreEqual(1, qualRep.Rooms.Find(r => r.RoomId == "room.market").NpcCount);
         }
     }
 }
