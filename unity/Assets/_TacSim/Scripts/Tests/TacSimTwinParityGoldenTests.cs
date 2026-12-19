@@ -569,6 +569,36 @@ namespace TacSim.Tests
                     Assert.AreEqual(1, vStack.Shafts.Count);
                 }
             }
+
+            // Arena symmetric scenario presets (0 diagnostics, 100% route health, 0m arrival delta)
+            var baseArena = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.arena.twin"", ""kind"": ""rules"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""tacsim.arena.twin"": {
+                        ""kind"": ""arena"",
+                        ""def"": { ""label"": ""Twin Arena"", ""cols"": 256, ""rows"": 256, ""cell_cm"": 1000, ""entry_zones"": [], ""key_spots"": [], ""waypoints"": { ""nodes"": [], ""edges"": [] }, ""modes"": [], ""tanks"": [] }
+                    }
+                }
+            }");
+            var presetsArr = fx["arenaScenarioPresets"]["presets"].AsArray();
+            for (int i = 0; i < presetsArr.Count; i++)
+            {
+                var p = presetsArr[i];
+                string pid = p.Str("id", "");
+                var nextArena = TacSimArenaStudioModel.ApplyScenarioPreset(baseArena, pid);
+                var aRep = TacSimArenaStudioModel.Analyze(nextArena);
+                var rRep = TacSimArenaRouteAuditModel.Analyze(nextArena);
+                Assert.IsNotNull(aRep);
+                Assert.AreEqual(0, aRep.Diagnostics.Count, $"arena={pid} diags");
+                Assert.AreEqual(p.Int("nodes", 0), aRep.WaypointNodeCount, $"arena={pid} nodes");
+                Assert.AreEqual(p.Int("edges", 0), aRep.WaypointEdgeCount, $"arena={pid} edges");
+                Assert.AreEqual(p.Int("redCount", 0), aRep.RedCount, $"arena={pid} red");
+                Assert.AreEqual(p.Int("blueCount", 0), aRep.BlueCount, $"arena={pid} blue");
+                Assert.AreEqual(p.Int("modes", 0), aRep.Objectives.Count, $"arena={pid} modes");
+                Assert.AreEqual(100, rRep.RouteHealthScore, $"arena={pid} health");
+                for (int o = 0; o < rRep.Objectives.Count; o++)
+                    Assert.AreEqual(0, rRep.Objectives[o].RoadDeltaM, $"arena={pid} spot={rRep.Objectives[o].SpotName}");
+            }
         }
     }
 }

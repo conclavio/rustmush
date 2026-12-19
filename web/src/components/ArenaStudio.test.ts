@@ -136,4 +136,38 @@ describe("CatalogStudio ArenaStudio view", () => {
     };
     expect(afterRemMode.entries["tacsim.arena.proving_ground"].def.modes).toHaveLength(1);
   });
+
+  it("applies symmetric arena tactical scenario presets in one click", async () => {
+    const onChange = vi.fn();
+    const { getByLabelText, getByRole } = render(CatalogStudio, {
+      props: {
+        documentJson: makeArenaDoc(),
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    const presetSelect = getByLabelText("Arena tactical scenario preset") as HTMLSelectElement;
+    await fireEvent.change(presetSelect, { target: { value: "citadel_siege" } });
+    await fireEvent.click(getByRole("button", { name: "Apply Scenario Preset" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const stamped = onChange.mock.calls[0]![0] as {
+      entries: {
+        "tacsim.arena.proving_ground": {
+          def: {
+            tanks: Array<{ team: string }>;
+            waypoints: { nodes: unknown[]; edges: unknown[] };
+            key_spots: Array<{ name: string }>;
+          };
+        };
+      };
+    };
+    const def = stamped.entries["tacsim.arena.proving_ground"].def;
+    expect(def.waypoints.nodes).toHaveLength(7);
+    expect(def.waypoints.edges).toHaveLength(10);
+    expect(def.tanks.filter((t) => t.team === "red")).toHaveLength(5);
+    expect(def.tanks.filter((t) => t.team === "blue")).toHaveLength(5);
+    expect(def.key_spots[0]?.name).toBe("Citadel Plaza");
+  });
 });

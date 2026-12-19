@@ -725,5 +725,43 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_ArenaScenarioPresets_ProduceZeroDeltaBalancedMaps()
+        {
+            var host = new GameObject("ArenaPresetHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var arenaDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.arena.test"", ""kind"": ""rules"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.arena.test"": {
+                            ""kind"": ""arena"",
+                            ""def"": { ""label"": ""Test Arena"", ""cols"": 256, ""rows"": 256, ""cell_cm"": 1000, ""entry_zones"": [], ""key_spots"": [], ""waypoints"": { ""nodes"": [], ""edges"": [] }, ""modes"": [], ""tanks"": [] }
+                        }
+                    }
+                }");
+                view.Refresh(arenaDoc, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                Assert.IsTrue(view.TriggerApplyArenaScenarioPreset("twin_ridge_corridor"));
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastArenaReport);
+                Assert.AreEqual(0, view.LastArenaReport.Diagnostics.Count);
+                Assert.AreEqual(4, view.LastArenaReport.RedCount);
+                Assert.AreEqual(4, view.LastArenaReport.BlueCount);
+                Assert.IsNotNull(view.LastArenaRouteAudit);
+                Assert.AreEqual(100, view.LastArenaRouteAudit.RouteHealthScore);
+                Assert.AreEqual(2, view.LastArenaRouteAudit.Objectives.Count);
+                Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[0].RoadDeltaM);
+                Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[1].RoadDeltaM);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

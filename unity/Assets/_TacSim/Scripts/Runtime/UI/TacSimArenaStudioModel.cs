@@ -1045,5 +1045,243 @@ namespace TacSim.UI
             def["tanks"] = nextTanks;
             return next;
         }
+
+        public static readonly IReadOnlyList<(string Id, string Label)> ArenaScenarioPresets = new[]
+        {
+            ("crossroads_basin", "Crossroads Basin (3v3 Classic Hold)"),
+            ("twin_ridge_corridor", "Twin Ridge Corridor (4v4 Dual-Lane)"),
+            ("citadel_siege", "Central Citadel (5v5 Heavy Armor)"),
+            ("recon_skirmish", "Fast Recon Skirmish (2v2 Light)"),
+        };
+
+        /// <summary>
+        /// Apply one of 4 mathematically symmetric battlefield scenario presets scaled to
+        /// the arena's grid dimensions (exact parity with web applyArenaScenarioPreset).
+        /// </summary>
+        public static JsonNode ApplyScenarioPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            if (!TryLocateArena(doc, out _, out _)) return doc;
+            var next = doc.Clone();
+            TryLocateArena(next, out _, out JsonNode def);
+
+            int cols = Math.Max(64, Math.Min(MaxArenaSide, def.Int("cols", 256)));
+            int rows = Math.Max(64, Math.Min(MaxArenaSide, def.Int("rows", 256)));
+            int midX = cols / 2;
+            int midY = rows / 2;
+            int zoneHalfW = Math.Max(6, Math.Min(10, (int)Math.Floor(cols * 0.035)));
+            int redX = Math.Max(zoneHalfW + 2, (int)Math.Floor(cols * 0.08));
+            int blueX = Math.Min(cols - 1 - zoneHalfW - 2, 2 * midX - redX);
+            int effectiveRedX = 2 * midX - blueX;
+            int zoneY0 = Math.Max(4, (int)Math.Floor(rows * 0.25));
+            int zoneY1 = Math.Min(rows - 5, (int)Math.Floor(rows * 0.75));
+            int flankOffsetY = Math.Max(16, (int)Math.Floor(rows * 0.25));
+            int gateOffsetX = Math.Max(20, (int)Math.Floor((midX - effectiveRedX) * 0.5));
+            int northY = Math.Min(rows - 12, midY + flankOffsetY);
+            int southY = Math.Max(12, midY - flankOffsetY);
+
+            var zonesArr = JsonNode.NewArray();
+            var rz = JsonNode.NewObject();
+            rz["team"] = JsonNode.FromString("red");
+            rz["x0"] = JsonNode.FromLong(Math.Max(0, effectiveRedX - zoneHalfW));
+            rz["y0"] = JsonNode.FromLong(zoneY0);
+            rz["x1"] = JsonNode.FromLong(Math.Min(midX - 16, effectiveRedX + zoneHalfW));
+            rz["y1"] = JsonNode.FromLong(zoneY1);
+            zonesArr.Add(rz);
+
+            var bz = JsonNode.NewObject();
+            bz["team"] = JsonNode.FromString("blue");
+            bz["x0"] = JsonNode.FromLong(Math.Max(midX + 16, blueX - zoneHalfW));
+            bz["y0"] = JsonNode.FromLong(zoneY0);
+            bz["x1"] = JsonNode.FromLong(Math.Min(cols - 1, blueX + zoneHalfW));
+            bz["y1"] = JsonNode.FromLong(zoneY1);
+            zonesArr.Add(bz);
+
+            (string id, int x, int y)[] nodes;
+            (string a, string b)[] edges;
+            (string name, int x, int y)[] spots;
+            (string mode, string spot, int radius, int holdMs)[] modes;
+            string[] teamUnits;
+
+            if (string.Equals(presetId, "twin_ridge_corridor", StringComparison.Ordinal))
+            {
+                nodes = new[]
+                {
+                    ("muster_red", effectiveRedX, midY),
+                    ("red_staging", effectiveRedX + gateOffsetX, midY),
+                    ("north_pass", midX, northY),
+                    ("south_pass", midX, southY),
+                    ("blue_staging", blueX - gateOffsetX, midY),
+                    ("muster_blue", blueX, midY),
+                };
+                edges = new[]
+                {
+                    ("muster_red", "red_staging"),
+                    ("red_staging", "north_pass"),
+                    ("red_staging", "south_pass"),
+                    ("north_pass", "south_pass"),
+                    ("north_pass", "blue_staging"),
+                    ("south_pass", "blue_staging"),
+                    ("blue_staging", "muster_blue"),
+                };
+                spots = new[] { ("North Pass", midX, northY), ("South Pass", midX, southY) };
+                modes = new[] { ("hold_north", "North Pass", 5, 90000), ("hold_south", "South Pass", 5, 90000) };
+                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.walker_med", "tacsim.unit.scout_mk1" };
+            }
+            else if (string.Equals(presetId, "citadel_siege", StringComparison.Ordinal))
+            {
+                nodes = new[]
+                {
+                    ("muster_red", effectiveRedX, midY),
+                    ("west_gate", effectiveRedX + gateOffsetX, midY),
+                    ("north_flank", midX, northY),
+                    ("citadel", midX, midY),
+                    ("south_flank", midX, southY),
+                    ("east_gate", blueX - gateOffsetX, midY),
+                    ("muster_blue", blueX, midY),
+                };
+                edges = new[]
+                {
+                    ("muster_red", "west_gate"),
+                    ("west_gate", "citadel"),
+                    ("west_gate", "north_flank"),
+                    ("west_gate", "south_flank"),
+                    ("north_flank", "citadel"),
+                    ("south_flank", "citadel"),
+                    ("citadel", "east_gate"),
+                    ("north_flank", "east_gate"),
+                    ("south_flank", "east_gate"),
+                    ("east_gate", "muster_blue"),
+                };
+                spots = new[] { ("Citadel Plaza", midX, midY), ("North Flank", midX, northY), ("South Flank", midX, southY) };
+                modes = new[] { ("hold", "Citadel Plaza", 8, 180000) };
+                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.walker_med", "tacsim.unit.scout_mk1" };
+            }
+            else if (string.Equals(presetId, "recon_skirmish", StringComparison.Ordinal))
+            {
+                nodes = new[]
+                {
+                    ("muster_red", effectiveRedX, midY),
+                    ("relay_alpha", midX, northY),
+                    ("relay_center", midX, midY),
+                    ("relay_beta", midX, southY),
+                    ("muster_blue", blueX, midY),
+                };
+                edges = new[]
+                {
+                    ("muster_red", "relay_alpha"),
+                    ("muster_red", "relay_center"),
+                    ("muster_red", "relay_beta"),
+                    ("relay_alpha", "muster_blue"),
+                    ("relay_center", "muster_blue"),
+                    ("relay_beta", "muster_blue"),
+                };
+                spots = new[] { ("Center Relay", midX, midY), ("Alpha Dish", midX, northY), ("Beta Dish", midX, southY) };
+                modes = new[] { ("hold", "Center Relay", 5, 60000) };
+                teamUnits = new[] { "tacsim.unit.scout_mk1", "tacsim.unit.light_tank" };
+            }
+            else
+            {
+                nodes = new[]
+                {
+                    ("muster_red", effectiveRedX, midY),
+                    ("north_ridge", midX, northY),
+                    ("xroads", midX, midY),
+                    ("south_ford", midX, southY),
+                    ("muster_blue", blueX, midY),
+                };
+                edges = new[]
+                {
+                    ("muster_red", "north_ridge"),
+                    ("muster_red", "xroads"),
+                    ("muster_red", "south_ford"),
+                    ("north_ridge", "muster_blue"),
+                    ("xroads", "muster_blue"),
+                    ("south_ford", "muster_blue"),
+                };
+                spots = new[] { ("Crossroads", midX, midY), ("North Ridge", midX, northY), ("South Ford", midX, southY) };
+                modes = new[] { ("hold", "Crossroads", 6, 120000) };
+                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.scout_mk1" };
+            }
+
+            var nodesArr = JsonNode.NewArray();
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var n = JsonNode.NewObject();
+                n["id"] = JsonNode.FromString(nodes[i].id);
+                n["x"] = JsonNode.FromLong(nodes[i].x);
+                n["y"] = JsonNode.FromLong(nodes[i].y);
+                nodesArr.Add(n);
+            }
+            var edgesArr = JsonNode.NewArray();
+            for (int i = 0; i < edges.Length; i++)
+            {
+                var e = JsonNode.NewArray();
+                e.Add(JsonNode.FromString(edges[i].a));
+                e.Add(JsonNode.FromString(edges[i].b));
+                edgesArr.Add(e);
+            }
+            var wpObj = JsonNode.NewObject();
+            wpObj["nodes"] = nodesArr;
+            wpObj["edges"] = edgesArr;
+
+            var spotsArr = JsonNode.NewArray();
+            for (int i = 0; i < spots.Length; i++)
+            {
+                var s = JsonNode.NewObject();
+                s["name"] = JsonNode.FromString(spots[i].name);
+                s["x"] = JsonNode.FromLong(spots[i].x);
+                s["y"] = JsonNode.FromLong(spots[i].y);
+                spotsArr.Add(s);
+            }
+
+            var modesArr = JsonNode.NewArray();
+            for (int i = 0; i < modes.Length; i++)
+            {
+                var m = JsonNode.NewObject();
+                m["mode"] = JsonNode.FromString(modes[i].mode);
+                m["spot"] = JsonNode.FromString(modes[i].spot);
+                m["radius_cells"] = JsonNode.FromLong(modes[i].radius);
+                m["hold_ms"] = JsonNode.FromLong(modes[i].holdMs);
+                modesArr.Add(m);
+            }
+
+            var tanksArr = JsonNode.NewArray();
+            int count = teamUnits.Length;
+            int spanY = Math.Max(4, zoneY1 - zoneY0 - 4);
+            for (int i = 0; i < count; i++)
+            {
+                int sy = count == 1 ? midY : (int)Math.Round(zoneY0 + 2 + (double)(spanY * i) / (count - 1), MidpointRounding.AwayFromZero);
+                var t = JsonNode.NewObject();
+                t["id"] = JsonNode.FromString($"red_{i + 1}");
+                t["name"] = JsonNode.FromString($"Red Unit {i + 1}");
+                t["team"] = JsonNode.FromString("red");
+                t["x"] = JsonNode.FromLong(effectiveRedX);
+                t["y"] = JsonNode.FromLong(sy);
+                t["heading_mdeg"] = JsonNode.FromLong(90000L);
+                t["unit"] = JsonNode.FromString(teamUnits[i]);
+                tanksArr.Add(t);
+            }
+            for (int i = 0; i < count; i++)
+            {
+                int sy = count == 1 ? midY : (int)Math.Round(zoneY0 + 2 + (double)(spanY * i) / (count - 1), MidpointRounding.AwayFromZero);
+                var t = JsonNode.NewObject();
+                t["id"] = JsonNode.FromString($"blue_{i + 1}");
+                t["name"] = JsonNode.FromString($"Blue Unit {i + 1}");
+                t["team"] = JsonNode.FromString("blue");
+                t["x"] = JsonNode.FromLong(blueX);
+                t["y"] = JsonNode.FromLong(sy);
+                t["heading_mdeg"] = JsonNode.FromLong(270000L);
+                t["unit"] = JsonNode.FromString(teamUnits[i]);
+                tanksArr.Add(t);
+            }
+
+            def["entry_zones"] = zonesArr;
+            def["key_spots"] = spotsArr;
+            def["waypoints"] = wpObj;
+            def["modes"] = modesArr;
+            def["tanks"] = tanksArr;
+            return next;
+        }
     }
 }
