@@ -23,18 +23,20 @@
   import { cloneDocumentWithNewSlug, previewCloneTarget } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
+    formatStagedFileContent,
     fullRepoPath,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
   import {
+    buildTabDocumentPickerList,
     type CatalogData,
     DocumentHistory,
     emptyCatalog,
-    filterPacksForTab,
     historicalSnapshotPath,
+    inferStudioTabForPack,
     newPackRegistrationSnippet,
-    type PackSummary,
     parseCatalog,
+    type StudioPickerDocument,
     type StudioSubTab,
   } from "$lib/content/store";
   import {
@@ -83,10 +85,47 @@
 
   const WORKSPACE_STORAGE_KEY = "rustmush.content_studio.workspace_snapshot.v1";
 
+  function isEditableTarget(target: EventTarget | null): boolean {
+    if (!target || typeof (target as HTMLElement).tagName !== "string") return false;
+    const el = target as HTMLElement;
+    const tag = el.tagName.toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  }
+
   function handleWindowKeydown(e: KeyboardEvent): void {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === "k") {
       e.preventDefault();
       showGlobalSearch = !showGlobalSearch;
+      return;
+    }
+    if (mod && key === "s") {
+      e.preventDefault();
+      if (documentJson && !checking && !loading) {
+        void checkAndSign();
+      }
+      return;
+    }
+    if (key === "escape" && (showGlobalSearch || showWizard || showCloneBar)) {
+      e.preventDefault();
+      showGlobalSearch = false;
+      showWizard = false;
+      showCloneBar = false;
+      return;
+    }
+    if (mod && !isEditableTarget(e.target)) {
+      if (key === "z" && !e.shiftKey) {
+        if (canUndo) {
+          e.preventDefault();
+          undoEdit();
+        }
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        if (canRedo) {
+          e.preventDefault();
+          redoEdit();
+        }
+      }
     }
   }
 
@@ -120,6 +159,15 @@
       return;
     }
     syncWorkspaceSnapshot();
+    const restoredSelected = selectedPackId ? workspace.get(selectedPackId) : null;
+    if (restoredSelected) {
+      documentJson = JSON.parse(JSON.stringify(restoredSelected.currentDoc)) as JsonValue;
+      rawEditorText = JSON.stringify(restoredSelected.currentDoc, null, 2);
+      latchedVersion = restoredSelected.latchedVersion;
+      liveIncrementExport = restoredSelected.preserveHistorical;
+      computedDigest = restoredSelected.digest;
+      refusals = [...restoredSelected.refusals];
+    }
     statusMessage = `Restored ${res.count} staged file(s) from workspace snapshot.`;
     errorMessage = "";
   }
@@ -173,8 +221,8 @@
 
   let rpc = $state<ContentStudioRpc | null>(null);
 
-  const filteredPacks = $derived<PackSummary[]>(
-    filterPacksForTab(catalog.packs, subTab),
+  const pickerDocuments = $derived<StudioPickerDocument[]>(
+    buildTabDocumentPickerList(catalog.packs, stagedFiles, subTab),
   );
   const liveRoomShortcut = $derived<StudioJumpTarget | null>(
     resolveRoomShortcut(app.roomView, catalog),
@@ -182,6 +230,19 @@
   const liveNpcShortcuts = $derived<StudioJumpTarget[]>(
     resolveNearbyNpcShortcuts(app.roomView, catalog, 4),
   );
+
+  function openPackInEditor(packId: string): void {
+    const staged = workspace.get(packId);
+    const catPack = catalog.packs.find((p) => p.id === packId);
+    const targetTab = inferStudioTabForPack(
+      packId,
+      staged?.repoPath ?? catPack?.repo_path ?? "",
+      catPack?.family ?? "",
+      catalog.packs,
+    );
+    subTab = targetTab;
+    void loadPack(packId);
+  }
 
   function jumpToLiveTarget(target: StudioJumpTarget): void {
     subTab = target.tab;
@@ -245,13 +306,15 @@
     if (staged) {
       selectedPackId = staged.id;
       repoPath = staged.repoPath;
-      latchedVersion = staged.latchedVersion;
-      retired = false;
+      const catPack = catalog.packs.find((p) => p.id === staged.id);
+      latchedVersion = staged.latchedVersion ?? catPack?.latched_version ?? null;
+      retired = catPack?.retired ?? false;
       baselineJson = staged.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
       rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
       computedDigest = staged.digest;
       refusals = [...staged.refusals];
+      liveIncrementExport = staged.preserveHistorical;
       history.clear();
       syncHistoryFlags();
       return;
@@ -274,6 +337,9 @@
       baselineJson = JSON.parse(JSON.stringify(res.content)) as JsonValue;
       documentJson = res.content;
       rawEditorText = JSON.stringify(res.content, null, 2);
+      computedDigest = null;
+      cascadePacks = [];
+      liveIncrementExport = false;
       history.clear();
       syncHistoryFlags();
     }
@@ -305,9 +371,9 @@
 
   function selectSubTab(next: StudioSubTab): void {
     subTab = next;
-    const first = filterPacksForTab(catalog.packs, next)[0];
-    if (first && first.id !== selectedPackId) {
-      void loadPack(first.id);
+    const docs = buildTabDocumentPickerList(catalog.packs, stagedFiles, next);
+    if (docs.length > 0 && !docs.some((d) => d.id === selectedPackId)) {
+      void loadPack(docs[0]!.id);
     }
   }
 
@@ -350,6 +416,11 @@
     if (prev !== null) {
       documentJson = prev;
       rawEditorText = JSON.stringify(prev, null, 2);
+      computedDigest = null;
+      if (selectedPackId) {
+        workspace.stageEdit(selectedPackId, repoPath, baselineJson, prev, latchedVersion);
+        syncWorkspaceSnapshot();
+      }
       syncHistoryFlags();
     }
   }
@@ -360,6 +431,11 @@
     if (next !== null) {
       documentJson = next;
       rawEditorText = JSON.stringify(next, null, 2);
+      computedDigest = null;
+      if (selectedPackId) {
+        workspace.stageEdit(selectedPackId, repoPath, baselineJson, next, latchedVersion);
+        syncWorkspaceSnapshot();
+      }
       syncHistoryFlags();
     }
   }
@@ -428,6 +504,15 @@
           res.refusals,
           res.cascade,
         );
+        if (res.id === selectedPackId) {
+          refusals = res.refusals;
+          computedDigest = res.digest;
+          cascadePacks = res.cascade;
+          if (res.pack !== null) {
+            documentJson = res.pack;
+            rawEditorText = JSON.stringify(res.pack, null, 2);
+          }
+        }
         if (res.refusals.length === 0) okCount++;
         else errCount++;
       } else if (res.status === "error") {
@@ -473,15 +558,35 @@
       if (res.pack !== null) {
         documentJson = res.pack;
         rawEditorText = JSON.stringify(res.pack, null, 2);
+        if (selectedPackId) {
+          workspace.markChecked(
+            selectedPackId,
+            repoPath,
+            res.pack,
+            computedDigest,
+            res.refusals,
+            [],
+          );
+          syncWorkspaceSnapshot();
+        }
       }
-      await refreshCatalogAndLoad(selectedPackId);
+      const catRes = await rpc.request({ op: "catalog" });
+      if (catRes.status === "catalog") {
+        catalog = parseCatalog(catRes.catalog);
+        const updatedPack = catalog.packs.find((p) => p.id === selectedPackId);
+        if (updatedPack) {
+          latchedVersion = updatedPack.latched_version;
+          retired = updatedPack.retired;
+        }
+      }
     }
   }
 
   function downloadFile(filename: string, text: string): void {
     if (typeof document === "undefined") return;
+    const isRhai = filename.trim().toLowerCase().endsWith(".rhai");
     const blob = new Blob([text.endsWith("\n") ? text : `${text}\n`], {
-      type: "application/json",
+      type: isRhai ? "text/plain;charset=utf-8" : "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -494,7 +599,20 @@
   async function downloadForRepo(): Promise<void> {
     await checkAndSign();
     if (refusals.length > 0 || errorMessage || !documentJson) return;
-    downloadFile(repoPath, JSON.stringify(documentJson, null, 2));
+    downloadFile(repoPath, formatStagedFileContent(repoPath, documentJson));
+    if (liveIncrementExport && baselineJson && latchedVersion !== null) {
+      const snapPath = historicalSnapshotPath(repoPath, latchedVersion);
+      downloadFile(snapPath, formatStagedFileContent(snapPath, baselineJson));
+      statusMessage = `Downloaded ${repoPath} and historical snapshot ${snapPath}.`;
+    }
+  }
+
+  function toggleLiveIncrementExport(checked: boolean): void {
+    liveIncrementExport = checked;
+    if (selectedPackId && workspace.get(selectedPackId)) {
+      workspace.setPreserveHistorical(selectedPackId, checked);
+      syncWorkspaceSnapshot();
+    }
   }
 </script>
 
@@ -592,9 +710,9 @@
           value={selectedPackId}
           onchange={(e) => void loadPack((e.currentTarget as HTMLSelectElement).value)}
         >
-          {#each filteredPacks as pack (pack.id)}
+          {#each pickerDocuments as pack (pack.id)}
             <option value={pack.id}>
-              {pack.repo_path} ({pack.id}@{pack.version})
+              {pack.staged ? "* " : ""}{pack.repo_path} ({pack.id}{pack.version !== null ? `@${pack.version}` : " [new]"})
             </option>
           {/each}
         </select>
@@ -762,7 +880,11 @@
         </p>
       {/if}
       <label class="checkbox-row">
-        <input type="checkbox" bind:checked={liveIncrementExport} />
+        <input
+          type="checkbox"
+          checked={liveIncrementExport}
+          onchange={(e) => toggleLiveIncrementExport((e.currentTarget as HTMLInputElement).checked)}
+        />
         <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, latchedVersion ?? 1)}</code>)</span>
       </label>
       <details class="snippet-box">
@@ -786,7 +908,7 @@
         <IntegrityAuditPanel
           {catalog}
           {stagedFiles}
-          onOpenPack={(id) => void loadPack(id)}
+          onOpenPack={openPackInEditor}
         />
         <WorkspacePrDrawer
           {stagedFiles}
@@ -794,10 +916,13 @@
           codeBoundIds={catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id)}
           {checkingAll}
           onCheckAll={checkAllStaged}
-          onSelectFile={(id) => void loadPack(id)}
+          onSelectFile={openPackInEditor}
           onRevertFile={revertStagedFile}
           onToggleHistorical={(id, preserve) => {
             workspace.setPreserveHistorical(id, preserve);
+            if (id === selectedPackId) {
+              liveIncrementExport = preserve;
+            }
             syncWorkspaceSnapshot();
           }}
           onApplyBatchEdits={applyBatchWorkspaceEdits}

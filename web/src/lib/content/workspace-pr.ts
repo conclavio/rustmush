@@ -165,6 +165,30 @@ export function buildStagedPrFiles(
   return out;
 }
 
+/** Build the `/api/content-studio/preflight` payload list, including any preserved historical `-vN` snapshots. */
+export function buildPreflightPrFiles(
+  files: ReadonlyArray<StagedWorkspaceFile>,
+): PreflightPrFile[] {
+  const out: PreflightPrFile[] = [];
+  for (const f of files) {
+    out.push({
+      path: fullRepoPath(f.repoPath),
+      baseline_content: f.baselineDoc
+        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
+        : undefined,
+      content: formatStagedFileContent(f.repoPath, f.currentDoc),
+    });
+    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
+      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
+      out.push({
+        path: fullRepoPath(snapPath),
+        content: formatStagedFileContent(snapPath, f.baselineDoc),
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Compute a concise unified line diff between two texts using bounded LCS
  * with automatic fallback for very large files.
