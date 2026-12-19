@@ -1,12 +1,45 @@
-// Pure DOM-free Outer Bodies Orbital Ephemeris Analyzer, Brachistochrone
-// Flip-Burn Transit Calculator, and Cluster Metadata Editor for the Unity
-// Content Studio (parity with web outer-bodies-studio.ts, Content Studio PR 30).
+// Pure DOM-free Outer Bodies Orbital Ephemeris Analyzer, Parent-Relative Moon/Ring
+// Positioner, Brachistochrone Flip-Burn & Tsiolkovsky Propellant Calculator,
+// Optimal Launch Window Finder, Canonical Schema Audit, and 1-Click Metadata Repair
+// for the Unity Content Studio (parity with web outer-bodies-studio.ts).
 using System;
 using System.Collections.Generic;
 using TacSim.Core;
 
 namespace TacSim.UI
 {
+    public readonly struct StudioParentOrbitSpec
+    {
+        public readonly double Au;
+        public readonly double PeriodDays;
+        public readonly double PhaseDegAtEpoch;
+
+        public StudioParentOrbitSpec(double au, double periodDays, double phaseDegAtEpoch)
+        {
+            Au = au;
+            PeriodDays = periodDays;
+            PhaseDegAtEpoch = phaseDegAtEpoch;
+        }
+    }
+
+    public readonly struct StudioBodyPositionAu
+    {
+        public readonly double XAu;
+        public readonly double YAu;
+        public readonly double AngleDeg;
+        public readonly double? ParentAngleDeg;
+        public readonly double? LocalAngleDeg;
+
+        public StudioBodyPositionAu(double xAu, double yAu, double angleDeg, double? parentAngleDeg, double? localAngleDeg)
+        {
+            XAu = xAu;
+            YAu = yAu;
+            AngleDeg = angleDeg;
+            ParentAngleDeg = parentAngleDeg;
+            LocalAngleDeg = localAngleDeg;
+        }
+    }
+
     public sealed class StudioEphemerisBody
     {
         public string Id = string.Empty;
@@ -16,6 +49,7 @@ namespace TacSim.UI
         public double HeliocentricAu;
         public double PeriodDays;
         public double PhaseDegAtEpoch;
+        public long? EpochIc;
         public double RadiusKm;
         public double SurfaceMg;
         public string Zone = string.Empty;
@@ -24,6 +58,7 @@ namespace TacSim.UI
         public double MaxInclinationDeg;
         public bool IsStaticElement;
         public readonly List<string> OreFamilies = new List<string>();
+        public readonly List<string> SpectralClasses = new List<string>();
     }
 
     public sealed class StudioOuterBodiesReport
@@ -41,26 +76,151 @@ namespace TacSim.UI
         public string FromId = string.Empty;
         public string ToId = string.Empty;
         public double DistanceAu;
+        public double DistanceMkm;
+        public double AccelMg;
         public double DurationDays;
         public double PeakVelocityKms;
         public double TotalDeltaVKms;
         public double? SynodicPeriodDays;
+        public double ExhaustKms;
+        public double PropellantMassFractionPct;
+        public double DrayPropellantNeedT;
+        public bool ExceedsDrayTankage;
+        public bool SameParentSystem;
+    }
+
+    public sealed class StudioOptimalTransitWindow
+    {
+        public string FromId = string.Empty;
+        public string ToId = string.Empty;
+        public double BestDayOffset;
+        public double MinDistanceAu;
+        public double MinDurationDays;
+        public double WorstDistanceAu;
+        public double WorstDurationDays;
+        public double SavingsDays;
+        public double SearchedHorizonDays;
+    }
+
+    public sealed class StudioOuterBodyAuditFinding
+    {
+        public string Code = string.Empty;
+        public string Severity = "warning";
+        public string BodyId = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioOuterBodiesAuditReport
+    {
+        public int BodyCount;
+        public int ErrorCount;
+        public int WarningCount;
+        public int HealthScore = 100;
+        public readonly List<StudioOuterBodyAuditFinding> Findings = new List<StudioOuterBodyAuditFinding>();
+    }
+
+    public sealed class StudioOuterBodiesRepairReport
+    {
+        public int FixedCount;
+        public int NormalizedZones;
+        public int SeededOres;
+        public int SeededSpectrals;
+        public int StrippedUnknownTags;
+        public int RepairedPeriods;
+        public int RepairedSurfaceBounds;
+        public int FixedEpochs;
     }
 
     public static class TacSimOuterBodiesModel
     {
         public const double AuMeters = 149597870700.0;
         public const double StandardG = 9.80665;
+        public const double MaxOuterRadiusKm = 100000.0;
+        public const double MaxSurfaceMg = 10000.0;
 
-        private static readonly Dictionary<string, double> ParentOrbitAu = new Dictionary<string, double>(StringComparer.Ordinal)
+        public const double DrayLoadedFinalMassT = 340.0;
+        public const double DrayTankageT = 80.0;
+        public const double DrayExhaustKms = 26833.0;
+        public const double CorvetteExhaustKms = 29394.0;
+
+        private static readonly HashSet<string> KnownOuterKinds = new HashSet<string>(StringComparer.Ordinal)
         {
-            ["mars"] = 1.524,
-            ["ceres"] = 2.767,
-            ["jupiter"] = 5.204,
-            ["saturn"] = 9.582,
-            ["uranus"] = 19.201,
-            ["neptune"] = 30.047,
+            "planet", "moon", "asteroid_cluster"
         };
+
+        private static readonly HashSet<string> KnownClusterZones = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "core", "frontier"
+        };
+
+        private static readonly HashSet<string> KnownOreFamilies = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ice_ore", "carbon_ore", "metal_ore", "strategic_ore"
+        };
+
+        private static readonly HashSet<string> KnownSpectralClasses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "c_type", "s_type", "m_type"
+        };
+
+        private static readonly Dictionary<string, StudioParentOrbitSpec> ParentOrbitSpecs =
+            new Dictionary<string, StudioParentOrbitSpec>(StringComparer.Ordinal)
+            {
+                ["mercury"] = new StudioParentOrbitSpec(0.387, 87.97, 208.271),
+                ["venus"] = new StudioParentOrbitSpec(0.723, 224.707, 226.585),
+                ["earth"] = new StudioParentOrbitSpec(1.0, 364.783, 226.77),
+                ["mars"] = new StudioParentOrbitSpec(1.524, 687.034, 276.24),
+                ["ceres"] = new StudioParentOrbitSpec(2.767, 1681.861, 281.654),
+                ["jupiter"] = new StudioParentOrbitSpec(5.204, 4332.406, 252.562),
+                ["saturn"] = new StudioParentOrbitSpec(9.582, 10751.362, 18.512),
+                ["uranus"] = new StudioParentOrbitSpec(19.201, 30705.915, 16.584),
+                ["neptune"] = new StudioParentOrbitSpec(30.047, 60418.865, 351.512),
+            };
+
+        private static bool IsNumericNode(JsonNode n)
+        {
+            return n != null && (n.Kind == JsonKind.Int || n.Kind == JsonKind.Float);
+        }
+
+        private static double NormalizeAngleDeg(double deg)
+        {
+            return ((deg % 360.0) + 360.0) % 360.0;
+        }
+
+        public static Dictionary<string, StudioEphemerisBody> IndexBodiesById(IReadOnlyList<StudioEphemerisBody> bodies)
+        {
+            var map = new Dictionary<string, StudioEphemerisBody>(StringComparer.Ordinal);
+            if (bodies == null) return map;
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                if (bodies[i] != null && !string.IsNullOrEmpty(bodies[i].Id))
+                    map[bodies[i].Id] = bodies[i];
+            }
+            return map;
+        }
+
+        public static bool TryResolveParentOrbitSpec(
+            string parentId,
+            IReadOnlyDictionary<string, StudioEphemerisBody> bodiesById,
+            out StudioParentOrbitSpec spec)
+        {
+            if (!string.IsNullOrEmpty(parentId) &&
+                bodiesById != null &&
+                bodiesById.TryGetValue(parentId, out var fromDoc) &&
+                fromDoc != null &&
+                string.IsNullOrEmpty(fromDoc.Parent) &&
+                fromDoc.OrbitAu > 0.0)
+            {
+                spec = new StudioParentOrbitSpec(fromDoc.OrbitAu, fromDoc.PeriodDays, fromDoc.PhaseDegAtEpoch);
+                return true;
+            }
+            if (!string.IsNullOrEmpty(parentId) && ParentOrbitSpecs.TryGetValue(parentId, out spec))
+            {
+                return true;
+            }
+            spec = default;
+            return false;
+        }
 
         public static StudioOuterBodiesReport Analyze(JsonNode doc)
         {
@@ -68,6 +228,21 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return report;
             var entries = doc["entries"].AsObject();
             if (entries == null) return report;
+
+            var docParentAu = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var kv in entries)
+            {
+                var entry = kv.Value;
+                if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "body", StringComparison.Ordinal))
+                    continue;
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+                if (string.IsNullOrEmpty(def.Str("parent", string.Empty)))
+                {
+                    double oa = Math.Max(0.0, def.Double("orbit_au", 0.0));
+                    if (oa > 0.0) docParentAu[kv.Key] = oa;
+                }
+            }
 
             foreach (var kv in entries)
             {
@@ -86,7 +261,17 @@ namespace TacSim.UI
                 double surfaceMg = Math.Max(0.0, def.Double("surface_mg", 0.0));
                 string zone = def.Str("zone", string.Empty);
 
-                double parentAu = !string.IsNullOrEmpty(parent) && ParentOrbitAu.TryGetValue(parent, out double pAu) ? pAu : 0.0;
+                long? epochIc = null;
+                var epochNode = def["epoch_ic"];
+                if (IsNumericNode(epochNode))
+                    epochIc = (long)Math.Truncate(epochNode.AsDouble(0.0));
+
+                double parentAu = 0.0;
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    if (docParentAu.TryGetValue(parent, out double dAu)) parentAu = dAu;
+                    else if (ParentOrbitSpecs.TryGetValue(parent, out var pSpec)) parentAu = pSpec.Au;
+                }
                 double helioAu = Math.Round(!string.IsNullOrEmpty(parent) ? parentAu + orbitAu : orbitAu, 4);
 
                 var body = new StudioEphemerisBody
@@ -98,6 +283,7 @@ namespace TacSim.UI
                     HeliocentricAu = helioAu,
                     PeriodDays = periodDays,
                     PhaseDegAtEpoch = phase,
+                    EpochIc = epochIc,
                     RadiusKm = radiusKm,
                     SurfaceMg = surfaceMg,
                     Zone = zone,
@@ -110,6 +296,16 @@ namespace TacSim.UI
                     {
                         string o = ores[i].AsString(string.Empty);
                         if (!string.IsNullOrEmpty(o)) body.OreFamilies.Add(o);
+                    }
+                }
+
+                var spectrals = def["spectral_classes"].AsArray();
+                if (spectrals != null)
+                {
+                    for (int i = 0; i < spectrals.Count; i++)
+                    {
+                        string s = spectrals[i].AsString(string.Empty);
+                        if (!string.IsNullOrEmpty(s)) body.SpectralClasses.Add(s);
                     }
                 }
 
@@ -156,31 +352,105 @@ namespace TacSim.UI
             return report;
         }
 
+        public static StudioBodyPositionAu BodyPositionAuAtDay(
+            StudioEphemerisBody body,
+            double dayOffset,
+            IReadOnlyDictionary<string, StudioEphemerisBody> bodiesById = null)
+        {
+            if (body == null) return new StudioBodyPositionAu(0.0, 0.0, 0.0, null, null);
+
+            if (!string.IsNullOrEmpty(body.Parent))
+            {
+                bool hasParent = TryResolveParentOrbitSpec(body.Parent, bodiesById, out var pSpec);
+                double parentAu = hasParent ? pSpec.Au : Math.Max(0.0, body.HeliocentricAu - body.OrbitAu);
+                double parentMotion = hasParent && pSpec.PeriodDays > 0.0 ? 360.0 / pSpec.PeriodDays : 0.0;
+                double parentPhase = hasParent ? pSpec.PhaseDegAtEpoch : 0.0;
+                double parentAng = NormalizeAngleDeg(parentPhase + parentMotion * dayOffset);
+                double pRad = parentAng * Math.PI / 180.0;
+                double px = parentAu * Math.Cos(pRad);
+                double py = parentAu * Math.Sin(pRad);
+
+                double localMotion = body.PeriodDays > 0.0 ? 360.0 / body.PeriodDays : 0.0;
+                double localAng = NormalizeAngleDeg(body.PhaseDegAtEpoch + localMotion * dayOffset);
+                double mRad = localAng * Math.PI / 180.0;
+                double xAu = px + body.OrbitAu * Math.Cos(mRad);
+                double yAu = py + body.OrbitAu * Math.Sin(mRad);
+                double helioAng = NormalizeAngleDeg(Math.Atan2(yAu, xAu) * 180.0 / Math.PI);
+
+                return new StudioBodyPositionAu(
+                    xAu,
+                    yAu,
+                    Math.Round(helioAng, 1),
+                    Math.Round(parentAng, 1),
+                    Math.Round(localAng, 1));
+            }
+
+            double ang = NormalizeAngleDeg(body.PhaseDegAtEpoch + (body.PeriodDays > 0.0 ? 360.0 / body.PeriodDays * dayOffset : 0.0));
+            double rad = ang * Math.PI / 180.0;
+            double radiusAu = body.OrbitAu > 0.0 ? body.OrbitAu : body.HeliocentricAu;
+            return new StudioBodyPositionAu(
+                radiusAu * Math.Cos(rad),
+                radiusAu * Math.Sin(rad),
+                Math.Round(ang, 1),
+                null,
+                null);
+        }
+
         public static StudioTransitEstimate ComputeFlipBurnTransit(
             StudioEphemerisBody from,
             StudioEphemerisBody to,
             double dayOffset,
-            double accelMg)
+            double accelMg,
+            IReadOnlyDictionary<string, StudioEphemerisBody> bodiesById = null)
         {
-            double ang1 = ((from.PhaseDegAtEpoch + (from.PeriodDays > 0 ? 360.0 / from.PeriodDays * dayOffset : 0.0)) % 360.0 + 360.0) % 360.0;
-            double ang2 = ((to.PhaseDegAtEpoch + (to.PeriodDays > 0 ? 360.0 / to.PeriodDays * dayOffset : 0.0)) % 360.0 + 360.0) % 360.0;
-            double r1 = ang1 * Math.PI / 180.0;
-            double r2 = ang2 * Math.PI / 180.0;
-            double dx = to.HeliocentricAu * Math.Cos(r2) - from.HeliocentricAu * Math.Cos(r1);
-            double dy = to.HeliocentricAu * Math.Sin(r2) - from.HeliocentricAu * Math.Sin(r1);
+            var p1 = BodyPositionAuAtDay(from, dayOffset, bodiesById);
+            var p2 = BodyPositionAuAtDay(to, dayOffset, bodiesById);
+            double dx = p2.XAu - p1.XAu;
+            double dy = p2.YAu - p1.YAu;
             double distAu = Math.Max(0.0001, Math.Sqrt(dx * dx + dy * dy));
 
             double distM = distAu * AuMeters;
-            double accelMs2 = (Math.Max(1.0, accelMg) / 1000.0) * StandardG;
+            double safeAccelMg = Math.Max(1.0, accelMg);
+            double accelMs2 = (safeAccelMg / 1000.0) * StandardG;
             double durS = 2.0 * Math.Sqrt(distM / accelMs2);
             double vPeakKms = (accelMs2 * (durS / 2.0)) / 1000.0;
+            double totalDvKms = vPeakKms * 2.0;
+
+            double exhaustKms = safeAccelMg >= 2000.0 ? CorvetteExhaustKms : DrayExhaustKms;
+            double massRatio = Math.Exp(totalDvKms / exhaustKms);
+            double propFracPct = ((massRatio - 1.0) / massRatio) * 100.0;
+            double drayPropNeedT = DrayLoadedFinalMassT * (massRatio - 1.0);
+
+            bool sameParentSystem =
+                (!string.IsNullOrEmpty(from.Parent) && string.Equals(from.Parent, to.Parent, StringComparison.Ordinal)) ||
+                string.Equals(from.Parent, to.Id, StringComparison.Ordinal) ||
+                string.Equals(to.Parent, from.Id, StringComparison.Ordinal);
 
             double? synodic = null;
-            if (string.IsNullOrEmpty(from.Parent) && string.IsNullOrEmpty(to.Parent) &&
-                from.PeriodDays > 0 && to.PeriodDays > 0 &&
-                Math.Abs(from.PeriodDays - to.PeriodDays) > 0.01)
+            if (string.Equals(from.Parent, to.Id, StringComparison.Ordinal) ||
+                string.Equals(to.Parent, from.Id, StringComparison.Ordinal))
             {
-                synodic = Math.Round(Math.Abs(1.0 / (1.0 / from.PeriodDays - 1.0 / to.PeriodDays)), 1);
+                synodic = null;
+            }
+            else if (!string.IsNullOrEmpty(from.Parent) && string.Equals(from.Parent, to.Parent, StringComparison.Ordinal))
+            {
+                if (from.PeriodDays > 0.0 && to.PeriodDays > 0.0 && Math.Abs(from.PeriodDays - to.PeriodDays) > 0.01)
+                {
+                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / from.PeriodDays - 1.0 / to.PeriodDays)), 1);
+                }
+            }
+            else
+            {
+                double t1 = string.IsNullOrEmpty(from.Parent)
+                    ? from.PeriodDays
+                    : (TryResolveParentOrbitSpec(from.Parent, bodiesById, out var s1) ? s1.PeriodDays : 0.0);
+                double t2 = string.IsNullOrEmpty(to.Parent)
+                    ? to.PeriodDays
+                    : (TryResolveParentOrbitSpec(to.Parent, bodiesById, out var s2) ? s2.PeriodDays : 0.0);
+                if (t1 > 0.0 && t2 > 0.0 && Math.Abs(t1 - t2) > 0.01)
+                {
+                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / t1 - 1.0 / t2)), 1);
+                }
             }
 
             return new StudioTransitEstimate
@@ -188,11 +458,473 @@ namespace TacSim.UI
                 FromId = from.Id,
                 ToId = to.Id,
                 DistanceAu = Math.Round(distAu, 3),
+                DistanceMkm = Math.Round(distM / 1e9, 1),
+                AccelMg = safeAccelMg,
                 DurationDays = Math.Round(durS / 86400.0, 2),
                 PeakVelocityKms = Math.Round(vPeakKms, 1),
-                TotalDeltaVKms = Math.Round(vPeakKms * 2.0, 1),
+                TotalDeltaVKms = Math.Round(totalDvKms, 1),
                 SynodicPeriodDays = synodic,
+                ExhaustKms = exhaustKms,
+                PropellantMassFractionPct = Math.Round(propFracPct, 1),
+                DrayPropellantNeedT = Math.Round(drayPropNeedT, 1),
+                ExceedsDrayTankage = drayPropNeedT > DrayTankageT,
+                SameParentSystem = sameParentSystem,
             };
+        }
+
+        public static StudioOptimalTransitWindow FindOptimalTransitWindow(
+            StudioEphemerisBody from,
+            StudioEphemerisBody to,
+            double startDay,
+            double horizonDays,
+            double accelMg,
+            IReadOnlyDictionary<string, StudioEphemerisBody> bodiesById = null)
+        {
+            var baseEst = ComputeFlipBurnTransit(from, to, startDay, accelMg, bodiesById);
+            double effectiveHorizon = horizonDays > 0.0
+                ? horizonDays
+                : baseEst.SynodicPeriodDays.HasValue
+                    ? Math.Min(3650.0, Math.Max(7.0, Math.Ceiling(baseEst.SynodicPeriodDays.Value)))
+                    : 365.0;
+
+            const int samples = 120;
+            double step = effectiveHorizon / samples;
+            double bestDay = startDay;
+            var bestEst = baseEst;
+            var worstEst = baseEst;
+
+            for (int i = 0; i <= samples; i++)
+            {
+                double day = startDay + step * i;
+                var est = ComputeFlipBurnTransit(from, to, day, accelMg, bodiesById);
+                if (est.DistanceAu < bestEst.DistanceAu)
+                {
+                    bestEst = est;
+                    bestDay = day;
+                }
+                if (est.DistanceAu > worstEst.DistanceAu)
+                {
+                    worstEst = est;
+                }
+            }
+
+            double lo = Math.Max(startDay, bestDay - step);
+            double hi = Math.Min(startDay + effectiveHorizon, bestDay + step);
+            const int fineSteps = 12;
+            for (int i = 0; i <= fineSteps; i++)
+            {
+                double day = lo + (hi - lo) * i / fineSteps;
+                var est = ComputeFlipBurnTransit(from, to, day, accelMg, bodiesById);
+                if (est.DistanceAu < bestEst.DistanceAu)
+                {
+                    bestEst = est;
+                    bestDay = day;
+                }
+            }
+
+            return new StudioOptimalTransitWindow
+            {
+                FromId = from.Id,
+                ToId = to.Id,
+                BestDayOffset = Math.Round(bestDay, 1),
+                MinDistanceAu = bestEst.DistanceAu,
+                MinDurationDays = bestEst.DurationDays,
+                WorstDistanceAu = worstEst.DistanceAu,
+                WorstDurationDays = worstEst.DurationDays,
+                SavingsDays = Math.Max(0.0, Math.Round(baseEst.DurationDays - bestEst.DurationDays, 2)),
+                SearchedHorizonDays = Math.Round(effectiveHorizon, 1),
+            };
+        }
+
+        public static StudioOuterBodiesAuditReport AuditOuterBodies(JsonNode doc)
+        {
+            var report = new StudioOuterBodiesAuditReport();
+            if (doc == null || !doc.IsObject) return report;
+            var entries = doc["entries"].AsObject();
+            if (entries == null) return report;
+
+            var entryParents = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
+                    continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                entryParents[kv.Key] = def.Str("parent", string.Empty);
+            }
+
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
+                    continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                report.BodyCount++;
+
+                string id = kv.Key;
+                string outerKind = def.Str("outer_kind", string.Empty);
+                string parent = def.Str("parent", string.Empty);
+                double orbitAu = def.Double("orbit_au", 0.0);
+                double periodDays = def.Double("period_days", 0.0);
+                double radiusKm = def.Double("radius_km", 0.0);
+                double surfaceMg = def.Double("surface_mg", 0.0);
+                string zone = def.Str("zone", string.Empty);
+                var elements = def["elements"].AsArray();
+
+                if (!KnownOuterKinds.Contains(outerKind))
+                {
+                    AddFinding(report, "INVALID_OUTER_KIND", "error", id,
+                        $"Body '{id}' has invalid outer_kind '{(string.IsNullOrEmpty(outerKind) ? "(missing)" : outerKind)}'.");
+                }
+                if (orbitAu <= 0.0 || orbitAu > 100000.0)
+                {
+                    AddFinding(report, "NON_POSITIVE_ORBIT", "error", id,
+                        $"Body '{id}' has out-of-range orbit_au ({orbitAu}).");
+                }
+                if (periodDays <= 0.0 || periodDays > 1000000000.0)
+                {
+                    AddFinding(report, "NON_POSITIVE_PERIOD", "error", id,
+                        $"Body '{id}' has out-of-range period_days ({periodDays}).");
+                }
+
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    bool inDoc = entryParents.TryGetValue(parent, out string parentOfParent);
+                    if (!inDoc && !ParentOrbitSpecs.ContainsKey(parent))
+                    {
+                        AddFinding(report, "UNKNOWN_PARENT", "error", id,
+                            $"Body '{id}' references unknown parent body '{parent}'.");
+                    }
+                    else if (inDoc && !string.IsNullOrEmpty(parentOfParent))
+                    {
+                        AddFinding(report, "NESTED_MOON_PARENT", "error", id,
+                            $"Body '{id}' orbits '{parent}', which is itself a moon.");
+                    }
+                }
+                else if (string.Equals(outerKind, "moon", StringComparison.Ordinal))
+                {
+                    AddFinding(report, "MOON_MISSING_PARENT", "warning", id,
+                        $"Moon '{id}' has no parent planet specified.");
+                }
+
+                if (radiusKm < 1.0 || radiusKm > MaxOuterRadiusKm)
+                {
+                    AddFinding(report, "RADIUS_OUT_OF_BOUNDS", "error", id,
+                        $"Body '{id}' radius_km ({radiusKm}) must be 1..{MaxOuterRadiusKm:0}.");
+                }
+                if (surfaceMg < 1.0 || surfaceMg > MaxSurfaceMg)
+                {
+                    AddFinding(report, "GRAVITY_OUT_OF_BOUNDS", "error", id,
+                        $"Body '{id}' surface_mg ({surfaceMg}) must be 1..{MaxSurfaceMg:0}.");
+                }
+
+                if (elements == null || elements.Count == 0)
+                {
+                    AddFinding(report, "EMPTY_ELEMENTS_TABLE", "error", id,
+                        $"Body '{id}' has an empty Keplerian elements table.");
+                }
+                else
+                {
+                    if (!IsNumericNode(def["epoch_ic"]))
+                    {
+                        AddFinding(report, "MISSING_EPOCH_IC", "warning", id,
+                            $"Body '{id}' carries {elements.Count} element row(s) without epoch_ic.");
+                    }
+                    double prevEpoch = double.NegativeInfinity;
+                    for (int i = 0; i < elements.Count; i++)
+                    {
+                        var row = elements[i].AsArray();
+                        double ep = (row != null && row.Count > 0 && IsNumericNode(row[0])) ? row[0].AsDouble(double.NaN) : double.NaN;
+                        if (double.IsNaN(ep) || ep <= prevEpoch)
+                        {
+                            AddFinding(report, "NON_MONOTONIC_ELEMENTS", "error", id,
+                                $"Body '{id}' elements table is not strictly ascending at row {i}.");
+                            break;
+                        }
+                        prevEpoch = ep;
+                    }
+                }
+
+                var ores = def["ore_families"].AsArray();
+                int validOreCount = 0;
+                if (ores != null)
+                {
+                    for (int i = 0; i < ores.Count; i++)
+                    {
+                        string o = ores[i].AsString(string.Empty);
+                        if (string.IsNullOrEmpty(o)) continue;
+                        if (KnownOreFamilies.Contains(o)) validOreCount++;
+                        else AddFinding(report, "UNKNOWN_ORE_FAMILY", "warning", id, $"Body '{id}' uses unknown ore family '{o}'.");
+                    }
+                }
+
+                var spectrals = def["spectral_classes"].AsArray();
+                int validSpectralCount = 0;
+                if (spectrals != null)
+                {
+                    for (int i = 0; i < spectrals.Count; i++)
+                    {
+                        string s = spectrals[i].AsString(string.Empty);
+                        if (string.IsNullOrEmpty(s)) continue;
+                        if (KnownSpectralClasses.Contains(s)) validSpectralCount++;
+                        else AddFinding(report, "UNKNOWN_SPECTRAL_CLASS", "warning", id, $"Body '{id}' uses unknown spectral class '{s}'.");
+                    }
+                }
+
+                if (string.Equals(outerKind, "asteroid_cluster", StringComparison.Ordinal))
+                {
+                    if (!KnownClusterZones.Contains(zone))
+                    {
+                        AddFinding(report, "INVALID_CLUSTER_ZONE", "warning", id,
+                            $"Asteroid cluster '{id}' has invalid zone '{(string.IsNullOrEmpty(zone) ? "(unset)" : zone)}'.");
+                    }
+                    if (validOreCount == 0)
+                    {
+                        AddFinding(report, "EMPTY_CLUSTER_ORES", "warning", id,
+                            $"Asteroid cluster '{id}' has no valid ore_families authored.");
+                    }
+                    if (validSpectralCount == 0)
+                    {
+                        AddFinding(report, "EMPTY_CLUSTER_SPECTRAL", "warning", id,
+                            $"Asteroid cluster '{id}' has no valid spectral_classes authored.");
+                    }
+                }
+            }
+
+            report.HealthScore = Math.Max(0, 100 - report.ErrorCount * 20 - report.WarningCount * 7);
+            return report;
+        }
+
+        public static JsonNode RepairMetadata(JsonNode doc, out StudioOuterBodiesRepairReport report)
+        {
+            report = new StudioOuterBodiesRepairReport();
+            if (doc == null || !doc.IsObject) return doc;
+            var next = JsonNode.Parse(doc.ToJson());
+            var entries = next["entries"].AsObject();
+            if (entries == null) return next;
+
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
+                    continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                var defObj = def.AsObject();
+
+                string parent = def.Str("parent", string.Empty);
+                string outerKind = def.Str("outer_kind", string.Empty);
+                if (!KnownOuterKinds.Contains(outerKind))
+                {
+                    outerKind = string.IsNullOrEmpty(parent) ? "planet" : "moon";
+                    defObj["outer_kind"] = JsonNode.FromString(outerKind);
+                    report.FixedCount++;
+                }
+
+                double orbitAu = def.Double("orbit_au", 0.0);
+                double periodDays = def.Double("period_days", 0.0);
+                if (string.IsNullOrEmpty(parent) && orbitAu > 0.0 && (periodDays <= 0.0 || periodDays > 1000000000.0))
+                {
+                    defObj["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(orbitAu, 1.5), 3));
+                    report.RepairedPeriods++;
+                    report.FixedCount++;
+                }
+
+                double radiusKm = def.Double("radius_km", 0.0);
+                if (radiusKm < 1.0 || radiusKm > MaxOuterRadiusKm)
+                {
+                    long fixedR = radiusKm > MaxOuterRadiusKm
+                        ? (long)MaxOuterRadiusKm
+                        : outerKind == "asteroid_cluster" ? 500L : outerKind == "moon" ? 1500L : 20000L;
+                    defObj["radius_km"] = JsonNode.FromLong(fixedR);
+                    report.RepairedSurfaceBounds++;
+                    report.FixedCount++;
+                }
+
+                double surfaceMg = def.Double("surface_mg", 0.0);
+                if (surfaceMg < 1.0 || surfaceMg > MaxSurfaceMg)
+                {
+                    long fixedG = surfaceMg > MaxSurfaceMg
+                        ? (long)MaxSurfaceMg
+                        : outerKind == "asteroid_cluster" ? 1L : outerKind == "moon" ? 100L : 900L;
+                    defObj["surface_mg"] = JsonNode.FromLong(fixedG);
+                    report.RepairedSurfaceBounds++;
+                    report.FixedCount++;
+                }
+
+                var els = def["elements"].AsArray();
+                if (els != null && els.Count > 0)
+                {
+                    bool needsSort = false;
+                    double prevEp = double.NegativeInfinity;
+                    for (int i = 0; i < els.Count; i++)
+                    {
+                        var row = els[i].AsArray();
+                        double ep = (row != null && row.Count > 0 && IsNumericNode(row[0])) ? row[0].AsDouble(double.NaN) : double.NaN;
+                        if (double.IsNaN(ep) || ep <= prevEp)
+                        {
+                            needsSort = true;
+                            break;
+                        }
+                        prevEp = ep;
+                    }
+                    if (needsSort)
+                    {
+                        var validRows = new List<(double Ep, JsonNode Row)>();
+                        for (int i = 0; i < els.Count; i++)
+                        {
+                            var row = els[i].AsArray();
+                            if (row != null && row.Count > 0 && IsNumericNode(row[0]))
+                                validRows.Add((row[0].AsDouble(0.0), els[i]));
+                        }
+                        validRows.Sort((a, b) => a.Ep.CompareTo(b.Ep));
+                        var cleanArr = JsonNode.NewArray();
+                        double lastEp = double.NegativeInfinity;
+                        for (int i = 0; i < validRows.Count; i++)
+                        {
+                            if (validRows[i].Ep > lastEp)
+                            {
+                                cleanArr.AsArray().Add(validRows[i].Row);
+                                lastEp = validRows[i].Ep;
+                            }
+                        }
+                        defObj["elements"] = cleanArr;
+                        els = cleanArr.AsArray();
+                        report.FixedEpochs++;
+                        report.FixedCount++;
+                    }
+                    if (els.Count > 0 && !IsNumericNode(def["epoch_ic"]))
+                    {
+                        var firstRow = els[0].AsArray();
+                        if (firstRow != null && firstRow.Count > 0 && IsNumericNode(firstRow[0]))
+                        {
+                            defObj["epoch_ic"] = JsonNode.FromLong((long)Math.Truncate(firstRow[0].AsDouble(0.0)));
+                            report.FixedEpochs++;
+                            report.FixedCount++;
+                        }
+                    }
+                }
+
+                if (def["ore_families"].IsArray)
+                {
+                    var raw = def["ore_families"].AsArray();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var clean = JsonNode.NewArray();
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        string o = raw[i].AsString(string.Empty);
+                        if (KnownOreFamilies.Contains(o) && seen.Add(o))
+                            clean.AsArray().Add(JsonNode.FromString(o));
+                    }
+                    if (clean.AsArray().Count != raw.Count)
+                    {
+                        report.StrippedUnknownTags += raw.Count - clean.AsArray().Count;
+                        defObj["ore_families"] = clean;
+                        report.FixedCount++;
+                    }
+                }
+
+                if (def["spectral_classes"].IsArray)
+                {
+                    var raw = def["spectral_classes"].AsArray();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var clean = JsonNode.NewArray();
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        string s = raw[i].AsString(string.Empty);
+                        if (KnownSpectralClasses.Contains(s) && seen.Add(s))
+                            clean.AsArray().Add(JsonNode.FromString(s));
+                    }
+                    if (clean.AsArray().Count != raw.Count)
+                    {
+                        report.StrippedUnknownTags += raw.Count - clean.AsArray().Count;
+                        defObj["spectral_classes"] = clean;
+                        report.FixedCount++;
+                    }
+                }
+
+                if (string.Equals(outerKind, "asteroid_cluster", StringComparison.Ordinal))
+                {
+                    double parentAu = !string.IsNullOrEmpty(parent) && ParentOrbitSpecs.TryGetValue(parent, out var pSpec) ? pSpec.Au : 0.0;
+                    double helioAu = !string.IsNullOrEmpty(parent) ? parentAu + Math.Max(0.0, orbitAu) : Math.Max(0.0, orbitAu);
+                    string zone = def.Str("zone", string.Empty);
+                    if (!KnownClusterZones.Contains(zone))
+                    {
+                        defObj["zone"] = JsonNode.FromString(helioAu < 3.0 ? "core" : "frontier");
+                        report.NormalizedZones++;
+                        report.FixedCount++;
+                    }
+
+                    var curOres = def["ore_families"].AsArray();
+                    if (curOres == null || curOres.Count == 0)
+                    {
+                        var seeded = JsonNode.NewArray();
+                        seeded.AsArray().Add(JsonNode.FromString("ice_ore"));
+                        seeded.AsArray().Add(JsonNode.FromString("metal_ore"));
+                        defObj["ore_families"] = seeded;
+                        report.SeededOres++;
+                        report.FixedCount++;
+                    }
+
+                    var curSpecs = def["spectral_classes"].AsArray();
+                    if (curSpecs == null || curSpecs.Count == 0)
+                    {
+                        var seeded = JsonNode.NewArray();
+                        seeded.AsArray().Add(JsonNode.FromString("c_type"));
+                        seeded.AsArray().Add(JsonNode.FromString("s_type"));
+                        defObj["spectral_classes"] = seeded;
+                        report.SeededSpectrals++;
+                        report.FixedCount++;
+                    }
+                }
+            }
+
+            return next;
+        }
+
+        public static JsonNode UpdateOuterBodyMetadata(
+            JsonNode doc,
+            string bodyId,
+            string zone = null,
+            IReadOnlyList<string> oreFamilies = null,
+            IReadOnlyList<string> spectralClasses = null)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(bodyId)) return doc;
+            var next = JsonNode.Parse(doc.ToJson());
+            var entries = next["entries"].AsObject();
+            if (entries == null || !entries.TryGetValue(bodyId, out var entry) || !entry.IsObject) return next;
+            var def = entry["def"].AsObject();
+            if (def == null) return next;
+
+            if (zone != null)
+                def["zone"] = JsonNode.FromString(zone);
+            if (oreFamilies != null)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < oreFamilies.Count; i++)
+                    arr.AsArray().Add(JsonNode.FromString(oreFamilies[i]));
+                def["ore_families"] = arr;
+            }
+            if (spectralClasses != null)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < spectralClasses.Count; i++)
+                    arr.AsArray().Add(JsonNode.FromString(spectralClasses[i]));
+                def["spectral_classes"] = arr;
+            }
+            return next;
+        }
+
+        private static void AddFinding(StudioOuterBodiesAuditReport report, string code, string severity, string bodyId, string message)
+        {
+            report.Findings.Add(new StudioOuterBodyAuditFinding
+            {
+                Code = code,
+                Severity = severity,
+                BodyId = bodyId,
+                Message = message,
+            });
+            if (severity == "error") report.ErrorCount++;
+            else report.WarningCount++;
         }
     }
 }

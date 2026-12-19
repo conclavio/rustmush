@@ -1,14 +1,21 @@
 <script lang="ts">
-  // Visual Outer Bodies Orbital Ephemeris Orrery, Epoch Scrubber,
-  // Brachistochrone Flip-Burn Transit Planner, and Cluster Ore Editor (PR 30).
+  // Visual Outer Bodies Orbital Ephemeris Orrery, Parent-Relative Moon/Ring Layout,
+  // Brachistochrone Flip-Burn & Tsiolkovsky Transit Planner, Optimal Launch Window,
+  // Canonical Audit & 1-Click Metadata Repair, and Cluster Ore Editor.
   import type { JsonValue } from "../lib/proto";
   import {
     KNOWN_ORE_FAMILIES,
     KNOWN_SPECTRAL_CLASSES,
     analyzeOuterBodiesPack,
+    auditOuterBodiesPack,
     bodyPositionAuAtDay,
     computeFlipBurnTransit,
+    findOptimalTransitWindow,
+    indexBodiesById,
+    repairOuterBodiesMetadata,
+    resolveParentOrbitSpec,
     updateOuterBodyMetadata,
+    type EphemerisBodySummary,
   } from "../lib/content/outer-bodies-studio";
 
   let {
@@ -28,6 +35,9 @@
   let driveAccelMg = $state(500);
 
   const report = $derived.by(() => analyzeOuterBodiesPack(doc));
+  const audit = $derived.by(() => auditOuterBodiesPack(doc));
+  const bodiesById = $derived.by(() => indexBodiesById(report.bodies));
+
   const activeBody = $derived(
     report.bodies.find((b) => b.id === activeBodyId) ?? report.bodies[0] ?? null,
   );
@@ -48,6 +58,21 @@
       destinationBody,
       dayOffset,
       driveAccelMg,
+      bodiesById,
+    );
+  });
+
+  const optimalWindow = $derived.by(() => {
+    if (!activeBody || !destinationBody || activeBody.id === destinationBody.id) {
+      return null;
+    }
+    return findOptimalTransitWindow(
+      activeBody,
+      destinationBody,
+      dayOffset,
+      0,
+      driveAccelMg,
+      bodiesById,
     );
   });
 
@@ -56,6 +81,52 @@
     const clamped = Math.max(0.2, Math.min(35, au));
     return 18 + (Math.log10(clamped + 1) / Math.log10(36)) * 96;
   }
+
+  function bodySvgCoords(b: EphemerisBodySummary): { cx: number; cy: number } {
+    const pos = bodyPositionAuAtDay(b, dayOffset, bodiesById);
+    if (b.parent && pos.parentAngleDeg !== null && pos.localAngleDeg !== null) {
+      const pSpec = resolveParentOrbitSpec(b.parent, bodiesById);
+      const pAu = pSpec ? pSpec.au : Math.max(0.2, b.heliocentricAu - b.orbitAu);
+      const pRad = (pos.parentAngleDeg * Math.PI) / 180;
+      const pR = logRadiusPx(pAu);
+      const px = 130 + Math.cos(pRad) * pR;
+      const py = 120 + Math.sin(pRad) * pR;
+      const localPx = Math.max(7, Math.min(18, 7 + (b.orbitAu / 0.015) * 11));
+      const mRad = (pos.localAngleDeg * Math.PI) / 180;
+      return {
+        cx: px + Math.cos(mRad) * localPx,
+        cy: py + Math.sin(mRad) * localPx,
+      };
+    }
+    const rPx = logRadiusPx(b.heliocentricAu);
+    const rad = (pos.angleDeg * Math.PI) / 180;
+    return {
+      cx: 130 + Math.cos(rad) * rPx,
+      cy: 120 + Math.sin(rad) * rPx,
+    };
+  }
+
+  // External parent anchors (e.g. Jupiter, Saturn) that host moons or ring clusters in this pack.
+  const externalParentAnchors = $derived.by(() => {
+    const seen = new Set<string>();
+    const anchors: Array<{ id: string; cx: number; cy: number }> = [];
+    for (const b of report.bodies) {
+      if (!b.parent || seen.has(b.parent) || bodiesById[b.parent]) continue;
+      const pSpec = resolveParentOrbitSpec(b.parent, bodiesById);
+      if (!pSpec) continue;
+      seen.add(b.parent);
+      const motion = pSpec.periodDays > 0 ? 360 / pSpec.periodDays : 0;
+      const angleDeg = (((pSpec.phaseDegAtEpoch + motion * dayOffset) % 360) + 360) % 360;
+      const rad = (angleDeg * Math.PI) / 180;
+      const rPx = logRadiusPx(pSpec.au);
+      anchors.push({
+        id: b.parent,
+        cx: 130 + Math.cos(rad) * rPx,
+        cy: 120 + Math.sin(rad) * rPx,
+      });
+    }
+    return anchors;
+  });
 
   function bodyColor(kind: string): string {
     if (kind === "planet") return "#38bdf8";
@@ -86,9 +157,18 @@
       }),
     );
   }
+
+  function handleNormalizeOuterBodies() {
+    const repaired = repairOuterBodiesMetadata(doc);
+    if (repaired.fixedCount > 0) {
+      onChange(repaired.doc);
+    }
+  }
 </script>
 
 {#if report.bodies.length > 0 && activeBody}
+  {@const activeCoords = bodySvgCoords(activeBody)}
+  {@const destCoords = destinationBody && destinationBody.id !== activeBody.id ? bodySvgCoords(destinationBody) : null}
   <div class="ephem-studio">
     <div class="ephem-summary">
       <span class="pill">
@@ -103,7 +183,29 @@
       <span class="pill">
         Ephemeris: <strong>{activeBody.elementCount} epochs (e={activeBody.maxEccentricity}, i={activeBody.maxInclinationDeg}°)</strong>
       </span>
+      <span
+        class="pill"
+        class:health-warn={audit.warningCount > 0 && audit.errorCount === 0}
+        class:health-err={audit.errorCount > 0}
+      >
+        Health: <strong>{audit.healthScore}% ({audit.errorCount} err / {audit.warningCount} warn)</strong>
+      </span>
+      {#if audit.findings.length > 0}
+        <button type="button" class="repair-btn" onclick={handleNormalizeOuterBodies}>
+          Normalize Outer Bodies
+        </button>
+      {/if}
     </div>
+
+    {#if audit.findings[0]}
+      {@const topFinding = audit.findings[0]}
+      <div class="audit-strip">
+        <strong>[{topFinding.code}]</strong> {topFinding.message}
+        {#if audit.findings.length > 1}
+          <span class="muted">(+{audit.findings.length - 1} more)</span>
+        {/if}
+      </div>
+    {/if}
 
     <div class="ephem-grid">
       <!-- Logarithmic Solar System Orrery SVG -->
@@ -132,28 +234,55 @@
             />
           {/each}
 
+          {#each externalParentAnchors as anchor (anchor.id)}
+            <circle
+              cx={anchor.cx}
+              cy={anchor.cy}
+              r="14"
+              fill="none"
+              stroke="rgba(167,139,250,0.22)"
+              stroke-dasharray="2 2"
+            />
+            <circle
+              cx={anchor.cx}
+              cy={anchor.cy}
+              r="3.2"
+              fill="rgba(148,163,184,0.55)"
+            >
+              <title>{anchor.id} (parent anchor)</title>
+            </circle>
+          {/each}
+
+          {#if destCoords}
+            <line
+              x1={activeCoords.cx}
+              y1={activeCoords.cy}
+              x2={destCoords.cx}
+              y2={destCoords.cy}
+              stroke="rgba(56,189,248,0.65)"
+              stroke-width="1.2"
+              stroke-dasharray="3 2"
+            />
+          {/if}
+
           {#each report.bodies as b (b.id)}
-            {@const pos = bodyPositionAuAtDay(b, dayOffset)}
-            {@const rPx = logRadiusPx(b.heliocentricAu)}
-            {@const rad = (pos.angleDeg * Math.PI) / 180}
-            {@const cx = 130 + Math.cos(rad) * rPx}
-            {@const cy = 120 + Math.sin(rad) * rPx}
+            {@const coords = bodySvgCoords(b)}
             {@const selected = b.id === activeBody.id}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <g class="body-dot" onclick={() => onSelectBody?.(b.id)}>
               <circle
-                {cx}
-                {cy}
+                cx={coords.cx}
+                cy={coords.cy}
                 r={selected ? 5.5 : 3.6}
                 fill={bodyColor(b.outerKind)}
                 stroke={selected ? "#fef08a" : "#0f172a"}
                 stroke-width={selected ? 1.8 : 0.8}
               >
-                <title>{b.id}: {b.heliocentricAu} AU, period {b.periodDays}d</title>
+                <title>{b.id}: {b.heliocentricAu} AU, period {b.periodDays}d{b.parent ? ` (parent ${b.parent})` : ""}</title>
               </circle>
               {#if selected || b.outerKind !== "moon"}
-                <text x={cx + 6} y={cy + 3} class="body-lbl" class:sel={selected}>
+                <text x={coords.cx + 6} y={coords.cy + 3} class="body-lbl" class:sel={selected}>
                   {b.id}
                 </text>
               {/if}
@@ -187,6 +316,7 @@
               <select bind:value={driveAccelMg}>
                 <option value={100}>100 mg (Dray Freighter)</option>
                 <option value={500}>500 mg (Dray-P Fast)</option>
+                <option value={1000}>1000 mg (Dray Full Burn)</option>
                 <option value={3000}>3000 mg (Corvette Picket)</option>
               </select>
             </label>
@@ -197,10 +327,30 @@
               <span>Transit: <strong>{transit.durationDays} days</strong></span>
               <span>Peak Speed: <strong>{transit.peakVelocityKms} km/s</strong></span>
               <span>Delta-V: <strong>{transit.totalDeltaVKms} km/s</strong></span>
+              <span class:tank-warn={transit.exceedsDrayTankage}>
+                Propellant: <strong>{transit.propellantMassFractionPct}% · {transit.drayPropellantNeedT}t Dray{transit.exceedsDrayTankage ? " (>80t tank)" : ""}</strong>
+              </span>
               {#if transit.synodicPeriodDays !== null}
                 <span>Synodic Window: <strong>every {transit.synodicPeriodDays}d</strong></span>
               {/if}
             </div>
+            {#if optimalWindow}
+              <div class="window-row">
+                <span>
+                  Best Window ({optimalWindow.searchedHorizonDays}d scan):
+                  <strong>Day +{optimalWindow.bestDayOffset}d · {optimalWindow.minDistanceAu} AU ({optimalWindow.minDurationDays}d{optimalWindow.savingsDays > 0 ? `, saves ${optimalWindow.savingsDays}d` : ""})</strong>
+                </span>
+                {#if optimalWindow.savingsDays > 0}
+                  <button
+                    type="button"
+                    class="jump-btn"
+                    onclick={() => (dayOffset = Math.round(optimalWindow.bestDayOffset))}
+                  >
+                    Jump to Window
+                  </button>
+                {/if}
+              </div>
+            {/if}
           {/if}
         </div>
 
@@ -280,7 +430,8 @@
   .planner-controls,
   .transit-stats,
   .phys-strip,
-  .chip-group {
+  .chip-group,
+  .window-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -293,6 +444,39 @@
     background: rgba(30, 41, 59, 0.85);
     border: 1px solid rgba(148, 163, 184, 0.25);
     color: #e2e8f0;
+  }
+  .pill.health-warn {
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+  }
+  .pill.health-err {
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fecaca;
+  }
+  .audit-strip {
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: rgba(127, 29, 29, 0.28);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #fecaca;
+  }
+  .repair-btn,
+  .jump-btn {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: rgba(14, 165, 233, 0.22);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #bae6fd;
+    cursor: pointer;
+  }
+  .tank-warn {
+    color: #fca5a5;
+  }
+  .window-row {
+    padding-top: 4px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
   }
   .ephem-grid {
     display: grid;
