@@ -524,6 +524,11 @@ namespace TacSim.UI
             return TacSimPrReadinessModel.ComposeStructuredPrBody(Workspace.GetAllFiles(), rep);
         }
 
+        public StudioSuggestedPrMetadata SuggestWorkspacePrMetadata()
+        {
+            return TacSimPrReadinessModel.SuggestPrMetadata(Workspace.GetAllFiles());
+        }
+
         public int SyncWorkspaceDependencyPins(out int syncedPins)
         {
             int count = TacSimPackDependencyDagModel.SyncStagedRequiresVersions(Workspace, Catalog?.Packs, out syncedPins);
