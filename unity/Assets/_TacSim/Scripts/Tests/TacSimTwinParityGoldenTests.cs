@@ -805,6 +805,57 @@ namespace TacSim.Tests
                 Assert.AreEqual(er.Double("drayPropellantNeedT", -1), gr.DrayPropellantNeedT, 0.1);
                 Assert.AreEqual(er.Bool("exceedsDrayTankage", false), gr.ExceedsDrayTankage);
             }
+
+            // Sprite Sheet Archetype Stamps & Palette Contrast Auto-Fixer (engine #29)
+            var spSec = fx["spriteSheetArchetypesAndContrast"];
+            var spStarters = spSec["starters"].AsArray();
+            for (int i = 0; i < spStarters.Count; i++)
+            {
+                var spItem = spStarters[i];
+                string kind = spItem.Str("kind", "");
+                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, "cannon");
+                Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(sheet).Count, $"starter={kind} valid");
+                var contrast = TacSimSpriteSheetModel.AnalyzeContrast(sheet);
+                Assert.AreEqual(spItem.Int("filledPixels", -1), contrast.FilledPixels, $"starter={kind} pixels");
+                Assert.AreEqual(spItem.Int("luminanceSpan", -1), contrast.LuminanceSpan, $"starter={kind} span");
+                Assert.AreEqual(spItem.Int("teamPixelPct", -1), contrast.TeamPixelPct, $"starter={kind} team");
+                Assert.AreEqual(spItem.Int("contrastScore", -1), contrast.ContrastScore, $"starter={kind} score");
+            }
+
+            var flatRows = new[]
+            {
+                "........", ".mmmmmm.", ".mmmmmm.", ".mmmmmm.",
+                ".mmmmmm.", ".mmmmmm.", ".mmmmmm.", "........",
+            };
+            var flatSheet = new StudioSpriteSheetModel
+            {
+                Width = 8,
+                Height = 8,
+                Anchor = new StudioPixelCoord(4, 7),
+            };
+            flatSheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'm', Material = "steel" });
+            string[] fNames = { "front", "rear", "right" };
+            for (int i = 0; i < fNames.Length; i++)
+            {
+                var fm = new StudioSpriteFacingModel();
+                fm.Still.AddRange(flatRows);
+                fm.Moving.Add(new List<string>(flatRows));
+                fm.Moving.Add(new List<string>(flatRows));
+                flatSheet.Facings[fNames[i]] = fm;
+            }
+            flatSheet.Wreck.Add(new List<string>(flatRows));
+
+            var expFlat = spSec["flatBoost"];
+            var flatBefore = TacSimSpriteSheetModel.AnalyzeContrast(flatSheet);
+            Assert.AreEqual(expFlat.Int("beforeScore", -1), flatBefore.ContrastScore);
+            Assert.AreEqual(expFlat.Int("beforeSpan", -1), flatBefore.LuminanceSpan);
+            int modPx = TacSimSpriteSheetModel.EnhanceContrast(flatSheet);
+            Assert.AreEqual(expFlat.Int("modifiedPixels", -1), modPx);
+            Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(flatSheet).Count);
+            var flatAfter = TacSimSpriteSheetModel.AnalyzeContrast(flatSheet);
+            Assert.AreEqual(expFlat.Int("afterScore", -1), flatAfter.ContrastScore);
+            Assert.AreEqual(expFlat.Int("afterSpan", -1), flatAfter.LuminanceSpan);
+            Assert.AreEqual(expFlat.Int("afterTeamPct", -1), flatAfter.TeamPixelPct);
         }
     }
 }

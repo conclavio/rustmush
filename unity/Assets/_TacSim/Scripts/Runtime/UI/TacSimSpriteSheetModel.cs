@@ -74,6 +74,19 @@ namespace TacSim.UI
         public int Score = 100;
     }
 
+    public sealed class StudioSpriteContrastReport
+    {
+        public int FilledPixels;
+        public int MinLuma;
+        public int MaxLuma;
+        public int LuminanceSpan;
+        public bool HasDarkOutline;
+        public bool HasHighlight;
+        public int TeamPixelPct;
+        public int ContrastScore;
+        public readonly List<string> Warnings = new List<string>();
+    }
+
     /// <summary>
     /// Pure C# parity model for Unit Look Sprite Sheet Pixel Editor &amp; Live Animation Player
     /// (mirrors `web/src/lib/content/sprite-sheet-editor.ts` and `crates/mush-pixel/src/look.rs`).
@@ -1004,6 +1017,168 @@ namespace TacSim.UI
                 return sheet;
             }
 
+            if (string.Equals(kind, "corvette", StringComparison.OrdinalIgnoreCase))
+            {
+                sheet.Anchor = new StudioPixelCoord(8, 12);
+                string[] cFront =
+                {
+                    ".......kk.......", "......khhk......", ".....kllllk.....", ".....ktggtk.....",
+                    "....kdtlltdk....", "...kkttttttkk...", "..ksmttttttmsk..", ".kssddttttddssk.",
+                    ".kkddddttttddkk.", "..kkddddddddkk..", "....kssssssk....", "....ksk..ksk....",
+                    "....kkk..kkk....", "................",
+                };
+                var cFrontMove = new List<string>(cFront);
+                cFrontMove[12] = "....kgk..kgk....";
+                cFrontMove[13] = "....kpk..kpk....";
+                string[] cSide =
+                {
+                    "................", "................", "................", ".....kkkkk......",
+                    "....klllltk.....", "...kddttttttkk..", "..ksddttttttghhk", "..ksddddtttttttk",
+                    "...kdddddddddkk.", "....ksssssskk...", ".....kkkkkk.....", "................",
+                    "................", "................",
+                };
+                var cSideMove = new List<string>(cSide);
+                cSideMove[6] = ".gksddttttttghhk";
+                cSideMove[7] = ".pksddddtttttttk";
+                string[] cWreck =
+                {
+                    "................", "................", "................", "................",
+                    "................", ".....kk..kk.....", "...ksddkkddsk...", "..kddsskkssddk..",
+                    ".kssddksskkddsk.", "..kkkkkkkkkkkk..", "................", "................",
+                    "................", "................",
+                };
+                var cf = new StudioSpriteFacingModel();
+                cf.Still.AddRange(cFront);
+                cf.Moving.Add(new List<string>(cFrontMove));
+                cf.Moving.Add(new List<string>(cFront));
+                cf.Muzzles[wKey] = new StudioPixelCoord(8, 1);
+
+                var cr = new StudioSpriteFacingModel();
+                cr.Still.AddRange(cFront);
+                cr.Moving.Add(new List<string>(cFrontMove));
+                cr.Moving.Add(new List<string>(cFront));
+
+                var cs = new StudioSpriteFacingModel();
+                cs.Still.AddRange(cSide);
+                cs.Moving.Add(new List<string>(cSideMove));
+                cs.Moving.Add(new List<string>(cSide));
+                cs.Muzzles[wKey] = new StudioPixelCoord(14, 6);
+
+                sheet.Facings["front"] = cf;
+                sheet.Facings["rear"] = cr;
+                sheet.Facings["right"] = cs;
+                sheet.Wreck.Add(new List<string>(cWreck));
+                return sheet;
+            }
+
+            if (string.Equals(kind, "freighter", StringComparison.OrdinalIgnoreCase))
+            {
+                sheet.Anchor = new StudioPixelCoord(8, 12);
+                string[] frFront =
+                {
+                    "................", ".....kkkkkk.....", "....kllggllk....", "....kttttttk....",
+                    "..kkkddddddkkk..", ".kmmkttttttkmmk.", ".kmhkttttttkhmk.", ".kmmkddddddkmmk.",
+                    ".ksskddddddkssk.", ".kmmkttttttkmmk.", ".kssksssssskssk.", "..kkksskksskkk..",
+                    "....kkk..kkk....", "................",
+                };
+                var frFrontMove = new List<string>(frFront);
+                frFrontMove[12] = "....kgk..kgk....";
+                frFrontMove[13] = "....kpk..kpk....";
+                string[] frSide =
+                {
+                    "................", "................", "................", "...kkkkkkkkkk...",
+                    "..kmmkmmkllllk..", ".ksddkmmktttggk.", ".ksddkhhktttttk.", ".ksddkmmkdddddk.",
+                    "..kssksskddddk..", "...kkkkkkkkkk...", "................", "................",
+                    "................", "................",
+                };
+                var frSideMove = new List<string>(frSide);
+                frSideMove[5] = "gksddkmmktttggk.";
+                frSideMove[6] = "pksddkhhktttttk.";
+                string[] frWreck =
+                {
+                    "................", "................", "................", "................",
+                    "................", "...kkk....kkk...", "..kmmksskkmmk...", ".kssddkmmkddssk.",
+                    ".kmmkssddkssmmk.", "..kkkkkkkkkkkk..", "................", "................",
+                    "................", "................",
+                };
+                var ff = new StudioSpriteFacingModel();
+                ff.Still.AddRange(frFront);
+                ff.Moving.Add(new List<string>(frFrontMove));
+                ff.Moving.Add(new List<string>(frFront));
+                ff.Muzzles[wKey] = new StudioPixelCoord(8, 2);
+
+                var fr = new StudioSpriteFacingModel();
+                fr.Still.AddRange(frFront);
+                fr.Moving.Add(new List<string>(frFrontMove));
+                fr.Moving.Add(new List<string>(frFront));
+
+                var fs = new StudioSpriteFacingModel();
+                fs.Still.AddRange(frSide);
+                fs.Moving.Add(new List<string>(frSideMove));
+                fs.Moving.Add(new List<string>(frSide));
+                fs.Muzzles[wKey] = new StudioPixelCoord(14, 5);
+
+                sheet.Facings["front"] = ff;
+                sheet.Facings["rear"] = fr;
+                sheet.Facings["right"] = fs;
+                sheet.Wreck.Add(new List<string>(frWreck));
+                return sheet;
+            }
+
+            if (string.Equals(kind, "turret", StringComparison.OrdinalIgnoreCase))
+            {
+                sheet.Anchor = new StudioPixelCoord(8, 12);
+                string[] tFront =
+                {
+                    "................", "......khhk......", "......kmmk......", ".....kkmmkk.....",
+                    "....kllllllk....", "...kdtlggltdk...", "...kdttttttdk...", "...kddddddddk...",
+                    "..kksssssssskk..", ".ksmmddddddmmsk.", ".kssddddddddssk.", ".kssssssssssssk.",
+                    "..kkkkkkkkkkkk..", "................",
+                };
+                var tFrontMove = new List<string>(tFront);
+                tFrontMove[1] = "................";
+                tFrontMove[2] = "......khhk......";
+                tFrontMove[3] = ".....kkggkk.....";
+                string[] tSide =
+                {
+                    "................", "................", "................", "....kkkkkk......",
+                    "...kllllttk.....", "...kdtttttkhhhhk", "...kdtttttkkkkk.", "...kddddddk.....",
+                    "..kksssssskk....", ".ksmmddddmmsk...", ".kssddddddssk...", ".kssssssssssk...",
+                    "..kkkkkkkkkk....", "................",
+                };
+                var tSideMove = new List<string>(tSide);
+                tSideMove[5] = "...kdttttkggk...";
+                string[] tWreck =
+                {
+                    "................", "................", "................", "................",
+                    "................", "................", "....kk....kk....", "...kssk..kddk...",
+                    "..kddsskkssddk..", ".ksmmddssddmmsk.", ".kssssssssssssk.", "..kkkkkkkkkkkk..",
+                    "................", "................",
+                };
+                var tf = new StudioSpriteFacingModel();
+                tf.Still.AddRange(tFront);
+                tf.Moving.Add(new List<string>(tFrontMove));
+                tf.Moving.Add(new List<string>(tFront));
+                tf.Muzzles[wKey] = new StudioPixelCoord(8, 1);
+
+                var tr = new StudioSpriteFacingModel();
+                tr.Still.AddRange(tFront);
+                tr.Moving.Add(new List<string>(tFrontMove));
+                tr.Moving.Add(new List<string>(tFront));
+
+                var ts = new StudioSpriteFacingModel();
+                ts.Still.AddRange(tSide);
+                ts.Moving.Add(new List<string>(tSideMove));
+                ts.Moving.Add(new List<string>(tSide));
+                ts.Muzzles[wKey] = new StudioPixelCoord(15, 5);
+
+                sheet.Facings["front"] = tf;
+                sheet.Facings["rear"] = tr;
+                sheet.Facings["right"] = ts;
+                sheet.Wreck.Add(new List<string>(tWreck));
+                return sheet;
+            }
+
             bool isWalker = string.Equals(kind, "walker", StringComparison.OrdinalIgnoreCase);
             if (isWalker) sheet.Anchor = new StudioPixelCoord(6, 13);
 
@@ -1275,6 +1450,252 @@ namespace TacSim.UI
             char[] arr = s.ToCharArray();
             Array.Reverse(arr);
             return new string(arr);
+        }
+
+        private static readonly Dictionary<string, int> MaterialLuma = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["black"] = 22,
+            ["rubber"] = 49,
+            ["team-dark"] = 71,
+            ["steel-dark"] = 79,
+            ["rubber-light"] = 80,
+            ["team"] = 122,
+            ["steel"] = 137,
+            ["team-light"] = 188,
+            ["steel-light"] = 197,
+            ["lamp"] = 212,
+            ["pale"] = 243,
+        };
+
+        private static bool IsTeamMaterial(string mat)
+        {
+            return mat == "team-dark" || mat == "team" || mat == "team-light";
+        }
+
+        public static StudioSpriteContrastReport AnalyzeContrast(StudioSpriteSheetModel sheet)
+        {
+            var rep = new StudioSpriteContrastReport();
+            if (sheet == null || sheet.Facings.Count == 0)
+            {
+                rep.Warnings.Add("No front still frame authored.");
+                return rep;
+            }
+            if (!sheet.Facings.TryGetValue("front", out var front))
+            {
+                foreach (var any in sheet.Facings.Values) { front = any; break; }
+            }
+            if (front == null || front.Still.Count == 0)
+            {
+                rep.Warnings.Add("No front still frame authored.");
+                return rep;
+            }
+
+            var matByGlyph = new Dictionary<char, string>();
+            for (int i = 0; i < sheet.Palette.Count; i++)
+                matByGlyph[sheet.Palette[i].Glyph] = sheet.Palette[i].Material;
+
+            int filled = 0;
+            int teamPixels = 0;
+            int minL = 255;
+            int maxL = 0;
+            bool hasDark = false;
+            bool hasLight = false;
+
+            for (int y = 0; y < front.Still.Count; y++)
+            {
+                string row = front.Still[y] ?? string.Empty;
+                for (int x = 0; x < row.Length; x++)
+                {
+                    char c = row[x];
+                    if (c == '.') continue;
+                    if (!matByGlyph.TryGetValue(c, out string mat)) continue;
+                    if (!MaterialLuma.TryGetValue(mat, out int lum)) continue;
+                    filled++;
+                    if (lum < minL) minL = lum;
+                    if (lum > maxL) maxL = lum;
+                    if (lum <= 75) hasDark = true;
+                    if (lum >= 185) hasLight = true;
+                    if (IsTeamMaterial(mat)) teamPixels++;
+                }
+            }
+
+            if (filled == 0)
+            {
+                rep.Warnings.Add("Front still frame has zero painted pixels.");
+                return rep;
+            }
+
+            int span = Math.Max(0, maxL - minL);
+            int teamPct = (int)Math.Round((teamPixels / (double)filled) * 100.0, MidpointRounding.AwayFromZero);
+            int score = 100;
+            if (!hasDark) { score -= 30; rep.Warnings.Add("Missing dark outline material."); }
+            if (!hasLight) { score -= 25; rep.Warnings.Add("Missing highlight material."); }
+            if (teamPct < 10) { score -= 20; rep.Warnings.Add($"Low faction color coverage ({teamPct}%)."); }
+            if (span < 100) { score -= 25; rep.Warnings.Add($"Narrow luminance span ({span})."); }
+            else if (span < 140) { score -= 10; rep.Warnings.Add($"Moderate luminance span ({span})."); }
+
+            rep.FilledPixels = filled;
+            rep.MinLuma = minL;
+            rep.MaxLuma = maxL;
+            rep.LuminanceSpan = span;
+            rep.HasDarkOutline = hasDark;
+            rep.HasHighlight = hasLight;
+            rep.TeamPixelPct = teamPct;
+            rep.ContrastScore = Math.Max(0, score);
+            return rep;
+        }
+
+        public static int EnhanceContrast(StudioSpriteSheetModel sheet)
+        {
+            if (sheet == null) return 0;
+            var used = new HashSet<char>();
+            for (int i = 0; i < sheet.Palette.Count; i++) used.Add(sheet.Palette[i].Glyph);
+
+            char EnsureMaterial(Func<string, bool> pred, char pref, string fallbackMat)
+            {
+                for (int i = 0; i < sheet.Palette.Count; i++)
+                {
+                    if (pred(sheet.Palette[i].Material)) return sheet.Palette[i].Glyph;
+                }
+                char g = pref;
+                if (used.Contains(g))
+                {
+                    const string cands = "kltdhsmrupgabcxyz";
+                    for (int i = 0; i < cands.Length; i++)
+                    {
+                        if (!used.Contains(cands[i])) { g = cands[i]; break; }
+                    }
+                }
+                used.Add(g);
+                sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = g, Material = fallbackMat });
+                return g;
+            }
+
+            char darkGlyph = EnsureMaterial(m => MaterialLuma.TryGetValue(m, out int l) && l <= 75, 'k', "black");
+            char lightGlyph = EnsureMaterial(m => MaterialLuma.TryGetValue(m, out int l) && l >= 185, 'l', "team-light");
+            char teamGlyph = EnsureMaterial(IsTeamMaterial, 't', "team");
+
+            var matByGlyph = new Dictionary<char, string>();
+            for (int i = 0; i < sheet.Palette.Count; i++)
+                matByGlyph[sheet.Palette[i].Glyph] = sheet.Palette[i].Material;
+
+            int modified = 0;
+
+            void EnhanceFrame(List<string> rows)
+            {
+                ResizeRowsInPlace(rows, sheet.Width, sheet.Height);
+                char[][] grid = new char[sheet.Height][];
+                for (int y = 0; y < sheet.Height; y++) grid[y] = rows[y].ToCharArray();
+
+                var filled = new List<(int x, int y)>();
+                bool hasDark = false;
+                bool hasLight = false;
+                int teamCount = 0;
+
+                for (int y = 0; y < sheet.Height; y++)
+                {
+                    for (int x = 0; x < sheet.Width; x++)
+                    {
+                        char c = grid[y][x];
+                        if (c == '.') continue;
+                        if (!matByGlyph.TryGetValue(c, out string mat)) continue;
+                        if (!MaterialLuma.TryGetValue(mat, out int lum)) continue;
+                        filled.Add((x, y));
+                        if (lum <= 75) hasDark = true;
+                        if (lum >= 185) hasLight = true;
+                        if (IsTeamMaterial(mat)) teamCount++;
+                    }
+                }
+                if (filled.Count == 0) return;
+
+                var border = new List<(int x, int y)>();
+                var interior = new List<(int x, int y)>();
+                for (int i = 0; i < filled.Count; i++)
+                {
+                    var (x, y) = filled[i];
+                    bool isEdge =
+                        x == 0 || x == sheet.Width - 1 || y == 0 || y == sheet.Height - 1 ||
+                        grid[y - 1][x] == '.' || grid[y + 1][x] == '.' ||
+                        grid[y][x - 1] == '.' || grid[y][x + 1] == '.';
+                    if (isEdge) border.Add((x, y));
+                    else interior.Add((x, y));
+                }
+
+                if (!hasDark)
+                {
+                    if (interior.Count > 0)
+                    {
+                        for (int i = 0; i < border.Count; i++)
+                        {
+                            var (x, y) = border[i];
+                            if (grid[y][x] != darkGlyph) { grid[y][x] = darkGlyph; modified++; }
+                        }
+                    }
+                    else
+                    {
+                        int maxY = filled[filled.Count - 1].y;
+                        for (int i = 0; i < filled.Count; i++)
+                        {
+                            var (x, y) = filled[i];
+                            if (y == maxY && grid[y][x] != darkGlyph) { grid[y][x] = darkGlyph; modified++; }
+                        }
+                    }
+                }
+
+                if (!hasLight)
+                {
+                    var cands = interior.Count > 0 ? interior : filled.FindAll(p => grid[p.y][p.x] != darkGlyph);
+                    if (cands.Count == 0) cands = filled;
+                    int lim = Math.Min(2, cands.Count);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        var (x, y) = cands[i];
+                        if (grid[y][x] != lightGlyph) { grid[y][x] = lightGlyph; modified++; }
+                    }
+                }
+
+                bool needTeam = (int)Math.Round((teamCount / (double)filled.Count) * 100.0, MidpointRounding.AwayFromZero) < 10;
+                if (needTeam)
+                {
+                    int paintedTeam = 0;
+                    for (int i = 0; i < interior.Count; i++)
+                    {
+                        var (x, y) = interior[i];
+                        char cur = grid[y][x];
+                        if (cur != darkGlyph && cur != lightGlyph && cur != teamGlyph)
+                        {
+                            grid[y][x] = teamGlyph;
+                            modified++;
+                            paintedTeam++;
+                        }
+                    }
+                    if (paintedTeam == 0)
+                    {
+                        for (int i = 0; i < filled.Count; i++)
+                        {
+                            var (x, y) = filled[i];
+                            char cur = grid[y][x];
+                            if (cur != darkGlyph && cur != lightGlyph && cur != teamGlyph)
+                            {
+                                grid[y][x] = teamGlyph;
+                                modified++;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                for (int y = 0; y < sheet.Height; y++) rows[y] = new string(grid[y]);
+            }
+
+            for (int fIdx = 0; fIdx < AllFacings.Length; fIdx++)
+            {
+                if (!sheet.Facings.TryGetValue(AllFacings[fIdx], out var f)) continue;
+                EnhanceFrame(f.Still);
+                for (int m = 0; m < f.Moving.Count; m++) EnhanceFrame(f.Moving[m]);
+            }
+
+            return modified;
         }
     }
 }

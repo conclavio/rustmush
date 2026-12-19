@@ -218,4 +218,61 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     expect(leftFacing.still[1]).toBe("..tt");
     expect(leftFacing.muzzles.cannon_105).toEqual([0, 1]);
   });
+
+  it("creates corvette/freighter/turret starter sheets and boosts low-contrast monochrome sprites to 100%", async () => {
+    const flatRows = [
+      "........",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      "........",
+    ];
+    let latestDoc: JsonValue = {
+      units: ["tacsim.unit.corvette"],
+      label: "Corvette",
+      short: "CRV",
+      size_cm: [3200, 1200],
+      sprites: {
+        size: [8, 8],
+        anchor: [4, 7],
+        palette: { m: "steel" },
+        facings: {
+          front: { still: [...flatRows], moving: [[...flatRows], [...flatRows]] },
+          rear: { still: [...flatRows], moving: [[...flatRows], [...flatRows]] },
+          right: { still: [...flatRows], moving: [[...flatRows], [...flatRows]] },
+        },
+        wreck: [[...flatRows]],
+      },
+    };
+
+    const view = render(LookStudio, {
+      props: {
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: (next: JsonValue) => {
+          latestDoc = next;
+          view.rerender({
+            documentJson: latestDoc,
+            catalog: EMPTY_CATALOG,
+            onChange: (n: JsonValue) => {
+              latestDoc = n;
+            },
+          });
+        },
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Sprite Sheet & Animation" }));
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Contrast 0%");
+    await fireEvent.click(screen.getByRole("button", { name: "Boost Contrast" }));
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Contrast 100%");
+
+    // Stamp Corvette starter sheet
+    await fireEvent.click(screen.getByRole("button", { name: "Corvette Sheet" }));
+    expect(screen.getByText("Sheet Valid")).toBeTruthy();
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Contrast 100%");
+  });
 });

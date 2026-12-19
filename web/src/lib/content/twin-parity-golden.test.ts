@@ -58,6 +58,14 @@ import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import { auditRelayServiceSla } from "./relay-conduct-studio";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
+import {
+  analyzeSpriteContrast,
+  buildStarterSpriteSheet,
+  enhanceSpriteContrast,
+  validateSpriteSheet,
+  type SpriteSheetModel,
+  type SpriteStarterKind,
+} from "./sprite-sheet-editor";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
@@ -952,5 +960,56 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gotRow.drayPropellantNeedT).toBe(expRow.drayPropellantNeedT);
       expect(gotRow.exceedsDrayTankage).toBe(expRow.exceedsDrayTankage);
     }
+
+    // Sprite Sheet Archetype Stamps & Palette Contrast Auto-Fixer (engine #29)
+    for (const s of FIXTURE.spriteSheetArchetypesAndContrast.starters as Array<{
+      kind: SpriteStarterKind;
+      filledPixels: number;
+      luminanceSpan: number;
+      teamPixelPct: number;
+      contrastScore: number;
+    }>) {
+      const sheet = buildStarterSpriteSheet(s.kind, "cannon");
+      expect(validateSpriteSheet(sheet), `starter=${s.kind} valid`).toHaveLength(0);
+      const contrast = analyzeSpriteContrast(sheet);
+      expect(contrast.filledPixels, `starter=${s.kind} pixels`).toBe(s.filledPixels);
+      expect(contrast.luminanceSpan, `starter=${s.kind} span`).toBe(s.luminanceSpan);
+      expect(contrast.teamPixelPct, `starter=${s.kind} team`).toBe(s.teamPixelPct);
+      expect(contrast.contrastScore, `starter=${s.kind} score`).toBe(s.contrastScore);
+    }
+
+    const flatRows = [
+      "........",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      ".mmmmmm.",
+      "........",
+    ];
+    const flatSheet: SpriteSheetModel = {
+      width: 8,
+      height: 8,
+      anchor: [4, 7],
+      palette: [{ glyph: "m", material: "steel" }],
+      facings: {
+        front: { still: [...flatRows], moving: [[...flatRows], [...flatRows]], wreck: null, muzzles: {} },
+        rear: { still: [...flatRows], moving: [[...flatRows], [...flatRows]], wreck: null, muzzles: {} },
+        right: { still: [...flatRows], moving: [[...flatRows], [...flatRows]], wreck: null, muzzles: {} },
+      },
+      wreck: [[...flatRows]],
+    };
+    const flatBefore = analyzeSpriteContrast(flatSheet);
+    const expFlat = FIXTURE.spriteSheetArchetypesAndContrast.flatBoost;
+    expect(flatBefore.contrastScore).toBe(expFlat.beforeScore);
+    expect(flatBefore.luminanceSpan).toBe(expFlat.beforeSpan);
+    const boosted = enhanceSpriteContrast(flatSheet);
+    expect(boosted.modifiedPixels).toBe(expFlat.modifiedPixels);
+    expect(validateSpriteSheet(boosted.sheet)).toHaveLength(0);
+    const flatAfter = analyzeSpriteContrast(boosted.sheet);
+    expect(flatAfter.contrastScore).toBe(expFlat.afterScore);
+    expect(flatAfter.luminanceSpan).toBe(expFlat.afterSpan);
+    expect(flatAfter.teamPixelPct).toBe(expFlat.afterTeamPct);
   });
 });
