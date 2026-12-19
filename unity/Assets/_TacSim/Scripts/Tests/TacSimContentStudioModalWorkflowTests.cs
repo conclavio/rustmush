@@ -450,5 +450,51 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void StationLayoutView_MultiDeckStackAndWalkRouteTimeSim_MatchWebParity()
+        {
+            var host = new GameObject("StationIsoWalkHost");
+            try
+            {
+                var view = new TacSimStationLayoutView(host.transform, null, (_, __) => { }, _ => { });
+                var stationDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""kind"": ""neighborhood"", ""version"": 4, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                    ""entries"": {
+                        ""structure.freeport_hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [
+                            { ""index"": 0, ""name"": ""Freight Deck"", ""height_m"": 6, ""z_offset_m"": 0 },
+                            { ""index"": 1, ""name"": ""Public Deck"", ""height_m"": 4.5, ""z_offset_m"": 6 }
+                        ] } },
+                        ""room.c01_berth"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth"", ""short_desc"": ""Berth"", ""desc"": ""Berth"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.freeport_hub"", 1] }, ""footprint"": { ""rect"": [[110, 110], [210, 125]] } } },
+                        ""room.c03_arrivals"": { ""kind"": ""room"", ""def"": { ""name"": ""Arrivals"", ""short_desc"": ""Arrivals"", ""desc"": ""Arrivals"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.freeport_hub"", 1] }, ""footprint"": { ""rect"": [[110, 125], [140, 150]] } } },
+                        ""room.c00_cargo"": { ""kind"": ""room"", ""def"": { ""name"": ""Freight Vault"", ""short_desc"": ""Vault"", ""desc"": ""Vault"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.freeport_hub"", 0] }, ""footprint"": { ""rect"": [[110, 110], [160, 130]] } } },
+                        ""exit.c01_c03"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.c01_berth"", ""to"": ""room.c03_arrivals"", ""names"": [""Arrivals <N>;n"", ""Berth <S>;s""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.c03_c00_stair"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.c03_arrivals"", ""to"": ""room.c00_cargo"", ""names"": [""Down <D>;down"", ""Up <U>;up""], ""portal"": { ""mode"": ""stair"", ""dz_m"": -6 } } }
+                    }
+                }");
+
+                view.Refresh(stationDoc, ContentStudioCatalog.Empty(), "room.c01_berth");
+                Assert.IsNotNull(view.LastMultiDeckStack);
+                Assert.AreEqual(2, view.LastMultiDeckStack.Layers.Count);
+                Assert.AreEqual(1, view.LastMultiDeckStack.Shafts.Count);
+                Assert.AreEqual("stair", view.LastMultiDeckStack.Shafts[0].PortalMode);
+                Assert.AreEqual(-6.0, view.LastMultiDeckStack.Shafts[0].DzM, 0.01);
+
+                var route = view.EvaluateWalkRoute("room.c01_berth", "room.c00_cargo");
+                Assert.IsTrue(route.Found);
+                Assert.AreEqual(2, route.Steps.Count);
+                Assert.AreEqual(1, route.DeckTransitions);
+                Assert.Greater(route.TotalDistanceM, 50.0);
+                Assert.Greater(route.EstimatedWalkSeconds, 40.0);
+
+                string summary = view.FormatWalkRouteSummary("room.c01_berth", "room.c00_cargo");
+                StringAssert.Contains("2 hops", summary);
+                StringAssert.Contains("1 deck", summary);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
