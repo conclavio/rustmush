@@ -19,7 +19,11 @@
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
   import StudioWizardModal from "./StudioWizardModal.svelte";
   import GlobalSearchModal from "./GlobalSearchModal.svelte";
-  import type { WizardResult } from "$lib/content/studio-wizards";
+  import { sanitizeSlug, type WizardResult } from "$lib/content/studio-wizards";
+  import {
+    buildStorefrontBundleDraft,
+    type StorefrontBundleSpec,
+  } from "$lib/content/storefront-bundle";
   import { cloneDocumentWithNewSlug, previewCloneTarget } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
@@ -250,18 +254,108 @@
     statusMessage = `Jumped from live world to ${target.label} (${target.subtitle}).`;
   }
 
-  function handleWizardGenerate(res: WizardResult): void {
-    workspace.stageEdit(res.primary.id, res.primary.repoPath, null, res.primary.doc, null);
+  async function resolveExistingDocForPatch(packId: string): Promise<{
+    currentDoc: JsonValue | null;
+    baselineDoc: JsonValue | null;
+    latchedVersion: number | null;
+  }> {
+    const staged = workspace.get(packId);
+    if (staged) {
+      return {
+        currentDoc: staged.currentDoc,
+        baselineDoc: staged.baselineDoc,
+        latchedVersion: staged.latchedVersion,
+      };
+    }
+    if (selectedPackId === packId && documentJson) {
+      return {
+        currentDoc: documentJson,
+        baselineDoc: baselineJson,
+        latchedVersion,
+      };
+    }
+    const catPack = catalog.packs.find((p) => p.id === packId);
+    if (catPack && rpc) {
+      const res = await rpc.request({ op: "read", id: packId });
+      if (res.status === "document") {
+        const baselineCopy = JSON.parse(JSON.stringify(res.content)) as JsonValue;
+        return {
+          currentDoc: res.content,
+          baselineDoc: baselineCopy,
+          latchedVersion: res.latched_version,
+        };
+      }
+    }
+    return { currentDoc: null, baselineDoc: null, latchedVersion: null };
+  }
+
+  async function handleStorefrontBundleSubmit(spec: StorefrontBundleSpec): Promise<void> {
+    const st = sanitizeSlug(spec.stationSlug, "ceres_freeport");
+    const stationPackId = `neighborhood.${st}`;
+    const castPackId = `tacsim.cast.${st}`;
+    const lanePackId = "tacsim.lane.ceres_phobos";
+    const [stationRef, castRef, laneRef] = await Promise.all([
+      resolveExistingDocForPatch(stationPackId),
+      resolveExistingDocForPatch(castPackId),
+      resolveExistingDocForPatch(lanePackId),
+    ]);
+    const res = buildStorefrontBundleDraft(
+      spec,
+      stationRef.currentDoc,
+      castRef.currentDoc,
+      laneRef.currentDoc,
+    );
+    const baselines = new Map<
+      string,
+      { baselineDoc: JsonValue | null; latchedVersion: number | null }
+    >([
+      [stationPackId, { baselineDoc: stationRef.baselineDoc, latchedVersion: stationRef.latchedVersion }],
+      [castPackId, { baselineDoc: castRef.baselineDoc, latchedVersion: castRef.latchedVersion }],
+      [lanePackId, { baselineDoc: laneRef.baselineDoc, latchedVersion: laneRef.latchedVersion }],
+    ]);
+    handleWizardGenerate(res, baselines);
+  }
+
+  function handleWizardGenerate(
+    res: WizardResult,
+    baselines?: Map<string, { baselineDoc: JsonValue | null; latchedVersion: number | null }>,
+  ): void {
+    const stageOne = (item: WizardResult["primary"]): {
+      baselineDoc: JsonValue | null;
+      latchedVersion: number | null;
+    } => {
+      const explicit = baselines?.get(item.id);
+      const prev = workspace.get(item.id);
+      const base =
+        explicit !== undefined
+          ? explicit.baselineDoc
+          : prev !== undefined
+            ? prev.baselineDoc
+            : selectedPackId === item.id
+              ? baselineJson
+              : null;
+      const latch =
+        explicit !== undefined
+          ? explicit.latchedVersion
+          : prev !== undefined
+            ? prev.latchedVersion
+            : selectedPackId === item.id
+              ? latchedVersion
+              : null;
+      workspace.stageEdit(item.id, item.repoPath, base, item.doc, latch);
+      return { baselineDoc: base, latchedVersion: latch };
+    };
+    const primaryMeta = stageOne(res.primary);
     for (const comp of res.companions) {
-      workspace.stageEdit(comp.id, comp.repoPath, null, comp.doc, null);
+      stageOne(comp);
     }
     syncWorkspaceSnapshot();
     subTab = res.primary.tab;
     selectedPackId = res.primary.id;
     repoPath = res.primary.repoPath;
-    latchedVersion = null;
-    retired = false;
-    baselineJson = null;
+    latchedVersion = primaryMeta.latchedVersion;
+    retired = catalog.packs.find((p) => p.id === res.primary.id)?.retired ?? false;
+    baselineJson = primaryMeta.baselineDoc;
     documentJson = res.primary.doc;
     rawEditorText = JSON.stringify(res.primary.doc, null, 2);
     history.clear();
@@ -798,14 +892,18 @@
   {/if}
   {#if showWizard}
     <StudioWizardModal
+      {catalog}
       initialDomain={subTab === "looks"
         ? "look"
         : subTab === "units"
           ? "unit"
           : subTab === "components"
             ? "component"
-            : "station"}
+            : subTab === "corridor"
+              ? "storefront"
+              : "station"}
       onGenerate={handleWizardGenerate}
+      onSubmitStorefront={handleStorefrontBundleSubmit}
       onClose={() => (showWizard = false)}
     />
   {/if}

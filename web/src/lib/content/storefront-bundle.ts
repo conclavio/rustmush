@@ -54,8 +54,19 @@ export function validateStorefrontBundle(
   if (spec.goods.length === 0) {
     errors.push("At least one stocked commodity is required for the storefront.");
   }
+  const seenGoods = new Set<string>();
   for (const g of spec.goods) {
-    if (!g.good.trim()) errors.push("Commodity id cannot be empty.");
+    const trimmedGood = g.good.trim();
+    if (!trimmedGood) {
+      errors.push("Commodity id cannot be empty.");
+    } else {
+      const normalized = trimmedGood.toLowerCase();
+      if (seenGoods.has(normalized)) {
+        errors.push(`Duplicate commodity id "${trimmedGood}".`);
+      } else {
+        seenGoods.add(normalized);
+      }
+    }
     if (g.askPriceMajor <= 0) errors.push(`Ask price for ${g.good} must be positive.`);
     if (g.stockQty <= 0) errors.push(`Initial stock for ${g.good} must be positive.`);
     if (g.bidPriceMajor !== undefined) {
@@ -65,6 +76,12 @@ export function validateStorefrontBundle(
         errors.push(
           `Bid price (${g.bidPriceMajor}) for ${g.good} must be strictly below ask price (${g.askPriceMajor}).`,
         );
+      } else if (
+        g.bidPriceMajor > 0 &&
+        g.intakeQty !== undefined &&
+        (!Number.isFinite(g.intakeQty) || g.intakeQty <= 0)
+      ) {
+        errors.push(`Intake quantity for ${g.good} must be positive.`);
       }
     }
   }

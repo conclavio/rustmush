@@ -75,4 +75,24 @@ describe("storefront-bundle", () => {
     expect(inverted.ok).toBe(false);
     expect(inverted.errors.some((e) => e.includes("strictly below ask"))).toBe(true);
   });
+
+  it("rejects duplicate commodity ids and non-positive bid intake quantities", () => {
+    const dup = validateStorefrontBundle({
+      stationSlug: "ceres_freeport",
+      portId: "ceres_port",
+      roomId: "room.c10_slack_line",
+      vendorSlug: "dup_factor",
+      orgName: "Dup Factor",
+      clerkName: "B. Clerk",
+      capitalMajor: 50000,
+      faction: "syndicate",
+      goods: [
+        { good: "water", askPriceMajor: 100, stockQty: 50, bidPriceMajor: 60, intakeQty: 0 },
+        { good: "WATER", askPriceMajor: 120, stockQty: 20 },
+      ],
+    });
+    expect(dup.ok).toBe(false);
+    expect(dup.errors.some((e) => e.includes("Duplicate commodity id"))).toBe(true);
+    expect(dup.errors.some((e) => e.includes("Intake quantity"))).toBe(true);
+  });
 });
