@@ -252,7 +252,13 @@ namespace TacSim.UI
         private bool _orderMaxArmed;
         private string _firstOrderDeliverCmd = string.Empty;
         private string _firstOrderDeliverLabel = string.Empty;
+        private readonly List<string> _firstOrderDeliverAllCmds = new List<string>();
         private readonly List<string> _readyOrderCollectCmds = new List<string>();
+        private readonly Dictionary<string, string> _orderCancelCmdByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _orderCancelBtnByKey = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Text> _orderCancelLblByKey = new Dictionary<string, Text>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, bool> _orderCancelPastHalfByKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private string _armedIndustryCancelKey = string.Empty;
         private string _firstRepriceWithdrawCmd = string.Empty;
         private string _firstRepriceGoodSlug = string.Empty;
         private int _firstRepriceSuggestedCr;
@@ -420,11 +426,44 @@ namespace TacSim.UI
                 _postPriceInput.text = suggestedCr.ToString(CultureInfo.InvariantCulture);
             RefreshPersonalPostPricingAssistant();
         }
+        public int FirstOrderDeliverAllCountSnapshot => _firstOrderDeliverAllCmds.Count;
+        public string IndustryOrdersSummarySnapshot { get; private set; } = string.Empty;
+        public bool FirstOrderPayBillInteractableSnapshot { get; private set; } = true;
+        public string FirstOrderPayBillLabelSnapshot { get; private set; } = string.Empty;
+        public string ArmedIndustryCancelKeySnapshot => _armedIndustryCancelKey;
         public bool TriggerFirstOrderDeliverForTests()
         {
             if (string.IsNullOrEmpty(_firstOrderDeliverCmd)) return false;
             _emitCommand?.Invoke(_firstOrderDeliverCmd);
             return true;
+        }
+        public bool TriggerFirstOrderDeliverAllForTests()
+        {
+            if (_firstOrderDeliverAllCmds.Count == 0) return false;
+            for (int i = 0; i < _firstOrderDeliverAllCmds.Count; i++)
+                _emitCommand?.Invoke(_firstOrderDeliverAllCmds[i]);
+            return true;
+        }
+        public bool IsIndustryOrderCancelPastHalfForTests(string orderId, bool isYard = false)
+        {
+            string key = $"{(isYard ? "yard" : "works")}:{orderId}";
+            return _orderCancelPastHalfByKey.TryGetValue(key, out bool pastHalf) && pastHalf;
+        }
+        public string GetIndustryOrderCancelLabelForTests(string orderId, bool isYard = false)
+        {
+            string key = $"{(isYard ? "yard" : "works")}:{orderId}";
+            return _orderCancelLblByKey.TryGetValue(key, out var lbl) && lbl != null ? lbl.text : string.Empty;
+        }
+        public bool TriggerIndustryOrderCancelForTests(string orderId, bool isYard = false)
+        {
+            string key = $"{(isYard ? "yard" : "works")}:{orderId}";
+            if (_orderCancelPastHalfByKey.TryGetValue(key, out bool pastHalf) && pastHalf)
+                return false;
+            if (!_orderCancelCmdByKey.TryGetValue(key, out string cmd) || string.IsNullOrEmpty(cmd))
+                return false;
+            _orderCancelBtnByKey.TryGetValue(key, out var btn);
+            _orderCancelLblByKey.TryGetValue(key, out var lbl);
+            return HandleIndustryOrderCancelClick(key, cmd, btn, lbl);
         }
         public bool TriggerCollectAllReadyOrdersForTests()
         {
@@ -954,6 +993,61 @@ namespace TacSim.UI
             _armedConfirmKey = null;
             _armedConfirmLabel = null;
             _armedOriginalText = null;
+            DisarmIndustryCancelConfirm();
+        }
+
+        private void DisarmIndustryCancelConfirm()
+        {
+            if (!string.IsNullOrEmpty(_armedIndustryCancelKey))
+            {
+                if (_orderCancelLblByKey.TryGetValue(_armedIndustryCancelKey, out var lbl) && lbl != null)
+                    lbl.text = "CANCEL";
+                if (_orderCancelBtnByKey.TryGetValue(_armedIndustryCancelKey, out var btn) && btn != null)
+                {
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = new Color(0.42f, 0.18f, 0.20f);
+                }
+            }
+            _armedIndustryCancelKey = string.Empty;
+        }
+
+        private bool HandleIndustryOrderCancelClick(string orderKey, string cancelCmd, Button btn, Text lbl)
+        {
+            if (string.IsNullOrEmpty(orderKey) || string.IsNullOrEmpty(cancelCmd)) return false;
+            if (!string.Equals(_armedIndustryCancelKey, orderKey, StringComparison.OrdinalIgnoreCase))
+            {
+                DisarmIndustryCancelConfirm();
+                _armedIndustryCancelKey = orderKey;
+                if (lbl != null) lbl.text = "CONFIRM CANCEL?";
+                if (btn != null)
+                {
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = new Color(0.76f, 0.16f, 0.18f);
+                }
+                NotifyIndustryConfirm("Cancel order (forfeits booking fee & elapsed work)");
+                return false;
+            }
+            DisarmIndustryCancelConfirm();
+            _emitCommand?.Invoke(cancelCmd);
+            return true;
+        }
+
+        private static long ResolveBestLocalAskMinor(TacSimTradeAndShipState trade, string goodSlug)
+        {
+            if (trade == null || trade.Listings == null || string.IsNullOrWhiteSpace(goodSlug)) return 0L;
+            string want = goodSlug.Trim().ToLowerInvariant();
+            if (want.StartsWith("tacsim:", StringComparison.Ordinal)) want = want.Substring("tacsim:".Length);
+            long best = 0L;
+            for (int i = 0; i < trade.Listings.Count; i++)
+            {
+                var row = trade.Listings[i];
+                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                if (code.StartsWith("tacsim:", StringComparison.Ordinal)) code = code.Substring("tacsim:".Length);
+                if (!string.Equals(code, want, StringComparison.Ordinal)) continue;
+                if (best <= 0L || row.UnitPriceMinor < best) best = row.UnitPriceMinor;
+            }
+            return best;
         }
 
         public void ClearHistorySeries(string statusPrompt = null)
@@ -3071,8 +3165,22 @@ namespace TacSim.UI
 
             _firstOrderDeliverCmd = string.Empty;
             _firstOrderDeliverLabel = string.Empty;
+            _firstOrderDeliverAllCmds.Clear();
             _readyOrderCollectCmds.Clear();
+            _orderCancelCmdByKey.Clear();
+            _orderCancelBtnByKey.Clear();
+            _orderCancelLblByKey.Clear();
+            _orderCancelPastHalfByKey.Clear();
+            _armedIndustryCancelKey = string.Empty;
+            IndustryOrdersSummarySnapshot = string.Empty;
+            FirstOrderPayBillInteractableSnapshot = true;
+            FirstOrderPayBillLabelSnapshot = string.Empty;
             var tradeForDeliver = _resolveTradeState != null ? _resolveTradeState() : null;
+            long availCreditsMinor = tradeForDeliver != null ? tradeForDeliver.CreditsMinor : 0L;
+            bool hasKnownBalance = tradeForDeliver != null &&
+                (tradeForDeliver.CreditsMinor > 0L || !string.IsNullOrWhiteSpace(tradeForDeliver.CreditsText));
+            var summaryParts = new List<string>();
+            bool recordedFirstPayBill = false;
 
             for (int i = 0; i < orders.Count; i++)
             {
@@ -3096,52 +3204,59 @@ namespace TacSim.UI
                     : new Color(0.08f, 0.16f, 0.25f, 0.94f);
                 var card = CreateCardRow(_industryOrderCardsRoot, $"OrderCard_{ord.OrderId}", bg, 46f);
                 string tag = ord.IsYard ? "YARD" : "WORKS";
+                string orderKey = $"{(ord.IsYard ? "yard" : "works")}:{ord.OrderId}";
 
-                string deliverCmd = string.Empty;
-                string deliverLbl = string.Empty;
-                if (ord.Phase == IndustryOrderPhase.NeedsBill && tradeForDeliver != null && ord.Shortfalls != null && ord.Shortfalls.Count > 0)
+                var audit = TacSimEconomyParsers.AuditIndustryOrder(
+                    ord,
+                    slug => tradeForDeliver != null ? tradeForDeliver.GetHoldCommodityQuantity(slug) : 0,
+                    slug => ResolveBestLocalAskMinor(tradeForDeliver, slug),
+                    availCreditsMinor,
+                    hasKnownBalance);
+
+                bool hasDeliver = audit.DeliverAllCommands.Count > 0;
+                if (hasDeliver && string.IsNullOrEmpty(_firstOrderDeliverCmd))
                 {
-                    for (int s = 0; s < ord.Shortfalls.Count; s++)
-                    {
-                        var sf = ord.Shortfalls[s];
-                        int held = tradeForDeliver.GetHoldCommodityQuantity(sf.GoodSlug);
-                        if (held > 0)
-                        {
-                            int sendQty = Math.Min(sf.RequiredQty, held);
-                            string pfx = ord.IsYard ? "+yard" : "+works";
-                            deliverCmd = $"{pfx}/deliver {ord.OrderId}={sf.GoodSlug} {sendQty}";
-                            deliverLbl = sendQty >= sf.RequiredQty
-                                ? $"DELIVER {sendQty} {sf.GoodSlug.ToUpperInvariant()}"
-                                : $"DELIVER {sendQty}/{sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}";
-                            if (string.IsNullOrEmpty(_firstOrderDeliverCmd))
-                            {
-                                _firstOrderDeliverCmd = deliverCmd;
-                                _firstOrderDeliverLabel = deliverLbl;
-                            }
-                            break;
-                        }
-                    }
+                    _firstOrderDeliverCmd = audit.DeliverAllCommands[0];
+                    _firstOrderDeliverLabel = audit.DeliverAllLabel;
+                    _firstOrderDeliverAllCmds.AddRange(audit.DeliverAllCommands);
                 }
 
-                float textRight = !string.IsNullOrEmpty(deliverCmd) ? -378f : -216f;
-                var lbl = CreateText(card.transform,
-                    $"[{tag} #{ord.OrderId}] {ord.Recipe} x{ord.Quantity}\n{ord.StateText}",
-                    11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                string stateLine = string.IsNullOrEmpty(audit.SummaryBadge)
+                    ? ord.StateText
+                    : $"{ord.StateText} · {audit.SummaryBadge}";
+                string cardText = $"[{tag} #{ord.OrderId}] {ord.Recipe} x{ord.Quantity}\n{stateLine}";
+                summaryParts.Add(cardText);
+
+                float textRight = hasDeliver ? -378f : -216f;
+                var lbl = CreateText(card.transform, cardText, 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(textRight, -2f));
 
                 if (ord.Phase == IndustryOrderPhase.NeedsBill)
                 {
-                    if (!string.IsNullOrEmpty(deliverCmd))
+                    if (hasDeliver)
                     {
-                        string capDeliverCmd = deliverCmd;
-                        var delBtn = CreateButton(card.transform, deliverLbl, new Color(0.14f, 0.56f, 0.42f), () => _emitCommand?.Invoke(capDeliverCmd));
+                        var capDeliverCmds = new List<string>(audit.DeliverAllCommands);
+                        var delBtn = CreateButton(card.transform, audit.DeliverAllLabel, new Color(0.14f, 0.56f, 0.42f), () =>
+                        {
+                            for (int di = 0; di < capDeliverCmds.Count; di++)
+                                _emitCommand?.Invoke(capDeliverCmds[di]);
+                        });
                         var delTxt = delBtn.GetComponentInChildren<Text>();
                         if (delTxt != null) delTxt.fontSize = 9;
                         SetRect(delBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-372f, 5f), new Vector2(-214f, -5f));
                     }
                     string buyCmd = ord.BuyCommand;
-                    var buyBtn = CreateButton(card.transform, "PAY BILL", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(buyCmd));
+                    string payLbl = audit.CanAffordNextLine ? "PAY BILL" : "SHORT BILL";
+                    Color payCol = audit.CanAffordNextLine ? new Color(0.14f, 0.48f, 0.36f) : new Color(0.30f, 0.24f, 0.22f);
+                    var buyBtn = CreateButton(card.transform, payLbl, payCol, () => _emitCommand?.Invoke(buyCmd));
+                    buyBtn.interactable = audit.CanAffordNextLine;
                     SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-102f, -5f));
+                    if (!recordedFirstPayBill)
+                    {
+                        recordedFirstPayBill = true;
+                        FirstOrderPayBillInteractableSnapshot = audit.CanAffordNextLine;
+                        FirstOrderPayBillLabelSnapshot = payLbl;
+                    }
                 }
                 else if (ord.Phase == IndustryOrderPhase.Ready)
                 {
@@ -3153,11 +3268,35 @@ namespace TacSim.UI
 
                 if (ord.Phase != IndustryOrderPhase.Ready && ord.Phase != IndustryOrderPhase.Closed)
                 {
+                    _orderCancelPastHalfByKey[orderKey] = audit.IsCancelPastHalf;
                     string canCmd = ord.CancelCommand;
-                    var canBtn = CreateButton(card.transform, "CANCEL", new Color(0.42f, 0.18f, 0.20f), () => _emitCommand?.Invoke(canCmd));
-                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 5f), new Vector2(-8f, -5f));
+                    _orderCancelCmdByKey[orderKey] = canCmd;
+                    if (audit.IsCancelPastHalf)
+                    {
+                        var canBtn = CreateButton(card.transform, "PAST HALF", new Color(0.26f, 0.28f, 0.32f), null);
+                        canBtn.interactable = false;
+                        var canTxt = canBtn.GetComponentInChildren<Text>();
+                        if (canTxt != null) canTxt.fontSize = 9;
+                        SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 5f), new Vector2(-8f, -5f));
+                        _orderCancelBtnByKey[orderKey] = canBtn;
+                        _orderCancelLblByKey[orderKey] = canTxt;
+                    }
+                    else
+                    {
+                        string capKey = orderKey;
+                        string capCmd = canCmd;
+                        Button canBtn = null;
+                        Text canTxt = null;
+                        canBtn = CreateButton(card.transform, "CANCEL", new Color(0.42f, 0.18f, 0.20f), () => HandleIndustryOrderCancelClick(capKey, capCmd, canBtn, canTxt));
+                        canTxt = canBtn.GetComponentInChildren<Text>();
+                        if (canTxt != null) canTxt.fontSize = 9;
+                        SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 5f), new Vector2(-8f, -5f));
+                        _orderCancelBtnByKey[orderKey] = canBtn;
+                        _orderCancelLblByKey[orderKey] = canTxt;
+                    }
                 }
             }
+            IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
         }
 
         private GameObject CreateCardRow(Transform parent, string name, Color bg, float height)
