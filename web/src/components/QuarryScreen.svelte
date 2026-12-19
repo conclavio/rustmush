@@ -23,6 +23,7 @@
     projectSoundingPins,
     rigPrefill,
     siteCellOf,
+    summarizeGroundRigFleetTriage,
     summarizeRigFleetStatus,
     type GroundSiteFilter,
   } from "$lib/quarry";
@@ -779,6 +780,7 @@
   const rigFleetStatus = $derived(
     summarizeRigFleetStatus(block?.rigs, q.selectedRig ?? block?.addressed ?? 1),
   );
+  const rigFleetTriage = $derived(summarizeGroundRigFleetTriage(block?.rigs));
   const activeRegistrySiteSlug = $derived(
     block?.site
       ? block.site.toLowerCase().replace(/\s+/g, "_")
@@ -812,6 +814,27 @@
     {#if !block}
       <p class="muted">{site?.grid.title || (q.refused ? "The map the server sent did not read." : "No map yet: r asks the server.")}</p>
     {:else}
+      {#if rigFleetTriage}
+        <div
+          class="fleet-triage-bar"
+          class:clear={rigFleetTriage.allClear}
+          class:urgent={rigFleetTriage.nextAction?.tone === "danger"}
+          role="status"
+          aria-label="surface fleet triage"
+        >
+          <span class="ft-summary">{rigFleetTriage.statusSummary}</span>
+          {#if rigFleetTriage.nextAction}
+            <button
+              type="button"
+              class="ft-btn {rigFleetTriage.nextAction.tone}"
+              title={`Prefill ${rigFleetTriage.nextAction.command}`}
+              onclick={() => prefill(rigFleetTriage.nextAction!.command)}
+            >
+              {rigFleetTriage.nextAction.label}
+            </button>
+          {/if}
+        </div>
+      {/if}
       <ul>
         {#each block.rigs as r (r.slot)}
           {@const status = rigFleetStatus.bySlot.get(r.slot)}
@@ -1870,6 +1893,55 @@
   button.rig.alert-low {
     border-color: rgba(248, 113, 113, 0.78);
     background: rgba(127, 29, 29, 0.42);
+  }
+  .fleet-triage-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.35rem 0.45rem;
+    margin: 0 0 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.44);
+    background: rgba(12, 26, 40, 0.88);
+    font-size: 0.72rem;
+    color: #dbeafe;
+  }
+  .fleet-triage-bar.clear {
+    border-color: rgba(52, 211, 153, 0.5);
+    background: rgba(10, 44, 34, 0.64);
+  }
+  .fleet-triage-bar.urgent {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(78, 20, 22, 0.68);
+  }
+  .ft-summary {
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .ft-btn {
+    align-self: flex-start;
+    padding: 0.16rem 0.46rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    background: rgba(14, 116, 144, 0.85);
+    color: #f8fafc;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .ft-btn.danger {
+    border-color: rgba(248, 113, 113, 0.78);
+    background: rgba(153, 27, 27, 0.9);
+  }
+  .ft-btn.warn {
+    border-color: rgba(250, 204, 21, 0.75);
+    background: rgba(146, 64, 14, 0.9);
+    color: #fef3c7;
+  }
+  .ft-btn.launch {
+    border-color: rgba(52, 211, 153, 0.75);
+    background: rgba(16, 128, 84, 0.9);
   }
   .rig-vitals-strip {
     display: flex;

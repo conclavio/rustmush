@@ -1859,4 +1859,80 @@ describe("QuarryScreen's side pane", () => {
     expect(screen.getByRole("status", { name: "wash family ore market" }).textContent).toContain("Top Paying Wash");
     r2.unmount();
   });
+
+  it("Wave NC: Multi-rig Site Map surfaces Fleet Triage posture and priority 1-click Recover > Unload > Launch CTA", async () => {
+    const makeFleetApp = (rigs: Record<string, unknown>[]) => {
+      const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+      rawSite.site.family = "strategic";
+      rawSite.site.addressed = 1;
+      rawSite.site.rigs = rigs;
+      rawSite.site.readings = [];
+      const quarry = new QuarryStore();
+      quarry.applySite(rawSite, Date.now());
+      const focusComposer = vi.fn();
+      const app = {
+        quarry,
+        focusComposer,
+        refreshQuarry: vi.fn(),
+        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: 100 },
+          ambient: { docked: true, settledPad: true },
+          trade: { venueId: "ceres", voyage: null },
+          miningClaimLines: [],
+        },
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. 4-rig fleet: Low-battery Rig #3 wins priority triage over Full Rig #2 and Bay Rig #4
+    const s1 = makeFleetApp([
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: { addr: "A", ore: "strategic_ore", k: 1, cycles: 4, due_ic: 100, stop: false, blind: false, text: "Drilling A" }, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: [6, 6], charge_pct: 15, hopper: "1 of 6 t", act: null, leg: null, line: "3 #3 low", run: null, queued: null, plan: null },
+      { slot: 4, mark: "#4", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "4 #4 bay", run: null, queued: null, plan: null },
+    ]);
+    const r1 = render(QuarryScreen, { props: { app: s1.app } });
+    const bar1 = screen.getByRole("status", { name: "surface fleet triage" });
+    expect(bar1.textContent).toContain("Fleet (4): 3 On Ground · 1 In Bay · 1 Drilling · 1 Full · 1 Low Bat");
+    await fireEvent.click(within(bar1).getByRole("button", { name: "Recover Rig #3 (15%)" }));
+    expect(s1.focusComposer).toHaveBeenCalledWith("+tv/3 recover go");
+    r1.unmount();
+
+    // 2. Without low-battery rig, Full Rig #2 wins priority -> prefills +tv/2 unload go
+    const s2 = makeFleetApp([
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 60, hopper: "6 of 6 t", act: null, leg: null, line: "2 #2 full", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
+    ]);
+    const r2 = render(QuarryScreen, { props: { app: s2.app } });
+    const bar2 = screen.getByRole("status", { name: "surface fleet triage" });
+    await fireEvent.click(within(bar2).getByRole("button", { name: "Unload Rig #2 (6t)" }));
+    expect(s2.focusComposer).toHaveBeenCalledWith("+tv/2 unload go");
+    r2.unmount();
+
+    // 3. Only bay rig remaining -> Launch Rig #3 (In Bay) prefills +tv/3 launch go
+    const s3 = makeFleetApp([
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 3, mark: "#3", cell: null, charge_pct: 100, hopper: "0 of 6 t", act: null, leg: null, line: "3 #3 bay", run: null, queued: null, plan: null },
+    ]);
+    const r3 = render(QuarryScreen, { props: { app: s3.app } });
+    const bar3 = screen.getByRole("status", { name: "surface fleet triage" });
+    await fireEvent.click(within(bar3).getByRole("button", { name: "Launch Rig #3 (In Bay)" }));
+    expect(s3.focusComposer).toHaveBeenCalledWith("+tv/3 launch go");
+    r3.unmount();
+
+    // 4. All rigs deployed & healthy -> All Clear with no triage button
+    const s4 = makeFleetApp([
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 85, hopper: "2 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      { slot: 2, mark: "#2", cell: [4, 4], charge_pct: 70, hopper: "1 of 6 t", act: null, leg: null, line: "2 #2 ok", run: null, queued: null, plan: null },
+    ]);
+    const r4 = render(QuarryScreen, { props: { app: s4.app } });
+    const bar4 = screen.getByRole("status", { name: "surface fleet triage" });
+    expect(bar4.textContent).toContain("All Clear");
+    expect(within(bar4).queryByRole("button")).toBeNull();
+    r4.unmount();
+  });
 });

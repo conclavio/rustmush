@@ -52,6 +52,17 @@ namespace TacSim.UI
         public string SurfaceFleetExtractionSnapshot { get; private set; } = string.Empty;
         public string SurfaceAutomationStatusSnapshot { get; private set; } = string.Empty;
         public string SurfaceBayStatusSnapshot { get; private set; } = string.Empty;
+        public string SurfaceFleetTriageSnapshot { get; private set; } = string.Empty;
+        public bool IsSurfaceFleetTriageVisible => _surfFleetTriageBtn != null && _surfFleetTriageBtn.gameObject.activeSelf;
+        public string SurfaceFleetTriageLabelSnapshot => _surfFleetTriageBtnLbl != null ? _surfFleetTriageBtnLbl.text : string.Empty;
+        public bool TriggerSurfaceFleetTriageForTests()
+        {
+            if (!IsSurfaceFleetTriageVisible || string.IsNullOrEmpty(_surfFleetTriageCmd)) return false;
+            if (_surfFleetTriageSlot > 0)
+                _surface?.SelectRigSlot(_surfFleetTriageSlot);
+            OnCommandRequested?.Invoke(_surfFleetTriageCmd);
+            return true;
+        }
         public bool IsSurfaceDrillInteractable => _surfMineBtn != null && _surfMineBtn.interactable;
         public bool IsSurfaceLaunchVisible => _surfLaunchBtn != null && _surfLaunchBtn.gameObject.activeSelf;
         public bool IsSurfaceLaunchInteractable => _surfLaunchBtn != null && _surfLaunchBtn.gameObject.activeSelf && _surfLaunchBtn.interactable;
@@ -1482,6 +1493,11 @@ namespace TacSim.UI
         private Button _surfDumpBtn;
         private Image _surfDumpBtnImg;
         private Text _surfDumpBtnLbl;
+        private Button _surfFleetTriageBtn;
+        private Image _surfFleetTriageBtnImg;
+        private Text _surfFleetTriageBtnLbl;
+        private int _surfFleetTriageSlot = -1;
+        private string _surfFleetTriageCmd = string.Empty;
         private bool _surfDumpArmed;
         private int _surfDumpArmedSlot = -1;
         private int _surfDumpArmedTonnes = -1;
@@ -5400,6 +5416,16 @@ namespace TacSim.UI
             if (_surfDumpBtnLbl != null) _surfDumpBtnLbl.fontSize = 10;
             _surfDumpBtn.gameObject.SetActive(false);
 
+            _surfFleetTriageBtn = CreateBtn(_surfAutoOpsRow.transform, "FLEET TRIAGE", new Color(0.60f, 0.26f, 0.14f), () =>
+            {
+                TriggerSurfaceFleetTriageForTests();
+            });
+            _surfFleetTriageBtn.name = "SurfaceFleetTriageBtn";
+            _surfFleetTriageBtnImg = _surfFleetTriageBtn.GetComponent<Image>();
+            _surfFleetTriageBtnLbl = _surfFleetTriageBtn.GetComponentInChildren<Text>();
+            if (_surfFleetTriageBtnLbl != null) _surfFleetTriageBtnLbl.fontSize = 10;
+            _surfFleetTriageBtn.gameObject.SetActive(false);
+
             _surfAutoOpsRow.SetActive(false);
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
@@ -5595,7 +5621,93 @@ namespace TacSim.UI
                 _surfStopRunBtn.gameObject.SetActive(showStopRun);
                 _surfStopRunBtn.interactable = stopRunInteractable;
             }
-            bool showAutoRow = showAutoPlan || showStopRun || isRigInBay || showDump;
+            // Wave NC: Multi-Rig Fleet Triage Posture & Priority Action (Recover Low-Bat > Unload Full > Launch Bay)
+            SurfaceFleetTriageSnapshot = string.Empty;
+            _surfFleetTriageSlot = -1;
+            _surfFleetTriageCmd = string.Empty;
+            bool showFleetTriage = false;
+            if (_surface.OwnedRigs != null && _surface.OwnedRigs.Count >= 2)
+            {
+                var fleet = _surface.OwnedRigs;
+                int onGroundCnt = 0;
+                int inBayCnt = 0;
+                int drillingCnt = 0;
+                int fullCnt = 0;
+                int lowBatCnt = 0;
+                TacSim.Surface.SurfaceRigSummary lowBatPick = null;
+                TacSim.Surface.SurfaceRigSummary fullPick = null;
+                TacSim.Surface.SurfaceRigSummary bayPick = null;
+
+                for (int fi = 0; fi < fleet.Count; fi++)
+                {
+                    var fr = fleet[fi];
+                    if (fr == null) continue;
+                    if (fr.OnGround) onGroundCnt++;
+                    else inBayCnt++;
+                    if (fr.HasActiveRun || (fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase)))
+                        drillingCnt++;
+                    if (fr.OnGround && fr.IsHopperFull)
+                    {
+                        fullCnt++;
+                        if (fullPick == null) fullPick = fr;
+                    }
+                    if (fr.OnGround && fr.IsLowBattery)
+                    {
+                        lowBatCnt++;
+                        if (lowBatPick == null || fr.ChargePct < lowBatPick.ChargePct)
+                            lowBatPick = fr;
+                    }
+                    if (!fr.OnGround && bayPick == null)
+                        bayPick = fr;
+                }
+
+                var fParts = new List<string>(5) { $"{onGroundCnt} ON GROUND" };
+                if (inBayCnt > 0) fParts.Add($"{inBayCnt} IN BAY");
+                if (drillingCnt > 0) fParts.Add($"{drillingCnt} DRILLING");
+                if (fullCnt > 0) fParts.Add($"{fullCnt} FULL");
+                if (lowBatCnt > 0) fParts.Add($"{lowBatCnt} LOW BAT");
+                if (lowBatPick == null && fullPick == null && bayPick == null)
+                    fParts.Add("ALL CLEAR");
+                SurfaceFleetTriageSnapshot = $"FLEET ({fleet.Count}): {string.Join(" · ", fParts)}";
+
+                if (lowBatPick != null)
+                {
+                    showFleetTriage = true;
+                    _surfFleetTriageSlot = lowBatPick.Slot;
+                    _surfFleetTriageCmd = $"+tv/{lowBatPick.Slot} recover go";
+                    if (_surfFleetTriageBtnLbl != null)
+                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{lowBatPick.Slot} ({lowBatPick.ChargePct}%)";
+                    if (_surfFleetTriageBtnImg != null)
+                        _surfFleetTriageBtnImg.color = new Color(0.70f, 0.18f, 0.16f);
+                }
+                else if (fullPick != null)
+                {
+                    showFleetTriage = true;
+                    _surfFleetTriageSlot = fullPick.Slot;
+                    _surfFleetTriageCmd = $"+tv/{fullPick.Slot} unload go";
+                    if (_surfFleetTriageBtnLbl != null)
+                        _surfFleetTriageBtnLbl.text = $"UNLOAD RIG #{fullPick.Slot} ({fullPick.HopperLoadedTonnes}t)";
+                    if (_surfFleetTriageBtnImg != null)
+                        _surfFleetTriageBtnImg.color = new Color(0.64f, 0.40f, 0.10f);
+                }
+                else if (bayPick != null)
+                {
+                    showFleetTriage = true;
+                    _surfFleetTriageSlot = bayPick.Slot;
+                    _surfFleetTriageCmd = $"+tv/{bayPick.Slot} launch go";
+                    if (_surfFleetTriageBtnLbl != null)
+                        _surfFleetTriageBtnLbl.text = $"LAUNCH RIG #{bayPick.Slot} (BAY)";
+                    if (_surfFleetTriageBtnImg != null)
+                        _surfFleetTriageBtnImg.color = new Color(0.14f, 0.54f, 0.36f);
+                }
+            }
+            if (_surfFleetTriageBtn != null)
+            {
+                _surfFleetTriageBtn.gameObject.SetActive(showFleetTriage);
+                _surfFleetTriageBtn.interactable = showFleetTriage;
+            }
+
+            bool showAutoRow = showAutoPlan || showStopRun || isRigInBay || showDump || showFleetTriage;
             if (_surfAutoOpsRow != null)
             {
                 _surfAutoOpsRow.SetActive(showAutoRow);
@@ -5700,6 +5812,8 @@ namespace TacSim.UI
                 sb.AppendLine($"<color=#FF7766><b>[LOW BATTERY — RETURN TO PAD]</b></color> Rig charge at {_surface.BatteryPct}% — recover rig to recharge.");
             for (int a = 0; a < inactiveRigAlerts.Count; a++)
                 sb.AppendLine(inactiveRigAlerts[a]);
+            if (!string.IsNullOrEmpty(SurfaceFleetTriageSnapshot))
+                sb.AppendLine($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(SurfaceFleetTriageSnapshot)}</b></color>");
             if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
             {
                 string runProg = _surface.ActiveRunCyclesTotal > 0 ? $" [{_surface.ActiveRunCyclesDone}/{_surface.ActiveRunCyclesTotal}]" : string.Empty;

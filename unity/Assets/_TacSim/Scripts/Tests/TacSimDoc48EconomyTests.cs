@@ -4878,5 +4878,115 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNC_GroundMiningMultiRigFleetTriagePostureAndPriorityAction()
+        {
+            var rootGo = new GameObject("WaveNCFleetTriageTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var surfGo = new GameObject("WaveNCSurface");
+                surfGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // 1. 3-rig fleet: Rig 1 drilling healthy, Rig 2 full hopper (6/6t), Rig 3 low battery (15%), Rig 4 in bay
+                // Priority 1: Low Battery Recover beats Full Hopper Unload & Bay Launch
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 drilling"", ""run"": { ""k"": 1, ""cycles"": 4, ""stop"": false, ""text"": ""Drilling A (1/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": [6, 6], ""charge_pct"": 15, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 3 low bat"" },
+                            { ""slot"": 4, ""mark"": ""#4"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 4 in bay"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                StringAssert.Contains("FLEET (4): 3 ON GROUND · 1 IN BAY · 1 DRILLING · 1 FULL · 1 LOW BAT", hud.Overlays.SurfaceFleetTriageSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSurfaceFleetTriageVisible);
+                Assert.AreEqual("RECOVER RIG #3 (15%)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
+                Assert.AreEqual("+tv/3 recover go", emitted[emitted.Count - 1]);
+
+                // 2. Once Rig 3 is recovered (in bay), Priority 2 surfaces Unload Rig #2 (6t)
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("UNLOAD RIG #2 (6t)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
+                Assert.AreEqual("+tv/2 unload go", emitted[emitted.Count - 1]);
+
+                // 3. Once Rig 2 is unloaded, Priority 3 surfaces Launch Rig #3 (BAY)
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("LAUNCH RIG #3 (BAY)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
+                Assert.AreEqual("+tv/3 launch go", emitted[emitted.Count - 1]);
+
+                // 4. All rigs deployed and healthy -> ALL CLEAR and triage button hidden
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 2 ok"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                StringAssert.Contains("ALL CLEAR", hud.Overlays.SurfaceFleetTriageSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSurfaceFleetTriageVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
