@@ -91,6 +91,13 @@ namespace TacSim.Tests
             var res = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front", overrides);
             Assert.AreEqual("Mk2 Burst Laser", res.Weapons[0].Label);
             Assert.AreEqual(6.0, res.Weapons[0].HeatPerSec, 0.01);
+
+            // Out-of-range laser does not trigger overheating or add firing heat
+            overrides["tacsim.weapon.pulse_burst_mk2"].MaxRangeM = 2000.0;
+            var outOfRange = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 3500.0, "front", overrides);
+            Assert.IsFalse(outOfRange.Weapons[0].InRange);
+            Assert.IsFalse(outOfRange.OverheatTimeS.HasValue);
+            Assert.IsTrue(outOfRange.ThermalStatus.Contains("Cold"));
         }
     }
 }

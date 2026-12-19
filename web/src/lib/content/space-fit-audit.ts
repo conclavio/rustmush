@@ -249,15 +249,28 @@ export function balanceSpaceFitRcsDamping(
   const def = asRecord(entry.def);
   const rcs = { ...asRecord(def.rcs) };
 
-  const transDv = typeof rcs.trans_dv_mmps_per_frame === "number" ? rcs.trans_dv_mmps_per_frame : 30;
-  const attRate =
+  let transDv = typeof rcs.trans_dv_mmps_per_frame === "number" ? rcs.trans_dv_mmps_per_frame : 30;
+  let attRate =
     typeof rcs.attitude_rate_mdeg_s_per_frame === "number"
       ? rcs.attitude_rate_mdeg_s_per_frame
       : 180;
-  const rollRate =
+  let rollRate =
     typeof rcs.roll_rate_mdeg_s_per_frame === "number"
       ? rcs.roll_rate_mdeg_s_per_frame
       : 240;
+
+  if (transDv <= 0) {
+    transDv = 40;
+    rcs.trans_dv_mmps_per_frame = transDv;
+  }
+  if (attRate <= 0) {
+    attRate = 200;
+    rcs.attitude_rate_mdeg_s_per_frame = attRate;
+  }
+  if (rollRate <= 0) {
+    rollRate = 240;
+    rcs.roll_rate_mdeg_s_per_frame = rollRate;
+  }
 
   rcs.damp_trans_mmps_per_frame = Math.max(1, Math.round(transDv * 0.5));
   rcs.damp_attitude_mdeg_s_per_frame = Math.max(1, Math.round(attRate * 0.5));
@@ -285,7 +298,11 @@ export function flipDualModeLaserPosture(
     const m = { ...asRecord(mounts[i]) };
     const ref = typeof m.mount === "string" ? m.mount : "";
     const curMode = typeof m.mode === "string" ? m.mode : "offence";
-    if (ref.includes("laser") && curMode !== targetMode) {
+    const declaredModes = Array.isArray(m.modes)
+      ? m.modes.filter((x): x is string => typeof x === "string")
+      : [];
+    const supportsTarget = declaredModes.length === 0 || declaredModes.includes(targetMode);
+    if (ref.includes("laser") && supportsTarget && curMode !== targetMode) {
       m.mode = targetMode;
       mounts[i] = m;
       break;

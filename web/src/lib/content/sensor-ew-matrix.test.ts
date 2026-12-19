@@ -116,4 +116,39 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.broken_sight"]?.def ?? null;
     expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
   });
+
+  it("clamps negative share_range_cells to 0 (not max) and preserves valid single-axis counter-filters", () => {
+    const negShare: JsonValue = {
+      manifest: { id: "tacsim.pack.neg_share", version: 1 },
+      entries: {
+        "tacsim.sensor.neg": {
+          kind: "sensor",
+          def: {
+            label: "Neg Share Sight",
+            max_range_cells: 60,
+            max_attenuation: 40,
+            share_range_cells: -10,
+          },
+        },
+      },
+    };
+    const { doc: fixedShare, fixedCount: shareFixes } = normalizeSensorCounterBounds(negShare, "tacsim.sensor.neg");
+    expect(shareFixes).toBe(1);
+    const shareDef = (fixedShare as Record<string, Record<string, Record<string, Record<string, unknown>>>>).entries!["tacsim.sensor.neg"]!.def!;
+    expect(shareDef.share_range_cells).toBe(0);
+
+    const sigOnlyFilter: JsonValue = {
+      manifest: { id: "tacsim.pack.sig_filter", version: 1 },
+      entries: {
+        "tacsim.sensor.sig_filter": {
+          kind: "sensor",
+          def: {
+            label: "Signal Filter",
+            emission: { attenuation_recovery: 0, signature_recovery_permille: 150 },
+          },
+        },
+      },
+    };
+    expect(normalizeSensorCounterBounds(sigOnlyFilter, "tacsim.sensor.sig_filter").fixedCount).toBe(0);
+  });
 });

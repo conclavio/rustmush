@@ -162,7 +162,10 @@ export function auditShipLogisticsRail(doc: JsonValue | null): ShipLogisticsRail
       propKg += massKg;
     } else if (bayId === "provisions" || bayAcceptsAny(bay, ["stow.provisions"])) {
       provisionsKg += massKg;
-    } else if (bayId === "cargo" || bayAcceptsAny(bay, ["stow.bulk", "stow.ore"])) {
+    } else if (
+      bayId === "cargo" ||
+      bayAcceptsAny(bay, ["stow.bulk", "stow.general", "stow.ore", "stow.cargo", "stow.container"])
+    ) {
       cargoKg += massKg;
     }
   }
@@ -350,7 +353,9 @@ export function repairShipLogisticsRail(
     const limits = asRecord(asRecord(rawBay)?.limits);
     stowageMassTotalKg += Math.max(0, Number(limits?.["si.mass_kg"] ?? 0));
   }
-  const floorKg = stowageMassTotalKg + Number(log.berths) * Number(log.occupant_allowance_kg);
+  const resolvedBerths = Math.max(1, Math.round(Number(log.berths ?? 1)));
+  const resolvedOcc = Math.max(1, Math.round(Number(log.occupant_allowance_kg ?? 100)));
+  const floorKg = stowageMassTotalKg + resolvedBerths * resolvedOcc;
   const curCeiling = Number(log.payload_ceiling_kg ?? 0);
   if (!Number.isFinite(curCeiling) || curCeiling < floorKg) {
     log.payload_ceiling_kg = Math.ceil(floorKg / 1000) * 1000;

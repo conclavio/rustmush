@@ -15,6 +15,10 @@ namespace TacSim.UI
         public string Label = string.Empty;
         public int PMin = 10;
         public int PMax = 950;
+        public int ErrorShooterSpeed = 1000;
+        public int ErrorTargetLateralSpeed = 800;
+        public int ErrorGunnery = 1000;
+        public int ErrorSensorCondition = 500;
         public readonly List<StudioResolutionKnot> Knots = new List<StudioResolutionKnot>();
         public readonly List<string> Warnings = new List<string>();
     }
@@ -102,8 +106,19 @@ namespace TacSim.UI
             var res = new StudioResolutionAnalysis();
             if (def == null || !def.IsObject) return res;
             res.Label = def.Str("label", "Direct-fire resolution");
-            res.PMin = Math.Max(0, Math.Min(1000, def.Int("p_min", 10)));
-            res.PMax = Math.Max(0, Math.Min(1000, def.Int("p_max", 950)));
+            int rawPMin = def.Int("p_min", 10);
+            int rawPMax = def.Int("p_max", 950);
+            res.PMin = Math.Max(0, Math.Min(1000, rawPMin));
+            res.PMax = Math.Max(0, Math.Min(1000, rawPMax));
+
+            var et = def["error_terms"];
+            if (et.IsObject)
+            {
+                res.ErrorShooterSpeed = et.Int("shooter_speed", 1000);
+                res.ErrorTargetLateralSpeed = et.Int("target_lateral_speed", 800);
+                res.ErrorGunnery = et.Int("gunnery", 1000);
+                res.ErrorSensorCondition = et.Int("sensor_condition", 500);
+            }
 
             var curve = def["hit_curve"].AsArray();
             if (curve != null)
@@ -116,8 +131,18 @@ namespace TacSim.UI
                 }
             }
 
+            if (rawPMin < 0 || rawPMin > 1000) res.Warnings.Add($"p_min ({rawPMin}) must be within 0..1000.");
+            if (rawPMax < 0 || rawPMax > 1000) res.Warnings.Add($"p_max ({rawPMax}) must be within 0..1000.");
             if (res.PMin >= res.PMax) res.Warnings.Add($"p_min ({res.PMin}) must be < p_max ({res.PMax}).");
             if (res.Knots.Count < 2) res.Warnings.Add("hit_curve requires at least two knots.");
+            for (int i = 0; i < res.Knots.Count; i++)
+            {
+                if (res.Knots[i].X < 0 || res.Knots[i].PPermille < 0 || res.Knots[i].PPermille > 1000)
+                {
+                    res.Warnings.Add($"hit_curve knot #{i} ({res.Knots[i].X}, {res.Knots[i].PPermille}) is out of valid range.");
+                    break;
+                }
+            }
             for (int i = 1; i < res.Knots.Count; i++)
             {
                 if (res.Knots[i].X <= res.Knots[i - 1].X)
@@ -131,6 +156,14 @@ namespace TacSim.UI
                     break;
                 }
             }
+            if (res.ErrorShooterSpeed < 0 || res.ErrorShooterSpeed > 5000)
+                res.Warnings.Add($"error_terms.shooter_speed ({res.ErrorShooterSpeed}) must be within 0..5000.");
+            if (res.ErrorTargetLateralSpeed < 0 || res.ErrorTargetLateralSpeed > 5000)
+                res.Warnings.Add($"error_terms.target_lateral_speed ({res.ErrorTargetLateralSpeed}) must be within 0..5000.");
+            if (res.ErrorGunnery < 0 || res.ErrorGunnery > 5000)
+                res.Warnings.Add($"error_terms.gunnery ({res.ErrorGunnery}) must be within 0..5000.");
+            if (res.ErrorSensorCondition < 0 || res.ErrorSensorCondition > 5000)
+                res.Warnings.Add($"error_terms.sensor_condition ({res.ErrorSensorCondition}) must be within 0..5000.");
             return res;
         }
 
@@ -168,12 +201,12 @@ namespace TacSim.UI
 
             int pMin = res != null ? res.PMin : 10;
             int pMax = res != null ? res.PMax : 950;
-            int clamped = (int)Math.Round(Math.Max(pMin, Math.Min(pMax, raw)));
+            int clamped = (int)Math.Round(Math.Max(pMin, Math.Min(pMax, raw)), MidpointRounding.AwayFromZero);
             return new StudioShotProbeResult
             {
-                AngularSizeMrad = Math.Round(ang, 2),
-                XRatio = (int)Math.Round(x),
-                RawPermille = (int)Math.Round(raw),
+                AngularSizeMrad = Math.Round(ang, 2, MidpointRounding.AwayFromZero),
+                XRatio = (int)Math.Round(x, MidpointRounding.AwayFromZero),
+                RawPermille = (int)Math.Round(raw, MidpointRounding.AwayFromZero),
                 ClampedPermille = clamped,
                 HitChancePct = clamped / 10.0,
             };
@@ -195,7 +228,7 @@ namespace TacSim.UI
             {
                 int rounds = res.Damage > 0 ? (int)Math.Ceiling((double)Benchmarks[i].armor / res.Damage) : 0;
                 int pct = res.CountPerLoad > 0 && rounds > 0
-                    ? Math.Min(100, (int)Math.Round((double)rounds / res.CountPerLoad * 100.0))
+                    ? Math.Min(100, (int)Math.Round((double)rounds / res.CountPerLoad * 100.0, MidpointRounding.AwayFromZero))
                     : 0;
                 res.Benchmarks.Add(new StudioArmorBreachBenchmark
                 {
@@ -244,9 +277,18 @@ namespace TacSim.UI
             if (def == null || !def.IsObject) return res;
             res.Label = def.Str("label", "Power Plant");
             res.MassKg = Math.Max(0.0, def.Double("mass_kg", 0.0));
-            res.MassTons = Math.Round(res.MassKg / 1000.0, 2);
+            res.MassTons = Math.Round(res.MassKg / 1000.0, 2, MidpointRounding.AwayFromZero);
             ContentStudioCatalog.ReadStringList(def["states"], res.States);
             if (res.MassKg <= 0.0) res.Warnings.Add("Power plant mass_kg must be positive.");
+            var seenStates = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < res.States.Count; i++)
+            {
+                if (!seenStates.Add(res.States[i]))
+                {
+                    res.Warnings.Add("Power plant states list contains duplicate entries.");
+                    break;
+                }
+            }
             string[] req = { "off", "starting", "online" };
             for (int i = 0; i < req.Length; i++)
                 if (!res.States.Contains(req[i])) res.Warnings.Add($"Missing lifecycle state \"{req[i]}\".");
@@ -412,10 +454,13 @@ namespace TacSim.UI
             var def = entry["def"];
             int fixes = 0;
 
-            long origMass = def.Long("mass_kg", 0L);
-            if (origMass < 50L)
+            double origMass = def.Double("mass_kg", 0.0);
+            long massKg = !double.IsNaN(origMass) && !double.IsInfinity(origMass) && origMass >= 50.0
+                ? (long)Math.Round(origMass, MidpointRounding.AwayFromZero)
+                : 300L;
+            if (Math.Abs(massKg - origMass) > 1e-9 || !def.ContainsKey("mass_kg"))
             {
-                def["mass_kg"] = JsonNode.FromLong(300L);
+                def["mass_kg"] = JsonNode.FromLong(massKg);
                 fixes++;
             }
 

@@ -163,10 +163,41 @@ namespace TacSim.Tests
 
             var healed = TacSimShipInteriorAuditModel.HealShipInterior(broken, out int fixedCount);
             Assert.GreaterOrEqual(fixedCount, 5);
+            var mergedNames = healed["entries"]["tacsim.unit.broken"]["def"]["interior"]["exits"][0]["names"].AsArray();
+            Assert.AreEqual("Bridge;u", mergedNames[0].AsString());
+            Assert.AreEqual("Airlock;d", mergedNames[1].AsString());
             var cleanHealed = TacSimShipInteriorAuditModel.Analyze(healed);
             Assert.AreEqual(0, cleanHealed.ErrorCount);
             Assert.AreEqual(0, cleanHealed.WarningCount);
             Assert.AreEqual(100, cleanHealed.ReadinessScore);
+
+            // Heals missing airlock reference and links a 2-room island with one single bridge hatch
+            var island = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.island"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.island"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Island"",
+                            ""interior"": {
+                                ""space"": ""missing_airlock"",
+                                ""rooms"": [
+                                    { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                                    { ""id"": ""aft_a"", ""name"": ""Aft A"", ""kind"": ""walkable"" },
+                                    { ""id"": ""aft_b"", ""name"": ""Aft B"", ""kind"": ""walkable"" }
+                                ],
+                                ""exits"": [{ ""from"": ""aft_a"", ""to"": ""aft_b"", ""names"": [""Aft B"", ""Aft A""] }]
+                            }
+                        }
+                    }
+                }
+            }");
+            var healedIsland = TacSimShipInteriorAuditModel.HealShipInterior(island, out int islandFixes);
+            Assert.AreEqual(2, islandFixes);
+            var islandRep = TacSimShipInteriorAuditModel.Analyze(healedIsland);
+            Assert.AreEqual("airlock", islandRep.AirlockRoomId);
+            Assert.AreEqual(0, islandRep.ErrorCount);
+            Assert.AreEqual(100, islandRep.ReadinessScore);
         }
     }
 }

@@ -60,16 +60,16 @@ namespace TacSim.UI
                 double dv = Math.Max(100.0, t.Double("dv_mps", 12000.0));
                 int dmg = Math.Max(0, t.Int("warhead_damage", 180));
 
-                rep.AccelG = Math.Round(accel / 9.81, 1);
-                rep.BurnDurationS = Math.Round(dv / accel, 1);
+                rep.AccelG = Math.Round(accel / 9.81, 1, MidpointRounding.AwayFromZero);
+                rep.BurnDurationS = Math.Round(dv / accel, 1, MidpointRounding.AwayFromZero);
                 rep.SalvoDamage = salvo * dmg;
-                rep.SustainedDpm = (int)Math.Round(rep.SalvoDamage * (60000.0 / reloadMs));
+                rep.SustainedDpm = (int)Math.Round(rep.SalvoDamage * (60000.0 / reloadMs), MidpointRounding.AwayFromZero);
                 rep.MaxRangeKm = 250.0;
 
                 int[] probes = { 50, 100, 200 };
                 for (int i = 0; i < probes.Length; i++)
                 {
-                    double tof = Math.Round(TorpedoTimeS(probes[i] * 1000.0, accel, dv), 1);
+                    double tof = Math.Round(TorpedoTimeS(probes[i] * 1000.0, accel, dv), 1, MidpointRounding.AwayFromZero);
                     rep.Envelope.Add(new StudioRangeEnvelopePoint
                     {
                         RangeKm = probes[i],
@@ -96,18 +96,18 @@ namespace TacSim.UI
                 double offCycle = modes.IsObject && modes["offence"].IsObject ? Math.Max(100.0, modes["offence"].Double("cycle_ms", 5000.0)) : 5000.0;
                 double defCycle = modes.IsObject && modes["defence"].IsObject ? Math.Max(100.0, modes["defence"].Double("cycle_ms", 4000.0)) : 4000.0;
 
-                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1);
-                rep.SustainedDpm = (int)Math.Round(baseDmg * (60000.0 / offCycle));
-                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / Math.Min(offCycle, defCycle)));
+                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1, MidpointRounding.AwayFromZero);
+                rep.SustainedDpm = (int)Math.Round(baseDmg * (60000.0 / offCycle), MidpointRounding.AwayFromZero);
+                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / Math.Min(offCycle, defCycle)), MidpointRounding.AwayFromZero);
 
-                int[] probes = { 0, (int)Math.Round(halfM / 1000.0), (int)Math.Round(defM / 1000.0), (int)Math.Round(maxM / 1000.0) };
+                int[] probes = { 0, (int)Math.Round(halfM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(defM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(maxM / 1000.0, MidpointRounding.AwayFromZero) };
                 Array.Sort(probes);
                 int prev = -1;
                 for (int i = 0; i < probes.Length; i++)
                 {
                     if (probes[i] == prev) continue;
                     prev = probes[i];
-                    double atten = Math.Round(baseDmg * Math.Pow(0.5, (probes[i] * 1000.0) / halfM), 1);
+                    double atten = Math.Round(baseDmg * Math.Pow(0.5, (probes[i] * 1000.0) / halfM), 1, MidpointRounding.AwayFromZero);
                     rep.Envelope.Add(new StudioRangeEnvelopePoint
                     {
                         RangeKm = probes[i],
@@ -134,15 +134,19 @@ namespace TacSim.UI
                 double heat = Math.Max(0.0, s.Double("heat_per_shot_permille", 220.0));
                 double cycle = Math.Max(100.0, s.Double("cycle_ms", 6000.0));
 
-                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1);
-                rep.SustainedDpm = (int)Math.Round(dmg * (60000.0 / cycle));
-                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / cycle));
+                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1, MidpointRounding.AwayFromZero);
+                rep.SustainedDpm = (int)Math.Round(dmg * (60000.0 / cycle), MidpointRounding.AwayFromZero);
+                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / cycle), MidpointRounding.AwayFromZero);
 
-                int[] probes = { 50, 100, (int)Math.Round(maxM / 1000.0) };
+                int[] probes = { 50, 100, (int)Math.Round(maxM / 1000.0, MidpointRounding.AwayFromZero) };
+                Array.Sort(probes);
+                int prevSpinal = -1;
                 for (int i = 0; i < probes.Length; i++)
                 {
-                    double tof = Math.Round((probes[i] * 1000.0) / muzzle, 1);
-                    int dodgeM = (int)Math.Round(0.5 * 20.0 * tof * tof);
+                    if (probes[i] == prevSpinal) continue;
+                    prevSpinal = probes[i];
+                    double tof = Math.Round((probes[i] * 1000.0) / muzzle, 1, MidpointRounding.AwayFromZero);
+                    int dodgeM = (int)Math.Round(0.5 * 20.0 * tof * tof, MidpointRounding.AwayFromZero);
                     rep.Envelope.Add(new StudioRangeEnvelopePoint
                     {
                         RangeKm = probes[i],
@@ -164,8 +168,8 @@ namespace TacSim.UI
                 double cycle = Math.Max(100.0, pd.Double("cycle_ms", 500.0));
                 double burstDmg = pd.Double("damage_per_burst", 50.0);
 
-                rep.MaxRangeKm = Math.Round(Math.Max(0.0, envM) / 1000.0, 1);
-                rep.SustainedDpm = (int)Math.Round(Math.Max(0.0, burstDmg) * (60000.0 / cycle));
+                rep.MaxRangeKm = Math.Round(Math.Max(0.0, envM) / 1000.0, 1, MidpointRounding.AwayFromZero);
+                rep.SustainedDpm = (int)Math.Round(Math.Max(0.0, burstDmg) * (60000.0 / cycle), MidpointRounding.AwayFromZero);
                 if (burstDmg <= 0.0 || envM <= 0.0)
                 {
                     AddFinding(rep, "error", "ZERO_BURST_DAMAGE", "Point-defense envelope and burst damage must be positive.");
@@ -173,8 +177,8 @@ namespace TacSim.UI
                 else
                 {
                     rep.BurstsToKillTorpedo = (int)Math.Ceiling(100.0 / burstDmg);
-                    rep.KillTimeS = Math.Round(rep.BurstsToKillTorpedo * cycle / 1000.0, 2);
-                    rep.MaxInterceptSpeedMps = (int)Math.Round(envM / Math.Max(0.1, rep.KillTimeS));
+                    rep.KillTimeS = Math.Round(rep.BurstsToKillTorpedo * cycle / 1000.0, 2, MidpointRounding.AwayFromZero);
+                    rep.MaxInterceptSpeedMps = (int)Math.Round(envM / Math.Max(0.1, rep.KillTimeS), MidpointRounding.AwayFromZero);
                     rep.Envelope.Add(new StudioRangeEnvelopePoint
                     {
                         RangeKm = rep.MaxRangeKm,
@@ -205,35 +209,59 @@ namespace TacSim.UI
             var family = entry["def"]["family"];
             if (!family.IsObject) return doc;
 
-            if (family["laser"].IsObject)
+            if (family["tubes"].IsObject)
+            {
+                var t = family["tubes"];
+                if (t.Int("salvo", 2) < 1) { t["salvo"] = JsonNode.FromLong(1L); fixedCount++; }
+                if (t.Double("reload_ms", 8000.0) < 4000.0) { t["reload_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if (t.Double("dv_mps", 12000.0) < 4000.0) { t["dv_mps"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if (t.Int("warhead_damage", 180) <= 0) { t["warhead_damage"] = JsonNode.FromLong(180L); fixedCount++; }
+            }
+            else if (family["laser"].IsObject)
             {
                 var l = family["laser"];
-                long maxM = Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0)));
-                if (l.Double("defence_range_m", 0.0) > maxM)
+                long maxM = Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0), MidpointRounding.AwayFromZero));
+                double defM = l.Double("defence_range_m", 0.0);
+                if (defM < 0.0)
+                {
+                    l["defence_range_m"] = JsonNode.FromLong(0L);
+                    fixedCount++;
+                }
+                else if (defM > maxM)
                 {
                     l["defence_range_m"] = JsonNode.FromLong(maxM);
                     fixedCount++;
                 }
-                if (!l["modes"].IsObject) l["modes"] = JsonNode.NewObject();
-                var modes = l["modes"];
-                if (modes["offence"].IsObject && modes["offence"].Double("cycle_ms", 5000.0) < 5000.0)
+                if (l["modes"].IsObject)
                 {
-                    modes["offence"]["cycle_ms"] = JsonNode.FromLong(5000L);
-                    fixedCount++;
+                    var modes = l["modes"];
+                    if (modes["offence"].IsObject && modes["offence"].Double("cycle_ms", 5000.0) < 5000.0)
+                    {
+                        modes["offence"]["cycle_ms"] = JsonNode.FromLong(5000L);
+                        fixedCount++;
+                    }
+                    if (modes["defence"].IsObject && modes["defence"].Double("cycle_ms", 4000.0) < 1000.0)
+                    {
+                        modes["defence"]["cycle_ms"] = JsonNode.FromLong(1000L);
+                        fixedCount++;
+                    }
                 }
-                if (modes["defence"].IsObject && modes["defence"].Double("cycle_ms", 4000.0) < 1000.0)
-                {
-                    modes["defence"]["cycle_ms"] = JsonNode.FromLong(1000L);
-                    fixedCount++;
-                }
+            }
+            else if (family["spinal"].IsObject)
+            {
+                var s = family["spinal"];
+                if (s.Double("cycle_ms", 6000.0) < 4000.0) { s["cycle_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if (s.Double("muzzle_mps", 20000.0) < 5000.0) { s["muzzle_mps"] = JsonNode.FromLong(5000L); fixedCount++; }
+                if (s.Double("round_damage", 145.0) <= 0.0) { s["round_damage"] = JsonNode.FromLong(145L); fixedCount++; }
             }
             else if (family["point_defence"].IsObject)
             {
                 var pd = family["point_defence"];
                 if (pd.Double("envelope_m", 0.0) <= 0.0) { pd["envelope_m"] = JsonNode.FromLong(4000L); fixedCount++; }
                 if (pd.Double("damage_per_burst", 0.0) <= 0.0) { pd["damage_per_burst"] = JsonNode.FromLong(50L); fixedCount++; }
+                if (pd.ContainsKey("cycle_ms") && pd.Double("cycle_ms", 500.0) < 100.0) { pd["cycle_ms"] = JsonNode.FromLong(500L); fixedCount++; }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static double TorpedoTimeS(double distM, double accel, double dv)

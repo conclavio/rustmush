@@ -68,4 +68,47 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     expect(pd.killTimeS).toBe(1);
     expect(pd.maxInterceptSpeedMps).toBe(4000);
   });
+
+  it("repairs tubes and spinal floors and deduplicates 100 km spinal envelope probes", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1 },
+      entries: {
+        fast_tubes: {
+          kind: "space_mount",
+          def: {
+            label: "Fast Tubes",
+            family: { tubes: { salvo: 0, reload_ms: 1500, accel_mps2: 200, dv_mps: 2000, warhead_damage: 0 } },
+          },
+        },
+        slow_spinal: {
+          kind: "space_mount",
+          def: {
+            label: "Slow Spinal",
+            family: { spinal: { muzzle_mps: 2500, max_range_m: 100000, round_damage: 0, heat_per_shot_permille: 200, cycle_ms: 2000 } },
+          },
+        },
+      },
+    };
+
+    const spinalBefore = analyzeSpaceMountBallistics(
+      (doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.slow_spinal!.def!,
+    );
+    expect(spinalBefore.envelope.map((e) => e.rangeKm)).toEqual([50, 100]);
+
+    const tFix = normalizeSpaceMountBounds(doc, "fast_tubes");
+    expect(tFix.fixedCount).toBe(4);
+    expect(
+      analyzeSpaceMountBallistics(
+        (tFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.fast_tubes!.def!,
+      ).findings,
+    ).toHaveLength(0);
+
+    const sFix = normalizeSpaceMountBounds(tFix.doc, "slow_spinal");
+    expect(sFix.fixedCount).toBe(3);
+    expect(
+      analyzeSpaceMountBallistics(
+        (sFix.doc as Record<string, Record<string, Record<string, JsonValue>>>).entries!.slow_spinal!.def!,
+      ).findings,
+    ).toHaveLength(0);
+  });
 });

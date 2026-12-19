@@ -62,4 +62,28 @@ describe("ballistics-power-studio", () => {
     expect(plant.sizeTier).toBe("Orbital Hauler");
     expect(plant.warnings).toEqual([]);
   });
+
+  it("flags negative error_terms, out-of-range p_min/p_max & knots, and duplicate power plant states", () => {
+    const badRes = analyzeResolution({
+      label: "Out-of-bounds",
+      p_min: -5,
+      p_max: 1200,
+      hit_curve: [
+        [-10, 0],
+        [1000, 500],
+      ],
+      error_terms: { shooter_speed: -20, target_lateral_speed: 800, gunnery: 1000, sensor_condition: 500 },
+    });
+    expect(badRes.warnings.some((w) => w.includes("p_min"))).toBe(true);
+    expect(badRes.warnings.some((w) => w.includes("p_max"))).toBe(true);
+    expect(badRes.warnings.some((w) => w.includes("knot #0"))).toBe(true);
+    expect(badRes.warnings.some((w) => w.includes("shooterSpeed"))).toBe(true);
+
+    const dupPlant = analyzePowerPlant({
+      label: "Dup Plant",
+      mass_kg: 500,
+      states: ["off", "starting", "online", "online"],
+    });
+    expect(dupPlant.warnings.some((w) => w.includes("duplicate"))).toBe(true);
+  });
 });

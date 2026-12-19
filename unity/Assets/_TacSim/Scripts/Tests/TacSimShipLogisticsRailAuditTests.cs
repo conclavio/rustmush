@@ -133,6 +133,36 @@ namespace TacSim.Tests
             Assert.AreEqual(4, rep.Crossings.Count);
             Assert.IsTrue(rep.Crossings[0].WithinTank);
             Assert.AreEqual(0, rep.ErrorCount);
+
+            // stow.general cargo bay mass counts toward loaded burn tonnes and omitted occupant_allowance_kg repairs cleanly
+            var genDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.gen"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.gen"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""General Freighter"",
+                            ""class"": ""hauler"",
+                            ""logistics"": {
+                                ""dry_mass_t"": 120,
+                                ""stowage"": {
+                                    ""hold"": { ""accepts"": [""stow.general""], ""limits"": { ""si.mass_kg"": 50000 } },
+                                    ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 40000 } }
+                                },
+                                ""berths"": 2,
+                                ""payload_ceiling_kg"": 80000,
+                                ""drive"": { ""class"": ""coast_hauler"", ""law"": { ""flip"": { ""accel_mg"": 1000, ""exhaust_kms"": 26833, ""landing_accel_mg"": 50 } } }
+                            }
+                        }
+                    }
+                }
+            }");
+            var fixedGen = TacSimShipLogisticsRailAuditModel.Repair(genDoc, out int genFixes);
+            Assert.AreEqual(1, genFixes);
+            var genRep = TacSimShipLogisticsRailAuditModel.Analyze(fixedGen);
+            Assert.AreEqual(0, genRep.ErrorCount);
+            Assert.AreEqual(91000L, genRep.PayloadCeilingKg);
+            Assert.Greater(genRep.Crossings[0].BurnTonnes, 2.5);
         }
     }
 }
