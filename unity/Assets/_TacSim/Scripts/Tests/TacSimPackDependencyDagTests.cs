@@ -104,5 +104,42 @@ namespace TacSim.Tests
             Assert.IsFalse(cycDag.Nodes.Find(n => n.Id == "pack.c").InCycle);
             Assert.AreEqual(0, cycDag.Nodes.Find(n => n.Id == "pack.solo_self").Layer);
         }
+
+        [Test]
+        public void InspectNodeImpactAndFormatDagSummary_ComputeTransitiveSetsAndModalParity()
+        {
+            var modalGo = new UnityEngine.GameObject("DagImpactModalTest");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                var ammo = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.he_105"",""version"":1,""requires"":[]},""entries"":{}}");
+                var cannon = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.cannon_105"",""version"":2,""requires"":[{""id"":""tacsim.pack.he_105"",""version"":1}]},""entries"":{}}");
+                var tank = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.line_tank"",""version"":5,""requires"":[{""id"":""tacsim.pack.cannon_105"",""version"":1}]},""entries"":{}}");
+
+                modal.Workspace.StageEdit("tacsim.pack.he_105", "ammunition/he_105.json", ammo, ammo);
+                modal.Workspace.StageEdit("tacsim.pack.cannon_105", "weapons/cannon_105.json", cannon, cannon);
+                modal.Workspace.StageEdit("tacsim.pack.line_tank", "units/line_tank.json", tank, tank);
+
+                var impact = modal.InspectWorkspacePackImpact("tacsim.pack.cannon_105");
+                Assert.IsNotNull(impact);
+                CollectionAssert.AreEqual(new[] { "tacsim.pack.he_105" }, impact.TransitiveUpstream);
+                CollectionAssert.AreEqual(new[] { "tacsim.pack.line_tank" }, impact.TransitiveDownstream);
+                CollectionAssert.AreEqual(
+                    new[] { "tacsim.pack.cannon_105", "tacsim.pack.he_105", "tacsim.pack.line_tank" },
+                    impact.HighlightedNodeIds);
+                Assert.AreEqual(1, impact.OutgoingEdges.Count);
+                Assert.AreEqual(1, impact.IncomingEdges.Count);
+                Assert.IsNull(modal.InspectWorkspacePackImpact("missing.pack"));
+
+                string summary = modal.ExportWorkspaceDagSummary();
+                Assert.That(summary, Does.Contain("Pack Dependency Graph (3 packs, 2 requires)"));
+                Assert.That(summary, Does.Contain("Safe publish order"));
+                Assert.That(summary, Does.Contain("Flagged Dependency Pins"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
+        }
     }
 }

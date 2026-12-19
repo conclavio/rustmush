@@ -3,6 +3,7 @@
 // (parity with web pack-dependency-dag.ts, Content Studio PR 31).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -47,6 +48,16 @@ namespace TacSim.UI
         public int MissingCount;
         public int SelfCycleCount;
         public int DuplicateRequiresCount;
+    }
+
+    public sealed class StudioPackNodeImpact
+    {
+        public StudioPackDependencyNode Node;
+        public readonly List<string> TransitiveUpstream = new List<string>();
+        public readonly List<string> TransitiveDownstream = new List<string>();
+        public readonly List<string> HighlightedNodeIds = new List<string>();
+        public readonly List<StudioPackDependencyEdge> OutgoingEdges = new List<StudioPackDependencyEdge>();
+        public readonly List<StudioPackDependencyEdge> IncomingEdges = new List<StudioPackDependencyEdge>();
     }
 
     public static class TacSimPackDependencyDagModel
@@ -419,6 +430,100 @@ namespace TacSim.UI
                 }
             }
             return filesTouched;
+        }
+
+        public static StudioPackNodeImpact InspectNodeImpact(StudioPackDependencyDagReport dag, string packId)
+        {
+            if (dag == null || string.IsNullOrWhiteSpace(packId)) return null;
+            var byId = new Dictionary<string, StudioPackDependencyNode>(StringComparer.Ordinal);
+            for (int i = 0; i < dag.Nodes.Count; i++)
+                byId[dag.Nodes[i].Id] = dag.Nodes[i];
+
+            if (!byId.TryGetValue(packId, out var node)) return null;
+
+            var impact = new StudioPackNodeImpact { Node = node };
+            var upstreamSeen = new HashSet<string>(StringComparer.Ordinal);
+            var q = new Queue<string>(node.DirectDeps);
+            while (q.Count > 0)
+            {
+                string cur = q.Dequeue();
+                if (string.IsNullOrEmpty(cur) || string.Equals(cur, packId, StringComparison.Ordinal) || !upstreamSeen.Add(cur))
+                    continue;
+                if (byId.TryGetValue(cur, out var curNode))
+                {
+                    for (int i = 0; i < curNode.DirectDeps.Count; i++)
+                    {
+                        string dep = curNode.DirectDeps[i];
+                        if (!upstreamSeen.Contains(dep) && !string.Equals(dep, packId, StringComparison.Ordinal))
+                            q.Enqueue(dep);
+                    }
+                }
+            }
+
+            var upstreamSorted = new List<string>(upstreamSeen);
+            upstreamSorted.Sort(StringComparer.Ordinal);
+            impact.TransitiveUpstream.AddRange(upstreamSorted);
+            impact.TransitiveDownstream.AddRange(node.TransitiveBlastRadius);
+
+            var highlighted = new HashSet<string>(StringComparer.Ordinal) { packId };
+            for (int i = 0; i < impact.TransitiveUpstream.Count; i++) highlighted.Add(impact.TransitiveUpstream[i]);
+            for (int i = 0; i < impact.TransitiveDownstream.Count; i++) highlighted.Add(impact.TransitiveDownstream[i]);
+            var highlightedSorted = new List<string>(highlighted);
+            highlightedSorted.Sort(StringComparer.Ordinal);
+            impact.HighlightedNodeIds.AddRange(highlightedSorted);
+
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var edge = dag.Edges[i];
+                if (string.Equals(edge.FromPackId, packId, StringComparison.Ordinal))
+                    impact.OutgoingEdges.Add(edge);
+                if (string.Equals(edge.ToPackId, packId, StringComparison.Ordinal))
+                    impact.IncomingEdges.Add(edge);
+            }
+            return impact;
+        }
+
+        public static string FormatDagSummary(StudioPackDependencyDagReport dag)
+        {
+            if (dag == null) return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine($"### Pack Dependency Graph ({dag.Nodes.Count} packs, {dag.Edges.Count} requires)");
+            sb.AppendLine($"- **Version drift**: {dag.DriftCount} | **Missing**: {dag.MissingCount} | **Cycles**: {dag.CyclePackIds.Count} | **Duplicate requires**: {dag.DuplicateRequiresCount}");
+            if (dag.PublishOrder.Count > 0)
+            {
+                sb.Append("- **Safe publish order**: ");
+                for (int i = 0; i < dag.PublishOrder.Count; i++)
+                {
+                    if (i > 0) sb.Append(" -> ");
+                    sb.Append($"{i + 1}. `{dag.PublishOrder[i]}`");
+                }
+                sb.AppendLine();
+            }
+            if (dag.CyclePackIds.Count > 0)
+            {
+                sb.Append("- **Cycle packs**: ");
+                for (int i = 0; i < dag.CyclePackIds.Count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append($"`{dag.CyclePackIds[i]}`");
+                }
+                sb.AppendLine();
+            }
+            bool wroteFlagged = false;
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var e = dag.Edges[i];
+                if (e.Status == DependencyEdgeStatus.Ok) continue;
+                if (!wroteFlagged)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("#### Flagged Dependency Pins");
+                    wroteFlagged = true;
+                }
+                string actual = e.ActualVersion.HasValue ? "v" + e.ActualVersion.Value : "missing";
+                sb.AppendLine($"- `{e.FromPackId}` -> `{e.ToPackId}`: requires v{e.RequiredVersion}, actual {actual} ({e.Status})");
+            }
+            return sb.ToString();
         }
     }
 }
