@@ -389,6 +389,7 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
   }
 
   const danglingEdges: Array<[string, string]> = [];
+  const seenUndirectedEdges = new Set<string>();
   let roadMeters = 0;
   for (const [a, b] of arena.waypointEdges) {
     if (a === b) {
@@ -410,6 +411,16 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
       });
       continue;
     }
+    const edgeKey = a < b ? `${a}::${b}` : `${b}::${a}`;
+    if (seenUndirectedEdges.has(edgeKey)) {
+      diagnostics.push({
+        severity: "warning",
+        code: "DUPLICATE_WAYPOINT_EDGE",
+        message: `Waypoint edge [${a}, ${b}] is declared more than once.`,
+      });
+      continue;
+    }
+    seenUndirectedEdges.add(edgeKey);
     adj.get(a)?.push(b);
     adj.get(b)?.push(a);
     roadMeters += Math.hypot(nb.x - na.x, nb.y - na.y) * cellM;
@@ -718,8 +729,18 @@ export function addArenaWaypointNode(
   wp.nodes = nodes;
 
   if (connectToId && connectToId.trim() && connectToId.trim() !== cleanId) {
+    const peer = connectToId.trim();
     const edges = asArray(wp.edges);
-    edges.push([connectToId.trim(), cleanId]);
+    const alreadyConnected = edges.some((rawEdge) => {
+      const pair = asArray(rawEdge);
+      if (pair.length < 2) return false;
+      const ea = asString(pair[0]);
+      const eb = asString(pair[1]);
+      return (ea === peer && eb === cleanId) || (ea === cleanId && eb === peer);
+    });
+    if (!alreadyConnected) {
+      edges.push([peer, cleanId]);
+    }
     wp.edges = edges;
   }
   return next;

@@ -252,4 +252,68 @@ describe("batch-rebalance macro engine", () => {
     });
     expect(oreScaled.totalFieldsChanged).toBe(3); // mass_kg, volume_l, lifted payload_ceiling_kg
   });
+
+  it("preserves strict bid < ask vendor spread under aggressive downward scaling and non-decreasing hardware_recipe tuples", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "lane.tight",
+        repoPath: "lane/tight.json",
+        currentDoc: {
+          entries: {
+            ceres_port: {
+              kind: "port",
+              def: {
+                vendors: [
+                  {
+                    asks: [{ good: "water", price_major: 10 }],
+                    bids: [{ good: "water", price_major: 9 }],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "hardware.gov",
+        repoPath: "hardware/governed.json",
+        currentDoc: {
+          entries: {
+            core_refit: {
+              kind: "hardware_recipe",
+              def: { label: "Core Refit", work_units: [10, 8, 9] },
+            },
+          },
+        },
+      },
+    ];
+
+    const vendorDown = previewBatchMacro(staged, {
+      kind: "scale_vendor_spreads",
+      deltaPct: -95,
+      filterText: "water",
+    });
+    const vend = (
+      vendorDown.affectedFiles[0]!.nextDoc as {
+        entries: Record<string, { def: { vendors: Array<{ asks: Array<{ price_major: number }>; bids: Array<{ price_major: number }> }> } }>;
+      }
+    ).entries.ceres_port!.def.vendors[0]!;
+    expect(vend.bids[0]!.price_major).toBe(1);
+    expect(vend.asks[0]!.price_major).toBe(2);
+    expect(vend.asks[0]!.price_major).toBeGreaterThan(vend.bids[0]!.price_major);
+
+    const hwScaled = previewBatchMacro(staged, {
+      kind: "scale_recipe_work_units",
+      deltaPct: 20,
+      filterText: "core",
+    });
+    const wu = (
+      hwScaled.affectedFiles[0]!.nextDoc as {
+        entries: Record<string, { def: { work_units: number[] } }>;
+      }
+    ).entries.core_refit!.def.work_units;
+    expect(wu[0]).toBe(12);
+    expect(wu[1]).toBeGreaterThanOrEqual(wu[0]!);
+    expect(wu[2]).toBeGreaterThanOrEqual(wu[1]!);
+  });
 });

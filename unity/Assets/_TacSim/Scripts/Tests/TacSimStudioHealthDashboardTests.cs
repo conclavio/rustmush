@@ -80,5 +80,19 @@ namespace TacSim.Tests
             Assert.That(unitPillar.HeadlineMetric, Does.Contain("1 ground"));
             Assert.That(unitPillar.HeadlineMetric, Does.Contain("1 ships"));
         }
+
+        [Test]
+        public void ExecutiveDashboard_CountsSingularComponentPacksAndMatchesUrgencyTieBreaker()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Packs.Add(new StudioPackSummary { Id = "tacsim.weapon.cannon_105", Family = "component", RepoPath = "weapons/cannon_105.json" });
+            catalog.Packs.Add(new StudioPackSummary { Id = "tacsim.sensor.ecm_mk1", Family = "component", RepoPath = "sensors/ecm_mk1.json" });
+
+            var dash = TacSimStudioHealthDashboardModel.Build(catalog, new ContentWorkspaceChangeSet());
+            var econ = dash.Pillars.Find(p => p.Id == "economy");
+            Assert.IsNotNull(econ);
+            Assert.That(econ.HeadlineMetric, Does.Contain("2 packs"));
+            Assert.AreEqual("tacsim.weapon.cannon_105", econ.FocusPackId);
+        }
     }
 }

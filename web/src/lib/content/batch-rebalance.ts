@@ -202,6 +202,14 @@ function applyMacroToSingleDoc(
       const vendors = Array.isArray(rawEntry.def.vendors) ? rawEntry.def.vendors : [];
       for (const v of vendors) {
         if (!isRecord(v)) continue;
+        const scaledRows: Array<{
+          side: "asks" | "bids";
+          good: string;
+          before: number;
+          row: Record<string, unknown>;
+        }> = [];
+        const maxBidByGood = new Map<string, number>();
+
         for (const side of ["asks", "bids"] as const) {
           const list = Array.isArray(v[side]) ? (v[side] as unknown[]) : [];
           for (const row of list) {
@@ -210,10 +218,26 @@ function applyMacroToSingleDoc(
             if (!matchesFilter(filterLower, good, entryId)) continue;
             const before = row.price_major;
             const after = scaleInt(before, spec.deltaPct, 1);
-            if (after !== before) {
-              row.price_major = after;
-              pushSample(`${entryId} ${side} ${good}: ${before} -> ${after} cr`);
+            row.price_major = after;
+            scaledRows.push({ side, good, before, row });
+            if (side === "bids" && good) {
+              const prevMax = maxBidByGood.get(good) ?? 0;
+              if (after > prevMax) maxBidByGood.set(good, after);
             }
+          }
+        }
+
+        // Preserve strict non-inverted spread (bid < ask) so sharp downward scaling never creates arbitrage loops
+        for (const item of scaledRows) {
+          if (item.side === "asks" && item.good) {
+            const maxBid = maxBidByGood.get(item.good);
+            if (maxBid !== undefined && typeof item.row.price_major === "number" && item.row.price_major <= maxBid) {
+              item.row.price_major = maxBid + 1;
+            }
+          }
+          const finalPrice = item.row.price_major;
+          if (typeof finalPrice === "number" && finalPrice !== item.before) {
+            pushSample(`${entryId} ${item.side} ${item.good}: ${item.before} -> ${finalPrice} cr`);
           }
         }
       }
@@ -234,9 +258,13 @@ function applyMacroToSingleDoc(
           pushSample(`${entryId}.work_units: ${before} -> ${after}`);
         }
       } else if (Array.isArray(def.work_units)) {
-        const nextArr = (def.work_units as unknown[]).map((u) =>
-          typeof u === "number" ? scaleInt(u, spec.deltaPct, 1) : u,
-        );
+        let prevTier = 1;
+        const nextArr = (def.work_units as unknown[]).map((u) => {
+          if (typeof u !== "number") return u;
+          const scaled = Math.max(prevTier, scaleInt(u, spec.deltaPct, 1));
+          prevTier = scaled;
+          return scaled;
+        });
         if (JSON.stringify(nextArr) !== JSON.stringify(def.work_units)) {
           const beforeStr = (def.work_units as unknown[]).join("/");
           def.work_units = nextArr;

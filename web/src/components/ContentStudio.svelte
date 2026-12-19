@@ -680,6 +680,13 @@
   {/if}
   {#if showWizard}
     <StudioWizardModal
+      initialDomain={subTab === "looks"
+        ? "look"
+        : subTab === "units"
+          ? "unit"
+          : subTab === "components"
+            ? "component"
+            : "station"}
       onGenerate={handleWizardGenerate}
       onClose={() => (showWizard = false)}
     />

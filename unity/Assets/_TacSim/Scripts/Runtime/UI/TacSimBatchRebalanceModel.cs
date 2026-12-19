@@ -246,6 +246,8 @@ namespace TacSim.UI
                     for (int v = 0; v < vendors.Count; v++)
                     {
                         var vend = vendors[v];
+                        var scaledRows = new List<(string side, string good, long before, JsonNode row)>();
+                        var maxBidByGood = new Dictionary<string, long>(StringComparer.Ordinal);
                         string[] sides = { "asks", "bids" };
                         for (int sd = 0; sd < sides.Length; sd++)
                         {
@@ -259,12 +261,29 @@ namespace TacSim.UI
                                 if (!Matches(filterLower, good, kv.Key)) continue;
                                 long before = row.Long("price_major", 0);
                                 long after = ScaleLong(before, deltaPct, 1);
-                                if (after != before)
+                                row["price_major"] = JsonNode.FromLong(after);
+                                scaledRows.Add((sides[sd], good, before, row));
+                                if (sides[sd] == "bids" && !string.IsNullOrEmpty(good))
                                 {
-                                    row["price_major"] = JsonNode.FromLong(after);
-                                    Record($"{kv.Key} {sides[sd]} {good}: {before} -> {after} cr");
+                                    if (!maxBidByGood.TryGetValue(good, out long prevMax) || after > prevMax)
+                                        maxBidByGood[good] = after;
                                 }
                             }
+                        }
+
+                        // Preserve strict non-inverted spread (bid < ask) so sharp downward scaling never creates arbitrage loops
+                        for (int sr = 0; sr < scaledRows.Count; sr++)
+                        {
+                            var item = scaledRows[sr];
+                            if (item.side == "asks" && !string.IsNullOrEmpty(item.good) && maxBidByGood.TryGetValue(item.good, out long maxBid))
+                            {
+                                long curAsk = item.row.Long("price_major", 0);
+                                if (curAsk <= maxBid)
+                                    item.row["price_major"] = JsonNode.FromLong(maxBid + 1);
+                            }
+                            long finalPrice = item.row.Long("price_major", 0);
+                            if (finalPrice != item.before)
+                                Record($"{kv.Key} {item.side} {item.good}: {item.before} -> {finalPrice} cr");
                         }
                     }
                 }
@@ -283,10 +302,12 @@ namespace TacSim.UI
                         var arr = def["work_units"].AsArray();
                         var nextArr = JsonNode.NewArray();
                         bool diff = false;
+                        long prevTier = 1;
                         for (int j = 0; j < arr.Count; j++)
                         {
                             long before = arr[j].AsLong(1);
-                            long after = ScaleLong(before, deltaPct, 1);
+                            long after = Math.Max(prevTier, ScaleLong(before, deltaPct, 1));
+                            prevTier = after;
                             if (after != before) diff = true;
                             nextArr.Add(JsonNode.FromLong(after));
                         }
@@ -409,7 +430,7 @@ namespace TacSim.UI
 
         private static long ScaleLong(long val, double deltaPct, long minVal, long? maxVal = null)
         {
-            long scaled = (long)Math.Round(val * (1.0 + deltaPct / 100.0));
+            long scaled = (long)Math.Round(val * (1.0 + deltaPct / 100.0), MidpointRounding.AwayFromZero);
             long floored = Math.Max(minVal, scaled);
             return maxVal.HasValue ? Math.Min(maxVal.Value, floored) : floored;
         }

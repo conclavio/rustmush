@@ -38,4 +38,23 @@ describe("StudioWizardModal.svelte", () => {
     const res = onGenerate.mock.calls[0]![0];
     expect(res.primary.repoPath).toContain("units/");
   });
+
+  it("switches to New Unit Look domain (and supports initialDomain='look') to stage a fitted look + sprite sheet", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      initialDomain: "look",
+      onGenerate,
+      onClose: vi.fn(),
+    });
+
+    expect(screen.getByLabelText("Bound Unit ID")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("looks");
+    expect(res.primary.repoPath).toBe("crates/mush-pixel/looks/vanguard_tank.json");
+    expect((res.primary.doc as { units?: string[] }).units).toEqual([
+      "tacsim.unit.vanguard_tank",
+    ]);
+  });
 });
