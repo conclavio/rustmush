@@ -58,5 +58,36 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "pack.a", "pack.b" }, dag.CyclePackIds);
             Assert.AreEqual(0, dag.PublishOrder.Count);
         }
+
+        [Test]
+        public void BuildDag_DetectsSelfCycleDuplicateRequiresLayerAndRepairsBoth()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var basePack = JsonNode.Parse(@"{""manifest"":{""id"":""pack.base"",""version"":2,""requires"":[]},""entries"":{}}");
+            var selfPack = JsonNode.Parse(@"{""manifest"":{""id"":""pack.self"",""version"":1,""requires"":[{""id"":""pack.self"",""version"":1},{""id"":""pack.base"",""version"":1},{""id"":""pack.base"",""version"":2}]},""entries"":{}}");
+            ws.StageEdit("pack.base", "base.json", basePack, basePack);
+            ws.StageEdit("pack.self", "self.json", selfPack, selfPack);
+
+            var dag = TacSimPackDependencyDagModel.BuildDag(ws.GetAllFiles());
+            Assert.AreEqual(1, dag.SelfCycleCount);
+            Assert.AreEqual(1, dag.DuplicateRequiresCount);
+            CollectionAssert.AreEqual(new[] { "pack.self" }, dag.CyclePackIds);
+            CollectionAssert.AreEqual(new[] { "pack.base" }, dag.PublishOrder);
+            Assert.IsTrue(dag.Nodes.Find(n => n.Id == "pack.self").InCycle);
+            Assert.IsTrue(dag.Edges.Exists(e => e.Status == DependencyEdgeStatus.SelfCycle));
+
+            int touched = TacSimPackDependencyDagModel.SyncStagedRequiresVersions(ws, null, out int syncedPins);
+            Assert.AreEqual(1, touched);
+            Assert.GreaterOrEqual(syncedPins, 2);
+
+            var clean = TacSimPackDependencyDagModel.BuildDag(ws.GetAllFiles());
+            Assert.AreEqual(0, clean.SelfCycleCount);
+            Assert.AreEqual(0, clean.DuplicateRequiresCount);
+            Assert.AreEqual(0, clean.DriftCount);
+            Assert.AreEqual(0, clean.CyclePackIds.Count);
+            CollectionAssert.AreEqual(new[] { "pack.base", "pack.self" }, clean.PublishOrder);
+            Assert.AreEqual(0, clean.Nodes.Find(n => n.Id == "pack.base").Layer);
+            Assert.AreEqual(1, clean.Nodes.Find(n => n.Id == "pack.self").Layer);
+        }
     }
 }

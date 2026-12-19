@@ -6,6 +6,8 @@ export interface CoreClassFit {
   label: string;
   opsCeiling: number;
   tickIntervalS: number;
+  memoryKeyLimit: number;
+  lineToLimit: number;
   utilizationPct: number;
   fits: boolean;
 }
@@ -36,6 +38,8 @@ const KNOWN_MIND_APIS = [
   "space",
   "space_contact",
   "space_mount",
+  "course",
+  "course_of",
   "arm",
   "disarm",
   "startup",
@@ -44,24 +48,54 @@ const KNOWN_MIND_APIS = [
   "emcon",
   "hold",
   "goto",
+  "goto_off",
   "helm",
   "speed",
   "slots",
   "t_ms",
   "lands_ms",
+  "decide_ms",
+  "repath_ms",
+  "cell_cm",
+  "leash_cells",
+  "station_cells",
+  "screen_half_arc_mdeg",
+  "stand_ticks",
+  "exposure_front",
+  "exposure_flank",
+  "exposure_rear",
+  "arrive_cells",
+  "blocked",
+  "cover",
   "ranges",
   "health_permille",
   "is_dry",
+  "holds_a_hostile",
+  "fight_limit_cm",
   "contact",
   "best_hostile",
   "line_to",
+  "terrain_at",
+  "spot_cell",
   "entry_cell",
   "entry_interior_cell",
+  "far_entry_cell",
   "stand_off_cell",
-  "would_overheat",
-  "arc",
-  "fall_back_to_waypoint",
+  "patrol_step",
+  "hold_arrived",
+  "hold_contains",
   "hold_advance_arrived",
+  "fall_back_to_waypoint",
+  "would_overheat",
+  "sin_m",
+  "cos_m",
+  "bearing_to",
+  "range_to",
+  "arc",
+  "stand_off_want",
+  "rand",
+  "clamp",
+  "isqrt",
   "trace",
   "move_to",
   "stop",
@@ -97,46 +131,87 @@ const CORE_TIERS: Array<{
   label: string;
   opsCeiling: number;
   tickIntervalS: number;
+  memoryKeyLimit: number;
+  lineToLimit: number;
 }> = [
-  { coreClass: "I", label: "Class I (Doctrine)", opsCeiling: 1500, tickIntervalS: 1.0 },
-  { coreClass: "II", label: "Class II (Line)", opsCeiling: 3000, tickIntervalS: 0.5 },
-  { coreClass: "III", label: "Class III (Command)", opsCeiling: 4500, tickIntervalS: 0.25 },
+  { coreClass: "I", label: "Class I (Doctrine)", opsCeiling: 1500, tickIntervalS: 1.0, memoryKeyLimit: 32, lineToLimit: 2 },
+  { coreClass: "II", label: "Class II (Line)", opsCeiling: 3000, tickIntervalS: 0.5, memoryKeyLimit: 64, lineToLimit: 4 },
+  { coreClass: "III", label: "Class III (Command)", opsCeiling: 4500, tickIntervalS: 0.25, memoryKeyLimit: 128, lineToLimit: 6 },
 ];
 
-/** Strip `//` line comments while preserving string literals so regexes never match prose. */
-function stripLineComments(normalizedSource: string): string {
-  const outLines: string[] = [];
-  for (const line of normalizedSource.split("\n")) {
-    let inString = false;
-    let escaped = false;
-    let cut = line.length;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch === "\\") {
-          escaped = true;
-        } else if (ch === '"') {
-          inString = false;
-        }
-      } else if (ch === '"') {
-        inString = true;
-      } else if (ch === "/" && line[i + 1] === "/") {
-        cut = i;
-        break;
+/**
+ * Strip `//` line comments and `/* ... *\/` block comments while preserving
+ * string literals and line boundaries so static scanners never match prose.
+ */
+function stripComments(normalizedSource: string): {
+  code: string;
+  hasUnclosedBlockComment: boolean;
+} {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  const len = normalizedSource.length;
+
+  for (let i = 0; i < len; i++) {
+    const ch = normalizedSource[i]!;
+    const next = i + 1 < len ? normalizedSource[i + 1] : "";
+
+    if (inLineComment) {
+      if (ch === "\n") {
+        inLineComment = false;
+        out += "\n";
       }
+      continue;
     }
-    outLines.push(line.slice(0, cut));
+
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        out += " ";
+        i += 1;
+      } else if (ch === "\n") {
+        out += "\n";
+      }
+      continue;
+    }
+
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i += 1;
+    } else if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      out += " ";
+      i += 1;
+    } else {
+      out += ch;
+    }
   }
-  return outLines.join("\n");
+
+  return { code: out, hasUnclosedBlockComment: inBlockComment };
 }
 
 /** Analyze a Rhai mind script for entry points, tactical APIs, functions, memory keys, card params, sandbox guardrails, and op-budget headroom. */
 export function analyzeMindScript(source: string): MindScriptAnalysis {
   const normalized = source.replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
-  const codeOnly = stripLineComments(normalized);
+  const { code: codeOnly, hasUnclosedBlockComment } = stripComments(normalized);
   const codeLines = codeOnly.split("\n").filter((l) => l.trim().length > 0);
   const byteCount = new TextEncoder().encode(source).length;
 
@@ -156,6 +231,12 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     if (m[1] && !memoryKeys.includes(m[1])) memoryKeys.push(m[1]);
     m = memRe.exec(codeOnly);
   }
+  const memBracketRe = /\bthis\s*\[\s*"([^"]+)"\s*\]\s*(?:=|\+=|-=|\*=|\/=)/g;
+  m = memBracketRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !memoryKeys.includes(m[1])) memoryKeys.push(m[1]);
+    m = memBracketRe.exec(codeOnly);
+  }
 
   const cardParams: string[] = [];
   const cardGetRe = /\b(?:card|c)\.get\s*\(\s*"([^"]+)"\s*\)/g;
@@ -163,6 +244,12 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
   while (m !== null) {
     if (m[1] && !cardParams.includes(m[1])) cardParams.push(m[1]);
     m = cardGetRe.exec(codeOnly);
+  }
+  const cardBracketRe = /\b(?:card|c)\s*\[\s*"([^"]+)"\s*\]/g;
+  m = cardBracketRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !cardParams.includes(m[1])) cardParams.push(m[1]);
+    m = cardBracketRe.exec(codeOnly);
   }
   const cardDotRe = /\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()/g;
   m = cardDotRe.exec(codeOnly);
@@ -215,7 +302,7 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     return {
       ...tier,
       utilizationPct,
-      fits: estimatedOps <= tier.opsCeiling,
+      fits: estimatedOps <= tier.opsCeiling && memoryKeys.length <= tier.memoryKeyLimit,
     };
   });
 
@@ -228,6 +315,9 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
   }
 
   const warnings: string[] = [];
+  if (hasUnclosedBlockComment) {
+    warnings.push("Unclosed /* block comment detected; script will fail compilation.");
+  }
   if (!hasThinkFn) {
     warnings.push("Missing required `fn think(v, c)` entry point.");
   }

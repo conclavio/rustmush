@@ -1,8 +1,51 @@
 // Visual Mind Envelope UI Schema, Preset Tuning Deck & House Doctrine Manifest
 // analyzer/editor (Content Studio PR 38).
 import type { JsonValue } from "../proto";
+import { analyzeMindScript } from "./mind-script-editor";
 
 export type EnvelopeWidgetKind = "slider" | "choice" | "toggle";
+
+export const MAX_ENVELOPE_SECTIONS = 16;
+export const MAX_ENVELOPE_FIELDS = 64;
+export const MAX_CHOICE_OPTIONS = 32;
+export const MAX_ENVELOPE_PRESETS = 8;
+export const VALID_SLIDER_SCALES = [1, 10, 100, 1000] as const;
+
+export function maxProfilesForClass(declaredClass: string): number {
+  if (declaredClass === "0") return 1;
+  if (declaredClass === "I") return 2;
+  if (declaredClass === "II") return 3;
+  if (declaredClass === "III") return 4;
+  return 2;
+}
+
+export function maxMemoryKeysForClass(declaredClass: string): number {
+  if (declaredClass === "0") return 16;
+  if (declaredClass === "I") return 32;
+  if (declaredClass === "II") return 64;
+  if (declaredClass === "III") return 128;
+  return 32;
+}
+
+export interface DoctrineTriadFinding {
+  severity: "error" | "warning";
+  code: string;
+  symbol: string | null;
+  message: string;
+}
+
+export interface DoctrineTriadReport {
+  scriptFunctions: string[];
+  scriptMemoryKeys: string[];
+  scriptCardParams: string[];
+  envelopeFieldIds: string[];
+  manifestFunctions: string[];
+  manifestMemoryKeys: string[];
+  errorCount: number;
+  warningCount: number;
+  score: number;
+  findings: DoctrineTriadFinding[];
+}
 
 export interface EnvelopeFieldModel {
   sectionId: string;
@@ -139,11 +182,42 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
   const sections: EnvelopeSectionModel[] = [];
   const fields: EnvelopeFieldModel[] = [];
   const fieldMap = new Map<string, EnvelopeFieldModel>();
+  const seenSections = new Set<string>();
   const findings: EnvelopeFinding[] = [];
+
+  if (!["0", "I", "II", "III"].includes(declaredClass)) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_DECLARED_CLASS",
+      preset: null,
+      fieldId: null,
+      message: `declared_class '${declaredClass}' must be one of 0, I, II, or III.`,
+    });
+  }
+  if (rawSections.length > MAX_ENVELOPE_SECTIONS) {
+    findings.push({
+      severity: "error",
+      code: "TOO_MANY_SECTIONS",
+      preset: null,
+      fieldId: null,
+      message: `Envelope defines ${rawSections.length} sections, exceeding schema limit (${MAX_ENVELOPE_SECTIONS}).`,
+    });
+  }
 
   for (const rawSec of rawSections) {
     const so = asRecord(rawSec);
     const sectionId = typeof so.id === "string" ? so.id : "section";
+    if (seenSections.has(sectionId)) {
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_SECTION_ID",
+        preset: null,
+        fieldId: null,
+        message: `Duplicate section identifier '${sectionId}'.`,
+      });
+    } else {
+      seenSections.add(sectionId);
+    }
     const sectionLabel = typeof so.label === "string" ? so.label : sectionId;
     const station = typeof so.station === "string" ? so.station : "helm";
     const rawFields = Array.isArray(so.fields) ? so.fields : [];
@@ -153,6 +227,15 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
       const fo = asRecord(rawField);
       const id = typeof fo.id === "string" ? fo.id : "";
       if (!id) continue;
+      if (fieldMap.has(id)) {
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_FIELD_ID",
+          preset: null,
+          fieldId: id,
+          message: `Duplicate field identifier '${id}'; field IDs must be globally unique across sections.`,
+        });
+      }
       const label = typeof fo.label === "string" ? fo.label : id;
       const w = asRecord(fo.widget);
       const rawKind = typeof w.kind === "string" ? w.kind : "slider";
@@ -161,6 +244,8 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
       const min = typeof w.min === "number" ? w.min : 0;
       const max = typeof w.max === "number" ? w.max : 100;
       const step = typeof w.step === "number" ? w.step : 1;
+      const hasRawScale = "scale" in w && w.scale !== undefined;
+      const rawScale = typeof w.scale === "number" ? w.scale : 1;
       const scale = typeof w.scale === "number" && w.scale > 0 ? w.scale : 1;
       const unit = typeof w.unit === "string" ? w.unit : "";
       const choices = Array.isArray(w.choices)
@@ -197,6 +282,28 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
             message: `Slider '${id}' step (${step}) must be > 0.`,
           });
         }
+        if (
+          hasRawScale &&
+          (!Number.isInteger(rawScale) ||
+            !(VALID_SLIDER_SCALES as readonly number[]).includes(rawScale))
+        ) {
+          findings.push({
+            severity: "error",
+            code: "SLIDER_SCALE_INVALID",
+            preset: null,
+            fieldId: id,
+            message: `Slider '${id}' scale (${String(w.scale)}) must be 1, 10, 100, or 1000.`,
+          });
+        }
+        if (min <= max && step > 0 && isOffStep(max, min, step)) {
+          findings.push({
+            severity: "warning",
+            code: "SLIDER_MAX_OFF_STEP",
+            preset: null,
+            fieldId: id,
+            message: `Slider '${id}' max (${max}) does not lie on its step grid from min (${min}) by ${step}.`,
+          });
+        }
         const defNum = typeof defaultValue === "number" ? defaultValue : min;
         if (defNum < min || defNum > max) {
           findings.push({
@@ -216,14 +323,34 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
             fieldId: id,
             message: `Choice '${id}' has no allowed options.`,
           });
-        } else if (typeof defaultValue === "string" && !choices.includes(defaultValue)) {
-          findings.push({
-            severity: "error",
-            code: "CHOICE_DEFAULT_INVALID",
-            preset: null,
-            fieldId: id,
-            message: `Choice '${id}' default '${defaultValue}' is not in choices.`,
-          });
+        } else {
+          if (choices.length > MAX_CHOICE_OPTIONS) {
+            findings.push({
+              severity: "error",
+              code: "CHOICE_TOO_MANY_OPTIONS",
+              preset: null,
+              fieldId: id,
+              message: `Choice '${id}' defines ${choices.length} options, exceeding limit (${MAX_CHOICE_OPTIONS}).`,
+            });
+          }
+          if (new Set(choices).size !== choices.length) {
+            findings.push({
+              severity: "error",
+              code: "CHOICE_DUPLICATE_OPTION",
+              preset: null,
+              fieldId: id,
+              message: `Choice '${id}' contains duplicate option identifiers.`,
+            });
+          }
+          if (typeof defaultValue === "string" && !choices.includes(defaultValue)) {
+            findings.push({
+              severity: "error",
+              code: "CHOICE_DEFAULT_INVALID",
+              preset: null,
+              fieldId: id,
+              message: `Choice '${id}' default '${defaultValue}' is not in choices.`,
+            });
+          }
         }
       }
 
@@ -256,12 +383,62 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
     });
   }
 
+  if (fields.length > MAX_ENVELOPE_FIELDS) {
+    findings.push({
+      severity: "error",
+      code: "TOO_MANY_FIELDS",
+      preset: null,
+      fieldId: null,
+      message: `Envelope defines ${fields.length} fields, exceeding schema limit (${MAX_ENVELOPE_FIELDS}).`,
+    });
+  }
+
   const rawPresets = asRecord(root.presets);
   const rawProfiles = asRecord(root.profiles);
-  const presetNameSet = new Set<string>([
-    ...Object.keys(rawPresets),
-    ...Object.keys(rawProfiles),
-  ]);
+  const presetKeys = Object.keys(rawPresets);
+  const profileKeys = Object.keys(rawProfiles);
+
+  if (presetKeys.length > MAX_ENVELOPE_PRESETS) {
+    findings.push({
+      severity: "error",
+      code: "TOO_MANY_PRESETS",
+      preset: null,
+      fieldId: null,
+      message: `Envelope defines ${presetKeys.length} presets, exceeding schema limit (${MAX_ENVELOPE_PRESETS}).`,
+    });
+  }
+  const classProfileCap = maxProfilesForClass(declaredClass);
+  if (profileKeys.length > classProfileCap) {
+    findings.push({
+      severity: "error",
+      code: "PROFILE_COUNT_EXCEEDS_CLASS",
+      preset: null,
+      fieldId: null,
+      message: `Class ${declaredClass} carries at most ${classProfileCap} profiles (found ${profileKeys.length}).`,
+    });
+  }
+  for (const [bucketName, bucketKeys] of [
+    ["presets", presetKeys],
+    ["profiles", profileKeys],
+  ] as const) {
+    const lowerSeen = new Set<string>();
+    for (const k of bucketKeys) {
+      const low = k.toLowerCase();
+      if (lowerSeen.has(low)) {
+        findings.push({
+          severity: "error",
+          code: "CASE_COLLISION_CARD_NAME",
+          preset: k,
+          fieldId: null,
+          message: `Duplicate ${bucketName} name '${k}' collides case-insensitively with another card.`,
+        });
+      } else {
+        lowerSeen.add(low);
+      }
+    }
+  }
+
+  const presetNameSet = new Set<string>([...presetKeys, ...profileKeys]);
   const presetNames = Array.from(presetNameSet);
   const presets: Record<string, Record<string, number | string | boolean>> = {};
 
@@ -272,6 +449,18 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
       name in rawProfiles ? asRecord(rawProfiles[name]) : null;
     const source = fromPreset ?? fromProfile ?? {};
     const parsed: Record<string, number | string | boolean> = {};
+
+    for (const spec of fields) {
+      if (!(spec.id in source)) {
+        findings.push({
+          severity: "error",
+          code: "PRESET_MISSING_FIELD",
+          preset: name,
+          fieldId: spec.id,
+          message: `Preset '${name}' is missing required schema field '${spec.id}'.`,
+        });
+      }
+    }
 
     for (const [k, v] of Object.entries(source)) {
       if (
@@ -517,6 +706,16 @@ export function clampAndSyncEnvelopePresets(doc: JsonValue): {
           w.step = step;
           fixedCount += 1;
         }
+        if (
+          "scale" in w &&
+          w.scale !== undefined &&
+          (typeof w.scale !== "number" ||
+            !Number.isInteger(w.scale) ||
+            !(VALID_SLIDER_SCALES as readonly number[]).includes(w.scale))
+        ) {
+          w.scale = 1;
+          fixedCount += 1;
+        }
         const defNum = typeof w.default === "number" ? w.default : min;
         if (defNum < min || defNum > max || typeof w.default !== "number") {
           const clamped = Math.max(min, Math.min(max, defNum));
@@ -525,9 +724,14 @@ export function clampAndSyncEnvelopePresets(doc: JsonValue): {
           fixedCount += 1;
         }
       } else if (kind === "choice") {
-        const choices = Array.isArray(w.choices)
+        const rawChoices = Array.isArray(w.choices)
           ? w.choices.filter((c): c is string => typeof c === "string")
           : [];
+        const choices = Array.from(new Set(rawChoices));
+        if (choices.length !== rawChoices.length) {
+          w.choices = choices;
+          fixedCount += 1;
+        }
         if (
           choices.length > 0 &&
           (typeof w.default !== "string" || !choices.includes(w.default))
@@ -579,6 +783,13 @@ export function clampAndSyncEnvelopePresets(doc: JsonValue): {
           }
         } else if (spec.kind === "toggle" && typeof val !== "boolean") {
           pObj[key] = Boolean(spec.defaultValue);
+          fixedCount += 1;
+        }
+      }
+      // Backfill any declared schema fields missing from this preset/profile
+      for (const spec of report.fields) {
+        if (!(spec.id in pObj)) {
+          pObj[spec.id] = spec.defaultValue;
           fixedCount += 1;
         }
       }
@@ -640,6 +851,20 @@ export function repairDoctrineManifest(doc: JsonValue): {
   if (rep.isHouseOrAcceptance && !rep.functions.includes("think")) {
     next.functions = [...rep.functions, "think"];
     fixedCount += 1;
+  } else if (Array.isArray(next.functions)) {
+    const dedupFns = Array.from(new Set(rep.functions));
+    if (dedupFns.length !== rep.functions.length) {
+      next.functions = dedupFns;
+      fixedCount += 1;
+    }
+  }
+
+  if (Array.isArray(next.memory_keys)) {
+    const dedupMem = Array.from(new Set(rep.memoryKeys));
+    if (dedupMem.length !== rep.memoryKeys.length) {
+      next.memory_keys = dedupMem;
+      fixedCount += 1;
+    }
   }
 
   if (
@@ -754,6 +979,29 @@ export function analyzeDoctrineManifest(
   if (isHouseOrAcceptance && !functions.includes("think")) {
     warnings.push("Declared functions list is missing entrypoint 'think'.");
   }
+  if (functions.length > 32) {
+    warnings.push(
+      `Declared functions (${functions.length}) exceed D-UM-25 sandbox limit (32).`,
+    );
+  }
+  if (new Set(functions).size !== functions.length) {
+    warnings.push("Declared functions list contains duplicate entries.");
+  }
+  const memCap = maxMemoryKeysForClass(declaredClass);
+  if (memoryKeys.length > memCap) {
+    warnings.push(
+      `Declared memory_keys (${memoryKeys.length}) exceed Class ${declaredClass} cap (${memCap}, D-UM-30).`,
+    );
+  }
+  const badMemKeys = memoryKeys.filter((k) => k.length === 0 || k.length > 24);
+  if (badMemKeys.length > 0) {
+    warnings.push(
+      `Declared memory_keys contain empty or >24-char key(s) (D-UM-30): ${badMemKeys.join(", ")}.`,
+    );
+  }
+  if (new Set(memoryKeys).size !== memoryKeys.length) {
+    warnings.push("Declared memory_keys list contains duplicate entries.");
+  }
 
   return {
     name,
@@ -778,4 +1026,170 @@ export function analyzeDoctrineManifest(
     integrationRequired,
     warnings,
   };
+}
+
+/**
+ * Cross-document integrity audit across a mind doctrine triad:
+ * `.rhai` source script + `.envelope.json` UI schema + `.manifest.json` metadata.
+ */
+export function auditDoctrineTriad(
+  scriptSource: string,
+  envelopeDoc: JsonValue | null,
+  manifestDoc: JsonValue | null,
+): DoctrineTriadReport {
+  const script = analyzeMindScript(scriptSource);
+  const env = analyzeMindEnvelope(envelopeDoc);
+  const man = analyzeDoctrineManifest(manifestDoc);
+  const findings: DoctrineTriadFinding[] = [];
+
+  const envFieldIds = env.fields.map((f) => f.id);
+  const envFieldSet = new Set(envFieldIds);
+  const scriptParamSet = new Set(script.cardParams);
+  const manFnSet = new Set(man.functions);
+  const manMemSet = new Set(man.memoryKeys);
+  const hasEnvelope = envelopeDoc !== null && typeof envelopeDoc === "object" && !Array.isArray(envelopeDoc);
+  const hasManifest = manifestDoc !== null && typeof manifestDoc === "object" && !Array.isArray(manifestDoc);
+
+  if (hasEnvelope) {
+    for (const param of script.cardParams) {
+      if (!envFieldSet.has(param)) {
+        findings.push({
+          severity: "error",
+          code: "UNDECLARED_CARD_PARAM",
+          symbol: param,
+          message: `Script reads card param '${param}' which is not declared in envelope schema.`,
+        });
+      }
+    }
+    if (scriptSource.trim().length > 0) {
+      for (const fid of envFieldIds) {
+        if (!scriptParamSet.has(fid)) {
+          findings.push({
+            severity: "warning",
+            code: "UNUSED_ENVELOPE_FIELD",
+            symbol: fid,
+            message: `Envelope field '${fid}' is never read by the Rhai script.`,
+          });
+        }
+      }
+    }
+  }
+
+  if (hasManifest) {
+    for (const key of script.memoryKeys) {
+      if (!manMemSet.has(key)) {
+        findings.push({
+          severity: "warning",
+          code: "UNDECLARED_MEMORY_KEY",
+          symbol: key,
+          message: `Script writes memory key '${key}' not listed in manifest memory_keys.`,
+        });
+      }
+    }
+    for (const fn of script.functions) {
+      if (!manFnSet.has(fn)) {
+        findings.push({
+          severity: "warning",
+          code: "UNDECLARED_MANIFEST_FN",
+          symbol: fn,
+          message: `Script defines function '${fn}' not listed in manifest functions.`,
+        });
+      }
+    }
+    if (man.sourceBytes > 0 && man.sourceBytes !== script.byteCount) {
+      findings.push({
+        severity: "warning",
+        code: "SOURCE_BYTES_DRIFT",
+        symbol: null,
+        message: `Manifest source_bytes (${man.sourceBytes}) differs from script byte count (${script.byteCount}).`,
+      });
+    }
+  }
+
+  if (hasEnvelope && hasManifest) {
+    if (env.declaredClass && man.declaredClass && env.declaredClass !== man.declaredClass) {
+      findings.push({
+        severity: "error",
+        code: "TRIAD_CLASS_MISMATCH",
+        symbol: null,
+        message: `Envelope declared_class ('${env.declaredClass}') disagrees with manifest ('${man.declaredClass}').`,
+      });
+    }
+    if (env.mindAbi && man.mindAbi && env.mindAbi !== man.mindAbi) {
+      findings.push({
+        severity: "error",
+        code: "TRIAD_ABI_MISMATCH",
+        symbol: null,
+        message: `Envelope mind_abi ('${env.mindAbi}') disagrees with manifest ('${man.mindAbi}').`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const score = Math.max(0, 100 - errorCount * 15 - warningCount * 5);
+
+  return {
+    scriptFunctions: script.functions,
+    scriptMemoryKeys: script.memoryKeys,
+    scriptCardParams: script.cardParams,
+    envelopeFieldIds: envFieldIds,
+    manifestFunctions: man.functions,
+    manifestMemoryKeys: man.memoryKeys,
+    errorCount,
+    warningCount,
+    score,
+    findings,
+  };
+}
+
+/**
+ * Synchronize a doctrine `.manifest.json` against its companion `.rhai` source
+ * and `.envelope.json` (functions, memory_keys, source_bytes, declared_class, mind_abi).
+ */
+export function syncManifestToTriad(
+  scriptSource: string,
+  envelopeDoc: JsonValue | null,
+  manifestDoc: JsonValue,
+): { updated: JsonValue; fixedCount: number } {
+  if (!manifestDoc || typeof manifestDoc !== "object" || Array.isArray(manifestDoc)) {
+    return { updated: manifestDoc, fixedCount: 0 };
+  }
+  const script = analyzeMindScript(scriptSource);
+  const env = analyzeMindEnvelope(envelopeDoc);
+  const man = analyzeDoctrineManifest(manifestDoc);
+  const next = cloneDoc(manifestDoc);
+  let fixedCount = 0;
+
+  if (
+    script.functions.length > 0 &&
+    JSON.stringify(man.functions) !== JSON.stringify(script.functions)
+  ) {
+    next.functions = [...script.functions];
+    fixedCount += 1;
+  }
+  if (JSON.stringify(man.memoryKeys) !== JSON.stringify(script.memoryKeys)) {
+    next.memory_keys = [...script.memoryKeys];
+    fixedCount += 1;
+  }
+  if (script.byteCount > 0 && man.sourceBytes !== script.byteCount) {
+    next.source_bytes = script.byteCount;
+    fixedCount += 1;
+  }
+  if (envelopeDoc && typeof envelopeDoc === "object" && !Array.isArray(envelopeDoc)) {
+    if (env.declaredClass && man.declaredClass !== env.declaredClass) {
+      if ("declared_class" in next || !("core" in next)) {
+        next.declared_class = env.declaredClass;
+      } else {
+        next.core = env.declaredClass;
+      }
+      fixedCount += 1;
+    }
+    if (env.mindAbi && man.mindAbi && man.mindAbi !== env.mindAbi) {
+      next.mind_abi = env.mindAbi;
+      fixedCount += 1;
+    }
+  }
+
+  return { updated: next as JsonValue, fixedCount };
 }

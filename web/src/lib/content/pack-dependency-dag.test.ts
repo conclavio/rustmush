@@ -90,4 +90,45 @@ describe("pack-dependency-dag", () => {
     expect(dag.cyclePackIds).toEqual(["pack.a", "pack.b"]);
     expect(dag.publishOrder).toEqual([]);
   });
+
+  it("flags self-dependencies as cycles, detects duplicate requires without false cycles, and repairs both in one click", () => {
+    const broken: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "pack.base",
+        repoPath: "base.json",
+        currentDoc: makePack("pack.base", 2, []),
+      },
+      {
+        id: "pack.self",
+        repoPath: "self.json",
+        currentDoc: makePack("pack.self", 1, [
+          { id: "pack.self", version: 1 },
+          { id: "pack.base", version: 1 },
+          { id: "pack.base", version: 2 },
+        ]),
+      },
+    ];
+
+    const dag = buildPackDependencyDag(broken);
+    expect(dag.selfCycleCount).toBe(1);
+    expect(dag.duplicateRequiresCount).toBe(1);
+    expect(dag.cyclePackIds).toEqual(["pack.self"]);
+    expect(dag.publishOrder).toEqual(["pack.base"]);
+    expect(dag.nodes.find((n) => n.id === "pack.self")?.inCycle).toBe(true);
+    expect(dag.edges.some((e) => e.status === "self_cycle")).toBe(true);
+
+    // Sync strips self-requires, deduplicates duplicate entries, and updates drifted pins
+    const synced = syncStagedRequiresVersions(broken);
+    expect(synced.updates).toHaveLength(1);
+    const repaired = broken.map((f) => {
+      const u = synced.updates.find((x) => x.id === f.id);
+      return u ? { ...f, currentDoc: u.nextDoc } : f;
+    });
+    const clean = buildPackDependencyDag(repaired);
+    expect(clean.selfCycleCount).toBe(0);
+    expect(clean.duplicateRequiresCount).toBe(0);
+    expect(clean.driftCount).toBe(0);
+    expect(clean.cyclePackIds).toEqual([]);
+    expect(clean.publishOrder).toEqual(["pack.base", "pack.self"]);
+  });
 });

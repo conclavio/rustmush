@@ -12,6 +12,7 @@ namespace TacSim.UI
         Ok = 0,
         VersionDrift = 1,
         Missing = 2,
+        SelfCycle = 3,
     }
 
     public sealed class StudioPackDependencyEdge
@@ -29,6 +30,7 @@ namespace TacSim.UI
         public string RepoPath = string.Empty;
         public int? Version;
         public bool Staged;
+        public int Layer;
         public bool InCycle;
         public readonly List<string> DirectDeps = new List<string>();
         public readonly List<string> DirectDependents = new List<string>();
@@ -43,6 +45,8 @@ namespace TacSim.UI
         public readonly List<string> CyclePackIds = new List<string>();
         public int DriftCount;
         public int MissingCount;
+        public int SelfCycleCount;
+        public int DuplicateRequiresCount;
     }
 
     public static class TacSimPackDependencyDagModel
@@ -132,11 +136,15 @@ namespace TacSim.UI
             {
                 var s = kv.Value;
                 var depIds = new List<string>();
+                var seenReqIds = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < s.Requires.Count; i++)
                 {
                     string reqId = s.Requires[i].id;
                     int reqVer = s.Requires[i].version;
-                    depIds.Add(reqId);
+                    if (!seenReqIds.Add(reqId))
+                        report.DuplicateRequiresCount++;
+                    else
+                        depIds.Add(reqId);
                     allNodeIds.Add(reqId);
 
                     int? actual = null;
@@ -146,7 +154,12 @@ namespace TacSim.UI
                         actual = cat.Version;
 
                     var status = DependencyEdgeStatus.Ok;
-                    if (!actual.HasValue)
+                    if (string.Equals(reqId, s.PackId, StringComparison.Ordinal))
+                    {
+                        status = DependencyEdgeStatus.SelfCycle;
+                        report.SelfCycleCount++;
+                    }
+                    else if (!actual.HasValue)
                     {
                         status = DependencyEdgeStatus.Missing;
                         report.MissingCount++;
@@ -166,12 +179,15 @@ namespace TacSim.UI
                         Status = status,
                     });
 
-                    if (!dependentsMap.TryGetValue(reqId, out var revList))
+                    if (!string.Equals(reqId, s.PackId, StringComparison.Ordinal))
                     {
-                        revList = new List<string>();
-                        dependentsMap[reqId] = revList;
+                        if (!dependentsMap.TryGetValue(reqId, out var revList))
+                        {
+                            revList = new List<string>();
+                            dependentsMap[reqId] = revList;
+                        }
+                        if (!revList.Contains(s.PackId)) revList.Add(s.PackId);
                     }
-                    if (!revList.Contains(s.PackId)) revList.Add(s.PackId);
                 }
                 depsMap[s.PackId] = depIds;
             }
@@ -193,7 +209,11 @@ namespace TacSim.UI
                 for (int j = 0; j < deps.Count; j++)
                 {
                     string dep = deps[j];
-                    if (stagedById.ContainsKey(dep) && !string.Equals(dep, sid, StringComparison.Ordinal))
+                    if (string.Equals(dep, sid, StringComparison.Ordinal))
+                    {
+                        inDegree[sid]++;
+                    }
+                    else if (stagedById.ContainsKey(dep))
                     {
                         inDegree[sid]++;
                         stagedDependents[dep].Add(sid);
@@ -231,11 +251,28 @@ namespace TacSim.UI
                 }
             }
 
+            var layerOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            int ComputeLayer(string id, HashSet<string> visiting)
+            {
+                if (layerOf.TryGetValue(id, out int cached)) return cached;
+                if (!visiting.Add(id)) return 1;
+                int best = 0;
+                if (depsMap.TryGetValue(id, out var dList))
+                {
+                    for (int k = 0; k < dList.Count; k++)
+                        best = Math.Max(best, ComputeLayer(dList[k], visiting) + 1);
+                }
+                visiting.Remove(id);
+                layerOf[id] = best;
+                return best;
+            }
+
             var sortedNodes = new List<string>(allNodeIds);
             sortedNodes.Sort(StringComparer.Ordinal);
             for (int i = 0; i < sortedNodes.Count; i++)
             {
                 string nid = sortedNodes[i];
+                int layer = ComputeLayer(nid, new HashSet<string>(StringComparer.Ordinal));
                 stagedById.TryGetValue(nid, out var st);
                 catalogById.TryGetValue(nid, out var cat);
                 var node = new StudioPackDependencyNode
@@ -244,6 +281,7 @@ namespace TacSim.UI
                     RepoPath = st != null ? st.RepoPath : (cat != null ? cat.RepoPath : nid),
                     Version = st != null ? st.Version : (cat != null ? (int?)cat.Version : null),
                     Staged = st != null,
+                    Layer = layer,
                     InCycle = cycleSet.Contains(nid),
                 };
                 if (depsMap.TryGetValue(nid, out var dList)) node.DirectDeps.AddRange(dList);
@@ -298,26 +336,45 @@ namespace TacSim.UI
                 var effective = ResolveEffectiveDoc(file);
                 if (effective == null || !effective.IsObject) continue;
                 var root = effective.Clone();
+                string packId = root["manifest"].IsObject ? root["manifest"].Str("id", file.Id) : file.Id;
                 var reqs = root["manifest"]["requires"].AsArray();
                 if (reqs == null) continue;
 
                 bool touched = false;
+                var cleanedReqs = JsonNode.NewArray();
+                var seenIds = new HashSet<string>(StringComparer.Ordinal);
                 for (int j = 0; j < reqs.Count; j++)
                 {
                     var req = reqs[j];
-                    if (!req.IsObject) continue;
+                    if (!req.IsObject)
+                    {
+                        cleanedReqs.Add(req.Clone());
+                        continue;
+                    }
                     string rid = req.Str("id", string.Empty);
-                    if (string.IsNullOrEmpty(rid)) continue;
+                    if (string.IsNullOrEmpty(rid))
+                    {
+                        cleanedReqs.Add(req.Clone());
+                        continue;
+                    }
+                    if (string.Equals(rid, packId, StringComparison.Ordinal) || !seenIds.Add(rid))
+                    {
+                        touched = true;
+                        syncedPins++;
+                        continue;
+                    }
                     if (versionMap.TryGetValue(rid, out int actual) && req.Int("version", 0) != actual)
                     {
                         req["version"] = JsonNode.FromLong(actual);
                         touched = true;
                         syncedPins++;
                     }
+                    cleanedReqs.Add(req);
                 }
 
                 if (touched)
                 {
+                    root["manifest"]["requires"] = cleanedReqs;
                     JsonNode baseline = !string.IsNullOrEmpty(file.BaselinePrettyJson)
                         ? JsonNode.Parse(file.BaselinePrettyJson)
                         : null;

@@ -100,7 +100,7 @@ function applyMacroToSingleDoc(
   doc: JsonValue,
   spec: BatchMacroSpec,
 ): { changed: number; samples: string[]; nextDoc: JsonValue } {
-  if (!isRecord(doc) || spec.deltaPct === 0) {
+  if (!isRecord(doc) || !Number.isFinite(spec.deltaPct) || spec.deltaPct === 0) {
     return { changed: 0, samples: [], nextDoc: doc };
   }
 
@@ -255,23 +255,45 @@ function applyMacroToSingleDoc(
       if (!matchesFilter(filterLower, entryId, label, cls)) continue;
 
       const stow = isRecord(log.stowage) ? log.stowage : null;
-      const cargo = stow && isRecord(stow.cargo) ? stow.cargo : null;
-      const cargoLimits = cargo && isRecord(cargo.limits) ? cargo.limits : null;
-      if (cargoLimits) {
-        if (typeof cargoLimits["si.mass_kg"] === "number") {
-          const before = cargoLimits["si.mass_kg"];
-          const after = scaleInt(before, spec.deltaPct, 1_000);
-          if (after !== before) {
-            cargoLimits["si.mass_kg"] = after;
-            pushSample(`${entryId}.cargo.mass_kg: ${before} -> ${after}`);
+      if (stow) {
+        for (const [bayKey, rawBay] of Object.entries(stow)) {
+          if (!isRecord(rawBay) || !isRecord(rawBay.limits)) continue;
+          const accepts = Array.isArray(rawBay.accepts)
+            ? rawBay.accepts.filter((a): a is string => typeof a === "string")
+            : [];
+          const isUtilityBay =
+            bayKey === "propellant" ||
+            bayKey === "provisions" ||
+            (accepts.length > 0 &&
+              accepts.every((a) => a === "stow.propellant" || a === "stow.provisions"));
+          const isCargoBay =
+            bayKey === "cargo" ||
+            (!isUtilityBay &&
+              accepts.some(
+                (a) =>
+                  a === "stow.bulk" ||
+                  a === "stow.general" ||
+                  a === "stow.ore" ||
+                  a === "stow.cargo" ||
+                  a === "stow.container",
+              ));
+          if (!isCargoBay) continue;
+          const cargoLimits = rawBay.limits;
+          if (typeof cargoLimits["si.mass_kg"] === "number") {
+            const before = cargoLimits["si.mass_kg"];
+            const after = scaleInt(before, spec.deltaPct, 1_000);
+            if (after !== before) {
+              cargoLimits["si.mass_kg"] = after;
+              pushSample(`${entryId}.${bayKey}.mass_kg: ${before} -> ${after}`);
+            }
           }
-        }
-        if (typeof cargoLimits["si.volume_l"] === "number") {
-          const before = cargoLimits["si.volume_l"];
-          const after = scaleInt(before, spec.deltaPct, 1_000);
-          if (after !== before) {
-            cargoLimits["si.volume_l"] = after;
-            pushSample(`${entryId}.cargo.volume_l: ${before} -> ${after}`);
+          if (typeof cargoLimits["si.volume_l"] === "number") {
+            const before = cargoLimits["si.volume_l"];
+            const after = scaleInt(before, spec.deltaPct, 1_000);
+            if (after !== before) {
+              cargoLimits["si.volume_l"] = after;
+              pushSample(`${entryId}.${bayKey}.volume_l: ${before} -> ${after}`);
+            }
           }
         }
       }
