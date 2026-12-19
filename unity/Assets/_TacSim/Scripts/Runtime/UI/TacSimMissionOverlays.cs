@@ -2751,13 +2751,14 @@ namespace TacSim.UI
             if (_spacePingRocksBtn != null) _spacePingRocksBtn.interactable = canMine;
             if (_spaceMineStatusBtn != null) _spaceMineStatusBtn.interactable = canMine;
             RefreshOrbitalLicenseReadiness(out _);
-            // Review B-94: Disable rock approach chip for whichever rock we are already velocity-matched to,
-            // since `+helm/approach <rock>` burns 12 m/s dV and drops `matched_rock` on the server.
+            // Review B-94 + B-141: Disable rock approach buttons when already matched to that rock OR while collector drones are out.
             string activeMatchedRock = _space != null ? _space.AuthoritativeMatchedRockId : string.Empty;
             string activeApproachRock = _space != null ? _space.AuthoritativeApproachingRockId : string.Empty;
-            if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "A", StringComparison.OrdinalIgnoreCase);
-            if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "B", StringComparison.OrdinalIgnoreCase);
-            if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "C", StringComparison.OrdinalIgnoreCase);
+            bool dronesOut = _space != null && _space.AuthoritativeActiveDroneCount > 0;
+            bool canApproachRock = canMineBurn && !dronesOut;
+            if (_spaceRockABtn != null) _spaceRockABtn.interactable = canApproachRock && !string.Equals(activeMatchedRock, "A", StringComparison.OrdinalIgnoreCase);
+            if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canApproachRock && !string.Equals(activeMatchedRock, "B", StringComparison.OrdinalIgnoreCase);
+            if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canApproachRock && !string.Equals(activeMatchedRock, "C", StringComparison.OrdinalIgnoreCase);
             // Wave MD: Label Rock A/B/C buttons with live spectral class & range + highlight active/M-type rocks
             SpaceRockButtonsSnapshot = string.Empty;
             var rockBtns = new (Button btn, string id)[]
@@ -2808,7 +2809,7 @@ namespace TacSim.UI
                 int rockCount = 0;
                 bool hasNextRock = _space != null && _space.TryGetNextOrbitalRockId(curRock, out nextId, out nextKm, out rockCount);
                 _spaceNextRockId = hasNextRock ? nextId : string.Empty;
-                _spaceNextRockBtn.interactable = canMineBurn && hasNextRock;
+                _spaceNextRockBtn.interactable = canApproachRock && hasNextRock;
                 if (_spaceNextRockBtnLbl != null)
                 {
                     _spaceNextRockBtnLbl.text = hasNextRock
@@ -2856,7 +2857,7 @@ namespace TacSim.UI
                     bool onTopRock =
                         string.Equals(activeMatchedRock, bestRockId, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(activeApproachRock, bestRockId, StringComparison.OrdinalIgnoreCase);
-                    bool canApproachTop = canMineBurn && !onTopRock;
+                    bool canApproachTop = canApproachRock && !onTopRock;
                     _spaceTopOreRockBtn.gameObject.SetActive(true);
                     _spaceTopOreRockBtn.interactable = canApproachTop;
                     if (_spaceTopOreRockBtnLbl != null)
@@ -2901,7 +2902,7 @@ namespace TacSim.UI
                     bool onBestAssay =
                         string.Equals(activeMatchedRock, bestAssay.RockId, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(activeApproachRock, bestAssay.RockId, StringComparison.OrdinalIgnoreCase);
-                    bool canApproachAssay = canMineBurn && !onBestAssay;
+                    bool canApproachAssay = canApproachRock && !onBestAssay;
                     _spaceBestAssayBtn.gameObject.SetActive(true);
                     _spaceBestAssayBtn.interactable = canApproachAssay;
                     if (_spaceBestAssayBtnLbl != null)
@@ -3140,7 +3141,11 @@ namespace TacSim.UI
 
             bool isMatched = !string.IsNullOrEmpty(matchedRockId) &&
                 string.Equals(activeRock, matchedRockId.Trim(), StringComparison.OrdinalIgnoreCase);
-            bool isLaserActive = _space != null && _space.IsAuthoritativeMiningLaserActive;
+            string activeLaserRock = _space != null ? (_space.AuthoritativeMiningLaserRockId ?? string.Empty).Trim().ToUpperInvariant() : string.Empty;
+            bool anyLaserActive = _space != null && (_space.IsAuthoritativeMiningLaserActive || !string.IsNullOrEmpty(activeLaserRock));
+            bool isLaserActive = anyLaserActive &&
+                (string.IsNullOrEmpty(activeLaserRock) || string.Equals(activeLaserRock, activeRock, StringComparison.OrdinalIgnoreCase));
+            bool laserBusyOtherRock = anyLaserActive && !isLaserActive && !string.IsNullOrEmpty(activeLaserRock);
             bool inRangeCollar = isMatched || (rangeM >= 0.0 && rangeM <= 2000.0);
             bool speedOk = isMatched || relSpeedMps < 0.0 || relSpeedMps < 5.0;
             OrbitalCollarInEnvelope = inRangeCollar && speedOk;
@@ -3158,10 +3163,18 @@ namespace TacSim.UI
                 : "RANGE SCANNING";
             string speedTxt = relSpeedMps >= 0.0 ? $" · {relSpeedMps:0.0} m/s" : string.Empty;
             string etaTxt = string.Empty;
-            if (!isMatched && rangeM > 2000.0 && relSpeedMps >= 1.0)
+            if (!isMatched && rangeM >= 0.0 && relSpeedMps >= 1.0)
             {
-                int etaS = Mathf.Max(1, Mathf.RoundToInt((float)((rangeM - 2000.0) / relSpeedMps)));
-                etaTxt = etaS >= 60 ? $" · ETA {etaS / 60}m {etaS % 60}s" : $" · ETA {etaS}s";
+                if (rangeM > 2000.0)
+                {
+                    int etaS = Mathf.Max(1, Mathf.RoundToInt((float)((rangeM - 2000.0) / relSpeedMps)));
+                    etaTxt = etaS >= 60 ? $" · ETA {etaS / 60}m {etaS % 60}s" : $" · ETA {etaS}s";
+                }
+                else if (!string.IsNullOrEmpty(approachingRockId) && rangeM > 600.0)
+                {
+                    int etaS = Mathf.Max(1, Mathf.RoundToInt((float)((rangeM - 600.0) / relSpeedMps)));
+                    etaTxt = etaS >= 60 ? $" · ETA {etaS / 60}m {etaS % 60}s" : $" · ETA {etaS}s";
+                }
             }
             int activeDrones = _space != null ? Math.Max(0, _space.AuthoritativeActiveDroneCount) : 0;
             int freeDroneSlots = Math.Max(0, MaxCollectorDroneSlots - activeDrones);
@@ -3291,12 +3304,43 @@ namespace TacSim.UI
             bool collarNeedsDv = string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal);
             bool collarIsExtract = string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal) ||
                                    string.Equals(_orbitalCollarPrimaryCmd, "space:mine_drones", StringComparison.Ordinal);
-            bool collarBlockedByLaserCycling = isLaserActive && isMatched && string.IsNullOrEmpty(_orbitalCollarPrimaryCmd);
+            bool collarBlockedByLaserCycling = (isLaserActive && isMatched && string.IsNullOrEmpty(_orbitalCollarPrimaryCmd)) ||
+                                               (laserBusyOtherRock && isMatched);
             bool hasCollarDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
-            bool collarRockDepleted = _tradeState != null &&
+            bool collarRockDepleted = false;
+            if (_tradeState != null &&
                 _tradeState.TryGetOrbitalRockAssay(activeRock, out var preAssay) &&
-                preAssay != null &&
-                preAssay.TotalReserveTonnes <= 0;
+                preAssay != null)
+            {
+                if (preAssay.TotalReserveTonnes <= 0)
+                {
+                    collarRockDepleted = true;
+                }
+                else if (!string.IsNullOrEmpty(_selectedOrbitalMineFamily) &&
+                         preAssay.Reserves != null && preAssay.Reserves.Count > 0)
+                {
+                    string selFam = _selectedOrbitalMineFamily.Trim().ToLowerInvariant();
+                    string selGood = selFam == "metals" || selFam == "metal_ore" ? "metal_ore"
+                        : selFam == "volatiles" || selFam == "ice_ore" ? "ice_ore"
+                        : selFam == "carbon_feedstock" || selFam == "carbon" || selFam == "carbon_ore" ? "carbon_ore"
+                        : selFam == "strategic_elements" || selFam == "strategic" || selFam == "strategic_ore" ? "strategic_ore"
+                        : string.Empty;
+                    if (!string.IsNullOrEmpty(selGood))
+                    {
+                        bool foundFamOre = false;
+                        for (int ri = 0; ri < preAssay.Reserves.Count; ri++)
+                        {
+                            if (string.Equals(preAssay.Reserves[ri].GoodId, selGood, StringComparison.OrdinalIgnoreCase) &&
+                                preAssay.Reserves[ri].Tonnes > 0)
+                            {
+                                foundFamOre = true;
+                                break;
+                            }
+                        }
+                        if (!foundFamOre) collarRockDepleted = true;
+                    }
+                }
+            }
             IsActiveRockDepleted = collarRockDepleted;
             bool collarBlockedByFullHold = holdFull && (collarIsExtract || collarBlockedByLaserCycling);
             bool collarBlockedByDepleted = collarRockDepleted && (collarIsExtract || collarBlockedByLaserCycling);
@@ -3323,6 +3367,7 @@ namespace TacSim.UI
             }
             else if (collarBlockedByLaserCycling)
             {
+                if (laserBusyOtherRock) btnLabel = $"LASER BUSY (ROCK {activeLaserRock})";
                 btnCol = new Color(0.16f, 0.34f, 0.30f, 0.88f);
             }
             else if (!collarInteractable)
@@ -3442,7 +3487,7 @@ namespace TacSim.UI
             if (isMatched && !holdFull && !collarRockDepleted && freeT > 0)
             {
                 int cyclesToFill = (int)Math.Ceiling(freeT / 4.0);
-                cycleForecastTxt = $" · ~{cyclesToFill} laser cycles (~{cyclesToFill}m to fill)";
+                cycleForecastTxt = $" · ~{cyclesToFill} laser cycles (~{cyclesToFill}m IC to fill)";
             }
             RefreshOrbitalLicenseReadiness(out string licenseCollarTxt);
             ApplySpaceTenureButtonGuards(!hullWrecked && !dockingActive, activeRock);
@@ -3493,7 +3538,7 @@ namespace TacSim.UI
                 }
             }
             if (_spaceMiningLaserBtn != null)
-                _spaceMiningLaserBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !isLaserActive;
+                _spaceMiningLaserBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !anyLaserActive;
             if (_spaceDroneSortieBtn != null)
                 _spaceDroneSortieBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !droneBayFull && !dronesTooClose;
             if (_orbitalCollarTargetBestBtn != null)
@@ -5841,9 +5886,13 @@ namespace TacSim.UI
                 }
             }
             // Wave MU + MW: Automated Fill-Plan Builder, Active Drill Run Stop, Bay Launch & Guarded Spoil Dump Controls
-            bool isRigInBay = _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0 && !_surface.RigOnGround;
-            SurfaceBayStatusSnapshot = isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}" : "ON GROUND";
-            if (_surfDumpArmed && (_surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes || isRigInBay || _surface.HopperLoadedTonnes <= 0))
+            bool isRigAway = _surface.AddressedRigIsAway;
+            bool isRigInBay = !isRigAway && _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0 && !_surface.RigOnGround;
+            bool isBatteryDead = _surface.BatteryPct <= 0;
+            SurfaceBayStatusSnapshot = isRigAway
+                ? $"AWAY — RIG {_surface.AddressedRigSlot} ON ANOTHER SITE"
+                : (isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}" : "ON GROUND");
+            if (_surfDumpArmed && (_surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes || isRigInBay || isRigAway || _surface.HopperLoadedTonnes <= 0))
             {
                 _surfDumpArmed = false;
                 _surfDumpArmedSlot = -1;
@@ -5856,7 +5905,7 @@ namespace TacSim.UI
                 if (_surfLaunchBtnLbl != null && isRigInBay)
                     _surfLaunchBtnLbl.text = $"LAUNCH RIG {_surface.AddressedRigSlot}";
             }
-            bool showDump = !isRigInBay && _surface.HopperLoadedTonnes > 0;
+            bool showDump = !isRigInBay && !isRigAway && _surface.HopperLoadedTonnes > 0;
             if (_surfDumpBtn != null)
             {
                 _surfDumpBtn.gameObject.SetActive(showDump);
@@ -5894,10 +5943,11 @@ namespace TacSim.UI
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = new Color(0.58f, 0.30f, 0.14f);
             }
-            else if (!isRigInBay && _surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
+            else if (!isRigInBay && !isRigAway && _surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
             {
                 showAutoPlan = true;
-                autoPlanInteractable = !isLowBattery;
+                // Review B-144: Server has no 25% charge floor for fill plans; only disable at 0% dead battery.
+                autoPlanInteractable = !isBatteryDead;
                 string targetsCsv = string.Join(",", _surface.SoundedPocketTargets);
                 string canonFam = TacSim.Surface.SurfaceMiningController.NormalizeCanonicalOreFamilyToken(_surface.ActiveOreFamily);
                 _surfAutoPlanCmd = string.IsNullOrEmpty(canonFam)
@@ -5905,13 +5955,15 @@ namespace TacSim.UI
                     : $"surface:plan:{targetsCsv}:{canonFam}";
                 autoParts.Add($"AUTO-FILL READY: {targetsCsv}");
                 if (_surfAutoPlanBtnLbl != null)
-                    _surfAutoPlanBtnLbl.text = isLowBattery
-                        ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
-                        : $"AUTO-FILL ({targetsCsv})";
+                    _surfAutoPlanBtnLbl.text = isBatteryDead
+                        ? "0% BAT — PLAN"
+                        : (isLowBattery
+                            ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
+                            : $"AUTO-FILL ({targetsCsv})");
                 if (_surfAutoPlanBtnImg != null)
-                    _surfAutoPlanBtnImg.color = autoPlanInteractable
-                        ? new Color(0.14f, 0.50f, 0.36f)
-                        : new Color(0.24f, 0.24f, 0.28f);
+                    _surfAutoPlanBtnImg.color = !autoPlanInteractable
+                        ? new Color(0.24f, 0.24f, 0.28f)
+                        : (isLowBattery ? new Color(0.54f, 0.34f, 0.12f) : new Color(0.14f, 0.50f, 0.36f));
             }
             if (_surfAutoPlanBtn != null)
             {
@@ -5960,7 +6012,7 @@ namespace TacSim.UI
                     var fr = fleet[fi];
                     if (fr == null) continue;
                     if (fr.OnGround) onGroundCnt++;
-                    else inBayCnt++;
+                    else if (!fr.IsAway) inBayCnt++;
                     bool isLivePlan = fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase);
                     bool isBusy = fr.HasActiveRun || isLivePlan || !string.IsNullOrEmpty(fr.QueuedText);
                     if (fr.HasActiveRun || isLivePlan)
@@ -5977,7 +6029,7 @@ namespace TacSim.UI
                         if (!isBusy && (lowBatPick == null || fr.ChargePct < lowBatPick.ChargePct))
                             lowBatPick = fr;
                     }
-                    if (!fr.OnGround && !isBusy)
+                    if (!fr.OnGround && !fr.IsAway && !isBusy)
                     {
                         if (fr.HopperLoadedTonnes > 0 && bayUnloadPick == null)
                             bayUnloadPick = fr;
@@ -6141,7 +6193,7 @@ namespace TacSim.UI
                             string alertTag = r.IsHopperFull && r.IsLowBattery
                                 ? " FULL/LOW"
                                 : (r.IsHopperFull ? " FULL" : (r.IsLowBattery ? " LOW" : string.Empty));
-                            string bayTag = r.OnGround ? string.Empty : " BAY";
+                            string bayTag = r.OnGround ? string.Empty : (r.IsAway ? " AWAY" : " BAY");
                             string btnTxt = $"RIG {r.Slot} ({r.ChargePct}%{hopSuffix}{alertTag}{bayTag})";
                             if (_surfaceRigBtnLabels[i] != null)
                                 _surfaceRigBtnLabels[i].text = btnTxt;
@@ -6174,8 +6226,9 @@ namespace TacSim.UI
             _surfReturnPortId = string.Empty;
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
-            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigInBay && !isHopperFull && !isLowBattery;
-            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigInBay || isHopperFull || isLowBattery) ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.14f, 0.52f, 0.34f);
+            // Review B-144: Server has no 25% charge floor for core/drill; only disable when in bay, away, hopper full, or 0% dead battery.
+            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigInBay && !isRigAway && !isHopperFull && !isBatteryDead;
+            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigInBay || isRigAway || isHopperFull || isBatteryDead) ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);

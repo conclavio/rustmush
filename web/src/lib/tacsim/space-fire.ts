@@ -1063,6 +1063,8 @@ export interface OrbitalMiningCollarState {
   approachEtaSeconds: number | null;
   matched: boolean;
   laserActive: boolean;
+  anyLaserActive: boolean;
+  activeLaserRock: string | null;
   activeDrones: number;
   inEnvelope: boolean;
   progressPct: number;
@@ -1185,17 +1187,25 @@ export function computeOrbitalMiningCollarState(
   const matched =
     Boolean(mining?.matchedRock) &&
     mining!.matchedRock!.trim().toUpperCase() === rockId;
-  const laserActive =
-    Boolean(mining?.laserRock) &&
-    mining!.laserRock!.trim().toUpperCase() === rockId;
+  const activeLaserRock =
+    mining?.laserRock && mining.laserRock.trim().length > 0
+      ? mining.laserRock.trim().toUpperCase()
+      : null;
+  const anyLaserActive = activeLaserRock !== null;
+  const laserActive = anyLaserActive && activeLaserRock === rockId;
   const activeDrones = mining?.activeDrones ?? 0;
 
   const inRange = matched || (rangeM !== null && rangeM <= 2000);
   const speedOk = matched || relSpeedMps === null || relSpeedMps < 5;
   const inEnvelope = inRange && speedOk;
+  // Review B-141: Show ETA to 2,000 m collar outside envelope, or to 600 m standoff while actively approaching inside 2,000 m.
   const approachEtaSeconds =
-    !matched && rangeM !== null && rangeM > 2000 && relSpeedMps !== null && relSpeedMps >= 1
-      ? Math.max(1, Math.round((rangeM - 2000) / relSpeedMps))
+    !matched && rangeM !== null && relSpeedMps !== null && relSpeedMps >= 1
+      ? rangeM > 2000
+        ? Math.max(1, Math.round((rangeM - 2000) / relSpeedMps))
+        : Boolean(mining?.approachingRock) && rangeM > 600
+          ? Math.max(1, Math.round((rangeM - 600) / relSpeedMps))
+          : null
       : null;
 
   const progressPct = matched
@@ -1234,6 +1244,8 @@ export function computeOrbitalMiningCollarState(
     approachEtaSeconds,
     matched,
     laserActive,
+    anyLaserActive,
+    activeLaserRock,
     activeDrones,
     inEnvelope,
     progressPct,
@@ -5001,6 +5013,28 @@ export interface OrbitalClusterAssayRanking {
   ranked: OrbitalRankedAssayRock[];
   bestPick: OrbitalRankedAssayRock | null;
   depletedIds: string[];
+}
+
+/**
+ * Review B-141: Check depletion for the specifically targeted ore family (or total reserves when
+ * no family is selected), matching `crates/tacsim/src/space/commands.rs` laser/drone draw checks.
+ */
+export function isOrbitalRockFamilyDepleted(
+  assay: OrbitalRockAssay | null | undefined,
+  familyToken: string | null | undefined,
+): boolean {
+  if (!assay) return false;
+  if (assay.totalReserveTonnes <= 0) return true;
+  const fam = (familyToken ?? "").trim().toLowerCase();
+  if (!fam || !assay.reserves || assay.reserves.length === 0) return false;
+  let goodId: string | null = null;
+  if (fam === "metals" || fam === "metal_ore") goodId = "metal_ore";
+  else if (fam === "volatiles" || fam === "ice_ore") goodId = "ice_ore";
+  else if (fam === "carbon_feedstock" || fam === "carbon" || fam === "carbon_ore") goodId = "carbon_ore";
+  else if (fam === "strategic_elements" || fam === "strategic" || fam === "strategic_ore") goodId = "strategic_ore";
+  if (!goodId) return false;
+  const entry = assay.reserves.find((r) => r.goodId.trim().toLowerCase() === goodId);
+  return !entry || entry.tonnes <= 0;
 }
 
 /**

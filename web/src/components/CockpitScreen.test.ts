@@ -898,7 +898,8 @@ describe("interactive cockpit controls", () => {
     }
   });
 
-  it("Wave AX: surfaces weapon readiness pill, dossier Fire Best/Intercept, Keys help, ECM jamming & Vent macro", async () => {
+  // Review T-13: Split heavy multi-wave test and give explicit timeouts so loaded CI never hits the 5s default.
+  it("Wave AX–BH: weapon readiness pill, dossier Fire Best/Intercept, Keys help, ECM jamming, Vent, stances, Volley & catchup", async () => {
     const { cockpit, app } = await seated();
 
     // Live weapon readiness summary pill in weapons pane
@@ -1040,6 +1041,10 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(catchupEl.querySelector("button")!);
     await tick();
     expect(screen.queryByLabelText("hull reclaim catch-up summary")).toBeNull();
+  }, 15_000);
+
+  it("Waves BI–BS: hull armor advisory, sensor scope, relative arc, and contact relation badges", async () => {
+    const { cockpit, app } = await seated();
 
     // Wave BI: Own-hull armor advisory pill + 1-click Angle Left/Right when front armor stripped
     cockpit.applyFrame({
@@ -1199,7 +1204,7 @@ describe("interactive cockpit controls", () => {
     expect(baRow?.getAttribute("data-relation")).toBe("hostile");
     expect(baRow?.textContent).toContain("Rear");
     expect(baRow?.textContent).toContain("Crit");
-  });
+  }, 15_000);
 
   it("Waves BT–CJ: mind posture, sections, motor/hold, impact flash, compass tape, hull integrity & stale rescan", async () => {
     const { cockpit, app } = await seated();
@@ -5410,13 +5415,13 @@ describe("interactive cockpit controls", () => {
     expect(helmMock).not.toHaveBeenCalled();
   });
 
-  it("Wave LS: Ground Cockpit disables Hull Posture when mind is on ROM, hides dossier range advice on cold/dry hulls, and shows out-of-ammo weapon chip tooltip", async () => {
+  it("Wave LS: Ground Cockpit keeps Hull Posture usable on ROM (B-141), hides dossier range advice on cold/dry hulls, and shows out-of-ammo weapon chip tooltip", async () => {
     const { cockpit, app } = await seated();
     const helmMock = vi.mocked(app.helm);
     const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
     const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
 
-    // 1. Mind on ROM disables Return/Guard/Hold Position, clears aria-pressed, and blocks MIND POSTURE emission
+    // 1. Review B-141: Server `posture::order` does not gate MIND POSTURE on ROM; Return is active/disabled (current posture), Guard/Hold remain clickable
     cockpit.applyFrame({
       ...raw,
       power: "online",
@@ -5439,14 +5444,13 @@ describe("interactive cockpit controls", () => {
     const guardBtn = screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement;
     const holdBtn = screen.getByRole("button", { name: "Hold Position" }) as HTMLButtonElement;
     expect(retBtn.disabled).toBe(true);
-    expect(retBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(guardBtn.disabled).toBe(true);
-    expect(guardBtn.title).toContain("Mind is on ROM");
-    expect(holdBtn.disabled).toBe(true);
+    expect(retBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(guardBtn.disabled).toBe(false);
+    expect(holdBtn.disabled).toBe(false);
 
     helmMock.mockClear();
     await fireEvent.click(guardBtn);
-    expect(helmMock).not.toHaveBeenCalled();
+    expect(helmMock).toHaveBeenCalledWith("MIND POSTURE guard");
 
     // 2. Cold reactor hides dossier-range-advice
     cockpit.applyFrame({

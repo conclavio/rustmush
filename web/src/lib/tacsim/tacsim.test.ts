@@ -15375,7 +15375,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave LR: Bridge Visor disables Heave To, Cut Burn, and alert Cut Thrust and hides Cool (0%) during active 6-DOF docking", async () => {
+  it("Wave LR: Bridge Visor keeps +helm/thrust 0 controls (Heave To, Cut Burn, Cool, Cut Thrust) enabled during 6-DOF docking per server rules (B-141)", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -15425,7 +15425,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement).disabled).toBe(false);
 
-    // 2. Active 6-DOF docking: disables Heave To (0%), Cut Burn, and alert Cut Thrust (0%) with docking tooltip and hides Cool (0%)
+    // 2. Review B-141: Active 6-DOF docking allows `+helm/thrust 0` (`commands.rs:1882`), so Heave To, Cool, Cut Burn, and alert Cut Thrust stay enabled
     app.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.lr.web",
@@ -15437,19 +15437,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const heaveTo = screen.getByRole("button", { name: "Heave To (0%)" }) as HTMLButtonElement;
     const cutBurn = screen.getByLabelText("cut burn thrust to zero") as HTMLButtonElement;
     const alertCut = screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement;
-    expect(heaveTo.disabled).toBe(true);
-    expect(heaveTo.title).toContain("6-DOF docking approach active");
-    expect(screen.queryByRole("button", { name: "cut thrust to cool ship" })).toBeNull();
-    expect(cutBurn.disabled).toBe(true);
-    expect(cutBurn.title).toContain("6-DOF docking approach active");
-    expect(alertCut.disabled).toBe(true);
-    expect(alertCut.title).toContain("6-DOF docking approach active");
+    expect(heaveTo.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "cut thrust to cool ship" })).toBeTruthy();
+    expect(cutBurn.disabled).toBe(false);
+    expect(alertCut.disabled).toBe(false);
 
     onCmd.mockClear();
     await fireEvent.click(heaveTo);
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 0");
+    onCmd.mockClear();
     await fireEvent.click(cutBurn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 0");
+    onCmd.mockClear();
     await fireEvent.click(alertCut);
-    expect(onCmd).not.toHaveBeenCalled();
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 0");
 
     deck.unmount();
   });
@@ -15891,7 +15892,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       seated: true,
       hull_pct: 95,
       delta_v_mps: 350,
-      mining: { matched_rock: "A", active_drones: 1 },
+      mining: { matched_rock: "A", active_drones: 0 },
     });
 
     const onCmd = vi.fn();
@@ -16529,9 +16530,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
-    // 1. 40t free hold -> ~10 laser cycles (~10m to fill)
+    // 1. 40t free hold -> ~10 laser cycles (~10m IC to fill)
     const collar = screen.getByLabelText("orbital mining collar reticle");
-    expect(collar.textContent).toContain("~10 laser cycles (~10m to fill)");
+    expect(collar.textContent).toContain("~10 laser cycles (~10m IC to fill)");
 
     // 2. Mine Status button sends +mine/status
     const statusBtn = within(collar).getByRole("button", { name: "Mine Status" }) as HTMLButtonElement;
@@ -17472,6 +17473,117 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(Object.keys(app.tacsim.orbitalClusterAssay.rocks)).toHaveLength(0);
     expect(app.tacsim.orbitalClusterAssay.zone).toBeNull();
+
+    deck.unmount();
+  });
+
+  it("Review PR 4: B-141 drones-out approach guards, per-family depletion, laser-busy-on-other-rock, ETA, Ref prices, IC fill time, and B-144 license ic_stamp parsing", async () => {
+    const app = new GameApp();
+    app.tacsim.observeRoom({
+      id: 61,
+      name: "Dray — Bridge",
+      desc: "Ship bridge.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#992",
+        hull_name: "Dray",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#992",
+        hull_name: "Dray",
+        docked: false,
+        stowage: { cargo_kg: 10_000, cargo_limit_kg: 50_000, tank_kg: 40_000, tank_limit_kg: 80_000, stores_days: 20, stores_limit_days: 60, items: [] },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+
+    // 1. B-141f: Approach ETA shows while closing inside 2,000 m toward 600 m standoff
+    const approachHolo = {
+      range_km: 8.0,
+      contacts: [
+        { id: "ship.992", kind: "ship", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.008, vy_kms: 0, vz_kms: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 1.4, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        { id: "B", kind: "rock", label: "ROCK B (C-TYPE)", spectral: "C-TYPE", x_km: 1.8, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+      ],
+    };
+    app.picture.observeSpaceHolotank(approachHolo);
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 300,
+      mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: "A", active_drones: 0, laser: null },
+    });
+    const approachCollar = computeOrbitalMiningCollarState(app.tacsim.spaceFire, approachHolo);
+    expect(approachCollar?.approachEtaSeconds).toBe(100);
+
+    // 2. B-141a + B-141c + B-141g + B-141h: Matched to A while laser is on B and 1 drone is out; no live bulletins -> shows (Ref) & IC fill time
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 300,
+      mining: {
+        cluster: "ceres_halo",
+        matched_rock: "A",
+        approaching_rock: null,
+        active_drones: 1,
+        laser: { rock: "B", family: "volatiles", started_ic: 100, due_ic: 160, yield_t: 4 },
+      },
+    });
+    app.tacsim.recordOutboundCommand("+mine/ping");
+    app.tacsim.observeSys(
+      "Prospecting ping in Ceres Halo (Core zone):\n" +
+        "Block A (`rock_1` M-TYPE): range 600 m, rel speed 0.0 m/s, reserves [metal_ore=30 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: commons (Freeport Registry).",
+    );
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    // B-141c: Laser busy on Rock B disables primary Extract CTA
+    const cta = collar.querySelector("button.oc-cta") as HTMLButtonElement;
+    expect(cta.disabled).toBe(true);
+    expect(cta.textContent?.trim()).toBe("Laser Busy (Rock B)");
+    // B-141g: Reference price clearly labeled (Ref)
+    expect(collar.textContent).toContain("(Ref)");
+    // B-141h: Fill time clearly labeled in IC minutes
+    expect(collar.textContent).toContain("m IC to fill");
+
+    // B-141a: Active drone disables Rock B chip, Next Rock, and Approach Top Ore
+    const clusterStrip = screen.getByRole("region", { name: "orbital cluster rock selector" });
+    const rockBBtn = within(clusterStrip).getByRole("button", { name: /Rock B/i }) as HTMLButtonElement;
+    expect(rockBBtn.disabled).toBe(true);
+    const nextRockBtn = within(collar).getByRole("button", { name: /Next Rock: B/i }) as HTMLButtonElement;
+    expect(nextRockBtn.disabled).toBe(true);
+
+    // B-141b: Selecting depleted Strategic Ore (0t) while Metal Ore still has 30t marks family depleted
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 300,
+      mining: { cluster: "ceres_halo", matched_rock: "A", approaching_rock: null, active_drones: 0, laser: null },
+    });
+    await tick();
+    const famGroup = within(collar).getByRole("group", { name: "orbital ore target family" });
+    await fireEvent.click(within(famGroup).getByRole("button", { name: /Strategic Ore/i }));
+    await tick();
+    expect(collar.textContent).toContain("Ore Family Depleted");
+    expect((collar.querySelector("button.oc-cta") as HTMLButtonElement).disabled).toBe(true);
+
+    // B-144c: License purchase line with real `ic_stamp` colon (`05-12 08:30`) parses as Active
+    app.tacsim.recordOutboundCommand("+license/buy go");
+    app.tacsim.observeSys("The Freeport Registry licenses you to prospect at its sites until 05-12 08:30: 2500.00cr paid, account #42.");
+    await tick();
+    expect(screen.getByLabelText("orbital prospecting license").textContent).toContain("Active");
 
     deck.unmount();
   });

@@ -3633,8 +3633,9 @@ const LIC_LAPSED_RE = /^Your\s+license\s+lapsed\s+at\s+([^.]+)\./i;
 const LIC_SUSPENDED_RE = /^The\s+(.+?)\s+has\s+suspended\s+your\s+prospecting\s+license,\s*account\s+#([^.]+)\./i;
 const LIC_PREVIEW_RE =
   /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)/i;
+// Review B-144: `ic_stamp` contains a colon (`05-12 08:30`), so match up to `: <fee> paid` greedily-safely.
 const LIC_BOUGHT_RE =
-  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+([^:]+):\s*([^,]+?)\s+paid/i;
+  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+(.+?):\s*([\d.,]+\s*cr)\s+paid/i;
 
 /**
  * Wave J: Rolling accumulator for `+credit` and `+license` status lines.
@@ -4698,7 +4699,8 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
           workedPct: Math.max(0, Math.min(100, Math.round((workedT * 100) / floorT))),
           canRenew: workedT >= floorT,
           plotCommand: `+ship/plan ${venueKey}`,
-          renewCommand: `+claim/renew ${siteSlug} ${block} go`,
+          // Review B-142: Omit trailing `go` on composer prefill so the server previews fee & expiry first.
+          renewCommand: `+claim/renew ${siteSlug} ${block}`,
           releaseCommand: `+claim/release ${siteSlug} ${block}`,
         });
         continue;

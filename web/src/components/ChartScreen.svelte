@@ -135,6 +135,17 @@
         showButton: true,
       };
     }
+    if (lic.state === "preview") {
+      return {
+        tone: "warn" as const,
+        badge: lic.badgeLabel || "Quote",
+        text: lic.detailText || "License quote ready — confirm purchase to activate.",
+        buttonLabel: "Buy License (2,500cr)",
+        command: "+license/buy go",
+        disabled: false,
+        showButton: true,
+      };
+    }
     if (lic.state === "suspended") {
       return {
         tone: "bad" as const,

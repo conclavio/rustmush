@@ -535,8 +535,8 @@
   }
 
   function setHullPosture(posture: "return" | "guard" | "hold"): void {
+    // Review B-141: Server `posture::order` does not gate `MIND POSTURE` on mind ROM/class.
     if (!frame || frame.wreck) return;
-    if (frame.mind && (frame.mind.off === true || frame.mind.class === "0")) return;
     app.helm(`MIND POSTURE ${posture}`);
   }
 
@@ -2287,52 +2287,45 @@
         >
       </div>
       {#if frame.mind}
-        {@const mindOnRom = frame.mind.off === true || frame.mind.class === "0"}
         <div class="tactics-group">
           <span class="tactics-lbl">Hull Posture</span>
           <button
             type="button"
             class="inline-btn"
-            class:active={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "return"}
-            aria-pressed={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "return"}
-            disabled={frame.wreck || mindOnRom || groundMotorStatus?.posture === "return"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "return"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "return"}
+            disabled={frame.wreck || groundMotorStatus?.posture === "return"}
             title={frame.wreck
               ? "Vehicle destroyed"
-              : mindOnRom
-                ? "Mind is on ROM — posture locked"
-                : groundMotorStatus?.posture === "return"
-                  ? "Already in return posture"
-                  : "MIND POSTURE return"}
+              : groundMotorStatus?.posture === "return"
+                ? "Already in return posture"
+                : "MIND POSTURE return"}
             onclick={() => setHullPosture("return")}>Return</button
           >
           <button
             type="button"
             class="inline-btn"
-            class:active={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "guard"}
-            aria-pressed={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "guard"}
-            disabled={frame.wreck || mindOnRom || groundMotorStatus?.posture === "guard"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "guard"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "guard"}
+            disabled={frame.wreck || groundMotorStatus?.posture === "guard"}
             title={frame.wreck
               ? "Vehicle destroyed"
-              : mindOnRom
-                ? "Mind is on ROM — posture locked"
-                : groundMotorStatus?.posture === "guard"
-                  ? "Already in guard posture"
-                  : "MIND POSTURE guard"}
+              : groundMotorStatus?.posture === "guard"
+                ? "Already in guard posture"
+                : "MIND POSTURE guard"}
             onclick={() => setHullPosture("guard")}>Guard</button
           >
           <button
             type="button"
             class="inline-btn"
-            class:active={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "hold"}
-            aria-pressed={!frame.wreck && !mindOnRom && groundMotorStatus?.posture === "hold"}
-            disabled={frame.wreck || mindOnRom || groundMotorStatus?.posture === "hold"}
+            class:active={!frame.wreck && groundMotorStatus?.posture === "hold"}
+            aria-pressed={!frame.wreck && groundMotorStatus?.posture === "hold"}
+            disabled={frame.wreck || groundMotorStatus?.posture === "hold"}
             title={frame.wreck
               ? "Vehicle destroyed"
-              : mindOnRom
-                ? "Mind is on ROM — posture locked"
-                : groundMotorStatus?.posture === "hold"
-                  ? "Already in hold posture"
-                  : "MIND POSTURE hold"}
+              : groundMotorStatus?.posture === "hold"
+                ? "Already in hold posture"
+                : "MIND POSTURE hold"}
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
         </div>

@@ -947,6 +947,17 @@ export interface GroundRigFleetTriageSummary {
   nextAction: GroundRigFleetTriageAction | null;
 }
 
+/**
+ * Review B-142: Real `site_map.rs` emits `"cell": null` for BOTH `Place::Bay` (`"in the bay"`)
+ * and `Place::Away` (`"away"` on another site). Distinguish Away rigs so they are never labeled
+ * `"In Bay"` or offered bay Launch/Unload commands.
+ */
+export function isSiteRigAway(rig: Pick<SiteRig, "cell" | "line"> | null | undefined): boolean {
+  if (!rig || rig.cell !== null) return false;
+  const line = (rig.line ?? "").toLowerCase();
+  return /\baway\b/.test(line) && !/\bin\s+(?:the\s+)?bay\b/.test(line);
+}
+
 export function summarizeGroundRigFleetTriage(
   rigs: readonly SiteRig[] | null | undefined,
 ): GroundRigFleetTriageSummary | null {
@@ -965,8 +976,9 @@ export function summarizeGroundRigFleetTriage(
 
   for (const r of rigs) {
     const onGround = r.cell !== null;
+    const isAway = isSiteRigAway(r);
     if (onGround) onGroundCount++;
-    else inBayCount++;
+    else if (!isAway) inBayCount++;
 
     const isBusy =
       r.run !== null ||
@@ -996,7 +1008,7 @@ export function summarizeGroundRigFleetTriage(
         lowBatPick = { slot: r.slot, chargePct };
       }
     }
-    if (!onGround && !isBusy) {
+    if (!onGround && !isAway && !isBusy) {
       if (loadedT > 0 && !bayUnloadPick) {
         bayUnloadPick = { slot: r.slot, loadedT };
       } else if (loadedT === 0 && bayPickSlot === null) {

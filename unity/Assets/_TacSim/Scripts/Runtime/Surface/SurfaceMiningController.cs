@@ -28,6 +28,7 @@ namespace TacSim.Surface
         public int HopperLoadedTonnes;
         public int HopperCapacityTonnes;
         public bool OnGround;
+        public bool IsAway;
         public string RunText = string.Empty;
         public int RunCyclesDone;
         public int RunCyclesTotal;
@@ -116,6 +117,7 @@ namespace TacSim.Surface
         public string ActiveSiteTitle { get; private set; } = "Occator Rim (Ceres)";
         public string ActiveOreFamily { get; private set; } = "volatiles";
         public int AddressedRigSlot { get; private set; } = 1;
+        public bool AddressedRigIsAway { get; private set; }
         public bool RigOnGround { get; private set; }
         public string RigStateWord { get; private set; } = "bay";
         public bool IsRigHeld { get; private set; }
@@ -1219,9 +1221,11 @@ namespace TacSim.Surface
                 OtherRigsLine = siteBlock.Str("other_rigs", string.Empty).Trim();
 
                 var rigsArr = siteBlock["rigs"].AsArray();
+                AddressedRigIsAway = false;
                 if (rigsArr != null && rigsArr.Count > 0)
                 {
                     JsonNode matchedRig = JsonNode.Null;
+                    int knownUnitCapT = 0;
                     for (int i = 0; i < rigsArr.Count; i++)
                     {
                         var r = rigsArr[i];
@@ -1237,20 +1241,28 @@ namespace TacSim.Surface
                             {
                                 int.TryParse(hm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopLoaded);
                                 int.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out hopCap);
+                                if (hopCap > 0 && knownUnitCapT == 0) knownUnitCapT = hopCap;
                             }
                         }
                         var runNode = r["run"];
                         var planNode = r["plan"];
+                        string rigLine = r.Str("line", string.Empty);
+                        bool onGround = r["cell"].IsArray && r["cell"].AsArray().Count >= 2;
+                        // Review B-142: `site_map.rs` emits `cell: null` for BOTH `Place::Bay` (`"in the bay"`) and `Place::Away` (`"away"`).
+                        bool isAway = !onGround &&
+                            Regex.IsMatch(rigLine, @"\baway\b", RegexOptions.IgnoreCase) &&
+                            !Regex.IsMatch(rigLine, @"\bin\s+(?:the\s+)?bay\b", RegexOptions.IgnoreCase);
                         var summary = new SurfaceRigSummary
                         {
                             Slot = rSlot,
                             Mark = r.Str("mark", string.Empty),
-                            Line = r.Str("line", string.Empty),
+                            Line = rigLine,
                             ChargePct = r.ContainsKey("charge_pct") && !r["charge_pct"].IsNull ? Mathf.Clamp(r.Int("charge_pct", 100), 0, 100) : 100,
                             Hopper = hopperStr,
                             HopperLoadedTonnes = Math.Max(0, hopLoaded),
                             HopperCapacityTonnes = Math.Max(0, hopCap),
-                            OnGround = r["cell"].IsArray && r["cell"].AsArray().Count >= 2,
+                            OnGround = onGround,
+                            IsAway = isAway,
                             RunText = runNode.IsObject ? runNode.Str("text", string.Empty).Trim() : string.Empty,
                             RunCyclesDone = runNode.IsObject ? Math.Max(0, runNode.Int("k", 0)) : 0,
                             RunCyclesTotal = runNode.IsObject ? Math.Max(0, runNode.Int("cycles", 0)) : 0,
@@ -1263,10 +1275,26 @@ namespace TacSim.Surface
                         };
                         _ownedRigs.Add(summary);
                         if (rSlot == AddressedRigSlot)
+                        {
                             matchedRig = r;
+                            AddressedRigIsAway = isAway;
+                        }
+                    }
+                    // Review B-144: Server sends `"empty"` (without capacity) for 0t hoppers; infer capacity so empty hoppers stay in fleet totals.
+                    int fallbackCapT = knownUnitCapT > 0 ? knownUnitCapT : (HopperCapacityTonnes > 0 ? HopperCapacityTonnes : 6);
+                    for (int i = 0; i < _ownedRigs.Count; i++)
+                    {
+                        if (_ownedRigs[i].HopperCapacityTonnes == 0 &&
+                            string.Equals((_ownedRigs[i].Hopper ?? string.Empty).Trim(), "empty", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _ownedRigs[i].HopperCapacityTonnes = fallbackCapT;
+                        }
                     }
                     if (!matchedRig.IsObject)
+                    {
                         matchedRig = rigsArr[0];
+                        if (_ownedRigs.Count > 0) AddressedRigIsAway = _ownedRigs[0].IsAway;
+                    }
 
                     if (matchedRig.IsObject)
                     {
