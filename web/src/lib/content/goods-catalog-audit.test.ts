@@ -52,4 +52,25 @@ describe("goods-catalog-audit", () => {
     const after = auditGoodsCatalog(updated);
     expect(after.errorCount).toBe(0);
   });
+
+  it("flags and repairs empty good IDs, duplicate IDs, and non-canonical stowage classes", () => {
+    const broken: JsonValue = {
+      version: 10,
+      goods: [
+        { id: "", label: "Nameless", class: "trade", stowage: "crate", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 }, reference_major: 50 },
+        { id: "metals", label: "Metals A", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 200 },
+        { id: "metals", label: "Metals B", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 200 },
+      ],
+    };
+    const rep = auditGoodsCatalog(broken);
+    expect(rep.findings.some((f) => f.code === "EMPTY_GOOD_ID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "DUPLICATE_GOOD_ID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "UNKNOWN_STOWAGE_CLASS")).toBe(true);
+
+    const { updated, fixedCount } = repairInvalidGoodMeasures(broken);
+    expect(fixedCount).toBe(3);
+    const after = auditGoodsCatalog(updated);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+  });
 });

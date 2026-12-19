@@ -62,6 +62,35 @@ function findDuplicateCommodities(lines: unknown): string[] {
   return [...dups];
 }
 
+function findNonPositiveUnitCommodities(lines: unknown): string[] {
+  if (!Array.isArray(lines)) return [];
+  const bad: string[] = [];
+  for (const raw of lines) {
+    const rec = asRecord(raw);
+    const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+    const units = typeof rec.units === "number" && Number.isFinite(rec.units) ? rec.units : 0;
+    if (comm && units <= 0 && !bad.includes(comm)) {
+      bad.push(comm);
+    }
+  }
+  return bad;
+}
+
+function findSelfCycleCommodities(inputs: unknown, outputs: unknown): string[] {
+  if (!Array.isArray(inputs) || !Array.isArray(outputs)) return [];
+  const inSet = new Set<string>();
+  for (const raw of inputs) {
+    const comm = typeof asRecord(raw).commodity === "string" ? String(asRecord(raw).commodity).trim() : "";
+    if (comm) inSet.add(comm);
+  }
+  const overlap: string[] = [];
+  for (const raw of outputs) {
+    const comm = typeof asRecord(raw).commodity === "string" ? String(asRecord(raw).commodity).trim() : "";
+    if (comm && inSet.has(comm) && !overlap.includes(comm)) overlap.push(comm);
+  }
+  return overlap;
+}
+
 /**
  * Audit every `recipe` entry in an industry pack across facility capabilities,
  * canonical schema invariants, gross margins, commodity references, and credit-per-work-unit outliers.
@@ -82,6 +111,8 @@ export function auditIndustryPack(
     outputLots: string | null;
     dupInputs: string[];
     dupOutputs: string[];
+    nonPositiveUnitComms: string[];
+    selfCycleComms: string[];
     grossMarginCr: number;
     marginPct: number;
     crPerHour: number;
@@ -113,6 +144,13 @@ export function auditIndustryPack(
       outputLots,
       dupInputs: findDuplicateCommodities(def.inputs),
       dupOutputs: findDuplicateCommodities(def.outputs),
+      nonPositiveUnitComms: Array.from(
+        new Set([
+          ...findNonPositiveUnitCommodities(def.inputs),
+          ...findNonPositiveUnitCommodities(def.outputs),
+        ]),
+      ),
+      selfCycleComms: findSelfCycleCommodities(def.inputs, def.outputs),
       grossMarginCr: econ.grossMarginCr,
       marginPct: econ.marginPct,
       crPerHour: econ.valuePerWorkUnitCr,
@@ -193,6 +231,24 @@ export function auditIndustryPack(
         recipeId: ev.id,
         label: ev.label,
         message: `${ev.label} repeats commodity line(s): ${merged.join(", ")}.`,
+      });
+    }
+    if (ev.nonPositiveUnitComms.length > 0) {
+      findings.push({
+        severity: "error",
+        code: "NON_POSITIVE_IO_UNITS",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} has non-positive units on: ${ev.nonPositiveUnitComms.join(", ")}.`,
+      });
+    }
+    if (ev.selfCycleComms.length > 0) {
+      findings.push({
+        severity: "warning",
+        code: "SELF_CYCLE_RECIPE",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} lists ${ev.selfCycleComms.join(", ")} in both inputs and outputs.`,
       });
     }
     if (ev.outputLots !== null && ev.outputLots !== "pooled" && ev.outputLots !== "each") {

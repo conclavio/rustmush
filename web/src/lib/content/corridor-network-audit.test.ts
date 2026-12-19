@@ -122,4 +122,51 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     expect(fwdDef.propellant).toBe(6);
     expect(revDef.propellant).toBe(6);
   });
+
+  it("proportionally rescales multi-leg routes when prefixSum exceeds avgSec, and flags self-loops and zero-duration routes", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.lane.multileg", version: 1 },
+      entries: {
+        a: { kind: "location", def: { label: "A" } },
+        b: { kind: "location", def: { label: "B" } },
+        p_a: { kind: "port", def: { location: "a", venue: "A", orgs: [{ id: "o", capital_major: 200000 }], vendors: [{ org: "o", asks: [{ good: "propellant", price_major: 40 }, { good: "provisions", price_major: 10 }], bids: [] }] } },
+        p_b: { kind: "port", def: { location: "b", venue: "B", orgs: [{ id: "o", capital_major: 200000 }], vendors: [{ org: "o", asks: [{ good: "propellant", price_major: 40 }, { good: "provisions", price_major: 10 }], bids: [] }] } },
+        a_to_b: {
+          kind: "route",
+          def: {
+            from: "a",
+            to: "b",
+            legs: [
+              { to: "mid1", base_s: 50000 },
+              { to: "mid2", base_s: 50000 },
+              { to: "b", base_s: 50000 },
+            ],
+            propellant: 4,
+          },
+        },
+        b_to_a: {
+          kind: "route",
+          def: { from: "b", to: "a", legs: [{ to: "a", base_s: 30000 }], propellant: 4 },
+        },
+        loop_zero: {
+          kind: "route",
+          def: { from: "a", to: "a", legs: [{ to: "a", base_s: 0 }] },
+        },
+      },
+    };
+    const before = auditCorridorNetwork(doc);
+    expect(before.findings.some((f) => f.code === "SELF_LOOP_ROUTE")).toBe(true);
+    expect(before.findings.some((f) => f.code === "NON_POSITIVE_ROUTE_DURATION")).toBe(true);
+    expect(before.asymmetricPairs).toHaveLength(1);
+
+    const { doc: sym, fixedCount } = symmetrizeAsymmetricRoutes(doc);
+    expect(fixedCount).toBe(1);
+    const after = auditCorridorNetwork(sym);
+    expect(after.asymmetricPairs).toHaveLength(0);
+    const entries = (sym as Record<string, Record<string, unknown>>).entries ?? {};
+    const legs = (((entries.a_to_b as Record<string, Record<string, unknown>>)?.def?.legs ?? []) as Array<{ base_s: number }>);
+    const sum = legs.reduce((acc, l) => acc + l.base_s, 0);
+    expect(sum).toBe(90000);
+    expect(legs.every((l) => l.base_s >= 1)).toBe(true);
+  });
 });

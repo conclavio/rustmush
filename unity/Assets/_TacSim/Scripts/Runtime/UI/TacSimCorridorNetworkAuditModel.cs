@@ -44,6 +44,7 @@ namespace TacSim.UI
         public int BidCount;
         public bool SellsPropellant;
         public bool SellsProvisions;
+        public int? WorkshopMultiplierPermille;
     }
 
     public sealed class StudioCorridorNetworkAuditReport
@@ -134,6 +135,10 @@ namespace TacSim.UI
                     AddFinding(rep, "error", "DANGLING_ROUTE_ENDPOINT", r.RouteId, $"Route '{r.RouteId}' origin '{r.From}' not found.");
                 if (string.IsNullOrEmpty(r.To) || !locationIds.Contains(r.To))
                     AddFinding(rep, "error", "DANGLING_ROUTE_ENDPOINT", r.RouteId, $"Route '{r.RouteId}' destination '{r.To}' not found.");
+                if (!string.IsNullOrEmpty(r.From) && string.Equals(r.From, r.To, StringComparison.Ordinal))
+                    AddFinding(rep, "error", "SELF_LOOP_ROUTE", r.RouteId, $"Route '{r.RouteId}' starts and ends at the same location '{r.From}'.");
+                if (r.DurationSeconds <= 0.0)
+                    AddFinding(rep, "error", "NON_POSITIVE_ROUTE_DURATION", r.RouteId, $"Route '{r.RouteId}' has non-positive total duration ({r.DurationSeconds:0}s).");
 
                 if (!string.IsNullOrEmpty(r.From) && !string.IsNullOrEmpty(r.To))
                 {
@@ -313,6 +318,13 @@ namespace TacSim.UI
                         AddFinding(rep, "warn", "THIN_PORT_CAPITAL", portId, $"Hub '{venue}' org capital ({portCap} cr) below 100,000 cr.");
                 }
 
+                var workshop = def["workshop"];
+                int? workshopMult = null;
+                if (workshop.IsObject && (workshop["multiplier_permille"].Kind == JsonKind.Int || workshop["multiplier_permille"].Kind == JsonKind.Float))
+                {
+                    workshopMult = workshop.Int("multiplier_permille", 0);
+                }
+
                 rep.Ports.Add(new StudioPortNetworkSummary
                 {
                     PortId = portId,
@@ -329,9 +341,17 @@ namespace TacSim.UI
                     AskCount = askCount,
                     BidCount = bidCount,
                     SellsPropellant = sellsProp,
-                    SellsProvisions = sellsProv
+                    SellsProvisions = sellsProv,
+                    WorkshopMultiplierPermille = workshopMult
                 });
             }
+
+            rep.Ports.Sort((a, b) =>
+            {
+                if (a.IsMiningSite != b.IsMiningSite) return a.IsMiningSite ? 1 : -1;
+                int capCmp = b.TotalCapitalCr.CompareTo(a.TotalCapitalCr);
+                return capCmp != 0 ? capCmp : string.Compare(a.Venue, b.Venue, StringComparison.Ordinal);
+            });
 
             rep.PortCount = rep.Ports.Count;
             rep.StronglyConnected = allConnected;
@@ -371,13 +391,39 @@ namespace TacSim.UI
             var legs = def["legs"].AsArray();
             if (legs != null && legs.Count > 0)
             {
+                long targetTotal = Math.Max(legs.Count, avgSec);
                 long prefix = 0L;
                 for (int i = 0; i < legs.Count - 1; i++)
                 {
                     if (legs[i].IsObject) prefix += Math.Max(0L, (long)Math.Round(legs[i].Double("base_s", 0.0)));
                 }
-                var last = legs[legs.Count - 1];
-                if (last.IsObject) last["base_s"] = JsonNode.FromLong(Math.Max(1L, avgSec - prefix));
+                if (targetTotal - prefix >= 1L)
+                {
+                    var last = legs[legs.Count - 1];
+                    if (last.IsObject) last["base_s"] = JsonNode.FromLong(targetTotal - prefix);
+                }
+                else
+                {
+                    double[] weights = new double[legs.Count];
+                    double weightSum = 0.0;
+                    for (int i = 0; i < legs.Count; i++)
+                    {
+                        double s = legs[i].IsObject ? legs[i].Double("base_s", 0.0) : 0.0;
+                        weights[i] = s > 0.0 ? s : 1.0;
+                        weightSum += weights[i];
+                    }
+                    long allocated = 0L;
+                    for (int i = 0; i < legs.Count - 1; i++)
+                    {
+                        long remaining = legs.Count - 1 - i;
+                        long maxAllowed = targetTotal - allocated - remaining;
+                        long share = Math.Max(1L, Math.Min(maxAllowed, (long)Math.Round((weights[i] / weightSum) * targetTotal)));
+                        if (legs[i].IsObject) legs[i]["base_s"] = JsonNode.FromLong(share);
+                        allocated += share;
+                    }
+                    var last = legs[legs.Count - 1];
+                    if (last.IsObject) last["base_s"] = JsonNode.FromLong(Math.Max(1L, targetTotal - allocated));
+                }
             }
             if (def["duration_seconds"] != null && !def["duration_seconds"].IsNull)
                 def["duration_seconds"] = JsonNode.FromLong(avgSec);

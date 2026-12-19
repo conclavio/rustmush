@@ -34,6 +34,7 @@ namespace TacSim.UI
         public bool IsDominantOutlier;
         public bool StowageIncompatible;
         public bool UsedReverseFallback;
+        public bool UnreachableRoute;
         public bool ThinMarket;
     }
 
@@ -45,6 +46,7 @@ namespace TacSim.UI
         public StudioVoyageLegSummary BestLeg;
         public int OutlierCount;
         public int IncompatibleLegCount;
+        public int UnreachableLegCount;
         public readonly List<StudioVoyageLegSummary> Legs = new List<StudioVoyageLegSummary>();
         public readonly List<string> Warnings = new List<string>();
     }
@@ -310,6 +312,7 @@ namespace TacSim.UI
                     found = TryShortestPath(undirectedAdj, buyPort.Location, sellPort.Location, out rawDays, out haz, out intr, out hops);
                     if (found) usedReverseFallback = true;
                 }
+                bool unreachableRoute = !found && !sameLoop;
                 if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; intr = 0; hops = sameLoop ? 0 : 1; }
                 double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2);
                 int gross = (int)Math.Round(units * (sellPrice - buyPrice));
@@ -346,6 +349,7 @@ namespace TacSim.UI
                     IsSamePortLoop = sameLoop,
                     StowageIncompatible = stowIncompatible,
                     UsedReverseFallback = usedReverseFallback,
+                    UnreachableRoute = unreachableRoute,
                     ThinMarket = thinMarket,
                 });
             }
@@ -386,6 +390,11 @@ namespace TacSim.UI
                 if (leg.UsedReverseFallback)
                 {
                     rep.Warnings.Add($"No directed route from {leg.BuyVenue} to {leg.SellVenue} for '{leg.GoodLabel}'; transit estimated via reverse leg.");
+                }
+                else if (leg.UnreachableRoute)
+                {
+                    rep.UnreachableLegCount++;
+                    rep.Warnings.Add($"No corridor route connects {leg.BuyVenue} to {leg.SellVenue} for '{leg.GoodLabel}'.");
                 }
             }
 

@@ -130,5 +130,22 @@ namespace TacSim.Tests
             var drayPRep = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray_p");
             Assert.AreEqual(0, drayPRep.IncompatibleLegCount);
         }
+
+        [Test]
+        public void Simulate_FlagsUnreachableRouteWhenNoEdgeConnectsPorts()
+        {
+            var doc = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.lane.isolated"", ""version"": 1 },
+              ""entries"": {
+                ""port_a"": { ""kind"": ""port"", ""def"": { ""venue"": ""Alpha"", ""location"": ""loc_a"", ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [] }] } },
+                ""port_b"": { ""kind"": ""port"", ""def"": { ""venue"": ""Beta"", ""location"": ""loc_b"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 300, ""intake"": 200 }] }] } }
+              }
+            }");
+
+            var rep = TacSimCorridorVoyageModel.Simulate(doc, null, "dray");
+            Assert.AreEqual(1, rep.UnreachableLegCount);
+            Assert.IsTrue(rep.Legs[0].UnreachableRoute);
+            Assert.IsTrue(rep.Warnings.Exists(w => w.Contains("No corridor route connects")));
+        }
     }
 }

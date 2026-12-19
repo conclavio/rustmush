@@ -306,14 +306,24 @@ namespace TacSim.UI
                             string ore = m.Str("ore", string.Empty);
                             string into = m.Str("into", string.Empty);
                             var ratio = m["ratio"];
-                            int rOre = Math.Max(1, ratio.IsObject ? ratio.Int("ore", 1) : m.Int("ratio_ore", 1));
-                            int rProd = Math.Max(1, ratio.IsObject ? ratio.Int("product", 1) : m.Int("ratio_product", 1));
+                            int rawROre = ratio.IsObject ? ratio.Int("ore", 1) : m.Int("ratio_ore", 1);
+                            int rawRProd = ratio.IsObject ? ratio.Int("product", 1) : m.Int("ratio_product", 1);
+                            int rOre = Math.Max(1, rawROre);
+                            int rProd = Math.Max(1, rawRProd);
                             var withNode = m["with"];
                             string withGood = withNode.IsObject ? withNode.Str("good", string.Empty) : string.Empty;
                             int withPerRatio = !string.IsNullOrEmpty(withGood) ? Math.Max(0, withNode.Int("per_ratio", 1)) : 0;
                             double batchT = Math.Max(0.0, m.Double("batch_t", 0.0));
-                            double perDay = Math.Max(0.0, m.Double("per_ic_day_t", 0.0));
+                            double rawPerDay = m.Double("per_ic_day_t", 0.0);
+                            double perDay = Math.Max(0.0, rawPerDay);
                             double floorT = Math.Max(0.0, m.Double("floor_t", 0.0));
+
+                            if (string.IsNullOrWhiteSpace(ore) || string.IsNullOrWhiteSpace(into))
+                                ve.Warnings.Add($"Mill ({mKind}) is missing input ore or output product good id.");
+                            else if (string.Equals(ore.Trim(), into.Trim(), StringComparison.Ordinal))
+                                ve.Warnings.Add($"Mill '{ore} -> {into}' has identical input and output good.");
+                            if (rawROre <= 0 || rawRProd <= 0 || rawPerDay <= 0.0)
+                                ve.Warnings.Add($"Mill '{ore} -> {into}' requires positive ratio ({rawROre}:{rawRProd}) and per_ic_day_t ({rawPerDay:0.#}).");
                             double outT = Math.Round((perDay * rProd) / rOre, 2);
 
                             double oreCost = ResolveInputCost(ore);
@@ -411,6 +421,7 @@ namespace TacSim.UI
             }
 
             double factor = Math.Max(0.5, Math.Min(0.98, 1.0 - targetSpreadPct / 100.0));
+            var raiseAskFloorGoods = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < vendors.Count; i++)
             {
                 var bids = vendors[i]["bids"].AsArray();
@@ -418,10 +429,42 @@ namespace TacSim.UI
                 for (int j = 0; j < bids.Count; j++)
                 {
                     string g = bids[j].Str("good", string.Empty);
-                    if (minAsk.TryGetValue(g, out double ask) && bids[j].Double("price_major", 0.0) >= ask)
+                    double curBid = bids[j].Double("price_major", 0.0);
+                    if (minAsk.TryGetValue(g, out double ask) && curBid >= ask)
                     {
-                        bids[j]["price_major"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Floor(ask * factor)));
-                        fixedCount++;
+                        if (ask <= 1.0)
+                        {
+                            raiseAskFloorGoods.Add(g);
+                            if (Math.Abs(curBid - 1.0) > 1e-6)
+                            {
+                                bids[j]["price_major"] = JsonNode.FromLong(1L);
+                                fixedCount++;
+                            }
+                        }
+                        else
+                        {
+                            long nextBid = Math.Max(1L, Math.Min((long)Math.Floor(ask) - 1L, (long)Math.Floor(ask * factor)));
+                            bids[j]["price_major"] = JsonNode.FromLong(nextBid);
+                            fixedCount++;
+                        }
+                    }
+                }
+            }
+            if (raiseAskFloorGoods.Count > 0)
+            {
+                for (int i = 0; i < vendors.Count; i++)
+                {
+                    var asks = vendors[i]["asks"].AsArray();
+                    if (asks == null) continue;
+                    for (int j = 0; j < asks.Count; j++)
+                    {
+                        string g = asks[j].Str("good", string.Empty);
+                        double p = asks[j].Double("price_major", 0.0);
+                        if (raiseAskFloorGoods.Contains(g) && p > 0.0 && p <= 1.0)
+                        {
+                            asks[j]["price_major"] = JsonNode.FromLong(2L);
+                            fixedCount++;
+                        }
                     }
                 }
             }
