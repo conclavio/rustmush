@@ -127,5 +127,66 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void EncounterRepairs_SolveMovingTargetInterceptCrossTeamCollisionsAndSchema5Raiders()
+        {
+            const string ValidSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
+            var movingCross = JsonNode.Parse($@"{{
+                ""corvette"": {{ ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""{ValidSha.ToUpperInvariant()}"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 30000, 0] }},
+                ""raider"": {{ ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [100000, 0, 0], ""vel_mmps"": [15000, 0, 0] }},
+                ""interdictor"": {{ ""commander"": ""I"", ""hull_name"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""patrol"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [18000, 0, 0], ""vel_mmps"": [-20000, 0, 0] }},
+                ""drone"": {{ ""doctrine"": ""drone"", ""doctrine_sha256"": ""{ValidSha.ToUpperInvariant()}"" }}
+            }}");
+            var aligned = TacSimEncounterStudioModel.AlignPicketInterceptVector(movingCross, out int pFixes);
+            Assert.AreEqual(3, pFixes);
+            var picketAfter = TacSimEncounterStudioModel.AnalyzePicketCast(aligned);
+            Assert.AreEqual(0.0, picketAfter.ClosestApproachKm, 0.01);
+            Assert.IsTrue(picketAfter.HasInterdictorIntercept);
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(aligned).EncounterScore);
+
+            var collidingScenarios = JsonNode.Parse(@"{
+                ""format"": 1,
+                ""ground"": ""tacsim.arena.proving_ground"",
+                ""scenarios"": [
+                    { ""name"": ""overlap"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[100, 97]] },
+                    { ""name"": ""centerline"", ""mode"": ""skirmish"", ""red"": [[128, 97]], ""blue"": [] }
+                ]
+            }");
+            Assert.AreEqual(1, TacSimEncounterStudioModel.AuditProvingScenarios(collidingScenarios).ErrorCount);
+            var fixedSc = TacSimEncounterStudioModel.RepairProvingScenarios(collidingScenarios, out int scFixes);
+            Assert.GreaterOrEqual(scFixes, 2);
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditProvingScenarios(fixedSc).EncounterScore);
+
+            var badRaiders = JsonNode.Parse(@"{
+                ""schema"": 4,
+                ""raiders"": [
+                    {
+                        ""id"": ""dup_id"", ""label"": ""One"", ""resolve_permille"": 500, ""site"": ""ahuna_port"",
+                        ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [10, 10], ""ramp"": [12, 10], ""heading_mdeg"": -45000 },
+                        ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""U1"", ""resolve_permille"": 1400 }],
+                        ""director"": { ""presence_flights"": 0, ""ore_kg"": -50, ""cooldown_ic_s"": 43200, ""threat"": 1 }
+                    },
+                    {
+                        ""id"": ""dup_id"", ""label"": ""Two"", ""resolve_permille"": 500, ""site"": ""urvara_port"",
+                        ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [20, 10], ""ramp"": [22, 10], ""heading_mdeg"": 0 },
+                        ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""U2"" }],
+                        ""director"": { ""presence_flights"": 2, ""ore_kg"": 500, ""cooldown_ic_s"": 43200, ""threat"": 1 }
+                    }
+                ]
+            }");
+            var rAudit = TacSimEncounterStudioModel.AuditRaiders(badRaiders);
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_RAIDER_SCHEMA"));
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "DUPLICATE_RAIDER_ID"));
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_RESOLVE"));
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_DIRECTOR_THRESHOLD"));
+
+            var rFixed = TacSimEncounterStudioModel.RepairRaiders(badRaiders, out int rFixes);
+            Assert.GreaterOrEqual(rFixes, 6);
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditRaiders(rFixed).EncounterScore);
+
+            var rAdded = TacSimEncounterStudioModel.MutateRaiderUnits(rFixed, 0, true, "tacsim.unit.scout_mk1", "U3");
+            Assert.AreEqual(2, TacSimEncounterStudioModel.AnalyzeRaiders(rAdded).Parties[0].UnitCount);
+        }
     }
 }

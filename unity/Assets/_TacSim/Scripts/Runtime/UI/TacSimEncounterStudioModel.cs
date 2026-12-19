@@ -12,11 +12,20 @@ namespace TacSim.UI
         public string Organization = string.Empty;
         public string Site = string.Empty;
         public int ResolvePermille = 500;
+        public string CarrierUnit = "tacsim.unit.dray";
+        public string CarrierName = "Raider Barge";
+        public int CarrierCellX;
+        public int CarrierCellY;
+        public int RampCellX;
+        public int RampCellY;
+        public int CarrierHeadingMdeg;
         public int RampChebyshevDist;
         public bool RampValid;
         public int UnitCount;
         public int DirectorPresenceFlights;
         public long DirectorOreKg;
+        public int DirectorCooldownIcS;
+        public int DirectorThreat;
         public readonly List<string> Warnings = new List<string>();
     }
 
@@ -64,6 +73,11 @@ namespace TacSim.UI
         public double ClosingSpeedMs;
         public double TimeToClosestApproachS;
         public double ClosestApproachKm;
+        public bool HasInterdictorIntercept;
+        public double InterdictorInitialRangeKm;
+        public double InterdictorClosingSpeedMs;
+        public double InterdictorTimeToClosestApproachS;
+        public double InterdictorClosestApproachKm;
         public readonly List<string> Warnings = new List<string>();
     }
 
@@ -126,11 +140,20 @@ namespace TacSim.UI
                     Organization = r.Str("organization", string.Empty),
                     Site = r.Str("site", string.Empty),
                     ResolvePermille = r.Int("resolve_permille", 500),
+                    CarrierUnit = carrier.IsObject ? carrier.Str("unit", "tacsim.unit.dray") : "tacsim.unit.dray",
+                    CarrierName = carrier.IsObject ? carrier.Str("name", "Raider Barge") : "Raider Barge",
+                    CarrierCellX = cx,
+                    CarrierCellY = cy,
+                    RampCellX = rx,
+                    RampCellY = ry,
+                    CarrierHeadingMdeg = carrier.IsObject ? carrier.Int("heading_mdeg", 0) : 0,
                     RampChebyshevDist = dist,
                     RampValid = rampOk,
                     UnitCount = unitCount,
                     DirectorPresenceFlights = dir.IsObject ? dir.Int("presence_flights", 3) : 3,
                     DirectorOreKg = dir.IsObject ? dir.Long("ore_kg", 1000) : 1000,
+                    DirectorCooldownIcS = dir.IsObject ? dir.Int("cooldown_ic_s", 43200) : 43200,
+                    DirectorThreat = dir.IsObject ? dir.Int("threat", 2) : 2,
                 };
                 if (!rampOk) party.Warnings.Add($"Ramp distance {dist} outside 1..={RampReachCells} cells.");
                 if (unitCount == 0 || unitCount > 22) party.Warnings.Add($"Unit count {unitCount} outside 1..=22.");
@@ -196,6 +219,7 @@ namespace TacSim.UI
             string[] keys = { "corvette", "raider", "interdictor" };
             StudioPicketActorSummary corvette = null;
             StudioPicketActorSummary raider = null;
+            StudioPicketActorSummary interdictor = null;
 
             for (int i = 0; i < keys.Length; i++)
             {
@@ -223,6 +247,7 @@ namespace TacSim.UI
                 rep.Actors.Add(actor);
                 if (k == "corvette") corvette = actor;
                 if (k == "raider") raider = actor;
+                if (k == "interdictor") interdictor = actor;
             }
 
             string dSha = doc["drone"].IsObject ? doc["drone"].Str("doctrine_sha256", string.Empty) : string.Empty;
@@ -231,25 +256,53 @@ namespace TacSim.UI
 
             if (corvette != null && raider != null)
             {
-                double dx = raider.PosM[0] - corvette.PosM[0];
-                double dy = raider.PosM[1] - corvette.PosM[1];
-                double dz = raider.PosM[2] - corvette.PosM[2];
-                double vx = (raider.VelMmps[0] - corvette.VelMmps[0]) / 1000.0;
-                double vy = (raider.VelMmps[1] - corvette.VelMmps[1]) / 1000.0;
-                double vz = (raider.VelMmps[2] - corvette.VelMmps[2]) / 1000.0;
-                double initDist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                double vSq = vx * vx + vy * vy + vz * vz;
-                double dot = dx * vx + dy * vy + dz * vz;
-                double tca = vSq > 1e-6 ? Math.Max(0.0, -dot / vSq) : 0.0;
-                double cx = dx + vx * tca;
-                double cy = dy + vy * tca;
-                double cz = dz + vz * tca;
-                rep.InitialRangeKm = Math.Round(initDist / 1000.0, 1);
-                rep.ClosingSpeedMs = initDist > 1e-6 ? Math.Round(-(dot / initDist), 1) : 0.0;
-                rep.TimeToClosestApproachS = Math.Round(tca, 0);
-                rep.ClosestApproachKm = Math.Round(Math.Sqrt(cx * cx + cy * cy + cz * cz) / 1000.0, 2);
+                ComputePairIntercept(corvette, raider, out rep.InitialRangeKm, out rep.ClosingSpeedMs, out rep.TimeToClosestApproachS, out rep.ClosestApproachKm);
+            }
+            if (corvette != null && interdictor != null)
+            {
+                rep.HasInterdictorIntercept = true;
+                ComputePairIntercept(corvette, interdictor, out rep.InterdictorInitialRangeKm, out rep.InterdictorClosingSpeedMs, out rep.InterdictorTimeToClosestApproachS, out rep.InterdictorClosestApproachKm);
             }
             return rep;
+        }
+
+        private static void ComputePairIntercept(
+            StudioPicketActorSummary a,
+            StudioPicketActorSummary b,
+            out double initialRangeKm,
+            out double closingSpeedMs,
+            out double tcaS,
+            out double cpaKm)
+        {
+            double dx = b.PosM[0] - a.PosM[0];
+            double dy = b.PosM[1] - a.PosM[1];
+            double dz = b.PosM[2] - a.PosM[2];
+            double vx = (b.VelMmps[0] - a.VelMmps[0]) / 1000.0;
+            double vy = (b.VelMmps[1] - a.VelMmps[1]) / 1000.0;
+            double vz = (b.VelMmps[2] - a.VelMmps[2]) / 1000.0;
+            double initDist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            double vSq = vx * vx + vy * vy + vz * vz;
+            double dot = dx * vx + dy * vy + dz * vz;
+            double tca = vSq > 1e-6 ? Math.Max(0.0, -dot / vSq) : 0.0;
+            double cx = dx + vx * tca;
+            double cy = dy + vy * tca;
+            double cz = dz + vz * tca;
+            initialRangeKm = Math.Round(initDist / 1000.0, 1);
+            closingSpeedMs = initDist > 1e-6 ? Math.Round(-(dot / initDist), 1) : 0.0;
+            tcaS = Math.Round(tca, 0);
+            cpaKm = Math.Round(Math.Sqrt(cx * cx + cy * cy + cz * cz) / 1000.0, 2);
+        }
+
+        private static bool IsAnyCaseHex64(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length != 64) return false;
+            for (int i = 0; i < 64; i++)
+            {
+                char c = s[i];
+                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!ok) return false;
+            }
+            return true;
         }
 
         private static void ReadTriple(JsonNode node, long[] dest)
@@ -282,14 +335,19 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Ports.Count; i++) knownPorts.Add(catalog.Ports[i].Id);
                 for (int i = 0; i < catalog.Units.Count; i++) knownUnits.Add(catalog.Units[i].UnitId);
             }
+            if (doc.Int("schema", 0) != 5)
+                AddFinding(rep, true, "INVALID_RAIDER_SCHEMA", "schema", $"Raiders table schema must be 5 (found {doc.Int("schema", 0)}).");
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
             var list = doc["raiders"].AsArray();
-            if (list == null) return rep;
+            if (list == null) { FinalizeAudit(rep); return rep; }
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
                 if (!r.IsObject) continue;
                 string pid = r.Str("id", $"raider_{i}");
                 string label = r.Str("label", pid);
+                if (!seenIds.Add(pid))
+                    AddFinding(rep, true, "DUPLICATE_RAIDER_ID", pid, $"Duplicate raider party id \"{pid}\".");
                 string site = r.Str("site", string.Empty);
                 if (knownPorts.Count > 0 && !string.IsNullOrEmpty(site) && !knownPorts.Contains(site))
                     AddFinding(rep, true, "UNKNOWN_RAIDER_SITE", pid, $"Raider \"{label}\" targets unknown port \"{site}\".");
@@ -317,13 +375,20 @@ namespace TacSim.UI
                 int uCount = units != null ? units.Count : 0;
                 if (uCount == 0 || uCount > 22)
                     AddFinding(rep, true, "INVALID_UNIT_COUNT", pid, $"Raider \"{label}\" fields {uCount} hulls (must be 1..=22).");
-                if (units != null && knownUnits.Count > 0)
+                if (units != null)
                 {
                     for (int u = 0; u < units.Count; u++)
                     {
-                        string uid = units[u].IsObject ? units[u].Str("unit", string.Empty) : string.Empty;
-                        if (!string.IsNullOrEmpty(uid) && !knownUnits.Contains(uid))
+                        if (!units[u].IsObject) continue;
+                        string uid = units[u].Str("unit", string.Empty);
+                        if (knownUnits.Count > 0 && !string.IsNullOrEmpty(uid) && !knownUnits.Contains(uid))
                             AddFinding(rep, true, "UNKNOWN_RAIDER_UNIT", pid, $"Raider hull uses unknown unit \"{uid}\".");
+                        if (!units[u]["resolve_permille"].IsNull)
+                        {
+                            int uRes = units[u].Int("resolve_permille", 500);
+                            if (uRes < 0 || uRes > 1000)
+                                AddFinding(rep, true, "INVALID_RESOLVE", pid, $"Raider hull resolve_permille ({uRes}) outside 0..=1000.");
+                        }
                     }
                 }
 
@@ -336,6 +401,10 @@ namespace TacSim.UI
                     int cd = dir.Int("cooldown_ic_s", 43200);
                     if (cd <= 0)
                         AddFinding(rep, false, "INVALID_COOLDOWN", pid, $"Director cooldown_ic_s ({cd}) must be positive.");
+                    int pf = dir.Int("presence_flights", 3);
+                    long oreKg = dir.Long("ore_kg", 1000);
+                    if (pf <= 0 || oreKg < 0)
+                        AddFinding(rep, false, "INVALID_DIRECTOR_THRESHOLD", pid, $"Director thresholds (presence_flights={pf}, ore_kg={oreKg}) out of range.");
                 }
             }
             FinalizeAudit(rep);
@@ -350,10 +419,19 @@ namespace TacSim.UI
             var list = next["raiders"].AsArray();
             if (list == null) return next;
             int fixes = 0;
+            if (next.Int("schema", 0) != 5) { next["schema"] = JsonNode.FromLong(5); fixes++; }
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
                 if (!r.IsObject) continue;
+                string rawId = r.Str("id", $"raider_{i}");
+                string baseId = string.IsNullOrWhiteSpace(rawId) ? $"raider_{i}" : rawId.Trim();
+                string uniqueId = baseId;
+                int suffix = 2;
+                while (!seenIds.Add(uniqueId)) uniqueId = $"{baseId}_{suffix++}";
+                if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal)) { r["id"] = JsonNode.FromString(uniqueId); fixes++; }
+
                 if (!r["carrier"].IsObject) r["carrier"] = JsonNode.NewObject();
                 var carrier = r["carrier"];
                 var cCell = carrier["cell"].AsArray();
@@ -368,6 +446,12 @@ namespace TacSim.UI
                     var nr = JsonNode.NewArray(); nr.Add(JsonNode.FromLong(cx + 3)); nr.Add(JsonNode.FromLong(cy));
                     carrier["ramp"] = nr; fixes++;
                 }
+                long cHdg = carrier.Long("heading_mdeg", 0L);
+                if (cHdg < 0 || cHdg >= 360000L)
+                {
+                    carrier["heading_mdeg"] = JsonNode.FromLong(((cHdg % 360000L) + 360000L) % 360000L);
+                    fixes++;
+                }
                 int res = r.Int("resolve_permille", 500);
                 if (res < 0 || res > 1000)
                 {
@@ -381,6 +465,8 @@ namespace TacSim.UI
                 int threat = dir.Int("threat", hullCount);
                 if (threat <= 0 || threat > hullCount) { dir["threat"] = JsonNode.FromLong(hullCount); fixes++; }
                 if (dir.Int("cooldown_ic_s", 43200) <= 0) { dir["cooldown_ic_s"] = JsonNode.FromLong(43200); fixes++; }
+                if (dir.Int("presence_flights", 3) <= 0) { dir["presence_flights"] = JsonNode.FromLong(3); fixes++; }
+                if (dir.Long("ore_kg", 1000) < 0) { dir["ore_kg"] = JsonNode.FromLong(1000); fixes++; }
                 if (units != null)
                 {
                     for (int u = 0; u < units.Count; u++)
@@ -392,10 +478,48 @@ namespace TacSim.UI
                             units[u]["heading_mdeg"] = JsonNode.FromLong(((hdg % 360000L) + 360000L) % 360000L);
                             fixes++;
                         }
+                        if (!units[u]["resolve_permille"].IsNull)
+                        {
+                            int uRes = units[u].Int("resolve_permille", 500);
+                            if (uRes < 0 || uRes > 1000)
+                            {
+                                units[u]["resolve_permille"] = JsonNode.FromLong(Math.Max(0, Math.Min(1000, uRes)));
+                                fixes++;
+                            }
+                        }
                     }
                 }
             }
             fixedCount = fixes;
+            return next;
+        }
+
+        public static JsonNode MutateRaiderUnits(JsonNode doc, int partyIndex, bool addUnit, string unitId = "tacsim.unit.line_tank", string unitName = "Raider Hull", int removeIndex = -1)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            var raiders = next["raiders"].AsArray();
+            if (raiders == null || partyIndex < 0 || partyIndex >= raiders.Count || !raiders[partyIndex].IsObject) return doc;
+            var party = raiders[partyIndex];
+            var units = party["units"].AsArray();
+            if (units == null)
+            {
+                var created = JsonNode.NewArray();
+                party["units"] = created;
+                units = created.AsArray();
+            }
+            if (addUnit)
+            {
+                var u = JsonNode.NewObject();
+                u["unit"] = JsonNode.FromString(string.IsNullOrEmpty(unitId) ? "tacsim.unit.line_tank" : unitId);
+                u["name"] = JsonNode.FromString(string.IsNullOrEmpty(unitName) ? "Raider Hull" : unitName);
+                u["heading_mdeg"] = JsonNode.FromLong(party["carrier"].IsObject ? party["carrier"].Long("heading_mdeg", 0L) : 0L);
+                units.Add(u);
+            }
+            else if (removeIndex >= 0 && removeIndex < units.Count && units.Count > 1)
+            {
+                units.RemoveAt(removeIndex);
+            }
             return next;
         }
 
@@ -453,6 +577,21 @@ namespace TacSim.UI
             }
         }
 
+        private static (int x, int y) PickFreeCell(int prefX, int prefY, HashSet<string> occupied)
+        {
+            int x0 = Math.Max(0, Math.Min(255, prefX));
+            int y0 = Math.Max(0, Math.Min(255, prefY));
+            if (occupied.Add($"{x0},{y0}")) return (x0, y0);
+            for (int d = 1; d <= 255; d++)
+            {
+                int right = x0 + d;
+                if (right <= 255 && occupied.Add($"{right},{y0}")) return (right, y0);
+                int left = x0 - d;
+                if (left >= 0 && occupied.Add($"{left},{y0}")) return (left, y0);
+            }
+            return (x0, y0);
+        }
+
         public static JsonNode RepairProvingScenarios(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
@@ -471,16 +610,33 @@ namespace TacSim.UI
                 {
                     if (red.Count > 0)
                     {
+                        var occupied = new HashSet<string>(StringComparer.Ordinal);
+                        for (int r = 0; r < red.Count; r++) occupied.Add($"{red[r].x},{red[r].y}");
                         blue.Clear();
                         for (int r = 0; r < red.Count; r++)
-                            blue.Add((Math.Max(0, Math.Min(255, 256 - red[r].x)), red[r].y));
+                            blue.Add(PickFreeCell(256 - red[r].x, red[r].y, occupied));
                         fixes++;
                     }
                     else if (blue.Count > 0)
                     {
+                        var occupied = new HashSet<string>(StringComparer.Ordinal);
+                        for (int b = 0; b < blue.Count; b++) occupied.Add($"{blue[b].x},{blue[b].y}");
                         for (int b = 0; b < blue.Count; b++)
-                            red.Add((Math.Max(0, Math.Min(255, 256 - blue[b].x)), blue[b].y));
+                            red.Add(PickFreeCell(256 - blue[b].x, blue[b].y, occupied));
                         fixes++;
+                    }
+                }
+                else if (red.Count > 0)
+                {
+                    var occupied = new HashSet<string>(StringComparer.Ordinal);
+                    for (int r = 0; r < red.Count; r++) occupied.Add($"{red[r].x},{red[r].y}");
+                    for (int b = 0; b < blue.Count; b++)
+                    {
+                        if (!occupied.Add($"{blue[b].x},{blue[b].y}"))
+                        {
+                            blue[b] = PickFreeCell(256 - blue[b].x, blue[b].y, occupied);
+                            fixes++;
+                        }
                     }
                 }
                 sc["red"] = ToCellArray(red);
@@ -558,25 +714,49 @@ namespace TacSim.UI
         public static JsonNode AlignPicketInterceptVector(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
-            if (doc == null || !doc.IsObject || !doc["corvette"].IsObject || !doc["raider"].IsObject) return doc;
+            if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
-            long[] cPos = new long[3], rPos = new long[3], rVel = new long[3];
-            ReadTriple(next["corvette"]["pos_m"], cPos);
-            ReadTriple(next["raider"]["pos_m"], rPos);
-            ReadTriple(next["raider"]["vel_mmps"], rVel);
-            double dx = cPos[0] - rPos[0], dy = cPos[1] - rPos[1], dz = cPos[2] - rPos[2];
-            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist < 1.0) return next;
-            double curSpd = Math.Sqrt((double)rVel[0] * rVel[0] + (double)rVel[1] * rVel[1] + (double)rVel[2] * rVel[2]);
-            double targetSpd = curSpd >= 5000.0 ? curSpd : 20000.0;
-            long nvx = (long)Math.Round((dx / dist) * targetSpd);
-            long nvy = (long)Math.Round((dy / dist) * targetSpd);
-            long nvz = (long)Math.Round((dz / dist) * targetSpd);
-            if (nvx == rVel[0] && nvy == rVel[1] && nvz == rVel[2]) return next;
-            var vArr = JsonNode.NewArray();
-            vArr.Add(JsonNode.FromLong(nvx)); vArr.Add(JsonNode.FromLong(nvy)); vArr.Add(JsonNode.FromLong(nvz));
-            next["raider"]["vel_mmps"] = vArr;
-            fixedCount = 1;
+            string[] digestKeys = { "corvette", "raider", "interdictor", "drone" };
+            for (int i = 0; i < digestKeys.Length; i++)
+            {
+                var node = next[digestKeys[i]];
+                if (!node.IsObject) continue;
+                string sha = node.Str("doctrine_sha256", string.Empty).Trim();
+                if (IsAnyCaseHex64(sha))
+                {
+                    string lower = sha.ToLowerInvariant();
+                    if (!string.Equals(sha, lower, StringComparison.Ordinal))
+                    {
+                        node["doctrine_sha256"] = JsonNode.FromString(lower);
+                        fixedCount++;
+                    }
+                }
+            }
+            if (next["corvette"].IsObject && next["raider"].IsObject)
+            {
+                long[] cPos = new long[3], cVel = new long[3], rPos = new long[3], rVel = new long[3];
+                ReadTriple(next["corvette"]["pos_m"], cPos);
+                ReadTriple(next["corvette"]["vel_mmps"], cVel);
+                ReadTriple(next["raider"]["pos_m"], rPos);
+                ReadTriple(next["raider"]["vel_mmps"], rVel);
+                double dx = cPos[0] - rPos[0], dy = cPos[1] - rPos[1], dz = cPos[2] - rPos[2];
+                double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist >= 1.0)
+                {
+                    double curSpd = Math.Sqrt((double)rVel[0] * rVel[0] + (double)rVel[1] * rVel[1] + (double)rVel[2] * rVel[2]);
+                    double closingSpd = Math.Max(10000.0, curSpd >= 5000.0 ? curSpd : 20000.0);
+                    long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd);
+                    long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd);
+                    long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd);
+                    if (nvx != rVel[0] || nvy != rVel[1] || nvz != rVel[2])
+                    {
+                        var vArr = JsonNode.NewArray();
+                        vArr.Add(JsonNode.FromLong(nvx)); vArr.Add(JsonNode.FromLong(nvy)); vArr.Add(JsonNode.FromLong(nvz));
+                        next["raider"]["vel_mmps"] = vArr;
+                        fixedCount++;
+                    }
+                }
+            }
             return next;
         }
 
