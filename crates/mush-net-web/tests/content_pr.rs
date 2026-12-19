@@ -595,3 +595,113 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     assert!(!cmd.contains("\"Ceres\""));
     assert!(!cmd.contains("$100"));
 }
+
+#[tokio::test]
+async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_and_rapid_collisions()
+{
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some("hardening-token-102".to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // 1. Explicit nonexistent base_branch in /preflight returns 400 (instead of silently falling back to HEAD)
+    let bad_base = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("hardening-token-102")
+        .json(&json!({
+            "base_branch": "nonexistent-base-branch",
+            "files": [{ "path": "units/dray.json", "content": "{\n  \"label\": \"Dray\"\n}\n" }]
+        }))
+        .send()
+        .await
+        .expect("bad base preflight");
+    assert_eq!(bad_base.status(), StatusCode::BAD_REQUEST);
+
+    // /.hidden and .lock/ ref segments are also refused
+    for bad_ref in ["feat/.hidden", "feat.lock/sub"] {
+        let resp = client
+            .post(format!("http://{addr}/api/content-studio/preflight"))
+            .bearer_auth("hardening-token-102")
+            .json(&json!({
+                "base_branch": bad_ref,
+                "files": [{ "path": "units/dray.json", "content": "{\n  \"label\": \"Dray\"\n}\n" }]
+            }))
+            .send()
+            .await
+            .expect("bad ref");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "ref={bad_ref}");
+    }
+
+    // 2. Empty baseline_content does not trigger false upstream_drift
+    let empty_base_pf = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("hardening-token-102")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [{
+                "path": "units/dray.json",
+                "baseline_content": "   ",
+                "content": "{\n  \"label\": \"Dray Clean\"\n}\n"
+            }]
+        }))
+        .send()
+        .await
+        .expect("empty baseline pf");
+    assert_eq!(empty_base_pf.status(), StatusCode::OK);
+    let eb_json: Value = empty_base_pf.json().await.expect("eb json");
+    assert_eq!(eb_json["ok"], json!(true));
+    assert_eq!(eb_json["files"][0]["status"], json!("clean"));
+
+    // 3. CRLF line endings normalize to LF before git commit so no \r lands in committed blobs,
+    // and rapid duplicate slugs within the same second resolve to distinct branches!
+    let crlf_dray = "{\r\n  \"label\": \"Dray LF\"\r\n}\r\n";
+    let mut created_branches = Vec::new();
+    for i in 0..3 {
+        let resp = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth("hardening-token-102")
+            .json(&json!({
+                "branch_slug": "rapid-slug",
+                "title": format!("feat(content): rapid {i}\nsecond line"),
+                "dry_run": false,
+                "files": [{ "path": "units/dray.json", "content": crlf_dray }]
+            }))
+            .send()
+            .await
+            .expect("rapid pr");
+        assert_eq!(resp.status(), StatusCode::OK, "iteration {i}");
+        let body: Value = resp.json().await.expect("rapid json");
+        let br = body["branch"].as_str().expect("branch").to_owned();
+        created_branches.push(br);
+    }
+    assert_eq!(created_branches[0], "content-studio/rapid-slug");
+    assert_ne!(created_branches[0], created_branches[1]);
+    assert_ne!(created_branches[1], created_branches[2]);
+
+    let committed_bytes = Command::new("git")
+        .args([
+            "show",
+            &format!(
+                "{}:crates/tacsim/content/units/dray.json",
+                created_branches[0]
+            ),
+        ])
+        .current_dir(&repo.dir)
+        .output()
+        .expect("git show");
+    assert!(committed_bytes.status.success());
+    assert!(
+        !committed_bytes.stdout.contains(&b'\r'),
+        "committed blob must contain normalized LF, not CRLF"
+    );
+    let subject = run_git(
+        &repo.dir,
+        &["log", "-1", "--format=%s", &created_branches[0]],
+    );
+    assert_eq!(subject, "feat(content): rapid 0 second line");
+}

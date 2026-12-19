@@ -371,6 +371,8 @@ fn validate_ref_name(raw: &str) -> Result<String, String> {
         || trimmed.ends_with('/')
         || trimmed.ends_with('.')
         || trimmed.ends_with(".lock")
+        || trimmed.contains("/.")
+        || trimmed.contains(".lock/")
         || trimmed.contains("..")
         || trimmed.contains("//")
         || trimmed.contains("@{")
@@ -552,7 +554,7 @@ pub(crate) async fn submit_content_pr(
         if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
             return err_json(StatusCode::BAD_REQUEST, &msg);
         }
-        let mut normalized_content = file.content.clone();
+        let mut normalized_content = file.content.replace("\r\n", "\n");
         if !normalized_content.ends_with('\n') {
             normalized_content.push('\n');
         }
@@ -569,6 +571,8 @@ pub(crate) async fn submit_content_pr(
         }
     };
 
+    // Provision a unique sequence number for both isolated worktree dir and branch collision suffix.
+    let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
     let slug = sanitize_branch_slug(if req.branch_slug.trim().is_empty() {
         &req.title
     } else {
@@ -592,12 +596,33 @@ pub(crate) async fn submit_content_pr(
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         branch = format!("content-studio/{slug}-{ts}");
+        if run_git(
+            &repo_dir,
+            &[
+                "show-ref",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ],
+        )
+        .await
+        .is_ok()
+        {
+            branch = format!("content-studio/{slug}-{ts}-{seq}");
+        }
     }
 
-    let title = if req.title.trim().is_empty() {
-        format!("feat(content): update {}", validated_files.len())
+    let cleaned_title: String = req
+        .title
+        .trim()
+        .chars()
+        .map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c })
+        .take(160)
+        .collect();
+    let title = if cleaned_title.is_empty() {
+        format!("feat(content): update {} file(s)", validated_files.len())
     } else {
-        req.title.trim().chars().take(160).collect()
+        cleaned_title
     };
     let body = if req.body.trim().is_empty() {
         format!(
@@ -609,7 +634,6 @@ pub(crate) async fn submit_content_pr(
     };
 
     // Provision an isolated temporary worktree so the host checkout is never dirtied.
-    let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let worktree_dir = std::env::temp_dir().join(format!("rustmush-cs-pr-{pid}-{seq}"));
     let wt_str = worktree_dir.to_string_lossy().to_string();
@@ -983,7 +1007,9 @@ async fn evaluate_preflight_file(
         );
     }
 
-    if let Some(ref baseline) = file.baseline_content {
+    if let Some(ref baseline) = file.baseline_content
+        && !baseline.trim().is_empty()
+    {
         let norm_baseline = normalize_text_for_compare(baseline);
         if norm_baseline != norm_upstream {
             return (
@@ -1031,6 +1057,10 @@ pub(crate) async fn preflight_content_pr(
         );
     }
 
+    let explicit_base = req
+        .base_branch
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
     let base_branch_raw = req
         .base_branch
         .as_deref()
@@ -1052,6 +1082,12 @@ pub(crate) async fn preflight_content_pr(
     .await
     {
         Ok(sha) => sha,
+        Err(err) if explicit_base => {
+            return err_json(
+                StatusCode::BAD_REQUEST,
+                &format!("Cannot resolve base branch `{base_branch}`: {err}"),
+            );
+        }
         Err(_) => match run_git(&repo_dir, &["rev-parse", "HEAD"]).await {
             Ok(sha) => sha,
             Err(err) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, &err),
