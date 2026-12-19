@@ -67,6 +67,7 @@ namespace TacSim.Space
         public readonly bool IsDerelict;
         public readonly double RelVelXKmS;
         public readonly double RelVelYKmS;
+        public readonly double RelVelZKmS;
         public readonly bool HasTargetOffset;
         public readonly double TargetOffsetXKm;
         public readonly double TargetOffsetYKm;
@@ -99,7 +100,8 @@ namespace TacSim.Space
             double targetOffsetYKm = 0.0,
             int torpedoTtiSeconds = -1,
             double offsetZKm = 0.0,
-            string spectralClass = "")
+            string spectralClass = "",
+            double relVelZKmS = 0.0)
         {
             Id = id;
             Label = label;
@@ -120,6 +122,7 @@ namespace TacSim.Space
             IsDerelict = isDerelict;
             RelVelXKmS = relVelXKmS;
             RelVelYKmS = relVelYKmS;
+            RelVelZKmS = relVelZKmS;
             HasTargetOffset = hasTargetOffset;
             TargetOffsetXKm = targetOffsetXKm;
             TargetOffsetYKm = targetOffsetYKm;
@@ -314,12 +317,12 @@ namespace TacSim.Space
             for (int i = 0; i < _radarBlips.Count; i++)
             {
                 var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly) continue;
+                if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly || !b.IsHostile) continue;
                 bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
                 if (!isTarget) continue;
                 if (TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                     b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
-                    b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                    b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
                     flightMs,
                     out _, out _, out _,
                     out leadBrgDeg, out leadPitchDeg))
@@ -2001,13 +2004,13 @@ namespace TacSim.Space
                     for (int i = 0; i < _radarBlips.Count; i++)
                     {
                         var b = _radarBlips[i];
-                        if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly) continue;
+                        if (b.IsRock || b.IsTorpedo || b.IsDerelict || b.IsFriendly || !b.IsHostile) continue;
                         bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
                         if (!isTarget) continue;
                         if (TryGetTargetPosition(b.Id, out Vector3 targetPos) &&
                             TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                                 b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
-                                b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                                b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
                                 flightMs,
                                 out double leadXKm, out double leadYKm, out double leadZKm,
                                 out _, out _))
@@ -2417,7 +2420,7 @@ namespace TacSim.Space
                         : 0;
                     bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict, relVelXKmS: hasVel ? dvxKms : 0.0, relVelYKmS: hasVel ? dvyKms : 0.0, offsetZKm: ndz));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict, relVelXKmS: hasVel ? dvxKms : 0.0, relVelYKmS: hasVel ? dvyKms : 0.0, offsetZKm: ndz, relVelZKmS: hasVel ? dvzKms : 0.0));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)

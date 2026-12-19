@@ -636,32 +636,14 @@ namespace TacSim.World
             long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
             if (unitMinor <= 0) return false;
 
+            // Review B-44: Only report projected resale profit backed by live remote Daily Bulletin bids;
+            // show nothing when remote prices are unknown (never invent hard-coded corridor bids).
             if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true) &&
                 bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > unitMinor)
             {
                 projectedProfitMinor = (bestBid.BestBidMinor.Value - unitMinor) * buyQty;
                 destPortName = bestBid.PortName;
                 return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(venue))
-            {
-                string v = venue.Trim().ToLowerInvariant();
-                string g = CanonicalCargoGoodSlug(row.GoodCode);
-                if ((v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport")) &&
-                    g == "metals" && unitMinor < 28000)
-                {
-                    projectedProfitMinor = (28000 - unitMinor) * buyQty;
-                    destPortName = "Stickney";
-                    return true;
-                }
-                if ((v.Contains("stickney") || v.Contains("phobos")) &&
-                    g == "industrial_parts" && unitMinor < 60000)
-                {
-                    projectedProfitMinor = (60000 - unitMinor) * buyQty;
-                    destPortName = "Ceres";
-                    return true;
-                }
             }
             return false;
         }
@@ -908,9 +890,9 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave E: Scans all in-stock local Asks against Daily Published Port Bulletins at remote ports
-        /// (falling back to corridor reference rates when no bulletin is loaded), clamping to hold
-        /// mass/volume and liquid credits minus `routeReserveMinor`, and returns the top profitable runs.
+        /// Wave E / Review B-44: Scans all in-stock local Asks against Daily Published Port Bulletins at remote ports,
+        /// clamping to hold mass/volume and liquid credits minus `routeReserveMinor`, and returns the top profitable runs.
+        /// Returns empty when no live remote bulletin bid is known (never falls back to hard-coded bids).
         /// </summary>
         public List<ProfitableCorridorLoadPlan> ComputeBulletinArbitrageOpportunities(
             int maxResults = 3,
@@ -927,10 +909,6 @@ namespace TacSim.World
             int freeKg = Math.Max(0, (HoldMassLimitTonnes - HoldMassTonnes) * 1000);
             int freeL = Math.Max(0, Mathf.RoundToInt((HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
             if (freeKg <= 0 || freeL <= 0) return results;
-
-            string curVenue = (!string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : AboardDockedPortHint ?? string.Empty).Trim().ToLowerInvariant();
-            bool isCeres = curVenue.Contains("ceres") || curVenue.Contains("occator") || curVenue.Contains("freeport");
-            bool isStickney = curVenue.Contains("stickney") || curVenue.Contains("phobos");
 
             var bestByKey = new Dictionary<string, ProfitableCorridorLoadPlan>(StringComparer.OrdinalIgnoreCase);
 
@@ -984,47 +962,6 @@ namespace TacSim.World
                         {
                             bestByKey[key] = candidate;
                         }
-                    }
-                }
-                else if (isCeres || isStickney)
-                {
-                    long refBidMinor = 0;
-                    string destId = string.Empty;
-                    string destLbl = string.Empty;
-                    if (isCeres && canon == "metals")
-                    {
-                        refBidMinor = 28000;
-                        destId = "stickney";
-                        destLbl = "Stickney Yards";
-                    }
-                    else if (isStickney && canon == "industrial_parts")
-                    {
-                        refBidMinor = 60000;
-                        destId = "ceres";
-                        destLbl = "Ceres Freeport";
-                    }
-                    if (refBidMinor <= row.UnitPriceMinor) continue;
-                    long unitMargin = refBidMinor - row.UnitPriceMinor;
-                    int qty = Math.Min(row.Quantity, Math.Min(fitUnits, affordUnits));
-                    if (qty <= 0) continue;
-                    var candidate = new ProfitableCorridorLoadPlan
-                    {
-                        Ask = row,
-                        Quantity = qty,
-                        DestinationPortId = destId,
-                        DestinationLabel = destLbl,
-                        TotalCostMinor = row.UnitPriceMinor * qty,
-                        EstimatedProfitMinor = unitMargin * qty,
-                        UnitProfitCr = unitMargin / 100,
-                        ReservedFuelMinor = reserved,
-                        RemoteUnitBidMinor = refBidMinor,
-                        IsBulletinBacked = false
-                    };
-                    string key = $"{canon}->{destId}";
-                    if (!bestByKey.TryGetValue(key, out var existing) ||
-                        candidate.EstimatedProfitMinor > existing.EstimatedProfitMinor)
-                    {
-                        bestByKey[key] = candidate;
                     }
                 }
             }

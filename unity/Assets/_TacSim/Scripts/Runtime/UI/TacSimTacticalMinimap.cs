@@ -504,18 +504,12 @@ namespace TacSim.UI
 
                 string bestDesig = null;
                 float bestSq = 0.075f * 0.075f;
-                bool hitNonLockableContact = false;
                 for (int i = 0; i < _arenaContactHits.Count; i++)
                 {
+                    if (!_arenaContactHits[i].canLock) continue;
                     float dx = _arenaContactHits[i].uv.x - uv.x;
                     float dy = _arenaContactHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;
-                    if (sq >= 0.075f * 0.075f) continue;
-                    if (!_arenaContactHits[i].canLock)
-                    {
-                        hitNonLockableContact = true;
-                        continue;
-                    }
                     if (sq < bestSq)
                     {
                         bestSq = sq;
@@ -527,8 +521,6 @@ namespace TacSim.UI
                     OnArenaMinimapContactClicked?.Invoke(bestDesig);
                     return true;
                 }
-                if (hitNonLockableContact)
-                    return false;
 
                 if (_arena?.State?.Immobile == true || _arena?.IsPowerNotOnline == true)
                     return false;
@@ -1458,10 +1450,10 @@ namespace TacSim.UI
                     LastSpaceMinimapHasLockLine = true;
                     LastSpaceMinimapLockLineColor = lockAccentCol;
                     int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
-                    if (!spaceWrecked && !spaceDocking && !b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && flightMs > 0 &&
+                    if (!spaceWrecked && !spaceDocking && !b.IsTorpedo && !b.IsRock && !b.IsDerelict && !b.IsFriendly && b.IsHostile && flightMs > 0 &&
                         TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
                             b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
-                            b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                            b.RelVelXKmS, b.RelVelYKmS, b.RelVelZKmS,
                             flightMs,
                             out double leadXKm, out double leadYKm, out _, out _, out _))
                     {

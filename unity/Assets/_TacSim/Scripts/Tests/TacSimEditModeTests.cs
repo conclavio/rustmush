@@ -23980,6 +23980,14 @@ namespace TacSim.Tests
                         { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
                         { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }
                     ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                            ]
+                        }
+                    },
                     ""ship"": {
                         ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
                         ""stowage"": {
@@ -23994,7 +24002,7 @@ namespace TacSim.Tests
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
 
                 Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Fuel-safe corridor cargo loader must appear when profitable cargo fits");
-                StringAssert.Contains("[CORRIDOR CARGO]", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("[BULLETIN TRADE RUN]", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("20 Metals", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("Est. +1600cr profit", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("reserving 1200cr for fuel/stores", coord.Hud.ExchangeProfitLoadTextSnapshot);
@@ -24061,6 +24069,14 @@ namespace TacSim.Tests
                         { ""id"": 504, ""side"": ""bid"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Tank Buyer"", ""available_qty"": 80, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""funded"": true },
                         { ""id"": 600, ""side"": ""ask"", ""good"": ""industrial_parts"", ""good_label"": ""Yard Fittings"", ""vendor_name"": ""Stickney Yards"", ""available_qty"": 40, ""unit_price_minor"": 52000, ""price_text"": ""520.00cr"", ""funded"": true }
                     ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""industrial_parts"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                            ]
+                        }
+                    },
                     ""ship"": {
                         ""hull_id"": ""#88"", ""docked"": true, ""port"": ""stickney"",
                         ""stowage"": {
@@ -24297,6 +24313,14 @@ namespace TacSim.Tests
                         { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true },
                         { ""id"": 505, ""side"": ""bid"", ""good"": ""volatiles"", ""good_label"": ""Water Ice"", ""vendor_name"": ""Ceres Ice"", ""available_qty"": 10, ""unit_price_minor"": 12000, ""price_text"": ""120.00cr"", ""funded"": true }
                     ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                            ]
+                        }
+                    },
                     ""ship"": {
                         ""hull_id"": ""#92"", ""docked"": true, ""port"": ""ceres"",
                         ""stowage"": {
@@ -29335,6 +29359,8 @@ namespace TacSim.Tests
                 }
 
                 // Wave CN: Unity Space Fire Control 1-click NEXT FOE hostile lock cycling
+                arena.ExitArena();
+                hud.Overlays.SetHelmSeatedVisible(true);
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_a"",
                     ""contacts"": [
@@ -38998,7 +39024,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceMatchInteractable, "B-09: MATCH TGT is rock-pocket only (A/B/C), disabled for derelicts/ships");
                 Assert.IsTrue(overlays.IsSpaceDockInteractable);
 
-                // Engage 6-DOF docking -> APPROACH/MATCH disable, DOCK TGT flips to ABORT DOCK and emits +helm/dock abort
+                // Engage 6-DOF docking -> _spaceFireCard hides cleanly (visible Docking HUD / Helm Ops handles ABORT DOCK; B-46: never leave ABORT DOCK on hidden card)
                 space.StartDockingFromFeed(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.jd.1"", ""target_label"": ""Drift Hulk"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 500 }
@@ -39006,11 +39032,8 @@ namespace TacSim.Tests
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceApproachInteractable, "APPROACH must disable during active 6-DOF docking");
                 Assert.IsFalse(overlays.IsSpaceMatchInteractable, "MATCH TGT must disable during active 6-DOF docking");
-                Assert.IsTrue(overlays.IsSpaceDockInteractable, "ABORT DOCK must stay interactable during active 6-DOF docking");
-                Assert.AreEqual("ABORT DOCK", overlays.SpaceDockButtonLabelSnapshot);
-                emitted.Clear();
-                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, emitted);
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: hidden fire card's dock button must not be interactable during active 6-DOF docking");
+                Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
                 space.StopDockingSession();
 
                 // 2. Unity Replay Theater HUD disables prev/next event & wreck jump buttons and JumpToEnd on zero-duration replay even with stray shots/destroyed
@@ -39759,15 +39782,16 @@ namespace TacSim.Tests
                     (cx + 0.5f - grid.OriginCellX) / totalX,
                     (cy + 0.5f - grid.OriginCellY) / totalY);
 
-                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(fx, fy)), "Clicking friendly dot must not drive into ally");
-                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(nx, ny)), "Clicking neutral dot must not drive into neutral");
-                Assert.IsFalse(minimap.HandleClickAtUv(CellUv(wx, wy)), "Clicking wreck dot must not drive into wreck");
+                // Review B-46: Clicking near a non-lockable ally/neutral/wreck dot must NOT lock them and must fall through to cell click (not swallow the click)
+                Assert.IsTrue(minimap.HandleClickAtUv(CellUv(fx, fy)), "B-46: Click near friendly dot falls through to cell navigation without locking");
+                Assert.IsTrue(minimap.HandleClickAtUv(CellUv(nx, ny)), "B-46: Click near neutral dot falls through to cell navigation without locking");
+                Assert.IsTrue(minimap.HandleClickAtUv(CellUv(wx, wy)), "B-46: Click near wreck dot falls through to cell navigation without locking");
                 Assert.AreEqual(0, lockedDesigs.Count);
-                Assert.AreEqual(0, driveCells.Count);
+                Assert.AreEqual(3, driveCells.Count);
 
                 // Clicking open terrain still dispatches drive cell cleanly
                 Assert.IsTrue(minimap.HandleClickAtUv(CellUv(ox, oy)), "Open arena terrain click must still emit drive cell");
-                Assert.AreEqual(1, driveCells.Count);
+                Assert.AreEqual(4, driveCells.Count);
             }
             finally
             {
@@ -40020,7 +40044,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceLeadNoseInteractableForTests, "Active docking must disable Lead Nose");
                 Assert.IsFalse(overlays.IsSpaceSlewLockButtonVisible, "Active docking must hide Slew Lock CTA");
                 Assert.AreEqual(string.Empty, overlays.ActiveSpaceVectorAlignmentSnapshot);
-                Assert.IsTrue(overlays.IsSpaceDockInteractable, "Active docking must keep ABORT DOCK button interactable");
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: hidden fire card's dock button must stay disabled during active docking");
                 space.StopDockingSession();
             }
             finally
@@ -44044,20 +44068,18 @@ namespace TacSim.Tests
                 StringAssert.Contains("HULL WRECKED", overlays.SpaceBandDiagramSnapshot);
                 StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
 
-                // 2. Active 6-DOF docking while wrecked still keeps ABORT DOCK interactable and suppresses PDC/strike-band
+                // 2. Active 6-DOF docking while wrecked hides fire card cleanly (B-46: no ABORT DOCK on hidden card) and suppresses PDC/strike-band
                 space.StartDockingFromFeed(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.lf.1"", ""target_label"": ""Ceres Bay 2"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceLockInPdcRangeSnapshot);
-                Assert.IsTrue(overlays.IsSpaceDockInteractable, "ABORT DOCK must stay interactable even if hull wrecked mid-dock");
-                Assert.AreEqual("ABORT DOCK", overlays.SpaceDockButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: hidden fire card's dock button must stay disabled during docking");
+                Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
                 StringAssert.DoesNotContain("BAND:", overlays.SpaceLockSummaryText);
                 StringAssert.DoesNotContain("Drive / Aft Exposed", overlays.SpaceBandDiagramSnapshot);
-                sent.Clear();
-                Assert.IsTrue(overlays.ClickDockSalvageTargetForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/dock abort" }, sent);
+                space.StopDockingSession();
             }
             finally
             {
@@ -45565,6 +45587,488 @@ namespace TacSim.Tests
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, cmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR5_T4_LiveSpaceOverlayButtonsAndSurfaceSlot7RespectGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR5_T4_Root");
+            try
+            {
+                var space = rootGo.AddComponent<SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                var surface = rootGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                var overlays = rootGo.AddComponent<TacSim.UI.TacSimMissionOverlays>();
+                overlays.BindControllers(surface, null, space);
+                overlays.BuildOverlays(rootGo.transform, null);
+                overlays.SetHelmSeatedVisible(true);
+
+                var sent = new List<string>();
+                overlays.OnCommandRequested += c => sent.Add(c);
+
+                // Live button references (T-4: invoke onClick directly, not only *ForTests wrappers)
+                Assert.IsNotNull(overlays.SpaceAimNoseButtonForTests);
+                Assert.IsNotNull(overlays.SpaceLeadNoseButtonForTests);
+                Assert.IsNotNull(overlays.SpaceAlphaStrikeButtonForTests);
+                Assert.IsNotNull(overlays.SpaceNextHostileButtonForTests);
+
+                // 1. Blocked state: disabled hull with hull_pct > 0 (B-05 + B-08)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_1"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 2, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0.5, ""locked"": true },
+                        { ""id"": ""raider_2"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 22, ""y_km"": -3, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 60, ""disabled"": true, ""hull_status"": ""disabled"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Corsair A"", ""range_m"": 12165, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 5, ""rounds_max"": 8, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                sent.Clear();
+                overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
+                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
+                overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
+                overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing when hull is disabled");
+
+                // 2. Blocked state: active 6-DOF docking
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Corsair A"", ""range_m"": 12165, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 5, ""rounds_max"": 8, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.pr5.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 0 }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                sent.Clear();
+                overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
+                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
+                overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
+                overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sent.Count, "B-05/T-4: Live button onClick must emit nothing during active docking");
+                Assert.IsFalse(overlays.IsSpaceDockInteractable, "B-46: Hidden fire card must not expose interactable ABORT DOCK");
+                Assert.AreEqual("DOCK TGT", overlays.SpaceDockButtonLabelSnapshot);
+                space.StopDockingSession();
+
+                // 3. Blocked state: friendly & neutral locks must block live ALPHA and LEAD NOSE onClick
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""ally_1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""ally_1"", ""label"": ""Wingman"", ""relation"": ""friendly"", ""x_km"": 10, ""y_km"": 1, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.5, ""vz_kms"": 0.3, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""ally_1"",
+                        ""lock"": { ""id"": ""ally_1"", ""label"": ""Wingman"", ""range_m"": 10050, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 5, ""rounds_max"": 8, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                sent.Clear();
+                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
+                overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sent.Count, "B-05/T-4: Friendly lock must block live LEAD NOSE and ALPHA onClick");
+
+                // 4. Valid hostile lock -> all 4 live buttons fire exact guarded commands
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_1"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 2, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0.5, ""locked"": true },
+                        { ""id"": ""raider_2"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 22, ""y_km"": -3, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Corsair A"", ""range_m"": 12165, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 5, ""rounds_max"": 8, ""flight_ms"": 4000 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                sent.Clear();
+                overlays.SpaceAimNoseButtonForTests.onClick.Invoke();
+                Assert.AreEqual(1, sent.Count, "Live AIM NOSE onClick must emit slew");
+                StringAssert.StartsWith("+helm/heading ", sent[0]);
+
+                sent.Clear();
+                overlays.SpaceLeadNoseButtonForTests.onClick.Invoke();
+                Assert.AreEqual(1, sent.Count, "Live LEAD NOSE onClick must emit lead slew");
+                StringAssert.StartsWith("+helm/heading ", sent[0]);
+
+                sent.Clear();
+                overlays.SpaceAlphaStrikeButtonForTests.onClick.Invoke();
+                Assert.GreaterOrEqual(sent.Count, 2, "Live ALPHA onClick must fire ready offensive mounts");
+
+                sent.Clear();
+                overlays.SpaceNextHostileButtonForTests.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+tac/lock raider_2" }, sent);
+
+                // 5. B-05: Surface slot-7 hotkey respects Return Port button's disabled state (wrecked ship hull)
+                overlays.SetHelmSeatedVisible(false);
+                var surfTrade = new TacSimTradeAndShipState();
+                surfTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000, ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": false, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000, ""cargo_l"": 10000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10 }]
+                        }
+                    }
+                }"));
+                overlays.BindTradeState(surfTrade);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 50, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                surface.EnterSurfaceMode();
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{
+                    ""site"": ""ceres_ridge_7"", ""state"": ""parked"",
+                    ""hopper_t"": 0, ""hopper_cap_t"": 20, ""battery_pct"": 80
+                }"));
+                overlays.RefreshSurfaceHud();
+                Assert.IsTrue(overlays.IsSurfaceReturnPortButtonVisible, "Return Port button must appear when ore is stowed in ship hold");
+                Assert.IsFalse(overlays.IsSurfaceReturnPortInteractable, "Wrecked ship hull must disable Return Port button");
+                sent.Clear();
+                Assert.IsFalse(overlays.TriggerSurfaceActionSlot(6), "B-05: Slot-7 hotkey must not send +ship/plan while button is disabled");
+                Assert.AreEqual(0, sent.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR5_B32_B33_B34_B45_PartySelectionVerticalLeadStanceNullAndPaletteGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR5_CoreGuards_Root");
+            try
+            {
+                // 1. B-32: Unity Social Modal invite/uninvite/kick/set-role target the SELECTED party, not always Parties[0]
+                var social = rootGo.AddComponent<TacSim.UI.TacSimSocialAndMailModal>();
+                var partyCmds = new List<string>();
+                social.OnCommandRequested += c => partyCmds.Add(c);
+                social.BuildModal(rootGo.transform, null);
+                social.SetOpen(true);
+                social.SelectTab(TacSim.UI.SocialModalTab.PartySquad);
+
+                social.IngestMailReadOutput(
+                    "Parties you are in:\n" +
+                    "  10 Alpha Flight — forming, led by Nick\n" +
+                    "      Nick (#1)\n" +
+                    "  22 Bravo Escort — forming, led by Nick\n" +
+                    "      Nick (#1), Kira (#9)",
+                    null);
+                Assert.AreEqual(2, social.SquadState.Parties.Count);
+                Assert.AreEqual("10", social.SelectedPartyIdSnapshot);
+
+                var selectSecondBtn = social.GetPartySelectButtonForTests(1);
+                Assert.IsNotNull(selectSecondBtn);
+                selectSecondBtn.onClick.Invoke();
+                Assert.AreEqual("22", social.SelectedPartyIdSnapshot);
+
+                partyCmds.Clear();
+                social.SetPartyInputsForTests(inviteWho: "Vex");
+                social.PartyInviteButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(partyCmds, "+party/invite 22 Vex");
+
+                partyCmds.Clear();
+                social.SetPartyInputsForTests(inviteWho: "Vex");
+                social.PartyUninviteButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(partyCmds, "+party/uninvite 22 Vex");
+
+                partyCmds.Clear();
+                social.SetPartyInputsForTests(inviteWho: "Kira");
+                social.PartyKickButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(partyCmds, "+party/kick 22 Kira");
+
+                partyCmds.Clear();
+                social.SetPartyInputsForTests(inviteWho: null, roleWho: "Kira", roleLabel: "Gunner");
+                social.PartyRoleButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(partyCmds, "+party/role 22 Kira=Gunner");
+
+                // 2. B-33: Unity ballistic lead indicator includes vertical velocity vz_kms (not 0.0)
+                var space = rootGo.AddComponent<SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""climber_1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""climber_1"", ""label"": ""Climber"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 1.5, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""fire"": {
+                        ""lock_id"": ""climber_1"",
+                        ""lock"": { ""id"": ""climber_1"", ""label"": ""Climber"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""rail_1"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6, ""flight_ms"": 4000 }]
+                    }
+                }"));
+                Assert.IsTrue(space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float flightSec));
+                Assert.AreEqual(4f, flightSec, 0.05f);
+                Assert.Greater(leadPit, 25, "B-33: Pure +1.5 km/s vertical target velocity over 4s must elevate lead pitch (~+31 deg, not 0 deg)");
+                Assert.Less(leadPit, 36);
+
+                // 3. B-34: TriggerGroundStancePreset when arena.State is null (before first frame) must return false without NRE
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                typeof(TacSim.Arena.OocArenaController).GetProperty("State").SetValue(arena, null);
+                var overlays = rootGo.AddComponent<TacSim.UI.TacSimMissionOverlays>();
+                overlays.BindControllers(null, arena, space);
+                overlays.BuildOverlays(rootGo.transform, null);
+                Assert.IsNull(arena.State);
+                Assert.DoesNotThrow(() =>
+                {
+                    Assert.IsFalse(overlays.TriggerGroundStancePreset("assault"), "B-34: Null arena State must cleanly return false for assault preset");
+                });
+                arena.ResetSessionState();
+
+                // 4. B-45: Command Palette hides Fire Main / Volley when weapons are cooling down OR locked designator is missing from contacts
+                var palette = rootGo.AddComponent<TacSim.UI.TacSimCommandPalette>();
+                palette.BindWorldSources(null, null, arena, space);
+                palette.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                palette.BuildModal(rootGo.transform, null);
+
+                // 4a. Weapon cooling down (ready: false, rounds: 10) -> Fire/Volley hidden
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 1, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""x_cm"": 1000, ""y_cm"": 1000, ""lock_designator"": ""RED-1"",
+                    ""contacts"": [{ ""designator"": ""RED-1"", ""relation"": ""hostile"", ""party"": ""B"", ""cell"": [15, 22], ""range_m"": 140 }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 2500, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 80 }]
+                }"));
+                palette.SetOpen(true);
+                Assert.IsFalse(palette.HasEntryWithTitleForTests("Fire Main Weapon [Space]"), "B-45: Cooling weapon must hide Fire Main in palette");
+                Assert.IsFalse(palette.HasEntryWithTitleForTests("Volley All Weapons [G]"), "B-45: Cooling weapon must hide Volley in palette");
+
+                // 4b. Weapon ready, but locked designator MISSING from contacts -> Fire/Volley hidden conservatively
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 1, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""x_cm"": 1000, ""y_cm"": 1000, ""lock_designator"": ""GHOST-9"",
+                    ""contacts"": [{ ""designator"": ""RED-1"", ""relation"": ""hostile"", ""party"": ""B"", ""cell"": [15, 22], ""range_m"": 140 }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 80 }]
+                }"));
+                palette.SetOpen(true);
+                Assert.IsFalse(palette.HasEntryWithTitleForTests("Fire Main Weapon [Space]"), "B-45: Lock absent from contacts must conservatively hide Fire Main");
+
+                // 4c. Weapon ready + locked hostile present in contacts -> Fire/Volley shown
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 1, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""x_cm"": 1000, ""y_cm"": 1000, ""lock_designator"": ""RED-1"",
+                    ""contacts"": [{ ""designator"": ""RED-1"", ""relation"": ""hostile"", ""party"": ""B"", ""cell"": [15, 22], ""range_m"": 140 }],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 80 }]
+                }"));
+                palette.SetOpen(true);
+                Assert.IsTrue(palette.HasEntryWithTitleForTests("Fire Main Weapon [Space]"), "Ready weapon with hostile lock must show Fire Main");
+                Assert.IsTrue(palette.HasEntryWithTitleForTests("Volley All Weapons [G]"), "Ready weapon with hostile lock must show Volley");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR5_B39_B54_FallbackAvatarColorsMaterialLeakFreeAndUnsavedDraftRevert()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR5_Avatars_Root");
+            try
+            {
+                // 1. B-39: Two fallback avatars with different primary colors must get distinct material colors (not aliased in cache)
+                var goA = new UnityEngine.GameObject("AvatarA");
+                goA.transform.SetParent(rootGo.transform, false);
+                var spawnerA = goA.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                var profA = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profA.PrimaryHex = "E03030";
+                profA.AccentHex = "00FFEE";
+                spawnerA.BuildAvatarVisual(null, profA);
+
+                var goB = new UnityEngine.GameObject("AvatarB");
+                goB.transform.SetParent(rootGo.transform, false);
+                var spawnerB = goB.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                var profB = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale);
+                profB.PrimaryHex = "2080F0";
+                profB.AccentHex = "FFAA00";
+                spawnerB.BuildAvatarVisual(null, profB);
+
+                UnityEngine.Color colorA = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profA.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                UnityEngine.Color colorB = UrpMaterialFactory.GetOpaque("CustomFallbackSuit", profB.GetPrimaryColor(), 0.48f, 0.35f).GetColor("_BaseColor");
+                Assert.Greater(UnityEngine.Mathf.Abs(colorA.r - colorB.r) + UnityEngine.Mathf.Abs(colorA.b - colorB.b), 0.5f,
+                    "B-39: Distinct fallback avatar colors must not collide in UrpMaterialFactory cache");
+
+                // 2. B-54: Repeated hair/color edits must keep owned custom material count & repaired cache bounded (no leak)
+                var editProf = profA.Clone();
+                spawnerA.ApplyAvatarProfileInPlace(null, editProf);
+                int baselineOwned = spawnerA.OwnedCustomMaterialCountForTests;
+                int baselineRepaired = TacSim.Character.CharacterVisualSpawner.RepairedMaterialCacheCountForTests;
+                for (int i = 0; i < 10; i++)
+                {
+                    editProf.HairColor = i % (TacSimAvatarProfile.MaxHairColorIndex + 1);
+                    editProf.PrimaryHex = (i % 2 == 0) ? "D946EF" : "22C55E";
+                    spawnerA.ApplyAvatarProfileInPlace(null, editProf);
+                }
+                Assert.AreEqual(baselineOwned, spawnerA.OwnedCustomMaterialCountForTests,
+                    "B-54: 10 consecutive avatar edits must not grow _ownedCustomMaterials");
+                Assert.AreEqual(baselineRepaired, TacSim.Character.CharacterVisualSpawner.RepairedMaterialCacheCountForTests,
+                    "B-54: 10 consecutive avatar edits must not leak entries into RepairedMaterialCache");
+
+                // 3. B-54: Closing CharacterSheet with an unsaved draft reverts preview back to committed profile
+                var sheet = rootGo.AddComponent<TacSim.UI.TacSimCharacterSheet>();
+                sheet.BuildModal(rootGo.transform, null);
+                var committed = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
+                committed.HairColor = 1;
+                committed.PrimaryHex = "336699";
+                sheet.SetAvatarProfile(committed, markSynced: true);
+                string committedWire = committed.ToWireSpec();
+
+                TacSimAvatarProfile lastPreviewed = null;
+                sheet.OnAvatarProfilePreviewed += p => lastPreviewed = p;
+                sheet.SetOpen(true);
+                sheet.SetHairColor(4);
+                sheet.SetPrimarySuitHex("FF5522");
+                Assert.AreNotEqual(committedWire, sheet.CurrentAvatarProfile.ToWireSpec());
+                Assert.AreNotEqual(committedWire, lastPreviewed?.ToWireSpec());
+
+                sheet.SetOpen(false);
+                Assert.AreEqual(committedWire, sheet.CurrentAvatarProfile.ToWireSpec(),
+                    "B-54: Closing sheet without saving must revert draft to committed avatar");
+                Assert.AreEqual(committedWire, lastPreviewed?.ToWireSpec(),
+                    "B-54: Closing sheet without saving must re-preview committed avatar on 3D character");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR5_B44_B46_NoHardcodedArbitrageAndSixUnitySmallDefects()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR5_B44_B46_Root");
+            try
+            {
+                // 1. B-44: Unity arbitrage & ask resale profit return empty/false when no live remote bulletins exist
+                var trade = new TacSimTradeAndShipState();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 520000,
+                    ""listings"": [
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                Assert.AreEqual(0, trade.ComputeBulletinArbitrageOpportunities(maxResults: 3).Count,
+                    "B-44: Must return empty arbitrage list when no live remote bulletins exist");
+                Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
+                    "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
+
+                // 2. B-46 (2): Restriction fine-ID regex extracts ONLY IDs inside `fine(s) #...` clause
+                var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
+                comp.IngestOutput(
+                    "Restrictions in force:\n" +
+                    "  Ceres: its boards refuse trade for faction #3 on hull #42. It lifts on paying fine #12, #15 and your standing rising above -10.");
+                Assert.AreEqual(1, comp.Snapshot.Restrictions.Count);
+                CollectionAssert.AreEqual(new[] { "12", "15" }, comp.Snapshot.Restrictions[0].UnpaidFineIds,
+                    "B-46: Unrelated #3 / #42 tokens must not be captured as unpaid fine IDs");
+
+                // 3. B-46 (3): Build answer button does not fall back to question 1 when all questions are answered
+                var sceneModal = rootGo.AddComponent<TacSim.UI.TacSimSceneAndIntelModal>();
+                var buildCmds = new List<string>();
+                sceneModal.OnCommandRequested += c => buildCmds.Add(c);
+                sceneModal.BuildUi(rootGo.transform, null);
+                sceneModal.SetOpen(true);
+                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.SiteBuilder);
+                sceneModal.IngestServerOutput(
+                    "Proposal 14 — ready — by Nick — $0.12 over 2 call(s) (gemini)\n" +
+                    "  request 7: a cantina — Dim dockside noodle bar\n" +
+                    "  questions:\n" +
+                    "    1. What is the house special? — Spicy miso\n" +
+                    "    2. Is smoking allowed? — No\n" +
+                    "  next: +build/go 14",
+                    null);
+                sceneModal.SetBuildAnswerInputForTests("Accidental overwrite");
+                buildCmds.Clear();
+                sceneModal.BuildAnswerButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, buildCmds.Count, "B-46: Answering a build with zero unanswered questions must not overwrite question 1");
+
+                // 4. B-46 (4): Control-char command drop notifies via OnCommandRejected while preserving drop
+                var ws = new MushWsClient();
+                string rejectedMsg = null;
+                ws.OnCommandRejected += msg => rejectedMsg = msg;
+                ws.SendLine("look\ninject");
+                Assert.AreEqual(0, ws.OutboundQueueCount, "Control-char command must still be rejected");
+                Assert.IsFalse(string.IsNullOrEmpty(rejectedMsg), "B-46: Rejected control-char command must raise OnCommandRejected notice");
+
+                // 5. B-46 (1): QUEUE LOOP visible `+ship/order` followed by `+ship/orders` must not hide order replies
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                coord.DispatchCommandForTests("+ship/order buy metals 10 max=210 short=partial");
+                coord.DispatchCommandForTests("+ship/orders");
+                coord.SimulateServerSystemLineForTests("Order 1 added to the sailing plan.");
+                StringAssert.Contains("Order 1 added to the sailing plan.", coord.Hud.ChatLogSnapshot,
+                    "B-46: Immediate +ship/orders after visible +ship/order must not arm silent suppression window");
+
+                // 6. B-46 (6): Minimap click near non-lockable arena contact falls through to cell click instead of swallowing
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.ApplyLiveArenaMap(JsonNode.Parse(@"{
+                    ""origin_x"": 0, ""origin_y"": 0, ""width"": 10, ""height"": 10, ""span_cells"": 1, ""cell_cm"": 1000,
+                    ""heights"": ""AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA""
+                }"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 1, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""x_cm"": 5000, ""y_cm"": 5000,
+                    ""contacts"": [{ ""designator"": ""ALLY-1"", ""relation"": ""friendly"", ""friendly"": true, ""party"": ""R"", ""cell"": [5, 5], ""range_m"": 10 }]
+                }"));
+                var minimap = rootGo.AddComponent<TacSim.UI.TacSimTacticalMinimap>();
+                minimap.BindWorldSources(null, null, null, null, arena);
+                minimap.BuildMinimap(rootGo.transform, null);
+                minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                bool cellClicked = false;
+                bool contactClicked = false;
+                minimap.OnArenaMinimapCellClicked += (_, __) => cellClicked = true;
+                minimap.OnArenaMinimapContactClicked += _ => contactClicked = true;
+                Assert.IsTrue(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.5f, 0.5f)),
+                    "B-46: Click near non-lockable friendly contact must fall through to arena cell navigation");
+                Assert.IsFalse(contactClicked);
+                Assert.IsTrue(cellClicked);
             }
             finally
             {

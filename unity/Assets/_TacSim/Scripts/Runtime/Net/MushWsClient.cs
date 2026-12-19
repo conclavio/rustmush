@@ -183,6 +183,7 @@ namespace TacSim.Net
         public event Action<string, string> OnSystemLineWithMarkupReceived; // (plainText, richMarkup)
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
+        public event Action<string> OnCommandRejected;
         public event Action<ulong, string, JsonNode> OnInvokeResultReceived; // (requestId, service, resultPayload)
         public event Action<MushServerRequest> OnServerRequestReceived;
         public event Action<string> OnConnectionStatusChanged;
@@ -481,8 +482,13 @@ namespace TacSim.Net
 
         public void SendLine(string commandLine)
         {
-            if (string.IsNullOrWhiteSpace(commandLine) || MushProtocol.ContainsControlChars(commandLine))
+            if (string.IsNullOrWhiteSpace(commandLine))
                 return;
+            if (MushProtocol.ContainsControlChars(commandLine))
+            {
+                OnCommandRejected?.Invoke("Command rejected: control characters are not allowed.");
+                return;
+            }
             EnqueueRaw(MushProtocol.BuildLineCommand(commandLine.Trim()));
         }
 

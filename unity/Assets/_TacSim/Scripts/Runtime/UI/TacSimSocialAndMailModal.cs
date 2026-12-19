@@ -147,6 +147,8 @@ namespace TacSim.UI
             public GameObject Root;
             public Image Bg;
             public Text Label;
+            public Button SelectBtn;
+            public Text SelectBtnLabel;
             public Button LeaveBtn;
             public Button DisbandBtn;
             public string BoundPartyId;
@@ -954,7 +956,17 @@ namespace TacSim.UI
                 var lbl = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                 lbl.supportRichText = true;
                 lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 4f), new Vector2(-168f, -4f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 4f), new Vector2(-240f, -4f));
+                card.SelectBtn = CreateButton(go.transform, "SELECT", new Color(0.14f, 0.34f, 0.46f), () =>
+                {
+                    if (!string.IsNullOrEmpty(card.BoundPartyId))
+                    {
+                        _selectedPartyId = card.BoundPartyId;
+                        RefreshUi();
+                    }
+                });
+                card.SelectBtnLabel = card.SelectBtn.GetComponentInChildren<Text>();
+                SetRect(card.SelectBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-234f, 14f), new Vector2(-164f, -14f));
                 card.LeaveBtn = CreateButton(go.transform, "LEAVE", new Color(0.36f, 0.28f, 0.14f), () =>
                 {
                     string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(card.BoundPartyId);
@@ -988,17 +1000,17 @@ namespace TacSim.UI
             // Bottom bar: Invite Pilot & Assign Role
             var ctrlBar = CreatePanel(body.transform, "PartyControlBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 80f), new Color(0.05f, 0.10f, 0.16f, 0.94f));
             _partyInviteInput = CreateInputField(ctrlBar.transform, "Pilot name to invite or kick...", new Vector2(0f, 0.52f), new Vector2(0.56f, 1f), new Vector2(8f, 3f), new Vector2(-4f, -4f));
-            var invBtn = CreateButton(ctrlBar.transform, "INVITE", new Color(0.14f, 0.48f, 0.38f), SubmitInvitePilot);
-            SetRect(invBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 0.52f), new Vector2(0.71f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
-            var uninvBtn = CreateButton(ctrlBar.transform, "UNINVITE", new Color(0.32f, 0.28f, 0.40f), SubmitUninvitePilot);
-            SetRect(uninvBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 0.52f), new Vector2(0.86f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
-            var kickBtn = CreateButton(ctrlBar.transform, "KICK", new Color(0.48f, 0.18f, 0.20f), SubmitKickPilot);
-            SetRect(kickBtn.GetComponent<RectTransform>(), new Vector2(0.87f, 0.52f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-8f, -4f));
+            _partyInviteBtn = CreateButton(ctrlBar.transform, "INVITE", new Color(0.14f, 0.48f, 0.38f), SubmitInvitePilot);
+            SetRect(_partyInviteBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 0.52f), new Vector2(0.71f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
+            _partyUninviteBtn = CreateButton(ctrlBar.transform, "UNINVITE", new Color(0.32f, 0.28f, 0.40f), SubmitUninvitePilot);
+            SetRect(_partyUninviteBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 0.52f), new Vector2(0.86f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
+            _partyKickBtn = CreateButton(ctrlBar.transform, "KICK", new Color(0.48f, 0.18f, 0.20f), SubmitKickPilot);
+            SetRect(_partyKickBtn.GetComponent<RectTransform>(), new Vector2(0.87f, 0.52f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-8f, -4f));
 
             _partyRoleWhoInput = CreateInputField(ctrlBar.transform, "Member name...", new Vector2(0f, 0f), new Vector2(0.38f, 0.48f), new Vector2(8f, 4f), new Vector2(-4f, -3f));
             _partyRoleLabelInput = CreateInputField(ctrlBar.transform, "Role label (blank clears)...", new Vector2(0.39f, 0f), new Vector2(0.78f, 0.48f), new Vector2(2f, 4f), new Vector2(-4f, -3f));
-            var roleBtn = CreateButton(ctrlBar.transform, "SET ROLE", new Color(0.16f, 0.38f, 0.50f), SubmitAssignRole);
-            SetRect(roleBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0.48f), new Vector2(2f, 4f), new Vector2(-8f, -3f));
+            _partyRoleBtn = CreateButton(ctrlBar.transform, "SET ROLE", new Color(0.16f, 0.38f, 0.50f), SubmitAssignRole);
+            SetRect(_partyRoleBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0.48f), new Vector2(2f, 4f), new Vector2(-8f, -3f));
         }
 
         private void BuildLogAndLawTab(Transform parent)
@@ -1581,10 +1593,60 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+party");
         }
 
+        private string _selectedPartyId = string.Empty;
+        private Button _partyInviteBtn;
+        private Button _partyUninviteBtn;
+        private Button _partyKickBtn;
+        private Button _partyRoleBtn;
+
+        public string SelectedPartyIdSnapshot => ResolveTargetPartyId() ?? string.Empty;
+        public Button PartyInviteButtonForTests => _partyInviteBtn;
+        public Button PartyUninviteButtonForTests => _partyUninviteBtn;
+        public Button PartyKickButtonForTests => _partyKickBtn;
+        public Button PartyRoleButtonForTests => _partyRoleBtn;
+
+        public Button GetPartySelectButtonForTests(int index)
+        {
+            return index >= 0 && index < _partyPool.Count ? _partyPool[index].SelectBtn : null;
+        }
+
+        public void SelectPartyForTests(string partyId)
+        {
+            _selectedPartyId = (partyId ?? string.Empty).Trim();
+            RefreshUi();
+        }
+
+        public void SetPartyInputsForTests(string inviteWho, string roleWho = null, string roleLabel = null)
+        {
+            if (_partyInviteInput != null && inviteWho != null) _partyInviteInput.text = inviteWho;
+            if (_partyRoleWhoInput != null && roleWho != null) _partyRoleWhoInput.text = roleWho;
+            if (_partyRoleLabelInput != null && roleLabel != null) _partyRoleLabelInput.text = roleLabel;
+        }
+
+        private string ResolveTargetPartyId()
+        {
+            var parties = _squadState.Snapshot.Parties;
+            if (parties == null || parties.Count == 0)
+            {
+                _selectedPartyId = string.Empty;
+                return null;
+            }
+            if (!string.IsNullOrEmpty(_selectedPartyId))
+            {
+                for (int i = 0; i < parties.Count; i++)
+                {
+                    if (string.Equals(parties[i].Id, _selectedPartyId, StringComparison.OrdinalIgnoreCase))
+                        return parties[i].Id;
+                }
+            }
+            _selectedPartyId = parties[0].Id;
+            return _selectedPartyId;
+        }
+
         private void SubmitInvitePilot()
         {
             if (_partyInviteInput == null) return;
-            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string pid = ResolveTargetPartyId();
             string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(_partyInviteInput.text, pid);
             if (string.IsNullOrEmpty(cmd)) return;
             _partyInviteInput.text = string.Empty;
@@ -1595,7 +1657,7 @@ namespace TacSim.UI
         private void SubmitUninvitePilot()
         {
             if (_partyInviteInput == null) return;
-            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string pid = ResolveTargetPartyId();
             string cmd = TacSimSquadAndLogState.BuildPartyUninviteCommand(_partyInviteInput.text, pid);
             if (string.IsNullOrEmpty(cmd)) return;
             _partyInviteInput.text = string.Empty;
@@ -1606,7 +1668,7 @@ namespace TacSim.UI
         private void SubmitKickPilot()
         {
             if (_partyInviteInput == null) return;
-            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string pid = ResolveTargetPartyId();
             string cmd = TacSimSquadAndLogState.BuildPartyKickCommand(_partyInviteInput.text, pid);
             if (string.IsNullOrEmpty(cmd)) return;
             _partyInviteInput.text = string.Empty;
@@ -1617,7 +1679,7 @@ namespace TacSim.UI
         private void SubmitAssignRole()
         {
             if (_partyRoleWhoInput == null) return;
-            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string pid = ResolveTargetPartyId();
             string role = _partyRoleLabelInput != null ? _partyRoleLabelInput.text : string.Empty;
             string cmd = TacSimSquadAndLogState.BuildPartyRoleCommand(_partyRoleWhoInput.text, role, pid);
             if (string.IsNullOrEmpty(cmd)) return;
@@ -1673,6 +1735,7 @@ namespace TacSim.UI
             _channels.Clear();
             _activeMailFolder = "inbox";
             _selectedChannelName = string.Empty;
+            _selectedPartyId = string.Empty;
             _mailQuotaLabel = string.Empty;
             _activeHullId = string.Empty;
             _armedHomeLeave = false;
@@ -2371,12 +2434,19 @@ namespace TacSim.UI
                 if (_invitePool[i].Root.activeSelf) _invitePool[i].Root.SetActive(false);
 
             // 2. Active Parties
+            string activePartyId = ResolveTargetPartyId();
             int shownParties = Mathf.Min(snap.Parties.Count, _partyPool.Count);
             for (int i = 0; i < shownParties; i++)
             {
                 var p = snap.Parties[i];
                 var slot = _partyPool[i];
                 slot.BoundPartyId = p.Id;
+                bool isSelected = !string.IsNullOrEmpty(activePartyId) &&
+                                  string.Equals(p.Id, activePartyId, StringComparison.OrdinalIgnoreCase);
+                if (slot.Bg != null)
+                    slot.Bg.color = isSelected ? new Color(0.10f, 0.24f, 0.36f, 0.98f) : new Color(0.06f, 0.13f, 0.21f, 0.95f);
+                if (slot.SelectBtnLabel != null)
+                    slot.SelectBtnLabel.text = isSelected ? "TARGET" : "SELECT";
                 var membersSb = new StringBuilder(128);
                 for (int m = 0; m < p.Members.Count; m++)
                 {

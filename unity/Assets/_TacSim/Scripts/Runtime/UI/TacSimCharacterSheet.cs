@@ -54,6 +54,7 @@ namespace TacSim.UI
         private readonly List<Image> _avatarButtons = new List<Image>();
         private PlayerAvatarPreset _selectedAvatar = PlayerAvatarPreset.StellarTrooperFemale;
         private TacSimAvatarProfile _draftAvatar = TacSimAvatarProfile.CreateDefault();
+        private TacSimAvatarProfile _committedAvatar = TacSimAvatarProfile.CreateDefault();
         private string _syncedAvatarWire = string.Empty;
         private TacSimAssetCatalog _assetCatalog;
         private TacSimAvatarPreviewStudio _previewStudio;
@@ -584,6 +585,7 @@ namespace TacSim.UI
         {
             _draftAvatar = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
             _draftAvatar.ClampForArchetype();
+            _committedAvatar = _draftAvatar.Clone();
             _selectedAvatar = _draftAvatar.Archetype;
             if (markSynced)
                 _syncedAvatarWire = _draftAvatar.ToWireSpec();
@@ -664,6 +666,7 @@ namespace TacSim.UI
         public void SaveAndSyncCurrentAvatar()
         {
             _draftAvatar.ClampForArchetype();
+            _committedAvatar = _draftAvatar.Clone();
             _syncedAvatarWire = _draftAvatar.ToWireSpec();
             _draftAvatar.SaveLocal();
             RefreshAvatarCustomizerControls();
@@ -673,6 +676,7 @@ namespace TacSim.UI
         public void ResetCurrentAvatarToDefault()
         {
             _draftAvatar = TacSimAvatarProfile.CreateDefault(_draftAvatar.Archetype);
+            _committedAvatar = _draftAvatar.Clone();
             _syncedAvatarWire = string.Empty;
             NotifyDraftPreviewChanged();
             OnAvatarProfileResetRequested?.Invoke();
@@ -1083,6 +1087,16 @@ namespace TacSim.UI
             if (!open)
             {
                 _previewStudio?.SetActive(false);
+                // Review B-54: Revert unsaved draft avatar preview back to the last committed profile on close.
+                if (_committedAvatar != null &&
+                    (_draftAvatar == null || !string.Equals(_draftAvatar.ToWireSpec(), _committedAvatar.ToWireSpec(), StringComparison.Ordinal)))
+                {
+                    _draftAvatar = _committedAvatar.Clone();
+                    _draftAvatar.ClampForArchetype();
+                    _selectedAvatar = _draftAvatar.Archetype;
+                    RefreshAvatarCustomizerControls();
+                    OnAvatarProfilePreviewed?.Invoke(_committedAvatar.Clone());
+                }
                 return;
             }
             if (ActiveTab == CharacterSheetTab.Pilot &&

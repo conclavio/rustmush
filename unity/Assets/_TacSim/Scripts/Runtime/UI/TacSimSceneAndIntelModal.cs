@@ -1245,8 +1245,8 @@ namespace TacSim.UI
             SetRect(_buildDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 42f), new Vector2(-10f, -30f));
 
             _buildAnswerInput = CreateInputField(right.transform, "Answer next Q or send feedback...", new Vector2(0f, 0f), new Vector2(0.58f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
-            var ansBtn = CreateButton(right.transform, "ANSWER", new Color(0.14f, 0.46f, 0.40f), SubmitBuildAnswerNext);
-            SetRect(ansBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _buildAnswerBtn = CreateButton(right.transform, "ANSWER", new Color(0.14f, 0.46f, 0.40f), SubmitBuildAnswerNext);
+            SetRect(_buildAnswerBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
             var fbBtn = CreateButton(right.transform, "FEEDBACK", new Color(0.24f, 0.34f, 0.48f), SubmitBuildFeedback);
             SetRect(fbBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
         }
@@ -1269,15 +1269,24 @@ namespace TacSim.UI
             RequestSiteBuilderRefresh();
         }
 
+        private Button _buildAnswerBtn;
+        public Button BuildAnswerButtonForTests => _buildAnswerBtn;
+        public void SetBuildAnswerInputForTests(string text)
+        {
+            if (_buildAnswerInput != null) _buildAnswerInput.text = text ?? string.Empty;
+        }
+
         private void SubmitBuildAnswerNext()
         {
             var sel = _siteBuilder.Snapshot.Selected;
             if (sel == null || _buildAnswerInput == null) return;
-            int qNum = 1;
+            // Review B-46: Never fall back to question 1 when no unanswered question remains.
+            int qNum = -1;
             for (int i = 0; i < sel.Questions.Count; i++)
             {
                 if (sel.Questions[i].IsUnanswered) { qNum = sel.Questions[i].Number; break; }
             }
+            if (qNum <= 0) return;
             string cmd = TacSimWorldgenBuilderState.BuildAnswerCommand(sel.Id, qNum, _buildAnswerInput.text);
             if (string.IsNullOrEmpty(cmd)) return;
             _buildAnswerInput.text = string.Empty;

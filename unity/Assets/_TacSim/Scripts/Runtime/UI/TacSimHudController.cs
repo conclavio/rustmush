@@ -5319,6 +5319,8 @@ namespace TacSim.UI
             }
         }
 
+        public string ChatLogSnapshot => string.Join("\n", _logLines);
+
         public void AppendLogLine(string richLine)
         {
             if (string.IsNullOrWhiteSpace(richLine)) return;
