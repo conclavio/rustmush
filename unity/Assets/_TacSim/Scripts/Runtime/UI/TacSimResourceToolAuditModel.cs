@@ -398,5 +398,340 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioToolSortieFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        public sealed class StudioMiningShiftReport
+        {
+            public int ShiftHours;
+            public double SiteDistanceKm;
+            public string Richness = "fair";
+            public int HopperCapT;
+            public int OrePriceCrPerT;
+            public bool Reachable;
+            public int TransitCu;
+            public int UsableCu;
+            public int CyclesPerSortie;
+            public int TonnesPerSortie;
+            public int EnergyPerSortieCu;
+            public double BayTurnaroundMin;
+            public double SortieCycleMin;
+            public int SortiesPerShift;
+            public int TotalTonnes;
+            public double TonnesPerHour;
+            public int GrossRevenueCr;
+            public string LimitingFactor = "hopper";
+        }
+
+        public static JsonNode ApplyMiningToolPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            var roleObj = JsonNode.NewObject();
+            switch (presetId.Trim())
+            {
+                case "drill_mk1_core":
+                {
+                    var d = JsonNode.NewObject();
+                    d["cycle_s"] = JsonNode.FromLong(1800);
+                    d["rock_factor"] = JsonNode.FromLong(2);
+                    d["energy_cu"] = JsonNode.FromLong(2000);
+                    var y = JsonNode.NewObject();
+                    y["lean"] = JsonNode.FromLong(1); y["fair"] = JsonNode.FromLong(2); y["rich"] = JsonNode.FromLong(3);
+                    d["yield_t"] = y;
+                    roleObj["drill"] = d;
+                    break;
+                }
+                case "drill_fast_auger":
+                {
+                    var d = JsonNode.NewObject();
+                    d["cycle_s"] = JsonNode.FromLong(1200);
+                    d["rock_factor"] = JsonNode.FromLong(1);
+                    d["energy_cu"] = JsonNode.FromLong(1600);
+                    var y = JsonNode.NewObject();
+                    y["lean"] = JsonNode.FromLong(1); y["fair"] = JsonNode.FromLong(2); y["rich"] = JsonNode.FromLong(4);
+                    d["yield_t"] = y;
+                    roleObj["drill"] = d;
+                    break;
+                }
+                case "drill_deep_bore":
+                {
+                    var d = JsonNode.NewObject();
+                    d["cycle_s"] = JsonNode.FromLong(2400);
+                    d["rock_factor"] = JsonNode.FromLong(3);
+                    d["energy_cu"] = JsonNode.FromLong(3200);
+                    var y = JsonNode.NewObject();
+                    y["lean"] = JsonNode.FromLong(2); y["fair"] = JsonNode.FromLong(4); y["rich"] = JsonNode.FromLong(6);
+                    d["yield_t"] = y;
+                    roleObj["drill"] = d;
+                    break;
+                }
+                case "battery_mk1_pack":
+                {
+                    var b = JsonNode.NewObject();
+                    b["capacity_cu"] = JsonNode.FromLong(100000);
+                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong(50000);
+                    b["drive_cu_per_nominal_cell"] = JsonNode.FromLong(15);
+                    b["reserve_permille"] = JsonNode.FromLong(50);
+                    roleObj["battery"] = b;
+                    break;
+                }
+                case "battery_rapid_bay":
+                {
+                    var b = JsonNode.NewObject();
+                    b["capacity_cu"] = JsonNode.FromLong(80000);
+                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong(60000);
+                    b["drive_cu_per_nominal_cell"] = JsonNode.FromLong(14);
+                    b["reserve_permille"] = JsonNode.FromLong(80);
+                    roleObj["battery"] = b;
+                    break;
+                }
+                case "battery_long_haul":
+                {
+                    var b = JsonNode.NewObject();
+                    b["capacity_cu"] = JsonNode.FromLong(160000);
+                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong(40000);
+                    b["drive_cu_per_nominal_cell"] = JsonNode.FromLong(12);
+                    b["reserve_permille"] = JsonNode.FromLong(100);
+                    roleObj["battery"] = b;
+                    break;
+                }
+                case "scanner_mk1_mast":
+                {
+                    var s = JsonNode.NewObject();
+                    s["scan_s"] = JsonNode.FromLong(600);
+                    s["scan_radius_cells"] = JsonNode.FromLong(48);
+                    s["mast_cm"] = JsonNode.FromLong(250);
+                    s["scan_cu"] = JsonNode.FromLong(1000);
+                    s["sound_s"] = JsonNode.FromLong(1200);
+                    s["sound_radius_cells"] = JsonNode.FromLong(16);
+                    s["quiet_radius_cells"] = JsonNode.FromLong(8);
+                    s["sound_cu"] = JsonNode.FromLong(2000);
+                    roleObj["scanner"] = s;
+                    break;
+                }
+                case "scanner_wide_sweep":
+                {
+                    var s = JsonNode.NewObject();
+                    s["scan_s"] = JsonNode.FromLong(900);
+                    s["scan_radius_cells"] = JsonNode.FromLong(64);
+                    s["mast_cm"] = JsonNode.FromLong(350);
+                    s["scan_cu"] = JsonNode.FromLong(1500);
+                    s["sound_s"] = JsonNode.FromLong(1200);
+                    s["sound_radius_cells"] = JsonNode.FromLong(20);
+                    s["quiet_radius_cells"] = JsonNode.FromLong(10);
+                    s["sound_cu"] = JsonNode.FromLong(2400);
+                    roleObj["scanner"] = s;
+                    break;
+                }
+                case "scanner_quiet_probe":
+                {
+                    var s = JsonNode.NewObject();
+                    s["scan_s"] = JsonNode.FromLong(450);
+                    s["scan_radius_cells"] = JsonNode.FromLong(32);
+                    s["mast_cm"] = JsonNode.FromLong(180);
+                    s["scan_cu"] = JsonNode.FromLong(750);
+                    s["sound_s"] = JsonNode.FromLong(900);
+                    s["sound_radius_cells"] = JsonNode.FromLong(12);
+                    s["quiet_radius_cells"] = JsonNode.FromLong(10);
+                    s["sound_cu"] = JsonNode.FromLong(1400);
+                    roleObj["scanner"] = s;
+                    break;
+                }
+                default:
+                    return doc;
+            }
+
+            var next = doc.Clone();
+            next["role"] = roleObj;
+            return next;
+        }
+
+        public static StudioMiningShiftReport SimulateMiningShift(
+            JsonNode doc,
+            int shiftHours = 8,
+            double siteDistanceKm = 2.0,
+            string richness = "fair",
+            int hopperCapT = 12,
+            int orePriceCrPerT = 70)
+        {
+            int clampedShift = Math.Max(1, Math.Min(24, shiftHours));
+            double clampedDist = Math.Max(0.5, Math.Min(25.0, Math.Round(siteDistanceKm, 1, MidpointRounding.AwayFromZero)));
+            string cleanRich = richness == "lean" || richness == "rich" ? richness : "fair";
+            int clampedHopper = Math.Max(2, Math.Min(100, hopperCapT));
+            int clampedPrice = Math.Max(1, Math.Min(10000, orePriceCrPerT));
+
+            double drillCycleS = 1800.0;
+            double drillEnergyCu = 2000.0;
+            int yieldLean = 1, yieldFair = 2, yieldRich = 3;
+
+            double capacityCu = 100000.0;
+            double bayRechargeCuPerHr = 50000.0;
+            double driveCuPerCell = 15.0;
+            int reservePm = 50;
+
+            int scanS = 600, scanCu = 1000, soundS = 1200, soundCu = 2000;
+
+            var role = doc != null && doc.IsObject ? doc["role"] : null;
+            if (role != null && role.IsObject)
+            {
+                if (role["drill"].IsObject)
+                {
+                    var d = role["drill"];
+                    double cs = d.Double("cycle_s", drillCycleS);
+                    double ec = d.Double("energy_cu", drillEnergyCu);
+                    drillCycleS = cs > 0.0 ? cs : drillCycleS;
+                    drillEnergyCu = ec > 0.0 ? ec : drillEnergyCu;
+                    var y = d["yield_t"];
+                    if (y.IsObject)
+                    {
+                        int yl = y.Int("lean", yieldLean);
+                        int yf = y.Int("fair", yieldFair);
+                        int yr = y.Int("rich", yieldRich);
+                        yieldLean = yl > 0 ? yl : yieldLean;
+                        yieldFair = yf > 0 ? yf : yieldFair;
+                        yieldRich = yr > 0 ? yr : yieldRich;
+                    }
+                }
+                else if (role["battery"].IsObject)
+                {
+                    var b = role["battery"];
+                    double cap = b.Double("capacity_cu", capacityCu);
+                    double rech = b.Double("bay_recharge_cu_per_ic_hour", bayRechargeCuPerHr);
+                    double drv = b.Double("drive_cu_per_nominal_cell", driveCuPerCell);
+                    capacityCu = cap > 0.0 ? cap : capacityCu;
+                    bayRechargeCuPerHr = rech > 0.0 ? rech : bayRechargeCuPerHr;
+                    driveCuPerCell = drv > 0.0 ? drv : driveCuPerCell;
+                    reservePm = Math.Max(0, Math.Min(900, b.Int("reserve_permille", reservePm)));
+                }
+                else if (role["scanner"].IsObject)
+                {
+                    var s = role["scanner"];
+                    scanS = Math.Max(0, s.Int("scan_s", scanS));
+                    scanCu = Math.Max(0, s.Int("scan_cu", scanCu));
+                    soundS = Math.Max(0, s.Int("sound_s", soundS));
+                    soundCu = Math.Max(0, s.Int("sound_cu", soundCu));
+                }
+            }
+
+            double roundTripKm = Math.Round(clampedDist * 2.0, 1, MidpointRounding.AwayFromZero);
+            double regolithCuPerKm = driveCuPerCell * 1.5 * 100.0;
+            int transitCu = (int)Math.Round(roundTripKm * regolithCuPerKm, MidpointRounding.AwayFromZero);
+            int reserveFloorCu = (int)Math.Round((capacityCu * reservePm) / 1000.0, MidpointRounding.AwayFromZero);
+            int usableCu = Math.Max(0, (int)Math.Round(capacityCu, MidpointRounding.AwayFromZero) - reserveFloorCu);
+            int surveyCu = scanCu + soundCu;
+            bool reachable = usableCu > transitCu;
+
+            int drillingBudgetCu = Math.Max(0, usableCu - transitCu - surveyCu);
+            int maxCyclesByBattery = (int)Math.Floor(drillingBudgetCu / drillEnergyCu);
+            int yieldPerCycle = cleanRich == "lean" ? yieldLean : cleanRich == "rich" ? yieldRich : yieldFair;
+            int maxCyclesByHopper = (clampedHopper + yieldPerCycle - 1) / yieldPerCycle;
+            int cyclesPerSortie = reachable ? Math.Min(maxCyclesByBattery, maxCyclesByHopper) : 0;
+            int tonnesPerSortie = Math.Min(clampedHopper, cyclesPerSortie * yieldPerCycle);
+
+            int transitTimeS = (int)Math.Round((roundTripKm * 1000.0) / 4.0, MidpointRounding.AwayFromZero);
+            int workTimeS = scanS + soundS + cyclesPerSortie * (int)Math.Round(drillCycleS, MidpointRounding.AwayFromZero);
+            int energyPerSortieCu = reachable ? transitCu + surveyCu + cyclesPerSortie * (int)Math.Round(drillEnergyCu, MidpointRounding.AwayFromZero) : 0;
+            int rechargeTimeS = (int)Math.Round((energyPerSortieCu / bayRechargeCuPerHr) * 3600.0, MidpointRounding.AwayFromZero);
+            int bayTurnaroundS = Math.Max(600, rechargeTimeS);
+            int sortieCycleS = transitTimeS + workTimeS + bayTurnaroundS;
+
+            double bayTurnaroundMin = Math.Round(bayTurnaroundS / 60.0, 1, MidpointRounding.AwayFromZero);
+            double sortieCycleMin = Math.Round(sortieCycleS / 60.0, 1, MidpointRounding.AwayFromZero);
+            int shiftSeconds = clampedShift * 3600;
+            int sortiesPerShift = (reachable && cyclesPerSortie > 0 && sortieCycleS > 0) ? (shiftSeconds / sortieCycleS) : 0;
+            int totalTonnes = sortiesPerShift * tonnesPerSortie;
+            double tonnesPerHour = Math.Round(totalTonnes / (double)clampedShift, 1, MidpointRounding.AwayFromZero);
+            int grossRevenueCr = totalTonnes * clampedPrice;
+            string limit = !reachable ? "range" : maxCyclesByBattery < maxCyclesByHopper ? "battery" : "hopper";
+
+            return new StudioMiningShiftReport
+            {
+                ShiftHours = clampedShift,
+                SiteDistanceKm = clampedDist,
+                Richness = cleanRich,
+                HopperCapT = clampedHopper,
+                OrePriceCrPerT = clampedPrice,
+                Reachable = reachable,
+                TransitCu = transitCu,
+                UsableCu = usableCu,
+                CyclesPerSortie = cyclesPerSortie,
+                TonnesPerSortie = tonnesPerSortie,
+                EnergyPerSortieCu = energyPerSortieCu,
+                BayTurnaroundMin = bayTurnaroundMin,
+                SortieCycleMin = sortieCycleMin,
+                SortiesPerShift = sortiesPerShift,
+                TotalTonnes = totalTonnes,
+                TonnesPerHour = tonnesPerHour,
+                GrossRevenueCr = grossRevenueCr,
+                LimitingFactor = limit,
+            };
+        }
+
+        public static JsonNode StampResourcePreset(
+            JsonNode doc,
+            string presetId,
+            out string createdId,
+            out string createdCode)
+        {
+            createdId = string.Empty;
+            createdCode = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+
+            string baseId, family, baseCode, label, note;
+            switch (presetId.Trim())
+            {
+                case "raw_ore":
+                    baseId = "tacsim.raw_ore"; family = "metals"; baseCode = "ORE";
+                    label = "Raw metallic ore"; note = "Run-of-mine metallic ore linked to the metals family.";
+                    break;
+                case "refined_alloy":
+                    baseId = "tacsim.alloy_billet"; family = "structural_alloys"; baseCode = "BIL";
+                    label = "Refined alloy billet"; note = "Smelted structural alloy billet stock for yard layup.";
+                    break;
+                case "operational_spares":
+                    baseId = "tacsim.field_spares"; family = "industrial_parts"; baseCode = "SPR";
+                    label = "Field maintenance spares"; note = "Operational replacement parts linked to industrial_parts.";
+                    break;
+                default:
+                    return doc;
+            }
+
+            var next = doc.Clone();
+            if (!next["resources"].IsArray) next["resources"] = JsonNode.NewArray();
+            var list = next["resources"].AsArray();
+            var usedIds = new HashSet<string>(StringComparer.Ordinal);
+            var usedCodes = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!list[i].IsObject) continue;
+                string id = list[i].Str("id", string.Empty).Trim();
+                string code = list[i].Str("code", string.Empty).Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(id)) usedIds.Add(id);
+                if (!string.IsNullOrEmpty(code)) usedCodes.Add(code);
+            }
+
+            createdId = baseId;
+            int idSuffix = 2;
+            while (usedIds.Contains(createdId)) createdId = $"{baseId}_{idSuffix++}";
+
+            createdCode = baseCode;
+            int codeSuffix = 2;
+            while (usedCodes.Contains(createdCode))
+            {
+                string sfx = codeSuffix.ToString();
+                codeSuffix++;
+                int prefixLen = Math.Max(1, 4 - sfx.Length);
+                string pref = baseCode.Length > prefixLen ? baseCode.Substring(0, prefixLen) : baseCode;
+                createdCode = pref + sfx;
+            }
+
+            var row = JsonNode.NewObject();
+            row["id"] = JsonNode.FromString(createdId);
+            row["family"] = JsonNode.FromString(family);
+            row["code"] = JsonNode.FromString(createdCode);
+            row["label"] = JsonNode.FromString(label);
+            row["scale"] = JsonNode.FromLong(0);
+            row["note"] = JsonNode.FromString(note);
+            list.Add(row);
+            return next;
+        }
     }
 }

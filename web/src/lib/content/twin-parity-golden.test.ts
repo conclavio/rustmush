@@ -92,6 +92,14 @@ import {
   estimateRelayDailyThroughput,
 } from "./relay-conduct-studio";
 import {
+  analyzeToolSortie,
+  applyMiningToolPreset,
+  auditResourceTable,
+  simulateMiningShift,
+  stampResourcePreset,
+  type MiningRichness,
+} from "./resource-tool-audit";
+import {
   analyzeSensorEwMatrix,
   applySensorEwPreset,
   simulateSensorDetectionEnvelope,
@@ -1620,5 +1628,65 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(thr.congested).toBe(sp.congested);
       expect(thr.dailyRetailRevenueCr).toBe(sp.dailyRetailRevenueCr);
     }
+
+    // Mining Tool Role Presets, Doc 20 Full-Shift Sortie Optimizer & Resource Table Presets (engine #38)
+    const minSec = FIXTURE.miningToolPresetsAndShiftYield;
+    const toolSeed: JsonValue = { version: 1, id: "tacsim.tool.custom", label: "Custom tool", role: {} };
+    const toolDocs: Record<string, JsonValue> = {};
+    for (const pid of minSec.allPresetIds as string[]) {
+      const applied = applyMiningToolPreset(toolSeed, pid);
+      toolDocs[pid] = applied;
+      const aud = analyzeToolSortie(applied);
+      expect(aud.findings, `tool=${pid} findings`).toHaveLength(0);
+    }
+    for (const sc of minSec.shiftChecks as Array<{
+      presetId: string;
+      shiftHours: number;
+      siteDistanceKm: number;
+      richness: MiningRichness;
+      reachable: boolean;
+      cyclesPerSortie: number;
+      bayTurnaroundMin: number;
+      sortieCycleMin: number;
+      sortiesPerShift: number;
+      totalTonnes: number;
+      tonnesPerHour: number;
+      grossRevenueCr: number;
+      limitingFactor: string;
+    }>) {
+      const sim = simulateMiningShift(toolDocs[sc.presetId]!, {
+        shiftHours: sc.shiftHours,
+        siteDistanceKm: sc.siteDistanceKm,
+        richness: sc.richness,
+      });
+      expect(sim.reachable, `shift=${sc.presetId} reachable`).toBe(sc.reachable);
+      expect(sim.cyclesPerSortie).toBe(sc.cyclesPerSortie);
+      expect(sim.bayTurnaroundMin).toBe(sc.bayTurnaroundMin);
+      expect(sim.sortieCycleMin).toBe(sc.sortieCycleMin);
+      expect(sim.sortiesPerShift).toBe(sc.sortiesPerShift);
+      expect(sim.totalTonnes).toBe(sc.totalTonnes);
+      expect(sim.tonnesPerHour).toBe(sc.tonnesPerHour);
+      expect(sim.grossRevenueCr).toBe(sc.grossRevenueCr);
+      expect(sim.limitingFactor).toBe(sc.limitingFactor);
+    }
+    let resDoc: JsonValue = { version: 1, resources: [] };
+    for (const rs of minSec.resourceStampSequence as Array<{
+      presetId: string;
+      expectedId: string;
+      expectedCode: string;
+    }>) {
+      const stamped = stampResourcePreset(resDoc, rs.presetId);
+      expect(stamped.createdId).toBe(rs.expectedId);
+      expect(stamped.createdCode).toBe(rs.expectedCode);
+      resDoc = stamped.doc;
+    }
+    const resGoods: GoodCatalogEntry[] = [
+      { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
+      { id: "structural_alloys", label: "Alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+      { id: "industrial_parts", label: "Parts", family: "industrial_parts", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+    ];
+    const resAud = auditResourceTable(resDoc, resGoods);
+    expect(resAud.findings).toHaveLength(0);
+    expect(resAud.coveredFamilyCount).toBe(4);
   });
 });

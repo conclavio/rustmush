@@ -71,6 +71,10 @@ namespace TacSim.UI
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
         public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
         public StudioToolSortieReport LastToolSortieAudit { get; private set; }
+        public TacSimResourceToolAuditModel.StudioMiningShiftReport LastMiningShift { get; private set; }
+        public int MiningShiftHours { get; private set; } = 8;
+        public double MiningShiftDistanceKm { get; private set; } = 2.0;
+        public string MiningShiftRichness { get; private set; } = "fair";
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -239,6 +243,25 @@ namespace TacSim.UI
             {
                 TriggerRepairProvingConduct();
                 return;
+            }
+            if (_shape == ComponentDocShape.ToolDef)
+            {
+                if (slot == 1) { TriggerNormalizeToolParams(); return; }
+                string roleKind = LastToolSortieAudit != null ? LastToolSortieAudit.RoleKind : "drill";
+                string presetId = roleKind == "battery"
+                    ? (slot == 2 ? "battery_mk1_pack" : slot == 3 ? "battery_rapid_bay" : "battery_long_haul")
+                    : roleKind == "scanner"
+                        ? (slot == 2 ? "scanner_mk1_mast" : slot == 3 ? "scanner_wide_sweep" : "scanner_quiet_probe")
+                        : (slot == 2 ? "drill_mk1_core" : slot == 3 ? "drill_fast_auger" : "drill_deep_bore");
+                TriggerApplyMiningToolPreset(presetId);
+                return;
+            }
+            if (_shape == ComponentDocShape.ResourceTable)
+            {
+                if (slot == 1) { TriggerNormalizeResourceCodes(); return; }
+                if (slot == 2) { TriggerStampResourcePreset("raw_ore"); return; }
+                if (slot == 3) { TriggerStampResourcePreset("refined_alloy"); return; }
+                if (slot == 4) { TriggerStampResourcePreset("operational_spares"); return; }
             }
 
             if (_shape == ComponentDocShape.MindScript)
@@ -1294,7 +1317,10 @@ namespace TacSim.UI
         {
             var summary = TacSimComponentStudioModel.ComputeToolRoleSummary(_doc);
             var sortie = TacSimResourceToolAuditModel.AnalyzeToolSortie(_doc);
+            var shift = TacSimResourceToolAuditModel.SimulateMiningShift(
+                _doc, MiningShiftHours, MiningShiftDistanceKm, MiningShiftRichness);
             LastToolSortieAudit = sortie;
+            LastMiningShift = shift;
             _headerText.text = $"Mining Tool: {_doc.Str("label", _doc.Str("id", "tool"))}  [{summary.RoleKind}]";
             string extra = sortie.RoleKind == "battery"
                 ? $"\nSortie: {sortie.RegolithRangeKm:0.#} km regolith ({sortie.OutAndBackRadiusKm:0.#} km radius) | {sortie.DrillCyclesBeforeReserve} drill cycles | {sortie.FullRechargeHours:0.#}h recharge"
@@ -1303,12 +1329,39 @@ namespace TacSim.UI
                     : sortie.RoleKind == "drill"
                         ? $"\nSortie: {sortie.MaxCyclesOnRefBattery} cycles ({sortie.SortieHoursOnRefBattery:0.#}h) | Rich: {sortie.RichYieldTonnesPerHour:0.#} t/hr ({sortie.RichYieldPerSortieT} t/charge)"
                         : string.Empty;
-            _telemetryText.text = string.Join("\n", summary.Highlights) + extra;
+            string shiftLine = shift.Reachable
+                ? $"\nShift ({shift.ShiftHours}h @ {shift.SiteDistanceKm:0.#}km {shift.Richness}): {shift.TotalTonnes}t ({shift.TonnesPerHour:0.#} t/hr, {shift.SortiesPerShift} sorties, limit {shift.LimitingFactor}, {shift.GrossRevenueCr} cr)"
+                : $"\nShift ({shift.SiteDistanceKm:0.#}km): Out of range ({shift.TransitCu} cu > {shift.UsableCu} cu usable)";
+            _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
-            for (int i = 0; i < summary.Highlights.Count && i < MaxBars; i++)
+            for (int i = 0; i < summary.Highlights.Count && i < MaxBars - 1; i++)
                 bars.Add(($"Metric {i + 1}", 0.72f, summary.Highlights[i], new Color(0.28f, 0.74f, 0.68f)));
+            bars.Add(("Shift Yield", (float)Math.Min(1.0, shift.TotalTonnes / 48.0), $"{shift.TotalTonnes}t ({shift.GrossRevenueCr} cr)", shift.Reachable ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.25f, 0.25f)));
             _detailText.text = sortie.Findings.Count > 0 ? $"{sortie.Findings[0].Code}: {sortie.Findings[0].Message}" : _doc.Str("note", string.Empty);
-            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            if (sortie.RoleKind == "battery")
+                SetActionLabels("Fix Bounds", "Mk1 100k", "Rapid 80k", "Long 160k");
+            else if (sortie.RoleKind == "scanner")
+                SetActionLabels("Fix Bounds", "Mk1 Mast", "Wide 64c", "Stealth");
+            else
+                SetActionLabels("Fix Bounds", "Mk1 Core", "Fast Auger", "Deep Bore");
+        }
+
+        public void SetMiningShiftParams(int shiftHours, double siteDistanceKm, string richness)
+        {
+            MiningShiftHours = Math.Max(1, Math.Min(24, shiftHours));
+            MiningShiftDistanceKm = Math.Max(0.5, Math.Min(25.0, Math.Round(siteDistanceKm, 1, MidpointRounding.AwayFromZero)));
+            MiningShiftRichness = richness == "lean" || richness == "rich" ? richness : "fair";
+            if (_doc != null && _shape == ComponentDocShape.ToolDef)
+                Refresh(_doc, _entryId, _catalog);
+        }
+
+        public bool TriggerApplyMiningToolPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ToolDef || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimResourceToolAuditModel.ApplyMiningToolPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied mining tool preset '{presetId}'.");
+            return true;
         }
 
         private void RenderResourceTable(List<(string label, float pct, string value, Color color)> bars)
@@ -1326,7 +1379,16 @@ namespace TacSim.UI
                     bars.Add((list[i].Str("code", $"R{i}"), 0.65f, $"{list[i].Str("label", string.Empty)} [{list[i].Str("family", string.Empty)}]", new Color(0.32f, 0.62f, 0.88f)));
             }
             _detailText.text = resAudit.Findings.Count > 0 ? $"{resAudit.Findings[0].Code}: {resAudit.Findings[0].Message}" : "All resource codes and family cross-references verified.";
-            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Fix Codes", "+ Raw Ore", "+ Alloy", "+ Spares");
+        }
+
+        public string TriggerStampResourcePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ResourceTable || string.IsNullOrWhiteSpace(presetId)) return string.Empty;
+            var next = TacSimResourceToolAuditModel.StampResourcePreset(_doc, presetId, out string createdId, out string createdCode);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Stamped resource preset '{presetId}' as {createdId} ({createdCode}).");
+            return createdId;
         }
 
         public void TriggerNormalizeResourceCodes()

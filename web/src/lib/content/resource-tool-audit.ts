@@ -502,3 +502,351 @@ export function normalizeToolSortieParams(doc: JsonValue): {
   clone.role = role;
   return { doc: clone as unknown as JsonValue, fixedCount };
 }
+
+export type MiningToolRoleKind = "drill" | "battery" | "scanner";
+export type MiningRichness = "lean" | "fair" | "rich";
+
+export interface MiningToolPreset {
+  id: string;
+  roleKind: MiningToolRoleKind;
+  label: string;
+  shortLabel: string;
+  summary: string;
+  params: Record<string, unknown>;
+}
+
+export const MINING_TOOL_PRESETS: readonly MiningToolPreset[] = [
+  {
+    id: "drill_mk1_core",
+    roleKind: "drill",
+    label: "Mk1 Core Drill",
+    shortLabel: "Mk1 Core",
+    summary: "Doc 20 baseline 30m cycle, 2,000 cu, 1/2/3 t yields.",
+    params: { cycle_s: 1800, rock_factor: 2, energy_cu: 2000, yield_t: { lean: 1, fair: 2, rich: 3 } },
+  },
+  {
+    id: "drill_fast_auger",
+    roleKind: "drill",
+    label: "Fast Regolith Auger",
+    shortLabel: "Fast Auger",
+    summary: "Rapid 20m cycle, 1,600 cu, soft-regolith rock_factor 1, 1/2/4 t yields.",
+    params: { cycle_s: 1200, rock_factor: 1, energy_cu: 1600, yield_t: { lean: 1, fair: 2, rich: 4 } },
+  },
+  {
+    id: "drill_deep_bore",
+    roleKind: "drill",
+    label: "Deep-Rock Bore",
+    shortLabel: "Deep Bore",
+    summary: "Heavy 40m cycle, 3,200 cu, rock_factor 3, high 2/4/6 t yields.",
+    params: { cycle_s: 2400, rock_factor: 3, energy_cu: 3200, yield_t: { lean: 2, fair: 4, rich: 6 } },
+  },
+  {
+    id: "battery_mk1_pack",
+    roleKind: "battery",
+    label: "Mk1 Rig Pack (100k)",
+    shortLabel: "Mk1 100k",
+    summary: "Doc 20 baseline 100k cu pack, 50k/hr bay umbilical, 5% reserve.",
+    params: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 50000, drive_cu_per_nominal_cell: 15, reserve_permille: 50 },
+  },
+  {
+    id: "battery_rapid_bay",
+    roleKind: "battery",
+    label: "Rapid-Charge Pack (80k)",
+    shortLabel: "Rapid 80k",
+    summary: "Fast-turnaround 80k cu pack, 60k/hr bay umbilical, 8% reserve.",
+    params: { capacity_cu: 80000, bay_recharge_cu_per_ic_hour: 60000, drive_cu_per_nominal_cell: 14, reserve_permille: 80 },
+  },
+  {
+    id: "battery_long_haul",
+    roleKind: "battery",
+    label: "Deep-Range Pack (160k)",
+    shortLabel: "Long 160k",
+    summary: "Extended 160k cu expedition pack, 40k/hr recharge, 12 cu/cell drive.",
+    params: { capacity_cu: 160000, bay_recharge_cu_per_ic_hour: 40000, drive_cu_per_nominal_cell: 12, reserve_permille: 100 },
+  },
+  {
+    id: "scanner_mk1_mast",
+    roleKind: "scanner",
+    label: "Mk1 Survey Mast",
+    shortLabel: "Mk1 Mast",
+    summary: "Doc 20 baseline 48c wide scan / 16c sounding / 8c quiet mast.",
+    params: { scan_s: 600, scan_radius_cells: 48, mast_cm: 250, scan_cu: 1000, sound_s: 1200, sound_radius_cells: 16, quiet_radius_cells: 8, sound_cu: 2000 },
+  },
+  {
+    id: "scanner_wide_sweep",
+    roleKind: "scanner",
+    label: "Wide-Sweep Mast",
+    shortLabel: "Wide 64c",
+    summary: "Extended 64c wide scan / 20c sounding / 10c quiet prospecting mast.",
+    params: { scan_s: 900, scan_radius_cells: 64, mast_cm: 350, scan_cu: 1500, sound_s: 1200, sound_radius_cells: 20, quiet_radius_cells: 10, sound_cu: 2400 },
+  },
+  {
+    id: "scanner_quiet_probe",
+    roleKind: "scanner",
+    label: "Stealth Core Probe",
+    shortLabel: "Stealth",
+    summary: "Low-draw 32c scan / 12c sounding / 10c quiet emissions mast.",
+    params: { scan_s: 450, scan_radius_cells: 32, mast_cm: 180, scan_cu: 750, sound_s: 900, sound_radius_cells: 12, quiet_radius_cells: 10, sound_cu: 1400 },
+  },
+];
+
+/** Apply a canonical zero-warning mining tool role preset while preserving tool metadata. */
+export function applyMiningToolPreset(doc: JsonValue, presetId: string): JsonValue {
+  const preset = MINING_TOOL_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  clone.role = {
+    [preset.roleKind]: JSON.parse(JSON.stringify(preset.params)),
+  };
+  return clone as unknown as JsonValue;
+}
+
+export interface MiningShiftParams {
+  shiftHours?: number;
+  siteDistanceKm?: number;
+  richness?: MiningRichness;
+  hopperCapT?: number;
+  orePriceCrPerT?: number;
+}
+
+export interface MiningShiftSimulationReport {
+  shiftHours: number;
+  siteDistanceKm: number;
+  richness: MiningRichness;
+  hopperCapT: number;
+  orePriceCrPerT: number;
+  reachable: boolean;
+  transitCu: number;
+  usableCu: number;
+  cyclesPerSortie: number;
+  tonnesPerSortie: number;
+  energyPerSortieCu: number;
+  bayTurnaroundMin: number;
+  sortieCycleMin: number;
+  sortiesPerShift: number;
+  totalTonnes: number;
+  tonnesPerHour: number;
+  grossRevenueCr: number;
+  limitingFactor: "range" | "battery" | "hopper";
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Simulate a full multi-hour Doc 20 mining shift pairing the edited tool
+ * (`drill`, `battery`, or `scanner`) with canonical Mk1 companions for the
+ * remaining rig slots. Computes round-trip regolith transit energy, bay
+ * umbilical recharge turnaround (floor 600s unload), sorties per shift,
+ * tonnes lifted, and projected gross shift ore revenue.
+ */
+export function simulateMiningShift(
+  doc: JsonValue | null,
+  params: MiningShiftParams = {},
+): MiningShiftSimulationReport {
+  const shiftHours = Math.max(1, Math.min(24, Math.round(params.shiftHours ?? 8)));
+  const siteDistanceKm = Math.max(
+    0.5,
+    Math.min(25, roundAwayFromZero((params.siteDistanceKm ?? 2) * 10) / 10),
+  );
+  const richness: MiningRichness =
+    params.richness === "lean" || params.richness === "rich" ? params.richness : "fair";
+  const hopperCapT = Math.max(2, Math.min(100, Math.round(params.hopperCapT ?? 12)));
+  const orePriceCrPerT = Math.max(1, Math.min(10000, Math.round(params.orePriceCrPerT ?? 70)));
+
+  // Canonical Doc 20 Mk1 companions
+  let drillCycleS = 1800;
+  let drillEnergyCu = 2000;
+  let yieldLean = 1;
+  let yieldFair = 2;
+  let yieldRich = 3;
+
+  let capacityCu = 100000;
+  let bayRechargeCuPerHr = 50000;
+  let driveCuPerCell = 15;
+  let reservePm = 50;
+
+  let scanS = 600;
+  let scanCu = 1000;
+  let soundS = 1200;
+  let soundCu = 2000;
+
+  const root = asRecord(doc);
+  const role = asRecord(root.role);
+  if (role.drill && typeof role.drill === "object") {
+    const d = asRecord(role.drill);
+    drillCycleS = Math.max(1, Number(d.cycle_s ?? drillCycleS) || drillCycleS);
+    drillEnergyCu = Math.max(1, Number(d.energy_cu ?? drillEnergyCu) || drillEnergyCu);
+    const y = asRecord(d.yield_t);
+    yieldLean = Math.max(1, Math.round(Number(y.lean ?? yieldLean) || yieldLean));
+    yieldFair = Math.max(1, Math.round(Number(y.fair ?? yieldFair) || yieldFair));
+    yieldRich = Math.max(1, Math.round(Number(y.rich ?? yieldRich) || yieldRich));
+  } else if (role.battery && typeof role.battery === "object") {
+    const b = asRecord(role.battery);
+    capacityCu = Math.max(1, Number(b.capacity_cu ?? capacityCu) || capacityCu);
+    bayRechargeCuPerHr = Math.max(
+      1,
+      Number(b.bay_recharge_cu_per_ic_hour ?? bayRechargeCuPerHr) || bayRechargeCuPerHr,
+    );
+    driveCuPerCell = Math.max(
+      1,
+      Number(b.drive_cu_per_nominal_cell ?? driveCuPerCell) || driveCuPerCell,
+    );
+    reservePm = Math.max(0, Math.min(900, Math.round(Number(b.reserve_permille ?? reservePm))));
+  } else if (role.scanner && typeof role.scanner === "object") {
+    const s = asRecord(role.scanner);
+    scanS = Math.max(0, Math.round(Number(s.scan_s ?? scanS)));
+    scanCu = Math.max(0, Math.round(Number(s.scan_cu ?? scanCu)));
+    soundS = Math.max(0, Math.round(Number(s.sound_s ?? soundS)));
+    soundCu = Math.max(0, Math.round(Number(s.sound_cu ?? soundCu)));
+  }
+
+  const roundTripKm = roundAwayFromZero(siteDistanceKm * 20) / 10;
+  const regolithCuPerKm = driveCuPerCell * 1.5 * 100;
+  const transitCu = roundAwayFromZero(roundTripKm * regolithCuPerKm);
+  const reserveFloorCu = roundAwayFromZero((capacityCu * reservePm) / 1000);
+  const usableCu = Math.max(0, roundAwayFromZero(capacityCu) - reserveFloorCu);
+  const surveyCu = scanCu + soundCu;
+  const reachable = usableCu > transitCu;
+
+  const drillingBudgetCu = Math.max(0, usableCu - transitCu - surveyCu);
+  const maxCyclesByBattery = Math.floor(drillingBudgetCu / drillEnergyCu);
+  const yieldPerCycleT =
+    richness === "lean" ? yieldLean : richness === "rich" ? yieldRich : yieldFair;
+  const maxCyclesByHopper = Math.ceil(hopperCapT / yieldPerCycleT);
+  const cyclesPerSortie = reachable ? Math.min(maxCyclesByBattery, maxCyclesByHopper) : 0;
+  const tonnesPerSortie = Math.min(hopperCapT, cyclesPerSortie * yieldPerCycleT);
+
+  const transitTimeS = roundAwayFromZero((roundTripKm * 1000) / 4.0);
+  const workTimeS = scanS + soundS + cyclesPerSortie * Math.round(drillCycleS);
+  const energyPerSortieCu = reachable
+    ? transitCu + surveyCu + cyclesPerSortie * Math.round(drillEnergyCu)
+    : 0;
+  const rechargeTimeS = roundAwayFromZero((energyPerSortieCu / bayRechargeCuPerHr) * 3600);
+  const bayTurnaroundS = Math.max(600, rechargeTimeS);
+  const sortieCycleS = transitTimeS + workTimeS + bayTurnaroundS;
+
+  const bayTurnaroundMin = roundAwayFromZero((bayTurnaroundS / 60) * 10) / 10;
+  const sortieCycleMin = roundAwayFromZero((sortieCycleS / 60) * 10) / 10;
+  const shiftSeconds = shiftHours * 3600;
+  const sortiesPerShift =
+    reachable && cyclesPerSortie > 0 && sortieCycleS > 0
+      ? Math.floor(shiftSeconds / sortieCycleS)
+      : 0;
+  const totalTonnes = sortiesPerShift * tonnesPerSortie;
+  const tonnesPerHour = roundAwayFromZero((totalTonnes / shiftHours) * 10) / 10;
+  const grossRevenueCr = totalTonnes * orePriceCrPerT;
+  const limitingFactor: "range" | "battery" | "hopper" = !reachable
+    ? "range"
+    : maxCyclesByBattery < maxCyclesByHopper
+      ? "battery"
+      : "hopper";
+
+  return {
+    shiftHours,
+    siteDistanceKm,
+    richness,
+    hopperCapT,
+    orePriceCrPerT,
+    reachable,
+    transitCu,
+    usableCu,
+    cyclesPerSortie,
+    tonnesPerSortie,
+    energyPerSortieCu,
+    bayTurnaroundMin,
+    sortieCycleMin,
+    sortiesPerShift,
+    totalTonnes,
+    tonnesPerHour,
+    grossRevenueCr,
+    limitingFactor,
+  };
+}
+
+export interface ResourceRowPreset {
+  id: string;
+  label: string;
+  resourceId: string;
+  family: string;
+  code: string;
+  resourceLabel: string;
+  note: string;
+}
+
+export const RESOURCE_ROW_PRESETS: readonly ResourceRowPreset[] = [
+  {
+    id: "raw_ore",
+    label: "+ Raw Ore",
+    resourceId: "tacsim.raw_ore",
+    family: "metals",
+    code: "ORE",
+    resourceLabel: "Raw metallic ore",
+    note: "Run-of-mine metallic ore linked to the metals family.",
+  },
+  {
+    id: "refined_alloy",
+    label: "+ Alloy Billet",
+    resourceId: "tacsim.alloy_billet",
+    family: "structural_alloys",
+    code: "BIL",
+    resourceLabel: "Refined alloy billet",
+    note: "Smelted structural alloy billet stock for yard layup.",
+  },
+  {
+    id: "operational_spares",
+    label: "+ Field Spares",
+    resourceId: "tacsim.field_spares",
+    family: "industrial_parts",
+    code: "SPR",
+    resourceLabel: "Field maintenance spares",
+    note: "Operational replacement parts linked to industrial_parts.",
+  },
+];
+
+/** Stamp a canonical zero-warning resource row with collision-free ID and 3-char ticker code. */
+export function stampResourcePreset(
+  doc: JsonValue,
+  presetId: string,
+): { doc: JsonValue; createdId: string; createdCode: string } {
+  const preset = RESOURCE_ROW_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return { doc, createdId: "", createdCode: "" };
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const list = Array.isArray(clone.resources) ? [...clone.resources] : [];
+
+  const usedIds = new Set<string>();
+  const usedCodes = new Set<string>();
+  for (const raw of list) {
+    const r = asRecord(raw);
+    const id = String(r.id ?? "").trim();
+    const code = String(r.code ?? "").trim().toUpperCase();
+    if (id) usedIds.add(id);
+    if (code) usedCodes.add(code);
+  }
+
+  let createdId = preset.resourceId;
+  let idSuffix = 2;
+  while (usedIds.has(createdId)) {
+    createdId = `${preset.resourceId}_${idSuffix++}`;
+  }
+
+  let createdCode = preset.code;
+  let codeSuffix = 2;
+  while (usedCodes.has(createdCode)) {
+    const sfx = String(codeSuffix++);
+    const prefixLen = Math.max(1, 4 - sfx.length);
+    createdCode = `${preset.code.slice(0, prefixLen)}${sfx}`;
+  }
+
+  list.push({
+    id: createdId,
+    family: preset.family,
+    code: createdCode,
+    label: preset.resourceLabel,
+    scale: 0,
+    note: preset.note,
+  });
+  clone.resources = list;
+  return { doc: clone as unknown as JsonValue, createdId, createdCode };
+}

@@ -1378,6 +1378,58 @@ namespace TacSim.Tests
                 Assert.AreEqual(sp.Bool("congested", false), thr.Congested);
                 Assert.AreEqual(sp.Double("dailyRetailRevenueCr", -1), thr.DailyRetailRevenueCr, 0.01);
             }
+
+            // Mining Tool Role Presets, Doc 20 Full-Shift Sortie Optimizer & Resource Table Presets (engine #38)
+            var minSec = fx["miningToolPresetsAndShiftYield"];
+            var toolSeed = JsonNode.Parse(@"{ ""version"": 1, ""id"": ""tacsim.tool.custom"", ""label"": ""Custom tool"", ""role"": {} }");
+            var toolDocs = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            var pidArr = minSec["allPresetIds"].AsArray();
+            for (int i = 0; i < pidArr.Count; i++)
+            {
+                string pid = pidArr[i].AsString("");
+                var applied = TacSimResourceToolAuditModel.ApplyMiningToolPreset(toolSeed, pid);
+                toolDocs[pid] = applied;
+                var aud = TacSimResourceToolAuditModel.AnalyzeToolSortie(applied);
+                Assert.AreEqual(0, aud.Findings.Count, $"tool={pid} findings");
+            }
+            var mscArr = minSec["shiftChecks"].AsArray();
+            for (int i = 0; i < mscArr.Count; i++)
+            {
+                var sc = mscArr[i];
+                string pid = sc.Str("presetId", "");
+                var sim = TacSimResourceToolAuditModel.SimulateMiningShift(
+                    toolDocs[pid],
+                    sc.Int("shiftHours", 8),
+                    sc.Double("siteDistanceKm", 2.0),
+                    sc.Str("richness", "fair"));
+                Assert.AreEqual(sc.Bool("reachable", false), sim.Reachable, $"shift={pid} reachable");
+                Assert.AreEqual(sc.Int("cyclesPerSortie", -1), sim.CyclesPerSortie);
+                Assert.AreEqual(sc.Double("bayTurnaroundMin", -1), sim.BayTurnaroundMin, 0.01);
+                Assert.AreEqual(sc.Double("sortieCycleMin", -1), sim.SortieCycleMin, 0.01);
+                Assert.AreEqual(sc.Int("sortiesPerShift", -1), sim.SortiesPerShift);
+                Assert.AreEqual(sc.Int("totalTonnes", -1), sim.TotalTonnes);
+                Assert.AreEqual(sc.Double("tonnesPerHour", -1), sim.TonnesPerHour, 0.01);
+                Assert.AreEqual(sc.Int("grossRevenueCr", -1), sim.GrossRevenueCr);
+                Assert.AreEqual(sc.Str("limitingFactor", ""), sim.LimitingFactor);
+            }
+            var resDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [] }");
+            var rssArr = minSec["resourceStampSequence"].AsArray();
+            for (int i = 0; i < rssArr.Count; i++)
+            {
+                var rs = rssArr[i];
+                resDoc = TacSimResourceToolAuditModel.StampResourcePreset(resDoc, rs.Str("presetId", ""), out string cid, out string ccode);
+                Assert.AreEqual(rs.Str("expectedId", ""), cid);
+                Assert.AreEqual(rs.Str("expectedCode", ""), ccode);
+            }
+            var resGoods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "metals", Family = "metals", ReferenceMajor = 200 },
+                new StudioGoodEntry { Id = "structural_alloys", Family = "structural_alloys", ReferenceMajor = 400 },
+                new StudioGoodEntry { Id = "industrial_parts", Family = "industrial_parts", ReferenceMajor = 400 },
+            };
+            var resAud = TacSimResourceToolAuditModel.AuditResourceTable(resDoc, resGoods);
+            Assert.AreEqual(0, resAud.Findings.Count);
+            Assert.AreEqual(4, resAud.CoveredFamilyCount);
         }
     }
 }

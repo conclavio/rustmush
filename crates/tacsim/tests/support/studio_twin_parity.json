@@ -988,5 +988,116 @@
         "dailyRetailRevenueCr": 3600.0
       }
     ]
+  },
+  "miningToolPresetsAndShiftYield": {
+    "allPresetIds": [
+      "drill_mk1_core",
+      "drill_fast_auger",
+      "drill_deep_bore",
+      "battery_mk1_pack",
+      "battery_rapid_bay",
+      "battery_long_haul",
+      "scanner_mk1_mast",
+      "scanner_wide_sweep",
+      "scanner_quiet_probe"
+    ],
+    "shiftChecks": [
+      {
+        "presetId": "drill_mk1_core",
+        "shiftHours": 8,
+        "siteDistanceKm": 2.0,
+        "richness": "fair",
+        "reachable": true,
+        "cyclesPerSortie": 6,
+        "bayTurnaroundMin": 28.8,
+        "sortieCycleMin": 255.5,
+        "sortiesPerShift": 1,
+        "totalTonnes": 12,
+        "tonnesPerHour": 1.5,
+        "grossRevenueCr": 840,
+        "limitingFactor": "hopper"
+      },
+      {
+        "presetId": "drill_fast_auger",
+        "shiftHours": 8,
+        "siteDistanceKm": 2.0,
+        "richness": "rich",
+        "reachable": true,
+        "cyclesPerSortie": 3,
+        "bayTurnaroundMin": 20.2,
+        "sortieCycleMin": 126.8,
+        "sortiesPerShift": 3,
+        "totalTonnes": 36,
+        "tonnesPerHour": 4.5,
+        "grossRevenueCr": 2520,
+        "limitingFactor": "hopper"
+      },
+      {
+        "presetId": "drill_deep_bore",
+        "shiftHours": 8,
+        "siteDistanceKm": 2.0,
+        "richness": "fair",
+        "reachable": true,
+        "cyclesPerSortie": 3,
+        "bayTurnaroundMin": 25.9,
+        "sortieCycleMin": 192.6,
+        "sortiesPerShift": 2,
+        "totalTonnes": 24,
+        "tonnesPerHour": 3.0,
+        "grossRevenueCr": 1680,
+        "limitingFactor": "hopper"
+      },
+      {
+        "presetId": "battery_rapid_bay",
+        "shiftHours": 8,
+        "siteDistanceKm": 20.0,
+        "richness": "fair",
+        "reachable": false,
+        "cyclesPerSortie": 0,
+        "bayTurnaroundMin": 10.0,
+        "sortieCycleMin": 206.7,
+        "sortiesPerShift": 0,
+        "totalTonnes": 0,
+        "tonnesPerHour": 0.0,
+        "grossRevenueCr": 0,
+        "limitingFactor": "range"
+      },
+      {
+        "presetId": "battery_long_haul",
+        "shiftHours": 12,
+        "siteDistanceKm": 20.0,
+        "richness": "fair",
+        "reachable": true,
+        "cyclesPerSortie": 6,
+        "bayTurnaroundMin": 130.5,
+        "sortieCycleMin": 507.2,
+        "sortiesPerShift": 1,
+        "totalTonnes": 12,
+        "tonnesPerHour": 1.0,
+        "grossRevenueCr": 840,
+        "limitingFactor": "hopper"
+      },
+      {
+        "presetId": "scanner_quiet_probe",
+        "shiftHours": 8,
+        "siteDistanceKm": 2.0,
+        "richness": "rich",
+        "reachable": true,
+        "cyclesPerSortie": 4,
+        "bayTurnaroundMin": 23.0,
+        "sortieCycleMin": 182.2,
+        "sortiesPerShift": 2,
+        "totalTonnes": 24,
+        "tonnesPerHour": 3.0,
+        "grossRevenueCr": 1680,
+        "limitingFactor": "hopper"
+      }
+    ],
+    "resourceStampSequence": [
+      { "presetId": "raw_ore", "expectedId": "tacsim.raw_ore", "expectedCode": "ORE" },
+      { "presetId": "refined_alloy", "expectedId": "tacsim.alloy_billet", "expectedCode": "BIL" },
+      { "presetId": "operational_spares", "expectedId": "tacsim.field_spares", "expectedCode": "SPR" },
+      { "presetId": "raw_ore", "expectedId": "tacsim.raw_ore_2", "expectedCode": "ORE2" }
+    ]
   }
 }
