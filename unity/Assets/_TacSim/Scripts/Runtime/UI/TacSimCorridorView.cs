@@ -46,6 +46,7 @@ namespace TacSim.UI
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
+        public StudioRelayCoverageAuditReport LastRelayCoverageAudit { get; private set; }
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
@@ -239,9 +240,11 @@ namespace TacSim.UI
         {
             var report = TacSimHardwareRelayModel.AnalyzeRelayNetwork(relayDef);
             LastRelayReport = report;
+            var covAudit = TacSimRelayCoverageAuditModel.Audit(relayDef, _catalog?.Stations);
+            LastRelayCoverageAudit = covAudit;
             _headerText.text = $"Entanglement Relay Network — {report.OperatorName} ({report.Nodes.Count} nodes, {report.Links.Count} pairs)";
             _telemetryText.text =
-                $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations" +
+                $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations  |  Coverage Parity: {covAudit.CoverageScore}% ({covAudit.UncoveredRoomCount} dead-zones, {covAudit.OrphanRefCount} orphans)" +
                 (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty);
 
             int count = Math.Min(report.Nodes.Count, MaxTiles);
@@ -268,9 +271,19 @@ namespace TacSim.UI
                     : nd.IsHub ? new Color(0.16f, 0.36f, 0.56f) : new Color(0.12f, 0.30f, 0.22f);
                 _tileLabels[i].text = $"{nd.Id}{(nd.IsHub ? " [HUB]" : string.Empty)}\n{nd.CoveredRoomCount} rooms | {nd.TotalBandwidth:0.#} u/s";
             }
-            _detailText.text = report.Warnings.Count > 0
-                ? string.Join("\n", report.Warnings)
-                : "All relay endpoints connected with valid station room coverage.";
+            _detailText.text = covAudit.Findings.Count > 0
+                ? $"[{covAudit.Findings[0].Code}] {covAudit.Findings[0].Message}"
+                : (report.Warnings.Count > 0
+                    ? string.Join("\n", report.Warnings)
+                    : "All relay endpoints connected with valid station room coverage.");
+        }
+
+        public int TriggerSyncRelayCoverage()
+        {
+            if (_doc == null) return 0;
+            var next = TacSimRelayCoverageAuditModel.SyncCoverage(_doc, _catalog?.Stations, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} relay station coverage ref(s).");
+            return fixedCount;
         }
 
         private void RenderOuterBodies(StudioOuterBodiesReport report)

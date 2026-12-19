@@ -50,6 +50,10 @@
     symmetrizeAsymmetricRoutes,
   } from "$lib/content/corridor-network-audit";
   import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
+  import {
+    auditRelayCoverage,
+    syncRelayStationCoverage,
+  } from "$lib/content/relay-coverage-audit";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
@@ -1563,6 +1567,49 @@
                 <div class="relay-warn-list">
                   {#each relayReport.warnings as w, idx (idx)}
                     <div class="relay-warn-row">Note: {w}</div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+
+            {@const coverageAudit = auditRelayCoverage(
+              activeEntry.def,
+              catalog?.stations ?? [],
+            )}
+            <div class="builder-section relay-topo-box" data-testid="relay-coverage-audit">
+              <div class="section-head">
+                <strong>
+                  Station Relay Coverage Parity: {coverageAudit.coverageScore}% · {coverageAudit.totalCoverageRefs} room refs ({coverageAudit.auditedStationCount} audited station{coverageAudit.auditedStationCount === 1 ? "" : "s"}, {coverageAudit.uncoveredRoomCount} dead-zone{coverageAudit.uncoveredRoomCount === 1 ? "" : "s"}, {coverageAudit.orphanRefCount} orphan)
+                </strong>
+                {#if coverageAudit.findings.length > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      const { def: synced, fixedCount } = syncRelayStationCoverage(
+                        activeEntry.def,
+                        catalog?.stations ?? [],
+                      );
+                      if (fixedCount > 0) commitDef(synced as Record<string, unknown>);
+                    }}
+                  >
+                    Sync Station Relay Coverage
+                  </button>
+                {/if}
+              </div>
+              {#if coverageAudit.stations.length > 0}
+                <div class="relay-warn-list">
+                  {#each coverageAudit.stations as st (st.stationPackId)}
+                    <div class="hint">
+                      {st.stationPackId} ({st.nodeId}): {st.coveredCount}/{st.totalRooms} rooms ({st.coveragePct}%)
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+              {#if coverageAudit.findings.length > 0}
+                <div class="relay-warn-list">
+                  {#each coverageAudit.findings.slice(0, 10) as cf, cIdx (`${cf.code}-${cf.nodeId}-${cf.roomId}-${cIdx}`)}
+                    <div class="relay-warn-row">[{cf.code}] {cf.message}</div>
                   {/each}
                 </div>
               {/if}
