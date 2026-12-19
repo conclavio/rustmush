@@ -146,6 +146,20 @@ namespace TacSim.Tests
             Assert.AreEqual(1, rep.UnreachableLegCount);
             Assert.IsTrue(rep.Legs[0].UnreachableRoute);
             Assert.IsTrue(rep.Warnings.Exists(w => w.Contains("No corridor route connects")));
+
+            // Sums bid intake across tied-price vendors & normalizes unknown hullId to "dray"
+            var mbDoc = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.lane.mb"", ""version"": 1 },
+              ""entries"": {
+                ""port_a"": { ""kind"": ""port"", ""def"": { ""venue"": ""A"", ""location"": ""a"", ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 100 }], ""bids"": [] }] } },
+                ""port_b"": { ""kind"": ""port"", ""def"": { ""venue"": ""B"", ""location"": ""b"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 250, ""intake"": 60 }] }, { ""asks"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 250, ""intake"": 70 }] }] } },
+                ""r"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""b"", ""duration_days"": 2 } }
+              }
+            }");
+            var mbRep = TacSimCorridorVoyageModel.Simulate(mbDoc, null, "unknown_hull");
+            Assert.AreEqual("dray", mbRep.HullId);
+            Assert.AreEqual(130, mbRep.Legs[0].SellBidIntake);
+            Assert.IsFalse(mbRep.Legs[0].ThinMarket);
         }
     }
 }

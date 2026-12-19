@@ -14,6 +14,26 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioCrewContractSummary
+    {
+        public string EntryId = string.Empty;
+        public string NpcId = string.Empty;
+        public string Port = string.Empty;
+        public string MissionScope = "crew_for_hire";
+        public readonly List<string> Duties = new List<string>();
+    }
+
+    public sealed class StudioPassengerContractSummary
+    {
+        public string EntryId = string.Empty;
+        public string NpcId = string.Empty;
+        public string Origin = string.Empty;
+        public string Destination = string.Empty;
+        public long OpeningFareCr;
+        public long MaxFareCr;
+        public long FundingCr;
+    }
+
     public sealed class StudioCharterContractAuditReport
     {
         public int CrewCount;
@@ -23,6 +43,8 @@ namespace TacSim.UI
         public int RecoveryDuties;
         public int TechnicianDuties;
         public long TotalPassengerFundingCr;
+        public readonly List<StudioCrewContractSummary> CrewContracts = new List<StudioCrewContractSummary>();
+        public readonly List<StudioPassengerContractSummary> PassengerContracts = new List<StudioPassengerContractSummary>();
         public readonly List<StudioCharterFinding> Findings = new List<StudioCharterFinding>();
         public int ErrorCount;
         public int WarningCount;
@@ -34,11 +56,22 @@ namespace TacSim.UI
         private static bool IsValidCrewDuty(string d) =>
             d == "mining" || d == "combat" || d == "recovery" || d == "technician";
 
+        private static string NormalizeLocalNpcRef(string rawRef, string manifestId)
+        {
+            string trimmed = (rawRef ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed) || string.IsNullOrEmpty(manifestId)) return trimmed;
+            string prefix = manifestId + ".";
+            return trimmed.StartsWith(prefix, StringComparison.Ordinal)
+                ? trimmed.Substring(prefix.Length)
+                : trimmed;
+        }
+
         public static StudioCharterContractAuditReport Audit(JsonNode doc, IReadOnlyList<StudioPortEntry> ports = null)
         {
             var rep = new StudioCharterContractAuditReport();
             if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return rep;
 
+            string manifestId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty).Trim() : string.Empty;
             var entries = doc["entries"].AsObject();
             var npcCmds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var kv in entries)
@@ -76,12 +109,20 @@ namespace TacSim.UI
                 if (kind == "crew_offer" || kind == "crew_for_hire")
                 {
                     rep.CrewCount++;
-                    string npcId = def.Str("npc", string.Empty).Trim();
+                    string npcId = NormalizeLocalNpcRef(def.Str("npc", string.Empty), manifestId);
                     var terms = (kind == "crew_offer" && def["terms"].IsObject) ? def["terms"] : def;
                     string port = terms.Str("port", string.Empty).Trim();
+                    string missionScope = terms.Str("mission_scope", "crew_for_hire");
                     var duties = terms["duties"].AsArray();
                     int dutyCount = 0;
                     var seenDuties = new HashSet<string>(StringComparer.Ordinal);
+                    var crewRow = new StudioCrewContractSummary
+                    {
+                        EntryId = kv.Key,
+                        NpcId = npcId,
+                        Port = port,
+                        MissionScope = missionScope,
+                    };
                     if (duties != null)
                     {
                         for (int i = 0; i < duties.Count; i++)
@@ -89,6 +130,7 @@ namespace TacSim.UI
                             string d = duties[i].Kind == JsonKind.String ? duties[i].AsString().Trim() : string.Empty;
                             if (string.IsNullOrEmpty(d)) continue;
                             dutyCount++;
+                            crewRow.Duties.Add(d);
                             if (d == "mining") rep.MiningDuties++;
                             else if (d == "combat") rep.CombatDuties++;
                             else if (d == "recovery") rep.RecoveryDuties++;
@@ -100,6 +142,7 @@ namespace TacSim.UI
                                 AddFinding(rep, "warn", "DUPLICATE_CREW_DUTY", kv.Key, $"Crew contract '{kv.Key}' lists duplicate duty '{d}'.");
                         }
                     }
+                    rep.CrewContracts.Add(crewRow);
 
                     if (string.IsNullOrEmpty(npcId) || !npcCmds.TryGetValue(npcId, out var cmds))
                         AddFinding(rep, "error", "ORPHAN_CONTRACT_NPC", kv.Key, $"Crew contract '{kv.Key}' references missing character '{npcId}'.");
@@ -114,24 +157,34 @@ namespace TacSim.UI
                 else if (kind == "passenger")
                 {
                     rep.PassengerCount++;
-                    string npcId = def.Str("npc", string.Empty).Trim();
+                    string npcId = NormalizeLocalNpcRef(def.Str("npc", string.Empty), manifestId);
                     string origin = def.Str("origin", string.Empty).Trim();
                     string dest = def.Str("destination", string.Empty).Trim();
 
                     long openMinor = HasNum(def, "opening_fare_minor")
-                        ? (long)Math.Round(def.Double("opening_fare_minor", 0.0))
-                        : (long)Math.Round(def.Double("fare_minor", 0.0));
+                        ? (long)Math.Round(def.Double("opening_fare_minor", 0.0), MidpointRounding.AwayFromZero)
+                        : (long)Math.Round(def.Double("fare_minor", 0.0), MidpointRounding.AwayFromZero);
                     long maxMinor = HasNum(def, "max_fare_minor")
-                        ? (long)Math.Round(def.Double("max_fare_minor", 0.0))
+                        ? (long)Math.Round(def.Double("max_fare_minor", 0.0), MidpointRounding.AwayFromZero)
                         : openMinor;
                     long fundMinor = HasNum(def, "funding_minor")
-                        ? (long)Math.Round(def.Double("funding_minor", 0.0))
+                        ? (long)Math.Round(def.Double("funding_minor", 0.0), MidpointRounding.AwayFromZero)
                         : maxMinor;
 
                     long fundCr = (long)Math.Round(fundMinor / 100.0, MidpointRounding.AwayFromZero);
                     long openCr = (long)Math.Round(openMinor / 100.0, MidpointRounding.AwayFromZero);
                     long maxCr = (long)Math.Round(maxMinor / 100.0, MidpointRounding.AwayFromZero);
                     rep.TotalPassengerFundingCr += Math.Max(0L, fundCr);
+                    rep.PassengerContracts.Add(new StudioPassengerContractSummary
+                    {
+                        EntryId = kv.Key,
+                        NpcId = npcId,
+                        Origin = origin,
+                        Destination = dest,
+                        OpeningFareCr = openCr,
+                        MaxFareCr = maxCr,
+                        FundingCr = fundCr,
+                    });
 
                     if (string.IsNullOrEmpty(npcId) || !npcCmds.TryGetValue(npcId, out var cmds))
                         AddFinding(rep, "error", "ORPHAN_CONTRACT_NPC", kv.Key, $"Passenger '{kv.Key}' references missing character '{npcId}'.");
@@ -165,6 +218,7 @@ namespace TacSim.UI
             fixedCount = 0;
             if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return doc;
             var next = doc.Clone();
+            string manifestId = next["manifest"].IsObject ? next["manifest"].Str("id", string.Empty).Trim() : string.Empty;
             var entries = next["entries"];
 
             foreach (var kv in entries.AsObject())
@@ -205,7 +259,7 @@ namespace TacSim.UI
                         terms["duties"] = arr;
                         fixedCount++;
                     }
-                    EnsureNpcCommand(entries, def.Str("npc", string.Empty).Trim(), "+sortie", "+crew", ref fixedCount);
+                    EnsureNpcCommand(entries, NormalizeLocalNpcRef(def.Str("npc", string.Empty), manifestId), "+sortie", "+crew", ref fixedCount);
                 }
                 else if (kind == "passenger")
                 {
@@ -230,21 +284,21 @@ namespace TacSim.UI
                     }
                     if (HasNum(def, "opening_fare_minor"))
                     {
-                        long openVal = (long)Math.Round(def.Double("opening_fare_minor", 0.0));
+                        long openVal = (long)Math.Round(def.Double("opening_fare_minor", 0.0), MidpointRounding.AwayFromZero);
                         if (openVal <= 0L)
                         {
                             openVal = 30000L;
                             def["opening_fare_minor"] = JsonNode.FromLong(openVal);
                             fixedCount++;
                         }
-                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0)) : openVal;
+                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0), MidpointRounding.AwayFromZero) : openVal;
                         if (maxVal < openVal)
                         {
                             maxVal = openVal;
                             def["max_fare_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
                         }
-                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0)) < maxVal)
+                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0), MidpointRounding.AwayFromZero) < maxVal)
                         {
                             def["funding_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
@@ -252,21 +306,21 @@ namespace TacSim.UI
                     }
                     else if (HasNum(def, "fare_minor"))
                     {
-                        long openVal = (long)Math.Round(def.Double("fare_minor", 0.0));
+                        long openVal = (long)Math.Round(def.Double("fare_minor", 0.0), MidpointRounding.AwayFromZero);
                         if (openVal <= 0L)
                         {
                             openVal = 30000L;
                             def["fare_minor"] = JsonNode.FromLong(openVal);
                             fixedCount++;
                         }
-                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0)) : openVal;
+                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0), MidpointRounding.AwayFromZero) : openVal;
                         if (maxVal < openVal)
                         {
                             maxVal = openVal;
                             def["max_fare_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
                         }
-                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0)) < maxVal)
+                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0), MidpointRounding.AwayFromZero) < maxVal)
                         {
                             def["funding_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
@@ -276,23 +330,23 @@ namespace TacSim.UI
                     {
                         def["opening_fare_minor"] = JsonNode.FromLong(30000L);
                         fixedCount++;
-                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0)) : 50000L;
+                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0), MidpointRounding.AwayFromZero) : 50000L;
                         if (!HasNum(def, "max_fare_minor") || maxVal < 30000L)
                         {
                             maxVal = Math.Max(30000L, maxVal);
                             def["max_fare_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
                         }
-                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0)) < maxVal)
+                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0), MidpointRounding.AwayFromZero) < maxVal)
                         {
                             def["funding_minor"] = JsonNode.FromLong(maxVal);
                             fixedCount++;
                         }
                     }
-                    EnsureNpcCommand(entries, def.Str("npc", string.Empty).Trim(), "+passage", null, ref fixedCount);
+                    EnsureNpcCommand(entries, NormalizeLocalNpcRef(def.Str("npc", string.Empty), manifestId), "+passage", null, ref fixedCount);
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static bool HasNum(JsonNode obj, string key)

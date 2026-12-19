@@ -358,9 +358,19 @@ export function computeCorridorArbitrage(
     const bids = bidsByGood.get(goodId);
     if (!bids || bids.length === 0) continue;
 
-    // Lowest ask (best buy) and highest bid (best sell)
-    const bestBuy = asks.reduce((a, b) => (b.priceCr < a.priceCr ? b : a));
-    const bestSell = bids.reduce((a, b) => (b.priceCr > a.priceCr ? b : a));
+    // Lowest ask (best buy) and highest bid (best sell, preferring higher intake on ties)
+    const bestBuy = asks.reduce((a, b) =>
+      b.priceCr < a.priceCr || (b.priceCr === a.priceCr && b.portId.localeCompare(a.portId) < 0)
+        ? b
+        : a,
+    );
+    const bestSell = bids.reduce((a, b) =>
+      b.priceCr > a.priceCr ||
+      (b.priceCr === a.priceCr &&
+        (b.intake > a.intake || (b.intake === a.intake && b.portId.localeCompare(a.portId) < 0)))
+        ? b
+        : a,
+    );
     const unitMarginCr = Number((bestSell.priceCr - bestBuy.priceCr).toFixed(2));
     const marginPct =
       bestBuy.priceCr > 0
@@ -409,7 +419,9 @@ export function computeCorridorArbitrage(
     });
   }
 
-  return rows.sort((a, b) => b.fullHoldProfitCr - a.fullHoldProfitCr);
+  return rows.sort(
+    (a, b) => b.fullHoldProfitCr - a.fullHoldProfitCr || a.goodId.localeCompare(b.goodId),
+  );
 }
 
 /** Map a mining site claim block (A–P) to heatmap display colors and depletion %. */

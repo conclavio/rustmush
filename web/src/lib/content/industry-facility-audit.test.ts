@@ -162,5 +162,26 @@ describe("industry-facility-audit", () => {
     expect(fixedCount).toBeGreaterThanOrEqual(1);
     const after = auditIndustryPack(healed, GOODS);
     expect(after.findings.some((f) => f.code === "NON_POSITIVE_IO_UNITS")).toBe(false);
+
+    // Deduplicates repeated facility capabilities and safely repairs non-numeric NaN units
+    const nanDupPack: JsonValue = {
+      manifest: { id: "tacsim.industry.nan", version: 1, kind: "rules_definition" },
+      entries: {
+        nan_recipe: {
+          kind: "recipe",
+          def: {
+            label: "NaN Test",
+            requires: ["tacsim.works", "tacsim.works"],
+            work_units: 4,
+            inputs: [{ commodity: "carbon_ore", units: "bad_num" as unknown as number }],
+            outputs: [{ commodity: "structural_alloys", units: 2 }],
+          },
+        },
+      },
+    };
+    expect(auditIndustryPack(nanDupPack, GOODS).facilities[0]?.recipeCount).toBe(1);
+    const { doc: fixedNan } = repairIndustryPack(nanDupPack, GOODS, 120);
+    const fixedInputs = (fixedNan as { entries: { nan_recipe: { def: { inputs: Array<{ units: number }> } } } }).entries.nan_recipe.def.inputs;
+    expect(fixedInputs[0]?.units).toBe(1);
   });
 });

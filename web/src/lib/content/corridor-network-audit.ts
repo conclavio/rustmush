@@ -261,13 +261,16 @@ export function auditCorridorNetwork(
     const revList = routesByPair.get(`${r.to}->${r.from}`) ?? [];
     if (fwdList.length === 0 || revList.length === 0) continue;
 
-    // Compare shortest-leg direct routes in each direction
-    const bestFwd = [...fwdList].sort(
-      (a, b) => a.durationSeconds - b.durationSeconds,
-    )[0];
-    const bestRev = [...revList].sort(
-      (a, b) => a.durationSeconds - b.durationSeconds,
-    )[0];
+    // Compare fastest positive-duration direct routes in each direction (falling back only if all are <= 0)
+    const pickFastest = (list: typeof fwdList) => {
+      const positive = list.filter((x) => x.durationSeconds > 0);
+      const pool = positive.length > 0 ? positive : list;
+      return [...pool].sort(
+        (a, b) => a.durationSeconds - b.durationSeconds || a.routeId.localeCompare(b.routeId),
+      )[0];
+    };
+    const bestFwd = pickFastest(fwdList);
+    const bestRev = pickFastest(revList);
     if (!bestFwd || !bestRev) continue;
 
     const maxDur = Math.max(bestFwd.durationSeconds, bestRev.durationSeconds);
@@ -382,7 +385,7 @@ export function auditCorridorNetwork(
     for (const rawVendor of vendors) {
       const v = asRecord(rawVendor);
       const vorg = String(v.org ?? "").trim();
-      if (vorg && orgIds.size > 0 && !orgIds.has(vorg)) {
+      if (vorg && !orgIds.has(vorg)) {
         findings.push({
           code: "UNASSIGNED_VENDOR_ORG",
           severity: "error",
@@ -516,8 +519,8 @@ export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
       if (entry.kind !== "route") continue;
       const def = asRecord(entry.def);
       const legs = Array.isArray(def.legs) ? def.legs : [];
+      const targetTotal = legs.length > 0 ? Math.max(legs.length, avgSec) : avgSec;
       if (legs.length > 0) {
-        const targetTotal = Math.max(legs.length, avgSec);
         let prefixSum = 0;
         for (let i = 0; i < legs.length - 1; i++) {
           const s = Number(asRecord(legs[i]).base_s ?? 0);
@@ -548,7 +551,7 @@ export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
         }
       }
       if (def.duration_seconds !== undefined) {
-        def.duration_seconds = avgSec;
+        def.duration_seconds = targetTotal;
       }
       if (def.propellant !== undefined || avgProp > 0) {
         def.propellant = avgProp;
