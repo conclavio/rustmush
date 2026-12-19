@@ -1183,5 +1183,71 @@
       { "id": "precision_optics", "pMin": 15, "pMax": 970, "tank1KmHitPct": 52.3, "tank2KmHitPct": 10.3 },
       { "id": "suppression_heavy", "pMin": 5, "pMax": 900, "tank1KmHitPct": 28.0, "tank2KmHitPct": 4.0 }
     ]
+  },
+  "governedHardwareAndConductPresets": {
+    "hardwarePresets": [
+      {
+        "id": "concord_standard",
+        "utilPct": 100,
+        "totalDiesProduced": 84,
+        "fullLancesOutfitted": 21,
+        "grossRevenueCr": 420000,
+        "materialSpendCr": 153600,
+        "integrationFeesCr": 42000,
+        "netFabProfitCr": 266400,
+        "blendedMarginPct": 63.4,
+        "boardsUnits": 112,
+        "oreUnits": 88
+      },
+      {
+        "id": "concord_standard",
+        "utilPct": 50,
+        "totalDiesProduced": 42,
+        "fullLancesOutfitted": 10,
+        "grossRevenueCr": 210000,
+        "materialSpendCr": 76800,
+        "integrationFeesCr": 21000,
+        "netFabProfitCr": 133200,
+        "blendedMarginPct": 63.4,
+        "boardsUnits": 56,
+        "oreUnits": 44
+      },
+      {
+        "id": "wartime_surge",
+        "utilPct": 100,
+        "totalDiesProduced": 168,
+        "fullLancesOutfitted": 42,
+        "grossRevenueCr": 764800,
+        "materialSpendCr": 307200,
+        "integrationFeesCr": 57360,
+        "netFabProfitCr": 457600,
+        "blendedMarginPct": 59.8,
+        "boardsUnits": 224,
+        "oreUnits": 176
+      },
+      {
+        "id": "frontier_ration",
+        "utilPct": 100,
+        "totalDiesProduced": 42,
+        "fullLancesOutfitted": 10,
+        "grossRevenueCr": 256000,
+        "materialSpendCr": 76800,
+        "integrationFeesCr": 38400,
+        "netFabProfitCr": 179200,
+        "blendedMarginPct": 70.0,
+        "boardsUnits": 56,
+        "oreUnits": 44
+      }
+    ],
+    "recipePresets": [
+      { "id": "integrate", "process": "integrate", "workUnits": [24, 48, 96], "scaleClass2": 2.0, "scaleClass3": 4.0 },
+      { "id": "refit", "process": "refit", "workUnits": [1, 2, 4], "scaleClass2": 2.0, "scaleClass3": 4.0 },
+      { "id": "ungovern", "process": "ungovern", "workUnits": [1, 2, 4], "scaleClass2": 2.0, "scaleClass3": 4.0 }
+    ],
+    "conductPresets": [
+      { "id": "standard_convoy", "escortCount": 6, "transitCount": 6, "seedCount": 5, "maximumS": 120, "conductScore": 100 },
+      { "id": "heavy_escort", "escortCount": 7, "transitCount": 6, "seedCount": 5, "maximumS": 180, "conductScore": 100 },
+      { "id": "contested_corridor", "escortCount": 8, "transitCount": 8, "seedCount": 7, "maximumS": 240, "conductScore": 100 }
+    ]
   }
 }

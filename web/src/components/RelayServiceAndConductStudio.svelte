@@ -5,11 +5,13 @@
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
   import {
+    PROVING_CONDUCT_PRESETS,
     RELAY_SERVICE_PRESETS,
     addProvingConductCase,
     addRelayGovernment,
     analyzeProvingConduct,
     analyzeRelayService,
+    applyProvingConductPreset,
     applyRelayServicePreset,
     auditProvingConduct,
     auditRelayServiceSla,
@@ -394,6 +396,20 @@
       <span class="pill">
         Seeds: <strong>{conductReport.seeds.length} ({conductReport.maximumS}s cap)</strong>
       </span>
+    </div>
+
+    <div class="rc-summary" data-testid="proving-conduct-presets">
+      <span class="muted">Convoy Doctrine Presets:</span>
+      {#each PROVING_CONDUCT_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="fix-btn"
+          title={preset.summary}
+          onclick={() => onChange(applyProvingConductPreset(documentJson, preset.id))}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
     </div>
 
     {#if conductAudit}

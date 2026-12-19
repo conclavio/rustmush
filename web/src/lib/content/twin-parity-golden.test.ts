@@ -49,8 +49,12 @@ import {
 } from "./goods-catalog-audit";
 import {
   analyzeGovernedHardware,
+  analyzeHardwareRecipe,
   analyzeRelayNetwork,
+  applyGovernedHardwarePreset,
+  applyHardwareRecipePreset,
   hardenRelayRedundancy,
+  simulateGovernedFabMonth,
   simulateRelayFailover,
 } from "./hardware-relay-studio";
 import {
@@ -100,7 +104,10 @@ import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import {
+  analyzeProvingConduct,
+  applyProvingConductPreset,
   applyRelayServicePreset,
+  auditProvingConduct,
   auditRelayServiceSla,
   estimateRelayDailyThroughput,
 } from "./relay-conduct-studio";
@@ -1803,6 +1810,102 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const refs = evaluateReferenceEngagements(res);
       expect(refs[1]?.hitChancePct).toBe(rp.tank1KmHitPct);
       expect(refs[2]?.hitChancePct).toBe(rp.tank2KmHitPct);
+    }
+
+    // Governed Hardware Presets, Monthly Fab Simulator, Recipe & Conduct Presets (engine #41)
+    const ghSec = FIXTURE.governedHardwareAndConductPresets;
+    const hwGoods: GoodCatalogEntry[] = [
+      { id: "instrument_boards", label: "Instrument boards", family: "electronics", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 2550 }, reference_major: 900 },
+      { id: "strategic_ore", label: "Strategic ore", family: "strategic_elements", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 600 }, reference_major: 600 },
+    ];
+    const hwSeed: JsonValue = {
+      manifest: { id: "tacsim.pack.hardware", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.hardware.catalogue": { kind: "hardware_catalogue", def: {} },
+        "tacsim.hardware.recipe": { kind: "hardware_recipe", def: {} },
+      },
+    };
+    for (const hp of ghSec.hardwarePresets as Array<{
+      id: string;
+      utilPct: number;
+      totalDiesProduced: number;
+      fullLancesOutfitted: number;
+      grossRevenueCr: number;
+      materialSpendCr: number;
+      integrationFeesCr: number;
+      netFabProfitCr: number;
+      blendedMarginPct: number;
+      boardsUnits: number;
+      oreUnits: number;
+    }>) {
+      const applied = applyGovernedHardwarePreset(hwSeed, "tacsim.hardware.catalogue", hp.id) as {
+        entries: { "tacsim.hardware.catalogue": { def: Record<string, unknown> } };
+      };
+      const def = applied.entries["tacsim.hardware.catalogue"].def;
+      const hw = analyzeGovernedHardware(def, hwGoods);
+      expect(hw.warnings, `hw=${hp.id} warnings`).toHaveLength(0);
+      const fab = simulateGovernedFabMonth(def, hwGoods, hp.utilPct);
+      expect(fab.totalDiesProduced).toBe(hp.totalDiesProduced);
+      expect(fab.fullLancesOutfitted).toBe(hp.fullLancesOutfitted);
+      expect(fab.grossRevenueCr).toBe(hp.grossRevenueCr);
+      expect(fab.materialSpendCr).toBe(hp.materialSpendCr);
+      expect(fab.integrationFeesCr).toBe(hp.integrationFeesCr);
+      expect(fab.netFabProfitCr).toBe(hp.netFabProfitCr);
+      expect(fab.blendedMarginPct).toBe(hp.blendedMarginPct);
+      expect(fab.feedstock.find((f) => f.good === "instrument_boards")?.totalUnits).toBe(hp.boardsUnits);
+      expect(fab.feedstock.find((f) => f.good === "strategic_ore")?.totalUnits).toBe(hp.oreUnits);
+    }
+
+    for (const hrp of ghSec.recipePresets as Array<{
+      id: string;
+      process: string;
+      workUnits: number[];
+      scaleClass2: number;
+      scaleClass3: number;
+    }>) {
+      const applied = applyHardwareRecipePreset(hwSeed, "tacsim.hardware.recipe", hrp.id) as {
+        entries: { "tacsim.hardware.recipe": { def: Record<string, unknown> } };
+      };
+      const hr = analyzeHardwareRecipe(applied.entries["tacsim.hardware.recipe"].def);
+      expect(hr.warnings, `hr=${hrp.id} warnings`).toHaveLength(0);
+      expect(hr.process).toBe(hrp.process);
+      expect(hr.workUnits).toEqual(hrp.workUnits);
+      expect(hr.scaleClass2).toBe(hrp.scaleClass2);
+      expect(hr.scaleClass3).toBe(hrp.scaleClass3);
+    }
+
+    const conductCatalog = {
+      ...emptyCatalog(),
+      units: [
+        { unit_id: "tacsim.unit.line_tank", label: "Line tank", is_ship: false },
+        { unit_id: "tacsim.unit.heavy_mk1", label: "Heavy tank", is_ship: false },
+        { unit_id: "tacsim.unit.conduct_carrier", label: "Conduct carrier", is_ship: false },
+      ],
+      goods: [
+        { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 200 },
+        { id: "structural_alloys", label: "Alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 300 }, reference_major: 400 },
+        { id: "industrial_parts", label: "Parts", family: "industrial_parts", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 2300 }, reference_major: 400 },
+      ],
+    } as unknown as ReturnType<typeof emptyCatalog>;
+    const conductSeed: JsonValue = { format: 1, name: "safe_conduct.ground.v1", ground: "tacsim.arena.proving_ground" };
+    for (const cp of ghSec.conductPresets as Array<{
+      id: string;
+      escortCount: number;
+      transitCount: number;
+      seedCount: number;
+      maximumS: number;
+      conductScore: number;
+    }>) {
+      const applied = applyProvingConductPreset(conductSeed, cp.id);
+      const rep = analyzeProvingConduct(applied);
+      const aud = auditProvingConduct(applied, conductCatalog);
+      expect(rep.warnings, `conduct=${cp.id} rep warnings`).toHaveLength(0);
+      expect(aud.findings, `conduct=${cp.id} audit findings`).toHaveLength(0);
+      expect(aud.conductScore).toBe(cp.conductScore);
+      expect(rep.escortCount).toBe(cp.escortCount);
+      expect(rep.transitCount).toBe(cp.transitCount);
+      expect(rep.seeds).toHaveLength(cp.seedCount);
+      expect(rep.maximumS).toBe(cp.maximumS);
     }
   });
 });

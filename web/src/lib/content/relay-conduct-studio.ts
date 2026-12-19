@@ -1148,3 +1148,128 @@ export function estimateRelayDailyThroughput(
     dailyRetailRevenueCr,
   };
 }
+
+export type ProvingConductPresetId =
+  | "standard_convoy"
+  | "heavy_escort"
+  | "contested_corridor";
+
+export interface ProvingConductPreset {
+  id: ProvingConductPresetId;
+  shortLabel: string;
+  summary: string;
+  escort: string;
+  carrier: string;
+  core: string;
+  commodity: string;
+  quantity: number;
+  grade: number;
+  limitMassKg: number;
+  limitVolL: number;
+  seeds: number[];
+  maximumMs: number;
+  cases: string[];
+  escortCases: string[];
+  transitCases: string[];
+}
+
+const CANONICAL_CONDUCT_CASES = [
+  "convoy",
+  "escort_threat",
+  "missing_charge",
+  "foreign_charge",
+  "hold_fire",
+  "threat_stop_resume",
+  "blocked_route",
+  "withdraw",
+];
+
+export const PROVING_CONDUCT_PRESETS: readonly ProvingConductPreset[] = [
+  {
+    id: "standard_convoy",
+    shortLabel: "Std Convoy",
+    summary: "Shipped line-tank + carrier 1t metals convoy across 5 deterministic seeds.",
+    escort: "tacsim.unit.line_tank",
+    carrier: "tacsim.unit.conduct_carrier",
+    core: "tacsim.core.line",
+    commodity: "metals",
+    quantity: 1,
+    grade: 50,
+    limitMassKg: 2000,
+    limitVolL: 4000,
+    seeds: [2350, 2351, 2352, 2353, 2354],
+    maximumMs: 120000,
+    cases: CANONICAL_CONDUCT_CASES,
+    escortCases: ["convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "withdraw"],
+    transitCases: ["convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw"],
+  },
+  {
+    id: "heavy_escort",
+    shortLabel: "Heavy Escort",
+    summary: "Heavy tank escort hauling 2t structural alloys (grade 75) with extended 180s cap.",
+    escort: "tacsim.unit.heavy_mk1",
+    carrier: "tacsim.unit.conduct_carrier",
+    core: "tacsim.core.command",
+    commodity: "structural_alloys",
+    quantity: 2,
+    grade: 75,
+    limitMassKg: 3000,
+    limitVolL: 4000,
+    seeds: [2350, 2351, 2352, 2353, 2354],
+    maximumMs: 180000,
+    cases: CANONICAL_CONDUCT_CASES,
+    escortCases: ["convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "blocked_route", "withdraw"],
+    transitCases: ["convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw"],
+  },
+  {
+    id: "contested_corridor",
+    shortLabel: "Contested Run",
+    summary: "Full dual-role stress test across all 8 cases and 7 seeds (240s cap, crated parts).",
+    escort: "tacsim.unit.line_tank",
+    carrier: "tacsim.unit.conduct_carrier",
+    core: "tacsim.core.line",
+    commodity: "industrial_parts",
+    quantity: 1,
+    grade: 60,
+    limitMassKg: 2000,
+    limitVolL: 4000,
+    seeds: [2350, 2351, 2352, 2353, 2354, 2355, 2356],
+    maximumMs: 240000,
+    cases: CANONICAL_CONDUCT_CASES,
+    escortCases: CANONICAL_CONDUCT_CASES,
+    transitCases: CANONICAL_CONDUCT_CASES,
+  },
+];
+
+/** Apply a canonical zero-warning safe-conduct proving preset while preserving document metadata. */
+export function applyProvingConductPreset(
+  doc: JsonValue,
+  presetId: ProvingConductPresetId | string,
+): JsonValue {
+  const preset = PROVING_CONDUCT_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return doc;
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return doc;
+
+  root.escort = preset.escort;
+  root.carrier = preset.carrier;
+  root.core = preset.core;
+  root.maximum_ms = preset.maximumMs;
+  root.seeds = [...preset.seeds];
+  root.cases = [...preset.cases];
+  root.escort_cases = [...preset.escortCases];
+  root.transit_cases = [...preset.transitCases];
+  root.cargo = {
+    compartment: "cargo",
+    accepts: ["stow.bulk"],
+    limits: {
+      "si.mass_kg": preset.limitMassKg,
+      "si.volume_l": preset.limitVolL,
+    },
+    commodity: preset.commodity,
+    quantity: preset.quantity,
+    grade: preset.grade,
+  };
+  return next;
+}

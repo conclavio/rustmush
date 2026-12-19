@@ -533,4 +533,65 @@ describe("CatalogStudio.svelte", () => {
     const updated = onChange.mock.calls[0]?.[0] as { goods: Array<{ id: string }> };
     expect(updated.goods.some((g) => g.id === "ammo_crate")).toBe(true);
   });
+
+  it("applies governed hardware/recipe presets and simulates monthly fab output and profit", async () => {
+    const onChange = vi.fn();
+    const hwDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.hardware", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.hardware.catalogue": {
+          kind: "hardware_catalogue",
+          def: {
+            scale: 2,
+            tank: "tacsim.unit.line_tank",
+            tank_minor: 10000000,
+            core_minor: [300000, 800000, 2500000],
+            monthly_dies: [64, 16, 4],
+            integration_permille: 100,
+            fitting_minor: 10000,
+            ungovern_minor: 10000,
+            die_chain: [
+              [{ good: "instrument_boards", units: 1 }, { good: "strategic_ore", units: 1 }],
+              [{ good: "instrument_boards", units: 2 }, { good: "strategic_ore", units: 1 }],
+              [{ good: "instrument_boards", units: 4 }, { good: "strategic_ore", units: 2 }],
+            ],
+          },
+        },
+        "tacsim.hardware.recipe": {
+          kind: "hardware_recipe",
+          def: { label: "Refit", process: "refit", work_units: [1, 2, 4] },
+        },
+      },
+    };
+    const cat = {
+      ...emptyCatalog(),
+      goods: [
+        { id: "instrument_boards", label: "Instrument boards", family: "electronics", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 900 },
+        { id: "strategic_ore", label: "Strategic ore", family: "strategic_elements", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 600 },
+      ],
+    };
+    render(CatalogStudio, { documentJson: hwDoc, catalog: cat, onChange });
+    expect(screen.getByTestId("governed-fab-summary").textContent).toContain("84 dies (21 lances)");
+    expect(screen.getByTestId("governed-fab-summary").textContent).toContain("63.4% margin");
+
+    await fireEvent.click(screen.getByRole("button", { name: "50%" }));
+    expect(screen.getByTestId("governed-fab-summary").textContent).toContain("42 dies (10 lances)");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Wartime Surge" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updatedHw = onChange.mock.calls[0]?.[0] as {
+      entries: { "tacsim.hardware.catalogue": { def: { monthly_dies: number[]; integration_permille: number } } };
+    };
+    expect(updatedHw.entries["tacsim.hardware.catalogue"].def.monthly_dies).toEqual([128, 32, 8]);
+    expect(updatedHw.entries["tacsim.hardware.catalogue"].def.integration_permille).toBe(75);
+
+    await fireEvent.click(screen.getByText(/tacsim\.hardware\.recipe/i));
+    await fireEvent.click(screen.getByRole("button", { name: "Integrate" }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    const updatedRec = onChange.mock.calls[1]?.[0] as {
+      entries: { "tacsim.hardware.recipe": { def: { process: string; work_units: number[] } } };
+    };
+    expect(updatedRec.entries["tacsim.hardware.recipe"].def.process).toBe("integrate");
+    expect(updatedRec.entries["tacsim.hardware.recipe"].def.work_units).toEqual([24, 48, 96]);
+  });
 });

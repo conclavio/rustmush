@@ -123,10 +123,15 @@
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
   import {
+    GOVERNED_HARDWARE_PRESETS,
+    HARDWARE_RECIPE_PRESETS,
     analyzeGovernedHardware,
     analyzeHardwareRecipe,
+    applyGovernedHardwarePreset,
+    applyHardwareRecipePreset,
     mutateDieChainLine,
     repairGovernedHardware,
+    simulateGovernedFabMonth,
     updateHardwareClassTuple,
   } from "$lib/content/hardware-relay-studio";
   import EncounterStudio from "./EncounterStudio.svelte";
@@ -165,6 +170,7 @@
   let cargoPlannerHull = $state<CargoPlannerHullId>("dray");
   let shipyardStdSlipways = $state<number>(2);
   let shipyardHeavySlipways = $state<number>(1);
+  let hardwareFabUtilPct = $state<number>(100);
 
   function commitBoundedInt(
     raw: string,
@@ -2466,6 +2472,22 @@
             {/if}
           {:else if activeRuleEntry.kind === "hardware_catalogue"}
             {@const hw = analyzeGovernedHardware(def, goodsCatalog)}
+            {@const fabSim = simulateGovernedFabMonth(def, goodsCatalog, hardwareFabUtilPct)}
+            <div class="mind-chip-row" data-testid="governed-hardware-presets" aria-label="Governed hardware catalogue presets">
+              <span class="card-sub">Core Schedule Presets:</span>
+              {#each GOVERNED_HARDWARE_PRESETS as preset (preset.id)}
+                <button
+                  type="button"
+                  class="mini-btn"
+                  title={preset.summary}
+                  onclick={() =>
+                    documentJson &&
+                    onChange(applyGovernedHardwarePreset(documentJson, activeRuleEntry.id, preset.id))}
+                >
+                  {preset.shortLabel}
+                </button>
+              {/each}
+            </div>
             <div class="field-grid">
               <label class="field-label">
                 <span>Reference Tank Unit</span>
@@ -2560,6 +2582,33 @@
                   </button>
                 </div>
               {/if}
+              <div class="calc-box" data-testid="governed-fab-sim">
+                <div class="calc-head">
+                  <strong>Monthly Fab Supply &amp; Profit Simulator ({fabSim.utilizationPct}% Quota)</strong>
+                  <div class="mind-chip-row">
+                    {#each [50, 75, 100] as pct (pct)}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => (hardwareFabUtilPct = pct)}
+                      >
+                        {pct}%
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="card-sub" data-testid="governed-fab-summary">
+                  Output: {fabSim.totalDiesProduced} dies ({fabSim.fullLancesOutfitted} lances) · Gross: {fabSim.grossRevenueCr.toLocaleString()} cr · Mat: {fabSim.materialSpendCr.toLocaleString()} cr · Net Profit: {fabSim.netFabProfitCr.toLocaleString()} cr ({fabSim.blendedMarginPct}% margin) · Integration Fees: {fabSim.integrationFeesCr.toLocaleString()} cr
+                </div>
+                {#if fabSim.feedstock.length > 0}
+                  <div class="mind-chip-row">
+                    <span class="card-sub">Monthly Feedstock:</span>
+                    {#each fabSim.feedstock as row (row.good)}
+                      <span class="band-pill">{row.good}: {row.totalUnits} u</span>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
               <div class="hw-tier-grid">
                 {#each hw.tiers as tier (tier.classIndex)}
                   <div class="hw-tier-card">
@@ -2698,6 +2747,20 @@
             </div>
           {:else if activeRuleEntry.kind === "hardware_recipe"}
             {@const hr = analyzeHardwareRecipe(def)}
+            <div class="mind-chip-row" data-testid="hardware-recipe-presets" aria-label="Hardware recipe presets">
+              <span class="card-sub">Process Presets:</span>
+              {#each HARDWARE_RECIPE_PRESETS as preset (preset.id)}
+                <button
+                  type="button"
+                  class="mini-btn"
+                  onclick={() =>
+                    documentJson &&
+                    onChange(applyHardwareRecipePreset(documentJson, activeRuleEntry.id, preset.id))}
+                >
+                  {preset.shortLabel}
+                </button>
+              {/each}
+            </div>
             <div class="field-grid">
               <label class="field-label">
                 <span>Recipe Label</span>

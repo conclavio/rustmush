@@ -82,6 +82,8 @@ namespace TacSim.UI
         public string MiningShiftRichness { get; private set; } = "fair";
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
+        public TacSimHardwareRelayModel.StudioGovernedFabMonthReport LastGovernedFabMonth { get; private set; }
+        public int HardwareFabUtilPct { get; private set; } = 100;
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
         public StudioRaidersReport LastRaidersReport { get; private set; }
         public StudioRaiderBudgetReport LastRaiderBudget { get; private set; }
@@ -244,10 +246,12 @@ namespace TacSim.UI
                 if (slot == 3) { TriggerApplyRelayServicePreset("priority_express"); return; }
                 if (slot == 4) { TriggerApplyRelayServicePreset("high_traffic_clearing"); return; }
             }
-            if (_shape == ComponentDocShape.ProvingConduct && slot == 1)
+            if (_shape == ComponentDocShape.ProvingConduct)
             {
-                TriggerRepairProvingConduct();
-                return;
+                if (slot == 1) { TriggerRepairProvingConduct(); return; }
+                if (slot == 2) { TriggerApplyProvingConductPreset("standard_convoy"); return; }
+                if (slot == 3) { TriggerApplyProvingConductPreset("heavy_escort"); return; }
+                if (slot == 4) { TriggerApplyProvingConductPreset("contested_corridor"); return; }
             }
             if (_shape == ComponentDocShape.ToolDef)
             {
@@ -334,6 +338,20 @@ namespace TacSim.UI
                 if (kind == "arena" && slot == 2)
                 {
                     TriggerHealArenaGraphAndSpawns();
+                    return;
+                }
+                if (kind == "hardware_catalogue")
+                {
+                    if (slot == 1) { TriggerRepairGovernedHardware(); return; }
+                    string preset = slot == 2 ? "concord_standard" : slot == 3 ? "wartime_surge" : slot == 4 ? "frontier_ration" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyGovernedHardwarePreset(preset);
+                    return;
+                }
+                if (kind == "hardware_recipe")
+                {
+                    if (slot == 1) { TriggerRepairGovernedHardware(); return; }
+                    string preset = slot == 2 ? "integrate" : slot == 3 ? "refit" : slot == 4 ? "ungovern" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyHardwareRecipePreset(preset);
                     return;
                 }
                 if (kind == "resolution")
@@ -588,9 +606,12 @@ namespace TacSim.UI
             else if (kind == "hardware_catalogue")
             {
                 var hw = TacSimHardwareRelayModel.AnalyzeGovernedHardware(def, _catalog.Goods);
+                var fab = TacSimHardwareRelayModel.SimulateGovernedFabMonth(def, _catalog.Goods, HardwareFabUtilPct);
                 LastHardwareReport = hw;
+                LastGovernedFabMonth = fab;
                 _telemetryText.text =
-                    $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille";
+                    $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille\n" +
+                    $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)";
                 _chartTitleText.text = "GOVERNED CORE CLASS ECONOMICS (CLASSES I-III)";
                 double maxPrice = 1.0;
                 for (int i = 0; i < hw.Tiers.Count; i++)
@@ -601,7 +622,7 @@ namespace TacSim.UI
                     bars.Add((t.ClassLabel, (float)(t.CorePriceCr / maxPrice), $"{t.CorePriceCr:0} cr | mat {t.MaterialCostCr:0} | margin {t.MarginPct:0.#}% | {t.MonthlyDies}/mo", t.GrossMarginCr < 0 ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
                 }
                 _detailText.text = hw.Warnings.Count > 0 ? string.Join("\n", hw.Warnings) : "All governed hardware core tiers pass margin and supply checks.";
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Normalize HW", "Concord Std", "Wartime Surge", "Frontier Ration");
             }
             else if (kind == "hardware_recipe")
             {
@@ -613,7 +634,7 @@ namespace TacSim.UI
                 for (int i = 0; i < 3; i++)
                     bars.Add(($"Class {i + 1}", (float)(hr.WorkUnits[i] / maxW), $"{hr.WorkUnits[i]} work units", new Color(0.32f, 0.68f, 0.88f)));
                 _detailText.text = hr.Warnings.Count > 0 ? string.Join("\n", hr.Warnings) : "Monotonic hardware recipe work-unit schedule.";
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Normalize HW", "Integrate", "Refit", "Ungovern");
             }
             else if (kind == "resolution")
             {
@@ -944,7 +965,43 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All safe-conduct units, cargo stowage/limits, and role cases verified.";
-            SetActionLabels("Repair Conduct", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Repair Conduct", "Std Convoy", "Heavy Escort", "Contested Run");
+        }
+
+        public void SetHardwareFabUtilization(int utilPct)
+        {
+            HardwareFabUtilPct = Math.Max(10, Math.Min(100, utilPct));
+            if (_doc != null && _shape == ComponentDocShape.RulesPack)
+                Refresh(_doc, _entryId, _catalog);
+        }
+
+        public bool TriggerApplyGovernedHardwarePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId) || string.IsNullOrWhiteSpace(presetId))
+                return false;
+            var next = TacSimHardwareRelayModel.ApplyGovernedHardwarePreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied governed hardware preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public bool TriggerApplyHardwareRecipePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId) || string.IsNullOrWhiteSpace(presetId))
+                return false;
+            var next = TacSimHardwareRelayModel.ApplyHardwareRecipePreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied hardware recipe preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public bool TriggerApplyProvingConductPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimRelayConductModel.ApplyProvingConductPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied proving conduct preset '{presetId}'.");
+            return true;
         }
 
         public int TriggerRepairProvingConduct()
