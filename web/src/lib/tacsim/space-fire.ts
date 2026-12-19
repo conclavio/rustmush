@@ -4621,3 +4621,237 @@ export function extractOrbitalClusterRocks(
   });
   return out;
 }
+
+export type OrbitalRockTenureKind = "unknown" | "commons" | "open" | "yours" | "held";
+
+export interface OrbitalRockReserve {
+  goodId: string;
+  tonnes: number;
+  specificVolumeLPerT: number;
+}
+
+export interface OrbitalRockAssay {
+  rockId: string;
+  alias: string;
+  spectralCode: string;
+  rangeM: number;
+  relSpeedMps: number;
+  reserves: OrbitalRockReserve[];
+  totalReserveTonnes: number;
+  tenureKind: OrbitalRockTenureKind;
+  tenureLabel: string;
+  tenureRaw: string;
+}
+
+export interface OrbitalMiningStatusInfo {
+  clusterName: string;
+  clusterId: string;
+  matchedRock: string | null;
+  laserActive: boolean;
+  laserRock: string | null;
+  laserFamily: string | null;
+  laserYieldTonnes: number;
+  activeDrones: number;
+  maxDrones: number;
+  frontierBloomHeat: number;
+  holdUsedTonnes: number;
+  holdCapTonnes: number;
+}
+
+export interface OrbitalClusterAssayState {
+  clusterName: string | null;
+  zone: string | null;
+  rocks: Record<string, OrbitalRockAssay>;
+  status: OrbitalMiningStatusInfo | null;
+}
+
+export function emptyOrbitalClusterAssayState(): OrbitalClusterAssayState {
+  return {
+    clusterName: null,
+    zone: null,
+    rocks: {},
+    status: null,
+  };
+}
+
+const ORBITAL_PING_HEAD_RE = /^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$/i;
+const ORBITAL_PING_ROCK_RE =
+  /^Block\s+([A-Z])\s+\(`([^`]+)`\s+(C-TYPE|S-TYPE|M-TYPE)\):\s*range\s+(\d+)\s*m,\s*rel\s+speed\s+([0-9.]+)\s*m\/s,\s*reserves\s+\[([^\]]*)\],\s*tenure:\s*(.+?)\.?$/i;
+const ORBITAL_RESERVE_ENTRY_RE = /([a-z0-9_]+)\s*=\s*(\d+)\s*t(?:\s*\((\d+)\s*L\/t\))?/gi;
+const ORBITAL_MINE_STATUS_RE =
+  /^Mining\s+status\s+aboard\s+.+?\s+in\s+(.+?)\s*\(`([^`]+)`\):.*?matched=([^,]+),\s*laser=([^,]+(?:\([^)]*\))?),\s*active\s+drones=(\d+)\/(\d+),\s*frontier\s+bloom\s+heat=(\d+),\s*`stow\.ore`\s+hold=(\d+)\/(\d+)\s*t/i;
+const ORBITAL_MINE_STATUS_LASER_RE = /^Block\s+([A-Z])\s*\(([^,]+),\s*(\d+)\s*t/i;
+
+function classifyOrbitalRockTenure(raw: string): { kind: OrbitalRockTenureKind; label: string } {
+  const s = raw.trim();
+  const low = s.toLowerCase();
+  if (low.startsWith("commons")) {
+    return { kind: "commons", label: "Commons" };
+  }
+  if (low.startsWith("your claim")) {
+    return { kind: "yours", label: "Your Claim" };
+  }
+  if (low.startsWith("held by ")) {
+    const holder = s.slice("held by ".length).trim();
+    return { kind: "held", label: holder ? `Held: ${holder}` : "Held" };
+  }
+  if (low.startsWith("open")) {
+    return { kind: "open", label: "Open" };
+  }
+  return { kind: "unknown", label: s };
+}
+
+function shortOreReserveLabel(goodId: string): string {
+  switch (goodId.trim().toLowerCase()) {
+    case "ice_ore":
+      return "Ice";
+    case "carbon_ore":
+      return "Carbon";
+    case "metal_ore":
+      return "Metal";
+    case "strategic_ore":
+      return "Strategic";
+    default:
+      return goodId;
+  }
+}
+
+export function formatOrbitalRockReservesShort(rock: OrbitalRockAssay): string {
+  if (!rock.reserves || rock.reserves.length === 0) return "";
+  return rock.reserves
+    .map((r) => `${r.tonnes}t ${shortOreReserveLabel(r.goodId)}`)
+    .join(" + ");
+}
+
+export function evaluateOrbitalRockAssayValueMinor(
+  rock: OrbitalRockAssay,
+  lookupBestBidMinor: (goodId: string) => number | null,
+): number {
+  let totalMinor = 0;
+  for (const r of rock.reserves) {
+    if (r.tonnes <= 0) continue;
+    const bidMinor = lookupBestBidMinor(r.goodId);
+    if (bidMinor !== null && bidMinor > 0) {
+      totalMinor += r.tonnes * bidMinor;
+    }
+  }
+  return totalMinor;
+}
+
+export function foldOrbitalMiningAssayLine(
+  current: OrbitalClusterAssayState,
+  rawLine: string,
+): OrbitalClusterAssayState | null {
+  const sublines = rawLine
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  let next = current;
+  let changed = false;
+
+  for (const line of sublines) {
+    const headM = ORBITAL_PING_HEAD_RE.exec(line);
+    if (headM) {
+      next = {
+        ...next,
+        clusterName: (headM[1] ?? "").trim(),
+        zone: (headM[2] ?? "").trim(),
+        rocks: {},
+      };
+      changed = true;
+      continue;
+    }
+
+    const rockM = ORBITAL_PING_ROCK_RE.exec(line);
+    if (rockM) {
+      const rockId = (rockM[1] ?? "").trim().toUpperCase();
+      const alias = (rockM[2] ?? "").trim();
+      const spectralCode = (rockM[3] ?? "").trim().toUpperCase();
+      const rangeM = Number.parseInt(rockM[4] ?? "0", 10) || 0;
+      const relSpeedMps = Number.parseFloat(rockM[5] ?? "0") || 0;
+      const reservesRaw = rockM[6] ?? "";
+      const tenureRaw = (rockM[7] ?? "").trim().replace(/\.$/, "");
+      const reserves: OrbitalRockReserve[] = [];
+      let totalReserveTonnes = 0;
+      ORBITAL_RESERVE_ENTRY_RE.lastIndex = 0;
+      let rm: RegExpExecArray | null;
+      while ((rm = ORBITAL_RESERVE_ENTRY_RE.exec(reservesRaw)) !== null) {
+        const goodId = (rm[1] ?? "").trim().toLowerCase();
+        const tonnes = Number.parseInt(rm[2] ?? "0", 10) || 0;
+        const specificVolumeLPerT = rm[3] ? Number.parseInt(rm[3], 10) || 0 : 0;
+        if (goodId) {
+          reserves.push({ goodId, tonnes, specificVolumeLPerT });
+          totalReserveTonnes += Math.max(0, tonnes);
+        }
+      }
+      const { kind: tenureKind, label: tenureLabel } = classifyOrbitalRockTenure(tenureRaw);
+      const assay: OrbitalRockAssay = {
+        rockId,
+        alias,
+        spectralCode,
+        rangeM,
+        relSpeedMps,
+        reserves,
+        totalReserveTonnes,
+        tenureKind,
+        tenureLabel,
+        tenureRaw,
+      };
+      next = {
+        ...next,
+        rocks: { ...next.rocks, [rockId]: assay },
+      };
+      changed = true;
+      continue;
+    }
+
+    const statusM = ORBITAL_MINE_STATUS_RE.exec(line);
+    if (statusM) {
+      const matchedRaw = (statusM[3] ?? "").trim();
+      const matchedRock = /^Block\s+([A-Z])/i.test(matchedRaw)
+        ? matchedRaw.slice(6, 7).toUpperCase()
+        : null;
+      const laserRaw = (statusM[4] ?? "").trim();
+      const laserActive = laserRaw.toLowerCase() !== "idle";
+      let laserRock: string | null = null;
+      let laserFamily: string | null = null;
+      let laserYieldTonnes = 0;
+      if (laserActive) {
+        const lm = ORBITAL_MINE_STATUS_LASER_RE.exec(laserRaw);
+        if (lm) {
+          laserRock = (lm[1] ?? "").trim().toUpperCase();
+          laserFamily = (lm[2] ?? "").trim().toLowerCase();
+          laserYieldTonnes = Number.parseInt(lm[3] ?? "0", 10) || 0;
+        }
+      }
+      next = {
+        ...next,
+        status: {
+          clusterName: (statusM[1] ?? "").trim(),
+          clusterId: (statusM[2] ?? "").trim().toLowerCase(),
+          matchedRock,
+          laserActive,
+          laserRock,
+          laserFamily,
+          laserYieldTonnes,
+          activeDrones: Number.parseInt(statusM[5] ?? "0", 10) || 0,
+          maxDrones: Math.max(1, Number.parseInt(statusM[6] ?? "4", 10) || 4),
+          frontierBloomHeat: Number.parseInt(statusM[7] ?? "0", 10) || 0,
+          holdUsedTonnes: Number.parseInt(statusM[8] ?? "0", 10) || 0,
+          holdCapTonnes: Number.parseInt(statusM[9] ?? "0", 10) || 0,
+        },
+      };
+      changed = true;
+      continue;
+    }
+
+    if (/^Mining\s+status\s+aboard\s+.+:\s*not\s+in\s+an\s+orbital\s+cluster/i.test(line)) {
+      next = emptyOrbitalClusterAssayState();
+      changed = true;
+    }
+  }
+
+  return changed ? next : null;
+}

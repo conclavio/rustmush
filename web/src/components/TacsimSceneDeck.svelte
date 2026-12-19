@@ -65,12 +65,14 @@
     evaluateSpaceEngagementSolution,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
+    evaluateOrbitalRockAssayValueMinor,
     extractOrbitalClusterRocks,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatClosingSpeedBadge,
     formatAltitudeDeltaBadge,
     formatClosureEtaBadge,
+    formatOrbitalRockReservesShort,
     formatSpaceEngagementReport,
     formatContactBurnBadge,
     formatHeldLockSummary,
@@ -112,6 +114,7 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
+    getBestBulletinBid,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     summarizeShipSimCareer,
@@ -1933,10 +1936,57 @@
     }
     return orbitalCollar.primaryActionLabel;
   });
+  const orbitalAssay = $derived(app.tacsim.orbitalClusterAssay ?? null);
+  const orbitalBloomHeat = $derived(orbitalAssay?.status?.frontierBloomHeat ?? 0);
+  const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
+    const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
+    return q && q.bestBidMinor !== null && q.bestBidMinor > 0 ? q.bestBidMinor : null;
+  };
+  const activeCollarAssay = $derived.by(() => {
+    if (!orbitalCollar || !orbitalAssay?.rocks) return null;
+    const assay = orbitalAssay.rocks[orbitalCollar.rockId.toUpperCase()];
+    if (!assay) return null;
+    const reservesShort = formatOrbitalRockReservesShort(assay);
+    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+    return {
+      assay,
+      reservesShort,
+      estValueCr: valMinor > 0 ? Math.round(valMinor / 100) : 0,
+    };
+  });
+  const collarStakeBlockReason = $derived.by((): string | null => {
+    const kind = activeCollarAssay?.assay.tenureKind;
+    if (kind === "commons") return "Block is Core commons — cannot stake a claim";
+    if (kind === "yours") return "You already hold the claim on this block";
+    if (kind === "held") return `Block is ${activeCollarAssay?.assay.tenureLabel} — use Contest Claim`;
+    return null;
+  });
+  const collarContestBlockReason = $derived.by((): string | null => {
+    const kind = activeCollarAssay?.assay.tenureKind;
+    if (kind === "commons") return "Block is Core commons — cannot contest";
+    if (kind === "open") return "Block is open — use Stake Claim instead";
+    if (kind === "yours") return "You already hold the claim on this block";
+    return null;
+  });
+  const orbitalAssayRockRows = $derived.by(() => {
+    const rocks = orbitalAssay?.rocks;
+    if (!rocks) return [];
+    return Object.values(rocks)
+      .sort((a, b) => a.rockId.localeCompare(b.rockId))
+      .map((assay) => {
+        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+        return {
+          assay,
+          reservesShort: formatOrbitalRockReservesShort(assay),
+          estValueCr: valMinor > 0 ? Math.round(valMinor / 100) : 0,
+        };
+      });
+  });
   const orbitalClusterRocks = $derived(
     extractOrbitalClusterRocks(app.tacsim.spaceFire, app.picture?.spaceHolotankData).map((rk) => ({
       ...rk,
       market: resolveSpectralOreMarket(rk.spectral, app.tacsim.trade),
+      assay: orbitalAssay?.rocks?.[rk.rockId.toUpperCase()] ?? null,
     })),
   );
   const topValueClusterRock = $derived.by(() => {
@@ -2546,6 +2596,16 @@
                   Free Hold Upside: ~{orbitalCollarHoldUpsideCr}cr
                 </span>
               {/if}
+              {#if activeCollarAssay}
+                <span class="oc-pill assay" data-tenure={activeCollarAssay.assay.tenureKind}>
+                  Assay: {activeCollarAssay.reservesShort}{#if activeCollarAssay.estValueCr > 0}{" "}(~{activeCollarAssay.estValueCr}cr){/if}{#if activeCollarAssay.assay.tenureLabel}{" "}· {activeCollarAssay.assay.tenureLabel}{/if}
+                </span>
+              {/if}
+              {#if orbitalBloomHeat > 0}
+                <span class="oc-pill bloom-heat">
+                  Bloom Heat: {orbitalBloomHeat}
+                </span>
+              {/if}
               {#if orbitalHoldTelemetry?.isFull && (orbitalCollar.matched || orbitalCollar.laserActive)}
                 <span class="oc-pill hold-full-alert" role="alert">
                   Hold Full — Return to Port
@@ -2693,14 +2753,14 @@
               <button
                 type="button"
                 class="qbtn"
-                disabled={spaceHullWrecked || dockingActive}
+                disabled={spaceHullWrecked || dockingActive || collarStakeBlockReason !== null}
                 title={spaceHullWrecked
                   ? "Hull wrecked — comms offline"
                   : dockingActive
                     ? "6-DOF docking approach active — abort dock first"
-                    : buildMineStakeCommand(orbitalCollar.rockId, activeMineFamilyOption?.familyToken)}
+                    : collarStakeBlockReason ?? buildMineStakeCommand(orbitalCollar.rockId, activeMineFamilyOption?.familyToken)}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive) {
+                  if (!spaceHullWrecked && !dockingActive && collarStakeBlockReason === null) {
                     sendTacCmd(buildMineStakeCommand(orbitalCollar.rockId, activeMineFamilyOption?.familyToken));
                   }
                 }}
@@ -2710,14 +2770,14 @@
               <button
                 type="button"
                 class="qbtn"
-                disabled={spaceHullWrecked || dockingActive}
+                disabled={spaceHullWrecked || dockingActive || collarContestBlockReason !== null}
                 title={spaceHullWrecked
                   ? "Hull wrecked — comms offline"
                   : dockingActive
                     ? "6-DOF docking approach active — abort dock first"
-                    : "Contest Registry claim on this rock"}
+                    : collarContestBlockReason ?? "Contest Registry claim on this rock"}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive) {
+                  if (!spaceHullWrecked && !dockingActive && collarContestBlockReason === null) {
                     sendTacCmd(buildMineContestCommand(orbitalCollar.rockId));
                   }
                 }}
@@ -2761,6 +2821,9 @@
                 {#if rk.market}
                   <span class="cr-val">{rk.market.topOreLabel} {Math.floor(rk.market.bestBidMinor / 100)}cr/t</span>
                 {/if}
+                {#if rk.assay}
+                  <span class="cr-assay">{rk.assay.totalReserveTonnes}t · {rk.assay.tenureLabel}</span>
+                {/if}
                 {#if topValueClusterRock && rk.rockId === topValueClusterRock.rockId}
                   <span class="cr-top-tag">Top Ore</span>
                 {/if}
@@ -2791,6 +2854,26 @@
               >
                 Approach Top Ore: Rock {topValueClusterRock.rockId} ({Math.floor(topValueClusterRock.market.bestBidMinor / 100)}cr/t)
               </button>
+            {/if}
+          </div>
+        {/if}
+
+        {#if orbitalAssayRockRows.length > 0 || orbitalBloomHeat > 0}
+          <div class="cluster-assay-strip" role="status" aria-label="orbital prospecting assay">
+            <span class="ca-head">
+              Prospecting Assay{#if orbitalAssay?.clusterName}{" "}— {orbitalAssay.clusterName}{#if orbitalAssay.zone}{" "}({orbitalAssay.zone}){/if}{/if}
+            </span>
+            {#each orbitalAssayRockRows as row (row.assay.rockId)}
+              <span class="ca-chip" data-tenure={row.assay.tenureKind}>
+                <strong>Block {row.assay.rockId}</strong>
+                <span>{row.reservesShort}{#if row.estValueCr > 0}{" "}(~{row.estValueCr}cr){/if}</span>
+                {#if row.assay.tenureLabel}
+                  <span class="ca-tenure">{row.assay.tenureLabel}</span>
+                {/if}
+              </span>
+            {/each}
+            {#if orbitalBloomHeat > 0}
+              <span class="oc-pill bloom-heat">Bloom Heat: {orbitalBloomHeat}</span>
             {/if}
           </div>
         {/if}
@@ -7156,6 +7239,78 @@
 
   .cr-val {
     color: #fde68a;
+  }
+
+  .cr-assay {
+    color: #a7f3d0;
+    font-size: 0.66rem;
+  }
+
+  .oc-pill.assay {
+    background: rgb(15 44 58 / 88%);
+    border: 1px solid rgb(56 189 248 / 55%);
+    color: #bae6fd;
+  }
+
+  .oc-pill.assay[data-tenure="open"] {
+    border-color: rgb(52 211 153 / 65%);
+    color: #a7f3d0;
+  }
+
+  .oc-pill.assay[data-tenure="held"] {
+    border-color: rgb(251 191 36 / 65%);
+    color: #fde68a;
+  }
+
+  .oc-pill.bloom-heat {
+    background: rgb(127 29 29 / 82%);
+    border: 1px solid rgb(248 113 113 / 70%);
+    color: #fecaca;
+  }
+
+  .cluster-assay-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.36rem;
+    padding: 0.28rem 0.72rem;
+    border-bottom: 1px solid rgb(52 211 153 / 28%);
+    background: rgb(6 18 24 / 90%);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: #cbd5e1;
+  }
+
+  .ca-head {
+    color: #6ee7b7;
+    font-weight: 700;
+  }
+
+  .ca-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.12rem 0.44rem;
+    border-radius: 4px;
+    border: 1px solid rgb(100 116 139 / 45%);
+    background: rgb(15 28 42 / 86%);
+  }
+
+  .ca-chip[data-tenure="open"] {
+    border-color: rgb(52 211 153 / 58%);
+  }
+
+  .ca-chip[data-tenure="held"] {
+    border-color: rgb(251 191 36 / 58%);
+  }
+
+  .ca-tenure {
+    padding: 0.02rem 0.28rem;
+    border-radius: 3px;
+    background: rgb(30 41 59 / 88%);
+    color: #fde68a;
+    font-weight: 700;
+    font-size: 0.64rem;
   }
 
   .cr-state {

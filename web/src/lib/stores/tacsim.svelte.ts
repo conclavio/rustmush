@@ -91,8 +91,11 @@ import {
 } from "../tacsim/trade";
 import {
   decodeSpaceFireFeed,
+  emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
+  foldOrbitalMiningAssayLine,
   parseSpaceCombatEvent,
+  type OrbitalClusterAssayState,
   type SpaceCombatEvent,
   type SpaceFireSnapshot,
 } from "../tacsim/space-fire";
@@ -315,6 +318,8 @@ export class TacsimPortStore {
   tradeDeltas = $state<TradeStateDelta[]>([]);
   /** Authoritative Doc 49 (`CC.9`) `space.cockpit` mounts, magazines & 5-band lock snapshot. */
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
+  /** Wave MT: Live orbital asteroid prospecting ping reserves, claim tenure, and `+mine/status` bloom heat. */
+  orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
   /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
@@ -536,6 +541,7 @@ export class TacsimPortStore {
     this.physicalLocationKey = null;
     this.trade = emptyPortTradeSnapshot();
     this.spaceFire = emptySpaceFireSnapshot();
+    this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.spaceCombatEvents = [];
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
@@ -757,6 +763,8 @@ export class TacsimPortStore {
     if (pilotCond !== null) this.pilotConditionLines = pilotCond;
     const claims = foldMiningClaimsLines(this.miningClaimLines, line);
     if (claims !== null) this.miningClaimLines = claims;
+    const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
+    if (nextAssay !== null) this.orbitalClusterAssay = nextAssay;
     const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
     if (nextWorld !== null) this.worldAffairs = nextWorld;
     const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);

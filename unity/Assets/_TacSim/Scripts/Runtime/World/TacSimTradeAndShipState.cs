@@ -222,6 +222,85 @@ namespace TacSim.World
             @"(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        private static readonly Regex OrbitalPingHeaderRegex = new Regex(
+            @"^Prospecting\s+ping\s+in\s+(.+?)\s*\((Core|Frontier)\s+zone\):?$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex OrbitalPingRockRegex = new Regex(
+            @"^Block\s+([A-Z])\s+\(`([^`]+)`\s+(C-TYPE|S-TYPE|M-TYPE)\):\s*range\s+(\d+)\s*m,\s*rel\s+speed\s+([0-9.]+)\s*m/s,\s*reserves\s+\[([^\]]*)\],\s*tenure:\s*(.+?)\.?$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex OrbitalReserveEntryRegex = new Regex(
+            @"([a-z0-9_]+)\s*=\s*(\d+)\s*t(?:\s*\((\d+)\s*L/t\))?",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex OrbitalMineStatusRegex = new Regex(
+            @"^Mining\s+status\s+aboard\s+.+?\s+in\s+(.+?)\s*\(`([^`]+)`\):.*?matched=([^,]+),\s*laser=([^,]+(?:\([^)]*\))?),\s*active\s+drones=(\d+)/(\d+),\s*frontier\s+bloom\s+heat=(\d+),\s*`stow\.ore`\s+hold=(\d+)/(\d+)\s*t",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex OrbitalMineStatusLaserRegex = new Regex(
+            @"^Block\s+([A-Z])\s*\(([^,]+),\s*(\d+)\s*t",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        public enum OrbitalRockTenureKind
+        {
+            Unknown = 0,
+            Commons = 1,
+            Open = 2,
+            Yours = 3,
+            Held = 4
+        }
+
+        public struct OrbitalRockReserveEntry
+        {
+            public string GoodId;
+            public int Tonnes;
+            public int SpecificVolumeLPerT;
+        }
+
+        public sealed class OrbitalRockAssayRecord
+        {
+            public string RockId = string.Empty;
+            public string Alias = string.Empty;
+            public string SpectralCode = string.Empty;
+            public int RangeM;
+            public float RelSpeedMps;
+            public List<OrbitalRockReserveEntry> Reserves = new List<OrbitalRockReserveEntry>();
+            public OrbitalRockTenureKind TenureKind;
+            public string TenureLabel = string.Empty;
+            public string TenureRaw = string.Empty;
+            public int TotalReserveTonnes
+            {
+                get
+                {
+                    int sum = 0;
+                    if (Reserves != null)
+                    {
+                        for (int i = 0; i < Reserves.Count; i++)
+                            sum += Mathf.Max(0, Reserves[i].Tonnes);
+                    }
+                    return sum;
+                }
+            }
+        }
+
+        public struct OrbitalMiningStatusSnapshot
+        {
+            public bool Active;
+            public string ClusterName;
+            public string ClusterId;
+            public string MatchedRock;
+            public bool LaserActive;
+            public string LaserRock;
+            public string LaserFamily;
+            public int LaserYieldTonnes;
+            public int ActiveDrones;
+            public int MaxDrones;
+            public int FrontierBloomHeat;
+            public int HoldUsedTonnes;
+            public int HoldCapTonnes;
+        }
+
         public List<GoodItemDef> GoodsCatalog { get; private set; }
         public List<MarketListingRow> Listings { get; } = new List<MarketListingRow>();
         public List<HoldCargoLot> CargoLots { get; } = new List<HoldCargoLot>();
@@ -254,6 +333,11 @@ namespace TacSim.World
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
         public List<string> MiningClaimLines { get; } = new List<string>();
+        public string OrbitalAssayClusterName { get; private set; } = string.Empty;
+        public string OrbitalAssayZone { get; private set; } = string.Empty;
+        public Dictionary<string, OrbitalRockAssayRecord> OrbitalRockAssays { get; } =
+            new Dictionary<string, OrbitalRockAssayRecord>(StringComparer.OrdinalIgnoreCase);
+        public OrbitalMiningStatusSnapshot OrbitalMiningStatus { get; private set; }
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -3621,6 +3705,10 @@ namespace TacSim.World
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
             MiningClaimLines.Clear();
+            OrbitalAssayClusterName = string.Empty;
+            OrbitalAssayZone = string.Empty;
+            OrbitalRockAssays.Clear();
+            OrbitalMiningStatus = default;
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -4854,18 +4942,128 @@ namespace TacSim.World
                 mutated = true;
             }
 
+            bool isOrbitalPingLine = false;
+            Match pingHeadM = OrbitalPingHeaderRegex.Match(line);
+            if (pingHeadM.Success)
+            {
+                OrbitalAssayClusterName = pingHeadM.Groups[1].Value.Trim();
+                OrbitalAssayZone = pingHeadM.Groups[2].Value.Trim();
+                OrbitalRockAssays.Clear();
+                isOrbitalPingLine = true;
+                mutated = true;
+            }
+            else
+            {
+                Match pingRockM = OrbitalPingRockRegex.Match(line);
+                if (pingRockM.Success)
+                {
+                    string rId = pingRockM.Groups[1].Value.Trim().ToUpperInvariant();
+                    string rAlias = pingRockM.Groups[2].Value.Trim();
+                    string rSpec = pingRockM.Groups[3].Value.Trim().ToUpperInvariant();
+                    int rRange = ParseIntSafe(pingRockM.Groups[4].Value, 0);
+                    float rSpeed = ParseFloatSafe(pingRockM.Groups[5].Value, 0f);
+                    string rResRaw = pingRockM.Groups[6].Value;
+                    string rTenureRaw = pingRockM.Groups[7].Value.Trim().TrimEnd('.');
+                    var reserves = new List<OrbitalRockReserveEntry>();
+                    foreach (Match rm in OrbitalReserveEntryRegex.Matches(rResRaw))
+                    {
+                        string goodSlug = rm.Groups[1].Value.Trim().ToLowerInvariant();
+                        int tonnes = ParseIntSafe(rm.Groups[2].Value, 0);
+                        int sv = rm.Groups[3].Success ? ParseIntSafe(rm.Groups[3].Value, 0) : 0;
+                        if (!string.IsNullOrEmpty(goodSlug))
+                        {
+                            reserves.Add(new OrbitalRockReserveEntry
+                            {
+                                GoodId = goodSlug,
+                                Tonnes = tonnes,
+                                SpecificVolumeLPerT = sv
+                            });
+                        }
+                    }
+                    OrbitalRockTenureKind tenureKind = ClassifyOrbitalRockTenure(rTenureRaw, out string tenureLabel);
+                    OrbitalRockAssays[rId] = new OrbitalRockAssayRecord
+                    {
+                        RockId = rId,
+                        Alias = rAlias,
+                        SpectralCode = rSpec,
+                        RangeM = rRange,
+                        RelSpeedMps = rSpeed,
+                        Reserves = reserves,
+                        TenureKind = tenureKind,
+                        TenureLabel = tenureLabel,
+                        TenureRaw = rTenureRaw
+                    };
+                    isOrbitalPingLine = true;
+                    mutated = true;
+                }
+                else
+                {
+                    Match statusM = OrbitalMineStatusRegex.Match(line);
+                    if (statusM.Success)
+                    {
+                        string matchedRaw = statusM.Groups[3].Value.Trim();
+                        string matchedId = string.Empty;
+                        if (matchedRaw.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) && matchedRaw.Length >= 7)
+                            matchedId = matchedRaw.Substring(6, 1).ToUpperInvariant();
+                        string laserRaw = statusM.Groups[4].Value.Trim();
+                        bool laserActive = !laserRaw.Equals("idle", StringComparison.OrdinalIgnoreCase);
+                        string laserRock = string.Empty;
+                        string laserFamily = string.Empty;
+                        int laserYield = 0;
+                        if (laserActive)
+                        {
+                            Match lm2 = OrbitalMineStatusLaserRegex.Match(laserRaw);
+                            if (lm2.Success)
+                            {
+                                laserRock = lm2.Groups[1].Value.Trim().ToUpperInvariant();
+                                laserFamily = lm2.Groups[2].Value.Trim().ToLowerInvariant();
+                                laserYield = ParseIntSafe(lm2.Groups[3].Value, 0);
+                            }
+                        }
+                        OrbitalMiningStatus = new OrbitalMiningStatusSnapshot
+                        {
+                            Active = true,
+                            ClusterName = statusM.Groups[1].Value.Trim(),
+                            ClusterId = statusM.Groups[2].Value.Trim().ToLowerInvariant(),
+                            MatchedRock = matchedId,
+                            LaserActive = laserActive,
+                            LaserRock = laserRock,
+                            LaserFamily = laserFamily,
+                            LaserYieldTonnes = laserYield,
+                            ActiveDrones = ParseIntSafe(statusM.Groups[5].Value, 0),
+                            MaxDrones = Mathf.Max(1, ParseIntSafe(statusM.Groups[6].Value, 4)),
+                            FrontierBloomHeat = ParseIntSafe(statusM.Groups[7].Value, 0),
+                            HoldUsedTonnes = ParseIntSafe(statusM.Groups[8].Value, 0),
+                            HoldCapTonnes = ParseIntSafe(statusM.Groups[9].Value, 0)
+                        };
+                        isOrbitalPingLine = true;
+                        mutated = true;
+                    }
+                    else if (line.StartsWith("Mining status aboard ", StringComparison.OrdinalIgnoreCase) &&
+                             line.IndexOf("not in an orbital cluster", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        OrbitalMiningStatus = default;
+                        OrbitalRockAssays.Clear();
+                        OrbitalAssayClusterName = string.Empty;
+                        OrbitalAssayZone = string.Empty;
+                        isOrbitalPingLine = true;
+                        mutated = true;
+                    }
+                }
+            }
+
             bool isOwnClaimReset =
                 line.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
                 line.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase);
             bool isRegReset =
                 line.StartsWith("The ", StringComparison.OrdinalIgnoreCase) &&
                 line.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0;
-            bool isClaimBody =
+            bool isClaimBody = !isOrbitalPingLine && (
                 (line.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
                  line.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0) ||
                 line.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
                 (line.IndexOf("open,", StringComparison.OrdinalIgnoreCase) > 0 && line.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0) ||
-                line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase);
+                line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
             if (isOwnClaimReset)
             {
                 MiningClaimLines.RemoveAll(s =>
@@ -4897,6 +5095,127 @@ namespace TacSim.World
                 OnStateChanged?.Invoke();
 
             return mutated;
+        }
+
+        private static OrbitalRockTenureKind ClassifyOrbitalRockTenure(string raw, out string label)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            if (s.StartsWith("commons", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "COMMONS";
+                return OrbitalRockTenureKind.Commons;
+            }
+            if (s.StartsWith("your claim", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "YOUR CLAIM";
+                return OrbitalRockTenureKind.Yours;
+            }
+            if (s.StartsWith("held by ", StringComparison.OrdinalIgnoreCase))
+            {
+                string holder = s.Substring("held by ".Length).Trim();
+                label = string.IsNullOrEmpty(holder) ? "HELD" : $"HELD: {holder}";
+                return OrbitalRockTenureKind.Held;
+            }
+            if (s.StartsWith("open", StringComparison.OrdinalIgnoreCase))
+            {
+                label = "OPEN";
+                return OrbitalRockTenureKind.Open;
+            }
+            label = string.IsNullOrEmpty(s) ? string.Empty : s.ToUpperInvariant();
+            return OrbitalRockTenureKind.Unknown;
+        }
+
+        public bool TryGetOrbitalRockAssay(string rockId, out OrbitalRockAssayRecord assay)
+        {
+            assay = null;
+            if (string.IsNullOrWhiteSpace(rockId)) return false;
+            return OrbitalRockAssays.TryGetValue(rockId.Trim().ToUpperInvariant(), out assay);
+        }
+
+        public long EvaluateOrbitalRockReserveValueMinor(OrbitalRockAssayRecord assay)
+        {
+            if (assay == null || assay.Reserves == null || assay.Reserves.Count == 0)
+                return 0;
+            long totalMinor = 0;
+            for (int i = 0; i < assay.Reserves.Count; i++)
+            {
+                var r = assay.Reserves[i];
+                if (r.Tonnes <= 0 || string.IsNullOrEmpty(r.GoodId)) continue;
+                if (TryGetBestBulletinBid(r.GoodId, out var q) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0)
+                {
+                    totalMinor += (long)r.Tonnes * q.BestBidMinor.Value;
+                }
+            }
+            return totalMinor;
+        }
+
+        private static string ShortOreReserveLabel(string goodId)
+        {
+            switch ((goodId ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "ice_ore": return "Ice";
+                case "carbon_ore": return "Carbon";
+                case "metal_ore": return "Metal";
+                case "strategic_ore": return "Strategic";
+                default: return goodId ?? string.Empty;
+            }
+        }
+
+        public string FormatOrbitalRockAssayCompact(OrbitalRockAssayRecord assay)
+        {
+            if (assay == null) return string.Empty;
+            var sb = new System.Text.StringBuilder(96);
+            if (assay.Reserves != null && assay.Reserves.Count > 0)
+            {
+                for (int i = 0; i < assay.Reserves.Count; i++)
+                {
+                    if (i > 0) sb.Append(" + ");
+                    sb.Append(assay.Reserves[i].Tonnes);
+                    sb.Append("t ");
+                    sb.Append(ShortOreReserveLabel(assay.Reserves[i].GoodId));
+                }
+                long valMinor = EvaluateOrbitalRockReserveValueMinor(assay);
+                if (valMinor > 0)
+                {
+                    sb.Append(" (~");
+                    sb.Append(Math.Round(valMinor / 100.0).ToString("0", CultureInfo.InvariantCulture));
+                    sb.Append("cr)");
+                }
+            }
+            if (!string.IsNullOrEmpty(assay.TenureLabel))
+            {
+                if (sb.Length > 0) sb.Append(" · ");
+                sb.Append(assay.TenureLabel);
+            }
+            return sb.ToString();
+        }
+
+        public string FormatOrbitalAssaySummary()
+        {
+            var sb = new System.Text.StringBuilder(192);
+            if (!string.IsNullOrEmpty(OrbitalAssayClusterName))
+            {
+                sb.Append(OrbitalAssayClusterName);
+                if (!string.IsNullOrEmpty(OrbitalAssayZone))
+                    sb.Append($" ({OrbitalAssayZone})");
+            }
+            if (OrbitalRockAssays.Count > 0)
+            {
+                var keys = new List<string>(OrbitalRockAssays.Keys);
+                keys.Sort(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    var rec = OrbitalRockAssays[keys[i]];
+                    if (sb.Length > 0) sb.Append(" | ");
+                    sb.Append($"Block {rec.RockId} [{rec.SpectralCode}]: {FormatOrbitalRockAssayCompact(rec)}");
+                }
+            }
+            if (OrbitalMiningStatus.Active && OrbitalMiningStatus.FrontierBloomHeat > 0)
+            {
+                if (sb.Length > 0) sb.Append(" | ");
+                sb.Append($"Bloom Heat: {OrbitalMiningStatus.FrontierBloomHeat}");
+            }
+            return sb.ToString();
         }
 
         private static decimal ParseDecimalMoney(string raw)

@@ -4100,5 +4100,86 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMT_SpaceMiningPingAssayReservesTenureGuardsAndBloomHeat()
+        {
+            var rootGo = new GameObject("WaveMTRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2500.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6000, ""best_bid_text"": ""60.00cr"", ""bid_qty"": 400 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }],
+                            ""ice_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4000, ""best_bid_text"": ""40.00cr"", ""bid_qty"": 500 }]
+                        }
+                    },
+                    ""ship"": { ""hull_id"": ""#991"", ""hull_name"": ""Belt Prospector"", ""docked"": false, ""stowage"": { ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000 } }
+                }"));
+
+                var spaceGo = new GameObject("WaveMTSpace");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.991"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (S-TYPE)"", ""spectral"": ""S-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.9, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (C-TYPE)"", ""spectral"": ""C-TYPE"", ""x_km"": 1.2, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1 }
+                }"));
+
+                // Ingest real +mine/ping and +mine/status server output lines
+                Assert.IsTrue(trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _));
+                Assert.IsTrue(trade.IngestServerLine("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.", 1f, out _));
+                Assert.IsTrue(trade.IngestServerLine("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.", 1f, out _));
+                Assert.IsTrue(trade.IngestServerLine("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).", 1f, out _));
+                Assert.IsTrue(trade.IngestServerLine("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).", 1f, out _));
+
+                // Ping rock lines must not pollute ground MiningClaimLines
+                Assert.AreEqual(0, trade.MiningClaimLines.Count);
+
+                // 1. Matched on Block B (M-TYPE, held by pallas_syndicate): reserves 180*60 + 65*820 = 10800 + 53300 = 64100cr; Stake disabled, Contest enabled
+                hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 900.0, 0.25);
+                StringAssert.Contains("Assay: 180t Metal + 65t Strategic (~64100cr) · HELD: pallas_syndicate", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Bloom Heat: 45", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Kirkwood Gap 3:1 (Frontier)", hud.Overlays.OrbitalAssaySummarySnapshot);
+                StringAssert.Contains("Block A [S-TYPE]: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalAssaySummarySnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceContestClaimInteractable);
+
+                // 2. Matched on Block A (OPEN): Stake enabled, Contest disabled
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.40);
+                StringAssert.Contains("Assay: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSpaceStakeClaimInteractable);
+                Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
+
+                // 3. Matched on Block C (COMMONS): Both Stake and Contest disabled
+                hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1200.0, 0.10);
+                StringAssert.Contains("Assay: 120t Ice (~4800cr) · COMMONS", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
+                Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
