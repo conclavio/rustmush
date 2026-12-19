@@ -49,6 +49,7 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
+        public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -365,7 +366,9 @@ namespace TacSim.UI
                 }
                 var supply = TacSimSupplyChainModel.Build(_doc, _catalog.Goods);
                 LastSupplyChainGraph = supply;
-                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}";
+                var indAudit = TacSimIndustryAuditModel.Audit(_doc, _catalog.Goods);
+                LastIndustryAudit = indAudit;
+                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
                     ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
                     : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
