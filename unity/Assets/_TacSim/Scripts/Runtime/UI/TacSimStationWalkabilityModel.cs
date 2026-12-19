@@ -293,9 +293,84 @@ namespace TacSim.UI
             return result;
         }
 
-        public static JsonNode RepairMissingReturnExit(JsonNode doc, string fromRoomId, string toRoomId, out string createdExitId)
+        public static JsonNode RepairMissingReturnExit(JsonNode doc, string fromRoomId, string toRoomId, out string createdExitId, string returnName = "back")
         {
-            return TacSimStationLayoutModel.AddExit(doc, toRoomId, fromRoomId, out createdExitId);
+            return TacSimStationLayoutModel.AddExit(doc, toRoomId, fromRoomId, out createdExitId, forwardName: returnName);
+        }
+
+        public static JsonNode RepairAllWalkabilityIssues(JsonNode doc, out int fixedCount, string preferredStartRoomId = "")
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            JsonNode curDoc = doc;
+
+            var bp = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+            if (bp == null) return curDoc;
+            var rep = Analyze(bp, preferredStartRoomId);
+
+            // 1. Add missing return exits for every asymmetric 1-way portal
+            for (int i = 0; i < rep.AsymmetricExits.Count; i++)
+            {
+                var asym = rep.AsymmetricExits[i];
+                curDoc = RepairMissingReturnExit(curDoc, asym.FromRoomId, asym.ToRoomId, out _, asym.SuggestedReturnName);
+                fixedCount++;
+            }
+
+            // 2. Connect unreachable isolated rooms back to the reachable network
+            bp = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+            if (bp != null)
+            {
+                rep = Analyze(bp, preferredStartRoomId);
+                var reachable = new HashSet<string>(rep.HopDistance.Keys, StringComparer.Ordinal);
+                for (int i = 0; i < rep.UnreachableRoomIds.Count; i++)
+                {
+                    string orphanId = rep.UnreachableRoomIds[i];
+                    StationRoomInfo orphan = null;
+                    for (int r = 0; r < bp.Rooms.Count; r++)
+                        if (string.Equals(bp.Rooms[r].Id, orphanId, StringComparison.Ordinal)) { orphan = bp.Rooms[r]; break; }
+                    if (orphan == null) continue;
+
+                    StationRoomInfo anchor = null;
+                    double bestDist = double.PositiveInfinity;
+                    double ox = (orphan.X0 + orphan.X1) * 0.5;
+                    double oy = (orphan.Y0 + orphan.Y1) * 0.5;
+                    for (int r = 0; r < bp.Rooms.Count; r++)
+                    {
+                        var cand = bp.Rooms[r];
+                        if (!reachable.Contains(cand.Id) || cand.FloorIndex != orphan.FloorIndex) continue;
+                        double dx = (cand.X0 + cand.X1) * 0.5 - ox;
+                        double dy = (cand.Y0 + cand.Y1) * 0.5 - oy;
+                        double dist = Math.Sqrt(dx * dx + dy * dy);
+                        if (dist < bestDist) { bestDist = dist; anchor = cand; }
+                    }
+
+                    string targetId = anchor != null ? anchor.Id : rep.StartRoomId;
+                    if (string.IsNullOrEmpty(targetId) || string.Equals(targetId, orphanId, StringComparison.Ordinal))
+                        continue;
+                    bool crossDeck = anchor == null;
+                    curDoc = TacSimStationLayoutModel.AddExit(curDoc, targetId, orphanId, out _, forwardName: crossDeck ? "up" : "passage");
+                    curDoc = TacSimStationLayoutModel.AddExit(curDoc, orphanId, targetId, out _, forwardName: crossDeck ? "down" : "back");
+                    reachable.Add(orphanId);
+                    fixedCount += 2;
+                }
+            }
+
+            // 3. Auto-arrange any deck that still has overlapping room rectangles
+            bp = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+            if (bp != null)
+            {
+                rep = Analyze(bp, preferredStartRoomId);
+                var overlapDecks = new HashSet<int>();
+                for (int i = 0; i < rep.OverlappingPairs.Count; i++)
+                    overlapDecks.Add(rep.OverlappingPairs[i].FloorIndex);
+                foreach (int deckIdx in overlapDecks)
+                {
+                    curDoc = TacSimStationAutoLayoutModel.AutoArrangeDeck(curDoc, deckIdx, out int moved, 5f, 5f);
+                    fixedCount += moved;
+                }
+            }
+
+            return curDoc;
         }
 
         private static string NormalizeRoomRef(string raw, HashSet<string> roomSet, string packId)

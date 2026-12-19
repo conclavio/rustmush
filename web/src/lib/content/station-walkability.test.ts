@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeStationWalkability,
   findShortestRoomPath,
+  repairAllWalkabilityIssues,
   repairMissingReturnExit,
 } from "./station-walkability";
 import { extractStationBlueprint } from "./station-layout-editor";
@@ -92,5 +93,15 @@ describe("station-walkability", () => {
     const fixedReport = analyzeStationWalkability(extractStationBlueprint(fixedDoc)!);
     expect(fixedReport.oneWayTrapRoomIds).toEqual([]);
     expect(fixedReport.asymmetricExits).toEqual([]);
+
+    // One-click whole-station walkability healer fixes traps, isolated rooms, and overlaps to 100%
+    const healed = repairAllWalkabilityIssues(SAMPLE_STATION);
+    expect(healed.fixedCount).toBeGreaterThanOrEqual(4);
+    const healedReport = analyzeStationWalkability(extractStationBlueprint(healed.doc)!);
+    expect(healedReport.walkabilityScore).toBe(100);
+    expect(healedReport.unreachableRoomIds).toEqual([]);
+    expect(healedReport.oneWayTrapRoomIds).toEqual([]);
+    expect(healedReport.asymmetricExits).toEqual([]);
+    expect(healedReport.overlappingPairs).toEqual([]);
   });
 });

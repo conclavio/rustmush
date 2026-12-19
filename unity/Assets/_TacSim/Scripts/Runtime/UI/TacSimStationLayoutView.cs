@@ -453,9 +453,19 @@ namespace TacSim.UI
             if (_doc == null || LastWalkabilityReport == null || LastWalkabilityReport.AsymmetricExits.Count == 0)
                 return false;
             var asym = LastWalkabilityReport.AsymmetricExits[0];
-            var updated = TacSimStationWalkabilityModel.RepairMissingReturnExit(_doc, asym.FromRoomId, asym.ToRoomId, out string exitId);
+            var updated = TacSimStationWalkabilityModel.RepairMissingReturnExit(_doc, asym.FromRoomId, asym.ToRoomId, out string exitId, asym.SuggestedReturnName);
             _onCommitDoc?.Invoke(updated, $"Added missing return exit {exitId} ({asym.ToRoomId} -> {asym.FromRoomId}).");
             return true;
+        }
+
+        public int TriggerRepairAllWalkability()
+        {
+            if (_doc == null) return 0;
+            string startId = LastWalkabilityReport != null ? LastWalkabilityReport.StartRoomId : string.Empty;
+            var updated = TacSimStationWalkabilityModel.RepairAllWalkabilityIssues(_doc, out int fixedCount, startId);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(updated, $"Healed station walkability ({fixedCount} fix(es)).");
+            return fixedCount;
         }
 
         public int TriggerAutoArrangeActiveDeck()

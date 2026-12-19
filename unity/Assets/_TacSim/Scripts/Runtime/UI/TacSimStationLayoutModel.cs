@@ -753,7 +753,7 @@ namespace TacSim.UI
             return next;
         }
 
-        public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "")
+        public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "", string forwardName = "", string reverseName = "")
         {
             createdExitId = string.Empty;
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(fromRoom) || string.IsNullOrEmpty(toRoom))
@@ -806,8 +806,14 @@ namespace TacSim.UI
             if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
 
             var names = JsonNode.NewArray();
-            names.Add(JsonNode.FromString($"{(rTo != null ? rTo.Name : toRoom)} <{char.ToUpperInvariant(tSlug[0])}>;{tSlug}"));
-            names.Add(JsonNode.FromString($"{(rFrom != null ? rFrom.Name : fromRoom)} <{char.ToUpperInvariant(fSlug[0])}>;{fSlug}"));
+            string fwdLbl = !string.IsNullOrWhiteSpace(forwardName)
+                ? forwardName.Trim()
+                : $"{(rTo != null ? rTo.Name : toRoom)} <{char.ToUpperInvariant(tSlug[0])}>;{tSlug}";
+            string revLbl = !string.IsNullOrWhiteSpace(reverseName)
+                ? reverseName.Trim()
+                : $"{(rFrom != null ? rFrom.Name : fromRoom)} <{char.ToUpperInvariant(fSlug[0])}>;{fSlug}";
+            names.Add(JsonNode.FromString(fwdLbl));
+            names.Add(JsonNode.FromString(revLbl));
 
             var def = JsonNode.NewObject();
             def["from"] = JsonNode.FromString(fromRoom);
