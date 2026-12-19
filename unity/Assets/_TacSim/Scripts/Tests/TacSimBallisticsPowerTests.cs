@@ -122,12 +122,20 @@ namespace TacSim.Tests
             }");
             committed = null;
             view.Refresh(brokenPlant, "tacsim.plant.broken", ContentStudioCatalog.Empty());
-            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.Warnings.Count, 3);
+            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.Warnings.Count, 4); // mass_kg, duplicate state, off, starting
             int plantFixes = view.TriggerNormalizePowerPlant();
             Assert.GreaterOrEqual(plantFixes, 3);
             view.Refresh(committed, "tacsim.plant.broken", ContentStudioCatalog.Empty());
             Assert.AreEqual(0, view.LastPowerPlantAnalysis.Warnings.Count);
             Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 50.0);
+
+            // Resolution analyzer parses error_terms and warns on negative error_terms & out-of-bounds p_min/p_max
+            var badEt = JsonNode.Parse(@"{ ""label"": ""Bad ET"", ""p_min"": -5, ""p_max"": 1200, ""hit_curve"": [[0, 0], [1000, 500]], ""error_terms"": { ""shooter_speed"": -20 } }");
+            var etAnalysis = TacSimBallisticsPowerModel.AnalyzeResolution(badEt);
+            Assert.AreEqual(-20, etAnalysis.ErrorShooterSpeed);
+            Assert.IsTrue(etAnalysis.Warnings.Exists(w => w.Contains("p_min")));
+            Assert.IsTrue(etAnalysis.Warnings.Exists(w => w.Contains("p_max")));
+            Assert.IsTrue(etAnalysis.Warnings.Exists(w => w.Contains("shooter_speed")));
 
             Object.DestroyImmediate(host);
         }

@@ -145,7 +145,7 @@ namespace TacSim.UI
                     stowageMassTotalKg += massKg;
                     if (kv.Key == "propellant" || BayAcceptsAny(bay, "stow.propellant")) propKg += massKg;
                     else if (kv.Key == "provisions" || BayAcceptsAny(bay, "stow.provisions")) provKg += massKg;
-                    else if (kv.Key == "cargo" || BayAcceptsAny(bay, "stow.bulk", "stow.ore")) cargoKg += massKg;
+                    else if (kv.Key == "cargo" || BayAcceptsAny(bay, "stow.bulk", "stow.general", "stow.ore", "stow.cargo", "stow.container")) cargoKg += massKg;
                 }
             }
 
@@ -194,7 +194,7 @@ namespace TacSim.UI
                         Label = b.label,
                         SurfaceMg = b.mg,
                         CanLand = canLand,
-                        Twr = b.mg > 0 ? Math.Round(rep.EffectiveLandingMg / (double)b.mg, 2) : 0.0,
+                        Twr = b.mg > 0 ? Math.Round(rep.EffectiveLandingMg / (double)b.mg, 2, MidpointRounding.AwayFromZero) : 0.0,
                     });
                 }
 
@@ -212,10 +212,10 @@ namespace TacSim.UI
                         var leg = CorridorLegs[i];
                         double distM = leg.au * AuMeters;
                         double durS = 2.0 * Math.Sqrt(distM / aMps2);
-                        double durDays = Math.Round(durS / 86_400.0, 1);
-                        double dvKms = Math.Round((aMps2 * durS) / 1000.0, 1);
-                        double burnT = Math.Round(finalMassT * (Math.Exp(dvKms / exhaustKms) - 1.0), 1);
-                        int? burnPct = tankT > 0.0 ? (int?)(int)Math.Round(burnT * 100.0 / tankT) : null;
+                        double durDays = Math.Round(durS / 86_400.0, 1, MidpointRounding.AwayFromZero);
+                        double dvKms = Math.Round((aMps2 * durS) / 1000.0, 1, MidpointRounding.AwayFromZero);
+                        double burnT = Math.Round(finalMassT * (Math.Exp(dvKms / exhaustKms) - 1.0), 1, MidpointRounding.AwayFromZero);
+                        int? burnPct = tankT > 0.0 ? (int?)(int)Math.Round(burnT * 100.0 / tankT, MidpointRounding.AwayFromZero) : null;
                         rep.Crossings.Add(new StudioCorridorCrossingEstimate
                         {
                             LegId = leg.id,
@@ -233,7 +233,7 @@ namespace TacSim.UI
 
             if (provKg > 0L && safeBerths > 0)
             {
-                rep.ProvisionsCrewDays = Math.Round(provKg / (safeBerths * ProvisionsKgPerCrewDay), 1);
+                rep.ProvisionsCrewDays = Math.Round(provKg / (safeBerths * ProvisionsKgPerCrewDay), 1, MidpointRounding.AwayFromZero);
                 for (int i = 0; i < rep.Crossings.Count; i++)
                 {
                     if (rep.Crossings[i].LegId == "ceres_phobos" && rep.ProvisionsCrewDays.Value < rep.Crossings[i].DurationDays)

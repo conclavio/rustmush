@@ -145,5 +145,26 @@ describe("combat-duel-sim", () => {
     // 3 burst rounds * 10 heat / 5s = 6.0 heat/sec (previously understated as 2.0 heat/sec)
     expect(res.weapons[0]?.label).toBe("Mk2 Burst Laser");
     expect(res.weapons[0]?.heatPerSec).toBe(6);
+
+    // Out-of-range laser must not trigger overheating or add firing heat
+    const outOfRange = simulateUnitDuel(customTank, {
+      targetPresetId: "line_tank",
+      rangeM: 3500,
+      targetFacet: "front",
+      weaponOverrides: {
+        "tacsim.weapon.pulse_burst_mk2": {
+          label: "Mk2 Burst Laser",
+          delivery: "beam",
+          cycleMs: 5000,
+          burstRounds: 3,
+          damagePerHit: 50,
+          heatPerShot: 10,
+          maxRangeM: 2000,
+        },
+      },
+    });
+    expect(outOfRange.weapons[0]?.inRange).toBe(false);
+    expect(outOfRange.overheatTimeS).toBeNull();
+    expect(outOfRange.thermalStatus).toContain("Cold");
   });
 });

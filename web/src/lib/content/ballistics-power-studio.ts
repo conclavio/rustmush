@@ -115,8 +115,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /** Parse and audit a `resolution` rules-pack entry (`resolution.json`). */
 export function analyzeResolution(def: Record<string, unknown>): ResolutionAnalysis {
   const label = String(def.label ?? "Direct-fire resolution");
-  const pMin = Math.max(0, Math.min(1000, Number(def.p_min ?? 10)));
-  const pMax = Math.max(0, Math.min(1000, Number(def.p_max ?? 950)));
+  const rawPMin = Number(def.p_min ?? 10);
+  const rawPMax = Number(def.p_max ?? 950);
+  const pMin = Math.max(0, Math.min(1000, Number.isFinite(rawPMin) ? rawPMin : 10));
+  const pMax = Math.max(0, Math.min(1000, Number.isFinite(rawPMax) ? rawPMax : 950));
   const rawCurve = Array.isArray(def.hit_curve) ? def.hit_curve : [];
   const knots: ResolutionCurveKnot[] = rawCurve
     .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
@@ -131,8 +133,20 @@ export function analyzeResolution(def: Record<string, unknown>): ResolutionAnaly
   };
 
   const warnings: string[] = [];
+  if (!Number.isFinite(rawPMin) || rawPMin < 0 || rawPMin > 1000) {
+    warnings.push(`p_min (${rawPMin}) must be within 0..1000.`);
+  }
+  if (!Number.isFinite(rawPMax) || rawPMax < 0 || rawPMax > 1000) {
+    warnings.push(`p_max (${rawPMax}) must be within 0..1000.`);
+  }
   if (pMin >= pMax) warnings.push(`p_min (${pMin}) must be strictly less than p_max (${pMax}).`);
   if (knots.length < 2) warnings.push("hit_curve needs at least two (x, permille) knots.");
+  for (let i = 0; i < knots.length; i++) {
+    if (knots[i]!.x < 0 || knots[i]!.pPermille < 0 || knots[i]!.pPermille > 1000) {
+      warnings.push(`hit_curve knot #${i} (${knots[i]!.x}, ${knots[i]!.pPermille}) is out of valid range (x >= 0, p in 0..1000).`);
+      break;
+    }
+  }
   for (let i = 1; i < knots.length; i++) {
     if (knots[i]!.x <= knots[i - 1]!.x) {
       warnings.push(`hit_curve x-values must strictly increase (knot #${i}: ${knots[i]!.x} <= ${knots[i - 1]!.x}).`);
@@ -141,6 +155,11 @@ export function analyzeResolution(def: Record<string, unknown>): ResolutionAnaly
     if (knots[i]!.pPermille < knots[i - 1]!.pPermille) {
       warnings.push(`hit_curve probability drops at knot #${i} (${knots[i]!.pPermille} < ${knots[i - 1]!.pPermille}).`);
       break;
+    }
+  }
+  for (const [k, v] of Object.entries(errorTerms)) {
+    if (!Number.isFinite(v) || v < 0 || v > 5000) {
+      warnings.push(`error_terms.${k} (${v}) must be within 0..5000.`);
     }
   }
   return { label, pMin, pMax, knots, errorTerms, warnings };
@@ -239,6 +258,9 @@ export function analyzePowerPlant(def: Record<string, unknown>): PowerPlantAnaly
     : [];
   const warnings: string[] = [];
   if (massKg <= 0) warnings.push("Power plant mass_kg must be positive.");
+  if (new Set(states).size !== states.length) {
+    warnings.push("Power plant states list contains duplicate entries.");
+  }
   for (const req of ["off", "starting", "online"]) {
     if (!states.includes(req)) warnings.push(`Missing standard lifecycle state "${req}".`);
   }

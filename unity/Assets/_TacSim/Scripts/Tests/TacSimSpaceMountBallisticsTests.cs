@@ -55,5 +55,27 @@ namespace TacSim.Tests
             Assert.That(rep.KillTimeS, Is.EqualTo(1.0));
             Assert.That(rep.MaxInterceptSpeedMps, Is.EqualTo(4000));
         }
+
+        [Test]
+        public void SpaceMountBallistics_RepairsTubesAndSpinalFloorsAndDeduplicatesProbes()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
+                ""entries"": {
+                    ""fast_tubes"": { ""kind"": ""space_mount"", ""def"": { ""label"": ""Fast Tubes"", ""family"": { ""tubes"": { ""salvo"": 0, ""reload_ms"": 1500, ""accel_mps2"": 200, ""dv_mps"": 2000, ""warhead_damage"": 0 } } } },
+                    ""slow_spinal"": { ""kind"": ""space_mount"", ""def"": { ""label"": ""Slow Spinal"", ""family"": { ""spinal"": { ""muzzle_mps"": 2500, ""max_range_m"": 100000, ""round_damage"": 0, ""heat_per_shot_permille"": 200, ""cycle_ms"": 2000 } } } }
+                }
+            }");
+            var spinalRep = TacSimSpaceMountBallisticsModel.Analyze(doc["entries"]["slow_spinal"]["def"]);
+            Assert.AreEqual(2, spinalRep.Envelope.Count);
+
+            var fixedTubes = TacSimSpaceMountBallisticsModel.NormalizeBounds(doc, "fast_tubes", out int tFixes);
+            Assert.AreEqual(4, tFixes);
+            Assert.AreEqual(0, TacSimSpaceMountBallisticsModel.Analyze(fixedTubes["entries"]["fast_tubes"]["def"]).Findings.Count);
+
+            var fixedSpinal = TacSimSpaceMountBallisticsModel.NormalizeBounds(fixedTubes, "slow_spinal", out int sFixes);
+            Assert.AreEqual(3, sFixes);
+            Assert.AreEqual(0, TacSimSpaceMountBallisticsModel.Analyze(fixedSpinal["entries"]["slow_spinal"]["def"]).Findings.Count);
+        }
     }
 }

@@ -131,4 +131,37 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(rep.crossings[0]!.withinTank).toBe(true);
     expect(rep.errorCount).toBe(0);
   });
+
+  it("repairs payload_ceiling_kg even when occupant_allowance_kg is omitted and counts stow.general cargo bays", () => {
+    const omittedOcc: JsonValue = {
+      manifest: { id: "tacsim.pack.omitted_occ", version: 1 },
+      entries: {
+        "tacsim.unit.omitted_occ": {
+          kind: "unit",
+          def: {
+            label: "General Freighter",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 120,
+              stowage: {
+                hold: { accepts: ["stow.general"], limits: { "si.mass_kg": 50000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 40000 } },
+              },
+              berths: 2,
+              payload_ceiling_kg: 80000,
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } } },
+            },
+          },
+        },
+      },
+    };
+
+    const { doc: fixed, fixedCount } = repairShipLogisticsRail(omittedOcc);
+    expect(fixedCount).toBe(1);
+    const after = auditShipLogisticsRail(fixed);
+    expect(after.errorCount).toBe(0);
+    expect(after.payloadCeilingKg).toBe(91000);
+    // Final mass includes 50t stow.general hold (120 + 50 = 170t), not just dry 120t
+    expect(after.crossings[0]!.burnTonnes).toBeGreaterThan(2.5);
+  });
 });

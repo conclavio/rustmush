@@ -189,9 +189,46 @@ describe("ship-interior-audit", () => {
 
     const healed = healShipInterior(broken);
     expect(healed.fixedCount).toBeGreaterThanOrEqual(5);
+    const healedExits = (
+      healed.doc as {
+        entries: Record<string, { def: { interior: { exits: Array<{ from: string; to: string; names: string[] }> } } }>;
+      }
+    ).entries["tacsim.unit.broken"]!.def.interior.exits;
+    // Merging opposite 1-way exits must preserve both authored names ("Bridge;up" + "Airlock;down")
+    expect(healedExits[0]?.names).toEqual(["Bridge;up", "Airlock;down"]);
     const after = analyzeShipInterior(healed.doc);
     expect(after.errorCount).toBe(0);
     expect(after.warningCount).toBe(0);
+    expect(after.readinessScore).toBe(100);
+  });
+
+  it("heals missing airlock reference and bridges a 2-room disconnected island with one single hatch", () => {
+    const islandShip: JsonValue = {
+      manifest: { id: "tacsim.pack.island_ship", version: 1 },
+      entries: {
+        "tacsim.unit.island": {
+          kind: "unit",
+          def: {
+            label: "Island Ship",
+            class: "hauler",
+            interior: {
+              space: "missing_airlock",
+              rooms: [
+                { id: "airlock", name: "Airlock", kind: "walkable" },
+                { id: "aft_a", name: "Aft A", kind: "walkable" },
+                { id: "aft_b", name: "Aft B", kind: "walkable" },
+              ],
+              exits: [{ from: "aft_a", to: "aft_b", names: ["Aft B", "Aft A"] }],
+            },
+          },
+        },
+      },
+    };
+    const { doc: healed, fixedCount } = healShipInterior(islandShip);
+    expect(fixedCount).toBe(2); // 1 missing airlock repaired + 1 bridge hatch to the 2-room island
+    const after = analyzeShipInterior(healed);
+    expect(after.airlockRoomId).toBe("airlock");
+    expect(after.errorCount).toBe(0);
     expect(after.readinessScore).toBe(100);
   });
 });

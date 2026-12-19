@@ -209,7 +209,8 @@ export function analyzeSpaceMountBallistics(
     rep.sustainedDpm = Math.round(dmg * (60_000 / cycle));
     rep.heatPerMinPermille = Math.round(heat * (60_000 / cycle));
 
-    for (const km of [50, 100, Math.round(maxM / 1000)]) {
+    const spinalProbes = [...new Set([50, 100, Math.round(maxM / 1000)])].sort((a, b) => a - b);
+    for (const km of spinalProbes) {
       const tof = Number(((km * 1000) / muzzle).toFixed(1));
       const dodgeM = Math.round(0.5 * 20 * tof * tof); // 2g lateral evasion
       rep.envelope.push({
@@ -293,10 +294,33 @@ export function normalizeSpaceMountBounds(
   const family = asRecord(def.family);
   let fixedCount = 0;
 
-  if (family.laser && typeof family.laser === "object") {
+  if (family.tubes && typeof family.tubes === "object") {
+    const t = asRecord(family.tubes);
+    if (Number(t.salvo ?? 2) < 1) {
+      t.salvo = 1;
+      fixedCount++;
+    }
+    if (Number(t.reload_ms ?? 8000) < 4000) {
+      t.reload_ms = 4000;
+      fixedCount++;
+    }
+    if (Number(t.dv_mps ?? 12000) < 4000) {
+      t.dv_mps = 4000;
+      fixedCount++;
+    }
+    if (Number(t.warhead_damage ?? 180) <= 0) {
+      t.warhead_damage = 180;
+      fixedCount++;
+    }
+    family.tubes = t;
+  } else if (family.laser && typeof family.laser === "object") {
     const l = asRecord(family.laser);
     const maxM = Math.max(1000, Number(l.max_range_m ?? 150000));
-    if (Number(l.defence_range_m ?? 0) > maxM) {
+    const defM = Number(l.defence_range_m ?? 0);
+    if (defM < 0) {
+      l.defence_range_m = 0;
+      fixedCount++;
+    } else if (defM > maxM) {
       l.defence_range_m = maxM;
       fixedCount++;
     }
@@ -313,8 +337,23 @@ export function normalizeSpaceMountBounds(
       modes.defence = df;
       fixedCount++;
     }
-    l.modes = modes;
+    if (Object.keys(modes).length > 0) l.modes = modes;
     family.laser = l;
+  } else if (family.spinal && typeof family.spinal === "object") {
+    const s = asRecord(family.spinal);
+    if (Number(s.cycle_ms ?? 6000) < 4000) {
+      s.cycle_ms = 4000;
+      fixedCount++;
+    }
+    if (Number(s.muzzle_mps ?? 20000) < 5000) {
+      s.muzzle_mps = 5000;
+      fixedCount++;
+    }
+    if (Number(s.round_damage ?? 145) <= 0) {
+      s.round_damage = 145;
+      fixedCount++;
+    }
+    family.spinal = s;
   } else if (family.point_defence && typeof family.point_defence === "object") {
     const pd = asRecord(family.point_defence);
     if (Number(pd.envelope_m ?? 0) <= 0) {
@@ -323,6 +362,10 @@ export function normalizeSpaceMountBounds(
     }
     if (Number(pd.damage_per_burst ?? 0) <= 0) {
       pd.damage_per_burst = 50;
+      fixedCount++;
+    }
+    if (pd.cycle_ms !== undefined && Number(pd.cycle_ms) < 100) {
+      pd.cycle_ms = 500;
       fixedCount++;
     }
     family.point_defence = pd;

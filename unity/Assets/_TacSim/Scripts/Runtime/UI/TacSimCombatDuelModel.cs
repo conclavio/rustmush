@@ -102,7 +102,10 @@ namespace TacSim.UI
                     return new DuelWeaponSpec { Label = "Long-Range Missile", Delivery = "direct", CycleMs = 30000, Burst = 1, Damage = 350, Heat = 0, CountPerLoad = 4, MaxRangeM = 3000, InnerRangeM = 600, InnerMrad = 12, OuterMrad = 2 };
                 default:
                     bool isBeam = refId != null && refId.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0;
-                    return new DuelWeaponSpec { Label = refId ?? "weapon", Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                    string fallbackLabel = string.IsNullOrEmpty(refId)
+                        ? "weapon"
+                        : (refId.StartsWith("tacsim.weapon.", StringComparison.Ordinal) ? refId.Substring("tacsim.weapon.".Length) : refId);
+                    return new DuelWeaponSpec { Label = fallbackLabel, Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
             }
         }
 
@@ -130,7 +133,7 @@ namespace TacSim.UI
                     }
                     if (sideCount > 0)
                     {
-                        int avg = (int)Math.Round(sideSum / (double)sideCount);
+                        int avg = (int)Math.Round(sideSum / (double)sideCount, MidpointRounding.AwayFromZero);
                         if (avg > best) best = avg;
                     }
                 }
@@ -207,19 +210,21 @@ namespace TacSim.UI
                 double sigmaM = (res.RangeM * mrad) / 1000.0;
                 int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct(sigmaM, radius) : 0;
                 double cycleS = Math.Max(1.0, wp.CycleMs / 1000.0);
-                double rawDps = Math.Round((wp.Damage * wp.Burst) / cycleS, 2);
-                double effDps = Math.Round(rawDps * (hitPct / 100.0), 2);
+                int burst = Math.Max(1, wp.Burst);
+                double dmg = Math.Max(0.0, wp.Damage);
+                double rawDps = Math.Round((dmg * burst) / cycleS, 2, MidpointRounding.AwayFromZero);
+                double effDps = Math.Round(rawDps * (hitPct / 100.0), 2, MidpointRounding.AwayFromZero);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
-                double armorEffDps = Math.Round(effDps * armorMult, 2);
-                double heatS = Math.Round((wp.Heat * Math.Max(1, wp.Burst)) / cycleS, 2);
-                int pulls = Math.Max(1, wp.CountPerLoad / Math.Max(1, wp.Burst));
-                int enduranceS = (int)Math.Round(pulls * cycleS);
+                double armorEffDps = Math.Round(effDps * armorMult, 2, MidpointRounding.AwayFromZero);
+                double heatS = Math.Round((Math.Max(0.0, wp.Heat) * burst) / cycleS, 2, MidpointRounding.AwayFromZero);
+                int pulls = Math.Max(1, Math.Max(0, wp.CountPerLoad) / burst);
+                int enduranceS = (int)Math.Round(pulls * cycleS, MidpointRounding.AwayFromZero);
 
                 totalEffDps += effDps;
                 totalArmorEffDps += armorEffDps;
-                totalHeatS += heatS;
                 if (inRange)
                 {
+                    totalHeatS += heatS;
                     maxInRangeEnduranceS = maxInRangeEnduranceS.HasValue
                         ? Math.Max(maxInRangeEnduranceS.Value, enduranceS)
                         : enduranceS;
@@ -241,13 +246,13 @@ namespace TacSim.UI
                 });
             }
 
-            res.TotalEffectiveDps = Math.Round(totalEffDps, 2);
-            res.TotalArmorEffectiveDps = Math.Round(totalArmorEffDps, 2);
+            res.TotalEffectiveDps = Math.Round(totalEffDps, 2, MidpointRounding.AwayFromZero);
+            res.TotalArmorEffectiveDps = Math.Round(totalArmorEffDps, 2, MidpointRounding.AwayFromZero);
             if (res.TotalArmorEffectiveDps > 0.0)
             {
-                res.TimeToBreachS = Math.Round(res.TargetArmor / res.TotalArmorEffectiveDps, 1);
+                res.TimeToBreachS = Math.Round(res.TargetArmor / res.TotalArmorEffectiveDps, 1, MidpointRounding.AwayFromZero);
                 if (res.TotalEffectiveDps > 0.0)
-                    res.TimeToKillS = Math.Round(res.TimeToBreachS.Value + res.TargetInternals / res.TotalEffectiveDps, 1);
+                    res.TimeToKillS = Math.Round(res.TimeToBreachS.Value + res.TargetInternals / res.TotalEffectiveDps, 1, MidpointRounding.AwayFromZero);
             }
             res.SustainedEnduranceS = maxInRangeEnduranceS;
             for (int i = 0; i < res.Weapons.Count; i++)
@@ -259,7 +264,7 @@ namespace TacSim.UI
 
             double diss = attacker.HeatDissipationPerS ?? 0.0;
             double heatMax = attacker.HeatMax ?? 0.0;
-            res.NetHeatPerSec = Math.Round(totalHeatS - diss, 2);
+            res.NetHeatPerSec = Math.Round(totalHeatS - diss, 2, MidpointRounding.AwayFromZero);
             if (totalHeatS <= 0.0)
             {
                 res.ThermalStatus = "Cold (no heat weapons)";
@@ -270,7 +275,7 @@ namespace TacSim.UI
             }
             else if (heatMax > 0.0)
             {
-                res.OverheatTimeS = Math.Round(heatMax / res.NetHeatPerSec, 1);
+                res.OverheatTimeS = Math.Round(heatMax / res.NetHeatPerSec, 1, MidpointRounding.AwayFromZero);
                 res.ThermalStatus = string.Format(CultureInfo.InvariantCulture, "Overheats in {0:0.#} s", res.OverheatTimeS.Value);
             }
             else
@@ -289,10 +294,10 @@ namespace TacSim.UI
                 bool inRange = res.RangeM <= wp.MaxRangeM;
                 double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
                 int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct((res.RangeM * mrad) / 1000.0, ownRadius) : 0;
-                double rawDps = (wp.Damage * wp.Burst) / Math.Max(1.0, wp.CycleMs / 1000.0);
-                double effDps = Math.Round(rawDps * (hitPct / 100.0), 2);
+                double rawDps = (Math.Max(0.0, wp.Damage) * Math.Max(1, wp.Burst)) / Math.Max(1.0, wp.CycleMs / 1000.0);
+                double effDps = Math.Round(rawDps * (hitPct / 100.0), 2, MidpointRounding.AwayFromZero);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
-                double armorEffDps = Math.Round(effDps * armorMult, 2);
+                double armorEffDps = Math.Round(effDps * armorMult, 2, MidpointRounding.AwayFromZero);
                 res.IncomingThreats.Add(new DuelIncomingThreatRow
                 {
                     WeaponLabel = wp.Label,
@@ -300,8 +305,8 @@ namespace TacSim.UI
                     HitProbPct = hitPct,
                     EffectiveDps = effDps,
                     ArmorEffectiveDps = armorEffDps,
-                    BreachFrontS = armorEffDps > 0.0 ? (double?)Math.Round(ownFront / armorEffDps, 1) : null,
-                    BreachSideS = armorEffDps > 0.0 ? (double?)Math.Round(ownSide / armorEffDps, 1) : null,
+                    BreachFrontS = armorEffDps > 0.0 ? (double?)Math.Round(ownFront / armorEffDps, 1, MidpointRounding.AwayFromZero) : null,
+                    BreachSideS = armorEffDps > 0.0 ? (double?)Math.Round(ownSide / armorEffDps, 1, MidpointRounding.AwayFromZero) : null,
                 });
             }
 

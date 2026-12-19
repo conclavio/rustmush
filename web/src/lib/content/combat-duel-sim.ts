@@ -271,18 +271,20 @@ export function simulateUnitDuel(
     const sigmaM = (rangeM * mrad) / 1000;
     const hitProbPct = inRange ? computeCircularHitProbPct(sigmaM, preset.targetRadiusM) : 0;
     const cycleS = Math.max(1, wp.cycleMs / 1000);
-    const rawDps = Number(((wp.damagePerHit * wp.burstRounds) / cycleS).toFixed(2));
+    const burst = Math.max(1, wp.burstRounds);
+    const dmg = Math.max(0, wp.damagePerHit);
+    const rawDps = Number(((dmg * burst) / cycleS).toFixed(2));
     const effectiveDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
     const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
     const armorEffectiveDps = Number((effectiveDps * armorMult).toFixed(2));
-    const heatPerSec = Number(((wp.heatPerShot * Math.max(1, wp.burstRounds)) / cycleS).toFixed(2));
-    const pulls = Math.max(1, Math.floor(wp.countPerLoad / Math.max(1, wp.burstRounds)));
+    const heatPerSec = Number(((Math.max(0, wp.heatPerShot) * burst) / cycleS).toFixed(2));
+    const pulls = Math.max(1, Math.floor(Math.max(0, wp.countPerLoad) / burst));
     const ammoEnduranceS = Math.round(pulls * cycleS);
 
     totalEffDps += effectiveDps;
     totalArmorEffDps += armorEffectiveDps;
-    totalHeatPerSec += heatPerSec;
     if (inRange) {
+      totalHeatPerSec += heatPerSec;
       maxInRangeEnduranceS =
         maxInRangeEnduranceS === null
           ? ammoEnduranceS
@@ -345,16 +347,16 @@ export function simulateUnitDuel(
   const ownSide = facetArmorForUnit(attacker, "side");
   const ownRadius = attacker.isShip ? 6.5 : 2.5;
   const incomingThreats: IncomingThreatRow[] = [
-    WEAPON_PRESETS["tacsim.weapon.cannon_105"]!,
-    WEAPON_PRESETS["tacsim.weapon.autocannon_30"]!,
-    WEAPON_PRESETS["tacsim.weapon.laser_mk1"]!,
+    lookupWeaponPreset("tacsim.weapon.cannon_105", opts.weaponOverrides),
+    lookupWeaponPreset("tacsim.weapon.autocannon_30", opts.weaponOverrides),
+    lookupWeaponPreset("tacsim.weapon.laser_mk1", opts.weaponOverrides),
   ].map((wp) => {
     const inRange = rangeM <= wp.maxRangeM;
     const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
     const hitProbPct = inRange
       ? computeCircularHitProbPct((rangeM * mrad) / 1000, ownRadius)
       : 0;
-    const rawDps = (wp.damagePerHit * wp.burstRounds) / Math.max(1, wp.cycleMs / 1000);
+    const rawDps = (Math.max(0, wp.damagePerHit) * Math.max(1, wp.burstRounds)) / Math.max(1, wp.cycleMs / 1000);
     const effDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
     const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
     const armorEffDps = Number((effDps * armorMult).toFixed(2));

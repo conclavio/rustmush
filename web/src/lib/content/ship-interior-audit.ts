@@ -611,21 +611,28 @@ export function healShipInterior(
 
   const airlock = asString(interior.space);
   const anchor = walkableSet.has(airlock) ? airlock : (walkableList[0] ?? "");
+  if (anchor && (!airlock || !walkableSet.has(airlock))) {
+    interior.space = anchor;
+    fixedCount++;
+  }
 
-  // Normalize exits: strip invalid/self-loop, merge duplicate pairs, ensure 2 valid names
+  // Normalize exits: strip invalid/self-loop, merge duplicate pairs preserving reverse name, ensure 2 valid names
   const mergedByPair = new Map<string, { from: string; to: string; fwd: string; rev: string }>();
   const normalizedExits: JsonValue[] = [];
   const rawExits = asArray(interior.exits);
+  let exitsChanged = false;
   for (const rawEx of rawExits) {
     const ex = asObject(rawEx);
     if (!ex) {
       fixedCount++;
+      exitsChanged = true;
       continue;
     }
     const from = asString(ex.from);
     const to = asString(ex.to);
     if (!from || !to || from === to || !walkableSet.has(from) || !walkableSet.has(to)) {
       fixedCount++;
+      exitsChanged = true;
       continue;
     }
     const names = asArray(ex.names).filter((n): n is string => typeof n === "string");
@@ -635,19 +642,23 @@ export function healShipInterior(
     const existing = mergedByPair.get(key);
     if (existing) {
       fixedCount++;
+      exitsChanged = true;
       if (existing.from === to && existing.to === from && !existing.rev && fwdRaw) {
         existing.rev = fwdRaw;
+      } else if (existing.from === from && existing.to === to && !existing.rev && revRaw) {
+        existing.rev = revRaw;
       }
       continue;
     }
     const entry = {
       from,
       to,
-      fwd: fwdRaw || to,
-      rev: revRaw || from,
+      fwd: fwdRaw,
+      rev: revRaw,
     };
     if (names.length !== 2 || !fwdRaw || !revRaw) {
       fixedCount++;
+      exitsChanged = true;
     }
     mergedByPair.set(key, entry);
   }
@@ -655,32 +666,39 @@ export function healShipInterior(
     normalizedExits.push({
       from: item.from,
       to: item.to,
-      names: [item.fwd, item.rev],
+      names: [item.fwd || item.to, item.rev || item.from],
     });
   }
 
-  // BFS reachability from anchor and link unreachable walkable rooms
+  // BFS reachability from anchor and link each unreachable walkable component with a single hatch
   if (anchor) {
     const adj = new Map<string, Set<string>>();
+    const linkUndirected = (u: string, v: string) => {
+      const a = adj.get(u) ?? new Set<string>();
+      a.add(v);
+      adj.set(u, a);
+      const b = adj.get(v) ?? new Set<string>();
+      b.add(u);
+      adj.set(v, b);
+    };
     for (const item of mergedByPair.values()) {
-      const a = adj.get(item.from) ?? new Set<string>();
-      a.add(item.to);
-      adj.set(item.from, a);
-      const b = adj.get(item.to) ?? new Set<string>();
-      b.add(item.from);
-      adj.set(item.to, b);
+      linkUndirected(item.from, item.to);
     }
-    const visited = new Set<string>([anchor]);
-    const q: string[] = [anchor];
-    while (q.length > 0) {
-      const cur = q.shift()!;
-      for (const nxt of adj.get(cur) ?? []) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          q.push(nxt);
+    const visited = new Set<string>();
+    const exploreFrom = (start: string) => {
+      visited.add(start);
+      const q: string[] = [start];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const nxt of adj.get(cur) ?? []) {
+          if (!visited.has(nxt)) {
+            visited.add(nxt);
+            q.push(nxt);
+          }
         }
       }
-    }
+    };
+    exploreFrom(anchor);
     for (const roomId of walkableList) {
       if (!visited.has(roomId)) {
         normalizedExits.push({
@@ -688,12 +706,14 @@ export function healShipInterior(
           to: roomId,
           names: [roomId, anchor],
         });
-        visited.add(roomId);
+        linkUndirected(anchor, roomId);
+        exploreFrom(roomId);
         fixedCount++;
+        exitsChanged = true;
       }
     }
   }
-  if (fixedCount > 0) {
+  if (exitsChanged) {
     interior.exits = normalizedExits;
   }
 

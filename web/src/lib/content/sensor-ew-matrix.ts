@@ -447,14 +447,21 @@ export function normalizeSensorCounterBounds(
     def.jamming = jam;
   } else if (def.emission && typeof def.emission === "object") {
     const em = asRecord(def.emission);
-    const attRec = Number(em.attenuation_recovery ?? 0);
-    if (attRec <= 0 || attRec > MAX_SENSOR_ATTENUATION) {
-      em.attenuation_recovery = attRec <= 0 ? 25 : MAX_SENSOR_ATTENUATION;
+    let attRec = Number(em.attenuation_recovery ?? 0);
+    let sigRec = Number(em.signature_recovery_permille ?? 0);
+    if (attRec < 0 || attRec > MAX_SENSOR_ATTENUATION) {
+      attRec = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Math.round(attRec)));
+      em.attenuation_recovery = attRec;
       fixedCount++;
     }
-    const sigRec = Number(em.signature_recovery_permille ?? 75);
-    if (sigRec <= 0 || sigRec >= 850) {
-      em.signature_recovery_permille = Math.max(25, Math.min(500, sigRec > 0 ? Math.round(sigRec) : 75));
+    if (sigRec < 0 || sigRec >= 850) {
+      sigRec = sigRec < 0 ? 0 : 500;
+      em.signature_recovery_permille = sigRec;
+      fixedCount++;
+    }
+    if (attRec <= 0 && sigRec <= 0) {
+      em.attenuation_recovery = 25;
+      em.signature_recovery_permille = 75;
       fixedCount++;
     }
     def.emission = em;
@@ -468,7 +475,7 @@ export function normalizeSensorCounterBounds(
     const rawShare = Number(def.share_range_cells ?? 0);
     const shareLimit = Math.min(MAX_SENSOR_SHARE_CELLS, maxCells);
     if (rawShare < 0 || rawShare > shareLimit) {
-      def.share_range_cells = Math.max(0, shareLimit);
+      def.share_range_cells = Math.max(0, Math.min(shareLimit, Math.round(rawShare)));
       fixedCount++;
     }
     const rawAtten = Number(def.max_attenuation ?? 0);

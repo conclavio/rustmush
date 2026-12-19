@@ -109,6 +109,37 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(fixedCount, 6);
             var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.broken_sight"]["def"]);
             Assert.AreEqual(0, after.Findings.Count);
+            Assert.AreEqual(4, after.Scenarios.Count);
+        }
+
+        [Test]
+        public void SensorEwMatrix_ClampsNegativeShareToZeroAndPreservesSingleAxisFilter()
+        {
+            var negDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.neg"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.sensor.neg"": {
+                        ""kind"": ""sensor"",
+                        ""def"": { ""label"": ""Neg Sight"", ""max_range_cells"": 60, ""max_attenuation"": 40, ""share_range_cells"": -10 }
+                    }
+                }
+            }");
+            var fixedNeg = TacSimSensorEwMatrixModel.NormalizeBounds(negDoc, "tacsim.sensor.neg", out int negFixes);
+            Assert.AreEqual(1, negFixes);
+            Assert.AreEqual(0, fixedNeg["entries"]["tacsim.sensor.neg"]["def"].Int("share_range_cells", -1));
+
+            var filterDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.sig"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.sensor.sig"": {
+                        ""kind"": ""sensor"",
+                        ""def"": { ""label"": ""Sig Filter"", ""emission"": { ""attenuation_recovery"": 0, ""signature_recovery_permille"": 150 } }
+                    }
+                }
+            }");
+            TacSimSensorEwMatrixModel.NormalizeBounds(filterDoc, "tacsim.sensor.sig", out int filterFixes);
+            Assert.AreEqual(0, filterFixes);
+            Assert.AreEqual(3, TacSimSensorEwMatrixModel.Analyze(filterDoc["entries"]["tacsim.sensor.sig"]["def"]).Scenarios.Count);
         }
     }
 }
