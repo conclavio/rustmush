@@ -502,6 +502,23 @@ namespace TacSim.Tests
                 string summary = view.FormatWalkRouteSummary("room.c01_berth", "room.c00_cargo");
                 StringAssert.Contains("2 hops", summary);
                 StringAssert.Contains("1 deck", summary);
+
+                // Multi-deck vertical_core wing stamp adds deck + lift shaft; dock_airlock preserves single port.dock
+                JsonNode wingDoc = null;
+                var wingView = new TacSimStationLayoutView(host.transform, null, (d, _) => wingDoc = d, _ => { });
+                wingView.Refresh(stationDoc, ContentStudioCatalog.Empty(), "room.c01_berth");
+                var vRes = wingView.TriggerStampWing("vertical_core");
+                Assert.IsNotNull(vRes);
+                Assert.AreEqual(3, vRes.CreatedRoomIds.Count);
+                Assert.AreEqual(3, wingDoc["entries"]["structure.freeport_hub"]["def"]["floors"].Count);
+
+                wingView.Refresh(stationDoc, ContentStudioCatalog.Empty(), "room.c01_berth");
+                var dRes = wingView.TriggerStampWing("dock_airlock");
+                Assert.IsNotNull(dRes);
+                var dBp = TacSimStationLayoutModel.ParseBlueprint(wingDoc);
+                int dockCount = 0;
+                for (int i = 0; i < dBp.Rooms.Count; i++) if (dBp.Rooms[i].Markers.Contains("port.dock")) dockCount++;
+                Assert.AreEqual(1, dockCount);
             }
             finally
             {

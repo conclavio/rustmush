@@ -567,4 +567,40 @@ describe("StationLayoutStudio component", () => {
     await fireEvent.click(cargoPoly);
     expect(getByText("Freight Vault")).toBeTruthy();
   });
+
+  it("stamps vertical_core multi-deck lift wing and preserves single port.dock on dock_airlock", async () => {
+    const doc = makeStationDoc() as JsonValue;
+    const onChange = vi.fn();
+    const { getByLabelText, getByRole } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc,
+        catalog: null,
+        rpc: null,
+        onChange,
+      },
+    });
+
+    const wingSelect = getByLabelText("Wing template") as HTMLSelectElement;
+    await fireEvent.change(wingSelect, { target: { value: "vertical_core" } });
+    await fireEvent.click(getByRole("button", { name: "Stamp Wing" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const vDoc = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { kind: string; def: { floors?: unknown[]; portal?: { mode?: string } } }>;
+    };
+    expect(vDoc.entries["structure.freeport_hub"]?.def.floors?.length).toBe(3);
+    const liftExit = Object.values(vDoc.entries).find(
+      (e) => e.kind === "exit" && e.def.portal?.mode === "lift",
+    );
+    expect(liftExit).toBeTruthy();
+
+    await fireEvent.change(wingSelect, { target: { value: "dock_airlock" } });
+    await fireEvent.click(getByRole("button", { name: "Stamp Wing" }));
+    const dDoc = onChange.mock.calls[1]![0] as {
+      entries: Record<string, { kind: string; def: { markers?: string[] } }>;
+    };
+    const dockRooms = Object.values(dDoc.entries).filter(
+      (e) => e.kind === "room" && (e.def.markers ?? []).includes("port.dock"),
+    );
+    expect(dockRooms).toHaveLength(1);
+  });
 });

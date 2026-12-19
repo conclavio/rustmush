@@ -38,7 +38,8 @@ import { auditRelayServiceSla } from "./relay-conduct-studio";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
-import { extractStationBlueprint } from "./station-layout-editor";
+import { stampStationWingTemplate } from "./station-autolayout";
+import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkability";
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import type { UnitShipModel } from "./unit-ship-editor";
@@ -593,5 +594,54 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const repairedTank = mirrorLeftToRightDoll(brokenTank);
     expect(analyzeDollCoverage(repairedTank).semanticSymmetryPct).toBe(100);
     expect(repairedTank.rows[0]?.[13]).toBe("r");
+
+    // Station wing templates (all 8 wings including single port.dock guard & vertical_core multi-deck shaft)
+    const baseStation = {
+      manifest: { id: "neighborhood.twin_station", kind: "neighborhood", version: 1, requires: [] },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 0, name: "Main Deck", height_m: 4.5, z_offset_m: 0 }] },
+        },
+        "room.dock": {
+          kind: "room",
+          def: {
+            name: "Main Dock",
+            short_desc: "Dock",
+            desc: "Dock",
+            kind: "indoor",
+            markers: ["port.dock"],
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[100, 100], [130, 120]] },
+            details: {},
+          },
+        },
+      },
+    } as JsonValue;
+    for (const w of FIXTURE.stationWingStamps.wings as Array<{
+      kind: string;
+      rooms: number;
+      exits: number;
+      hasManifold: boolean;
+    }>) {
+      const stamped = stampStationWingTemplate(
+        baseStation,
+        0,
+        w.kind as Parameters<typeof stampStationWingTemplate>[2],
+        "room.dock",
+      );
+      expect(stamped.createdRoomIds, `wing=${w.kind}`).toHaveLength(w.rooms);
+      expect(stamped.createdExitCount, `wing=${w.kind}`).toBe(w.exits);
+      expect(Boolean(stamped.createdManifoldId), `wing=${w.kind}`).toBe(w.hasManifold);
+      const bp = extractStationBlueprint(stamped.doc)!;
+      const errors = validateStationBlueprint(bp).filter((i) => i.severity === "error");
+      expect(errors, `wing=${w.kind} errors`).toHaveLength(0);
+      expect(bp.rooms.filter((r) => r.markers.includes("port.dock")), `wing=${w.kind} dock count`).toHaveLength(1);
+      if (w.kind === "vertical_core") {
+        const stack = extractMultiDeckStack(bp);
+        expect(stack.layers).toHaveLength(2);
+        expect(stack.shafts).toHaveLength(1);
+      }
+    }
   });
 });
