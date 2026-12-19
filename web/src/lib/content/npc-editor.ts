@@ -35,6 +35,9 @@ export interface CrewTermsModel {
   duties: CrewDuty[];
   fee_minor: number;
   daily_wage_minor: number;
+  entryKey?: string;
+  entryKind?: "crew_offer" | "crew_for_hire";
+  mission_scope?: string;
 }
 
 export interface PassengerTermsModel {
@@ -42,9 +45,13 @@ export interface PassengerTermsModel {
   origin: string;
   destination: string;
   fare_minor: number;
+  opening_fare_minor?: number;
+  max_fare_minor?: number;
+  funding_minor?: number;
   deadline_days: number;
   opening: string;
   settled: string;
+  entryKey?: string;
 }
 
 export interface NpcEditorModel {
@@ -129,34 +136,64 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
   const crewByNpc = new Map<string, CrewTermsModel>();
   const passengerByNpc = new Map<string, PassengerTermsModel>();
 
-  for (const [, rawEntry] of Object.entries(entries)) {
+  for (const [entryKey, rawEntry] of Object.entries(entries)) {
     const entry = asRecord(rawEntry);
     const kind = entry.kind;
     const def = asRecord(entry.def);
-    if (kind === "crew_for_hire" && typeof def.npc === "string") {
-      const rawDuties = asStringArray(def.duties).filter((d): d is CrewDuty =>
+    if (
+      (kind === "crew_for_hire" || kind === "crew_offer") &&
+      typeof def.npc === "string"
+    ) {
+      const terms =
+        kind === "crew_offer" && def.terms && typeof def.terms === "object"
+          ? asRecord(def.terms)
+          : def;
+      const rawDuties = asStringArray(terms.duties).filter((d): d is CrewDuty =>
         (CREW_DUTIES as readonly string[]).includes(d),
       );
       crewByNpc.set(def.npc, {
         schema: 1,
         npc: def.npc,
-        port: typeof def.port === "string" ? def.port : "ceres_port",
+        port: typeof terms.port === "string" ? terms.port : "ceres_port",
         duties: rawDuties.length > 0 ? rawDuties : ["recovery"],
-        fee_minor: typeof def.fee_minor === "number" ? def.fee_minor : 50_000,
+        fee_minor: typeof terms.fee_minor === "number" ? terms.fee_minor : 50_000,
         daily_wage_minor:
-          typeof def.daily_wage_minor === "number" ? def.daily_wage_minor : 2_500,
+          typeof terms.daily_wage_minor === "number"
+            ? terms.daily_wage_minor
+            : 2_500,
+        entryKey,
+        entryKind: kind === "crew_offer" ? "crew_offer" : "crew_for_hire",
+        mission_scope:
+          typeof terms.mission_scope === "string"
+            ? terms.mission_scope
+            : undefined,
       });
     } else if (kind === "passenger" && typeof def.npc === "string") {
+      const openingFare =
+        typeof def.opening_fare_minor === "number"
+          ? def.opening_fare_minor
+          : undefined;
+      const maxFare =
+        typeof def.max_fare_minor === "number" ? def.max_fare_minor : undefined;
+      const funding =
+        typeof def.funding_minor === "number" ? def.funding_minor : undefined;
       passengerByNpc.set(def.npc, {
         npc: def.npc,
         origin: typeof def.origin === "string" ? def.origin : "ceres_port",
         destination:
           typeof def.destination === "string" ? def.destination : "stickney_port",
-        fare_minor: typeof def.fare_minor === "number" ? def.fare_minor : 40_000,
+        fare_minor:
+          typeof def.fare_minor === "number"
+            ? def.fare_minor
+            : (openingFare ?? 40_000),
+        opening_fare_minor: openingFare,
+        max_fare_minor: maxFare,
+        funding_minor: funding,
         deadline_days:
           typeof def.deadline_days === "number" ? def.deadline_days : 14,
         opening: typeof def.opening === "string" ? def.opening : "",
         settled: typeof def.settled === "string" ? def.settled : "",
+        entryKey,
       });
     }
   }
@@ -338,33 +375,61 @@ export function applyNpcModelToDoc(
     kind: "npc",
   };
 
-  const crewKey = `crew_for_hire.${model.slug}`;
-  const passengerKey = `passenger.${model.slug}`;
+  const crewKey = model.crewTerms?.entryKey ?? `crew_for_hire.${model.slug}`;
+  const passengerKey =
+    model.passengerTerms?.entryKey ?? `passenger.${model.slug}`;
   if (model.role === "crew" && model.crewTerms) {
     delete entries[passengerKey];
-    entries[crewKey] = {
-      def: {
-        daily_wage_minor: model.crewTerms.daily_wage_minor,
-        duties: model.crewTerms.duties,
-        fee_minor: model.crewTerms.fee_minor,
-        npc: model.entryId,
-        port: model.crewTerms.port,
-        schema: 1,
-      },
-      kind: "crew_for_hire",
-    };
+    if (model.crewTerms.entryKind === "crew_offer") {
+      entries[crewKey] = {
+        def: {
+          npc: model.entryId,
+          terms: {
+            duties: model.crewTerms.duties,
+            mission_scope:
+              model.crewTerms.mission_scope ?? "subordinate_operator",
+            port: model.crewTerms.port,
+            schema: 1,
+          },
+        },
+        kind: "crew_offer",
+      };
+    } else {
+      entries[crewKey] = {
+        def: {
+          daily_wage_minor: model.crewTerms.daily_wage_minor,
+          duties: model.crewTerms.duties,
+          fee_minor: model.crewTerms.fee_minor,
+          npc: model.entryId,
+          port: model.crewTerms.port,
+          schema: 1,
+        },
+        kind: "crew_for_hire",
+      };
+    }
   } else if (model.role === "passenger" && model.passengerTerms) {
     delete entries[crewKey];
+    const pDef: Record<string, unknown> = {
+      destination: model.passengerTerms.destination,
+      npc: model.entryId,
+      origin: model.passengerTerms.origin,
+    };
+    if (model.passengerTerms.opening_fare_minor !== undefined) {
+      pDef.opening_fare_minor = model.passengerTerms.opening_fare_minor;
+      pDef.max_fare_minor =
+        model.passengerTerms.max_fare_minor ??
+        model.passengerTerms.opening_fare_minor;
+      pDef.funding_minor =
+        model.passengerTerms.funding_minor ??
+        (pDef.max_fare_minor as number);
+    } else {
+      pDef.deadline_days = model.passengerTerms.deadline_days;
+      pDef.fare_minor = model.passengerTerms.fare_minor;
+      pDef.opening = model.passengerTerms.opening;
+      pDef.settled = model.passengerTerms.settled;
+    }
     entries[passengerKey] = {
-      def: {
-        deadline_days: model.passengerTerms.deadline_days,
-        destination: model.passengerTerms.destination,
-        fare_minor: model.passengerTerms.fare_minor,
-        npc: model.entryId,
-        opening: model.passengerTerms.opening,
-        origin: model.passengerTerms.origin,
-        settled: model.passengerTerms.settled,
-      },
+      def: pDef,
       kind: "passenger",
     };
   } else {

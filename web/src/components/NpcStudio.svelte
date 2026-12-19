@@ -32,6 +32,10 @@
     auditCastPack,
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
+  import {
+    auditCharterContracts,
+    repairCharterContracts,
+  } from "$lib/content/charter-contract-audit";
 
   let {
     documentJson,
@@ -65,6 +69,9 @@
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
+  const charterAudit = $derived(
+    auditCharterContracts(documentJson, catalog.ports),
+  );
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
     npcs.filter((n) => {
@@ -478,6 +485,47 @@
             >
               [{finding.code}] {finding.message}
             </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if charterAudit.crewCount > 0 || charterAudit.passengerCount > 0}
+    <div class="cast-audit-box" data-testid="charter-contract-audit">
+      <div class="cast-audit-head">
+        <strong>
+          Crew &amp; Passenger Contracts: {charterAudit.contractScore}% ({charterAudit.crewCount} crew · {charterAudit.passengerCount} passenger{charterAudit.passengerCount === 1 ? "" : "s"})
+        </strong>
+        <span class="cast-audit-meta">
+          Duties: {charterAudit.dutyCounts.mining ?? 0} mining · {charterAudit.dutyCounts.combat ?? 0} combat · {charterAudit.dutyCounts.recovery ?? 0} recovery
+          {#if charterAudit.passengerCount > 0}
+            · Passenger Funding: {charterAudit.totalPassengerFundingCr.toLocaleString()} cr
+          {/if}
+        </span>
+        {#if documentJson && charterAudit.findings.length > 0}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: fixed, fixedCount } = repairCharterContracts(documentJson);
+              if (fixedCount > 0) {
+                onChange(fixed);
+                onStatus(`Repaired ${fixedCount} crew/passenger contract issue(s).`);
+              }
+            }}
+          >
+            Repair Charter Contracts
+          </button>
+        {/if}
+      </div>
+      {#if charterAudit.findings.length > 0}
+        <div class="cast-findings-list">
+          {#each charterAudit.findings as f, idx (`${f.code}-${f.entryId}-${idx}`)}
+            <div class="cast-finding-row" class:err={f.severity === "error"}>
+              [{f.code}] {f.message}
+            </div>
           {/each}
         </div>
       {/if}
