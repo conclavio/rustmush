@@ -913,19 +913,250 @@ namespace TacSim.UI
             return report.FixedCount > 0 ? next : doc;
         }
 
+        private const long DefaultEpochIc = 74152540800L;
+
+        public static string NextUniqueOuterBodyId(JsonNode doc, string preferredRaw)
+        {
+            string baseId = TacSimContentWizardModel.SanitizeSlug(preferredRaw, "custom_body");
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return baseId;
+            var entries = doc["entries"];
+            if (!entries.ContainsKey(baseId)) return baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(baseId + "_" + suffix)) suffix++;
+            return baseId + "_" + suffix;
+        }
+
+        public static JsonNode AddOuterBody(
+            JsonNode doc,
+            out string createdBodyId,
+            string preferredId = "",
+            string outerKind = "asteroid_cluster",
+            string parent = null,
+            double orbitAu = 0.0,
+            double periodDays = 0.0,
+            double phaseDegAtEpoch = 45.0,
+            double radiusKm = 0.0,
+            double surfaceMg = 0.0,
+            string zone = null)
+        {
+            createdBodyId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = JsonNode.Parse(doc.ToJson());
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+
+            string kind = (outerKind == "planet" || outerKind == "moon" || outerKind == "asteroid_cluster")
+                ? outerKind
+                : "asteroid_cluster";
+            string resolvedParent = parent != null
+                ? parent.Trim()
+                : (kind == "moon" ? "jupiter" : string.Empty);
+            double defaultOrbit = kind == "moon" ? 0.008 : (kind == "planet" ? 14.0 : 3.2);
+            double oa = orbitAu > 0.0 && !double.IsNaN(orbitAu) && !double.IsInfinity(orbitAu)
+                ? Math.Round(orbitAu, 5, MidpointRounding.AwayFromZero)
+                : defaultOrbit;
+            double pd = periodDays > 0.0 && !double.IsNaN(periodDays) && !double.IsInfinity(periodDays)
+                ? Math.Round(periodDays, 3, MidpointRounding.AwayFromZero)
+                : (!string.IsNullOrEmpty(resolvedParent)
+                    ? 7.2
+                    : Math.Round(365.256 * Math.Pow(oa, 1.5), 3, MidpointRounding.AwayFromZero));
+            double phase = Math.Round(((phaseDegAtEpoch % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
+            long rad = (long)Math.Max(1.0, Math.Min(MaxOuterRadiusKm, Math.Round(
+                radiusKm > 0.0 ? radiusKm : (kind == "planet" ? 22000.0 : (kind == "moon" ? 1400.0 : 500.0)),
+                MidpointRounding.AwayFromZero)));
+            long grav = (long)Math.Max(1.0, Math.Min(MaxSurfaceMg, Math.Round(
+                surfaceMg > 0.0 ? surfaceMg : (kind == "planet" ? 850.0 : (kind == "moon" ? 120.0 : 1.0)),
+                MidpointRounding.AwayFromZero)));
+
+            string fallbackStem = kind == "planet" ? "outer_planet" : (kind == "moon" ? "outer_moon" : "belt_cluster");
+            createdBodyId = NextUniqueOuterBodyId(next, string.IsNullOrWhiteSpace(preferredId) ? fallbackStem : preferredId);
+
+            double dailyMotion = pd > 0.0 ? Math.Round(360.0 / pd, 4, MidpointRounding.AwayFromZero) : 0.1;
+            var elRow = JsonNode.NewArray();
+            elRow.Add(JsonNode.FromLong(DefaultEpochIc));
+            elRow.Add(JsonNode.FromDouble(oa));
+            elRow.Add(JsonNode.FromDouble(0.03));
+            elRow.Add(JsonNode.FromDouble(1.5));
+            elRow.Add(JsonNode.FromLong(0));
+            elRow.Add(JsonNode.FromLong(0));
+            elRow.Add(JsonNode.FromDouble(phase));
+            elRow.Add(JsonNode.FromDouble(dailyMotion));
+            var elements = JsonNode.NewArray();
+            elements.Add(elRow);
+
+            var def = JsonNode.NewObject();
+            def["outer_kind"] = JsonNode.FromString(kind);
+            def["orbit_au"] = JsonNode.FromDouble(oa);
+            def["period_days"] = JsonNode.FromDouble(pd);
+            def["phase_deg_at_epoch"] = JsonNode.FromDouble(phase);
+            def["epoch_ic"] = JsonNode.FromLong(DefaultEpochIc);
+            def["radius_km"] = JsonNode.FromLong(rad);
+            def["surface_mg"] = JsonNode.FromLong(grav);
+            def["elements"] = elements;
+
+            if (!string.IsNullOrEmpty(resolvedParent))
+                def["parent"] = JsonNode.FromString(resolvedParent);
+            if (kind == "asteroid_cluster")
+            {
+                double parentAu = !string.IsNullOrEmpty(resolvedParent) && ParentOrbitSpecs.TryGetValue(resolvedParent, out var ps) ? ps.Au : 0.0;
+                double helioAu = !string.IsNullOrEmpty(resolvedParent) ? parentAu + oa : oa;
+                string z = (zone == "core" || zone == "frontier") ? zone : (helioAu < 3.0 ? "core" : "frontier");
+                def["zone"] = JsonNode.FromString(z);
+                var ores = JsonNode.NewArray();
+                ores.Add(JsonNode.FromString("ice_ore"));
+                ores.Add(JsonNode.FromString("metal_ore"));
+                def["ore_families"] = ores;
+                var specs = JsonNode.NewArray();
+                specs.Add(JsonNode.FromString("c_type"));
+                specs.Add(JsonNode.FromString("s_type"));
+                def["spectral_classes"] = specs;
+            }
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("body");
+            entry["def"] = def;
+            entries[createdBodyId] = entry;
+            return next;
+        }
+
+        public static JsonNode DuplicateOuterBody(JsonNode doc, string sourceId, out string createdBodyId)
+        {
+            createdBodyId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(sourceId)) return doc;
+            var next = JsonNode.Parse(doc.ToJson());
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(sourceId)) return doc;
+            var src = entries[sourceId];
+            if (!src.IsObject || src.Str("kind", string.Empty) != "body") return doc;
+
+            createdBodyId = NextUniqueOuterBodyId(next, sourceId + "_copy");
+            var cloned = src.Clone();
+            if (cloned["def"].IsObject)
+            {
+                double curPhase = cloned["def"].Double("phase_deg_at_epoch", 0.0);
+                double nextPhase = Math.Round((((curPhase + 15.0) % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
+                cloned["def"]["phase_deg_at_epoch"] = JsonNode.FromDouble(nextPhase);
+            }
+            entries[createdBodyId] = cloned;
+            return next;
+        }
+
+        public static JsonNode RemoveOuterBody(JsonNode doc, string bodyId, out string error)
+        {
+            error = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(bodyId) || !doc["entries"].IsObject || !doc["entries"].ContainsKey(bodyId))
+            {
+                error = $"Body \"{bodyId}\" was not found.";
+                return doc;
+            }
+            int bodyCount = 0;
+            var dependents = new List<string>();
+            foreach (var kv in doc["entries"].AsObject())
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "body") continue;
+                bodyCount++;
+                if (!string.Equals(kv.Key, bodyId, StringComparison.Ordinal) &&
+                    kv.Value["def"].IsObject &&
+                    string.Equals(kv.Value["def"].Str("parent", string.Empty), bodyId, StringComparison.Ordinal))
+                {
+                    dependents.Add(kv.Key);
+                }
+            }
+            if (bodyCount <= 1)
+            {
+                error = "At least one outer body must remain in the pack.";
+                return doc;
+            }
+            if (dependents.Count > 0)
+            {
+                error = $"Cannot remove \"{bodyId}\" while {string.Join(", ", dependents)} orbit(s) it as parent.";
+                return doc;
+            }
+            var next = JsonNode.Parse(doc.ToJson());
+            next["entries"].RemoveKey(bodyId);
+            return next;
+        }
+
         public static JsonNode UpdateOuterBodyMetadata(
             JsonNode doc,
             string bodyId,
             string zone = null,
             IReadOnlyList<string> oreFamilies = null,
-            IReadOnlyList<string> spectralClasses = null)
+            IReadOnlyList<string> spectralClasses = null,
+            string outerKind = null,
+            string parent = null,
+            double? orbitAu = null,
+            double? periodDays = null,
+            double? phaseDegAtEpoch = null,
+            double? radiusKm = null,
+            double? surfaceMg = null,
+            bool recalcKeplerPeriod = false)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(bodyId)) return doc;
             var next = JsonNode.Parse(doc.ToJson());
             var entries = next["entries"].AsObject();
             if (entries == null || !entries.TryGetValue(bodyId, out var entry) || !entry.IsObject) return next;
-            var def = entry["def"].AsObject();
+            var defNode = entry["def"];
+            var def = defNode.AsObject();
             if (def == null) return next;
+
+            if (!string.IsNullOrWhiteSpace(outerKind))
+            {
+                string trimmedKind = outerKind.Trim();
+                def["outer_kind"] = JsonNode.FromString(trimmedKind);
+                if (trimmedKind == "asteroid_cluster")
+                {
+                    if (string.IsNullOrEmpty(defNode.Str("zone", string.Empty)))
+                        def["zone"] = JsonNode.FromString(defNode.Double("orbit_au", 3.2) < 3.0 ? "core" : "frontier");
+                    if (!defNode["ore_families"].IsArray || defNode["ore_families"].AsArray().Count == 0)
+                    {
+                        var o = JsonNode.NewArray();
+                        o.Add(JsonNode.FromString("ice_ore"));
+                        o.Add(JsonNode.FromString("metal_ore"));
+                        def["ore_families"] = o;
+                    }
+                    if (!defNode["spectral_classes"].IsArray || defNode["spectral_classes"].AsArray().Count == 0)
+                    {
+                        var s = JsonNode.NewArray();
+                        s.Add(JsonNode.FromString("c_type"));
+                        s.Add(JsonNode.FromString("s_type"));
+                        def["spectral_classes"] = s;
+                    }
+                }
+            }
+            if (parent != null)
+            {
+                string p = parent.Trim();
+                if (!string.IsNullOrEmpty(p) && !string.Equals(p, bodyId, StringComparison.Ordinal))
+                    def["parent"] = JsonNode.FromString(p);
+                else
+                    defNode.RemoveKey("parent");
+            }
+            if (orbitAu.HasValue && orbitAu.Value > 0.0 && !double.IsNaN(orbitAu.Value) && !double.IsInfinity(orbitAu.Value))
+            {
+                double cleanAu = Math.Round(orbitAu.Value, 5, MidpointRounding.AwayFromZero);
+                def["orbit_au"] = JsonNode.FromDouble(cleanAu);
+                var els = defNode["elements"].AsArray();
+                if (els != null && els.Count == 1 && els[0].IsArray && els[0].AsArray().Count >= 2)
+                    els[0].AsArray()[1] = JsonNode.FromDouble(cleanAu);
+            }
+            if (recalcKeplerPeriod && string.IsNullOrEmpty(defNode.Str("parent", string.Empty)))
+            {
+                double oa = defNode.Double("orbit_au", 0.0);
+                if (oa > 0.0)
+                    def["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(oa, 1.5), 3, MidpointRounding.AwayFromZero));
+            }
+            if (periodDays.HasValue && periodDays.Value > 0.0 && !double.IsNaN(periodDays.Value) && !double.IsInfinity(periodDays.Value))
+                def["period_days"] = JsonNode.FromDouble(Math.Round(periodDays.Value, 3, MidpointRounding.AwayFromZero));
+            if (phaseDegAtEpoch.HasValue && !double.IsNaN(phaseDegAtEpoch.Value) && !double.IsInfinity(phaseDegAtEpoch.Value))
+            {
+                double p = Math.Round(((phaseDegAtEpoch.Value % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
+                def["phase_deg_at_epoch"] = JsonNode.FromDouble(p);
+            }
+            if (radiusKm.HasValue && !double.IsNaN(radiusKm.Value) && !double.IsInfinity(radiusKm.Value))
+                def["radius_km"] = JsonNode.FromLong((long)Math.Max(1.0, Math.Min(MaxOuterRadiusKm, Math.Round(radiusKm.Value, MidpointRounding.AwayFromZero))));
+            if (surfaceMg.HasValue && !double.IsNaN(surfaceMg.Value) && !double.IsInfinity(surfaceMg.Value))
+                def["surface_mg"] = JsonNode.FromLong((long)Math.Max(1.0, Math.Min(MaxSurfaceMg, Math.Round(surfaceMg.Value, MidpointRounding.AwayFromZero))));
 
             if (zone != null)
                 def["zone"] = JsonNode.FromString(zone);

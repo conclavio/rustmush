@@ -5,13 +5,18 @@
   import type { JsonValue } from "../lib/proto";
   import {
     KNOWN_ORE_FAMILIES,
+    KNOWN_OUTER_KINDS,
     KNOWN_SPECTRAL_CLASSES,
+    PARENT_ORBIT_AU,
+    addOuterBody,
     analyzeOuterBodiesPack,
     auditOuterBodiesPack,
     bodyPositionAuAtDay,
     computeFlipBurnTransit,
+    duplicateOuterBody,
     findOptimalTransitWindow,
     indexBodiesById,
+    removeOuterBody,
     repairOuterBodiesMetadata,
     resolveParentOrbitSpec,
     updateOuterBodyMetadata,
@@ -33,6 +38,9 @@
   let dayOffset = $state(0);
   let targetBodyId = $state("");
   let driveAccelMg = $state(500);
+  let newBodyId = $state("");
+  let newBodyKind = $state<"asteroid_cluster" | "moon" | "planet">("asteroid_cluster");
+  let removeError = $state("");
 
   const report = $derived.by(() => analyzeOuterBodiesPack(doc));
   const audit = $derived.by(() => auditOuterBodiesPack(doc));
@@ -40,6 +48,16 @@
 
   const activeBody = $derived(
     report.bodies.find((b) => b.id === activeBodyId) ?? report.bodies[0] ?? null,
+  );
+  const parentOptions = $derived.by(() => {
+    const names = new Set<string>(Object.keys(PARENT_ORBIT_AU));
+    for (const b of report.bodies) {
+      if (!b.parent && b.id !== activeBody?.id) names.add(b.id);
+    }
+    return [...names].sort();
+  });
+  const activeBodyHasDependents = $derived(
+    activeBody ? report.bodies.some((b) => b.id !== activeBody.id && b.parent === activeBody.id) : false,
   );
   const destinationBody = $derived.by(() => {
     const explicit = report.bodies.find((b) => b.id === targetBodyId);
@@ -164,6 +182,40 @@
       onChange(repaired.doc);
     }
   }
+
+  function handleAddBody() {
+    removeError = "";
+    const res = addOuterBody(doc, {
+      id: newBodyId.trim() || undefined,
+      outerKind: newBodyKind,
+    });
+    if (!res.bodyId) return;
+    newBodyId = "";
+    onChange(res.doc);
+    onSelectBody?.(res.bodyId);
+  }
+
+  function handleDuplicateBody() {
+    if (!activeBody) return;
+    removeError = "";
+    const res = duplicateOuterBody(doc, activeBody.id);
+    if (!res.bodyId) return;
+    onChange(res.doc);
+    onSelectBody?.(res.bodyId);
+  }
+
+  function handleRemoveBody() {
+    if (!activeBody) return;
+    const res = removeOuterBody(doc, activeBody.id);
+    if (!res.removed) {
+      removeError = res.error ?? "Cannot remove outer body.";
+      return;
+    }
+    removeError = "";
+    const nextFocus = report.bodies.find((b) => b.id !== activeBody.id);
+    onChange(res.doc);
+    if (nextFocus) onSelectBody?.(nextFocus.id);
+  }
 </script>
 
 {#if report.bodies.length > 0 && activeBody}
@@ -194,6 +246,39 @@
         <button type="button" class="repair-btn" onclick={handleNormalizeOuterBodies}>
           Normalize Outer Bodies
         </button>
+      {/if}
+    </div>
+
+    <div class="author-bar" aria-label="Outer body authoring controls">
+      <input
+        type="text"
+        class="body-in"
+        placeholder="New body id (e.g. vesta_ring)"
+        aria-label="New outer body id"
+        bind:value={newBodyId}
+      />
+      <select aria-label="New outer body kind" bind:value={newBodyKind}>
+        <option value="asteroid_cluster">asteroid_cluster</option>
+        <option value="moon">moon</option>
+        <option value="planet">planet</option>
+      </select>
+      <button type="button" class="jump-btn" onclick={handleAddBody}>+ Add Body</button>
+      <button type="button" class="jump-btn" onclick={handleDuplicateBody}>Duplicate Body</button>
+      <button
+        type="button"
+        class="danger-btn"
+        disabled={report.bodies.length <= 1 || activeBodyHasDependents}
+        title={report.bodies.length <= 1
+          ? "At least one outer body must remain"
+          : activeBodyHasDependents
+            ? "Another body orbits this parent"
+            : `Remove ${activeBody.id}`}
+        onclick={handleRemoveBody}
+      >
+        Remove Body
+      </button>
+      {#if removeError}
+        <span class="tank-warn">{removeError}</span>
       {/if}
     </div>
 
@@ -355,16 +440,151 @@
         </div>
 
         <div class="sub-card">
-          <strong>Physical &amp; Mining Profile — {activeBody.id}</strong>
-          <div class="phys-strip">
-            <span>Radius: <strong>{activeBody.radiusKm.toLocaleString()} km</strong></span>
-            <span>Gravity: <strong>{activeBody.surfaceMg} mg</strong></span>
-            {#if activeBody.parent}
-              <span>Parent: <strong>{activeBody.parent}</strong></span>
-            {/if}
+          <div class="card-head">
+            <strong>Physical &amp; Mining Profile — {activeBody.id}</strong>
             <span class="muted">
               {activeBody.isStaticElement ? "Single-epoch elements" : "Multi-epoch Horizons table (read-only)"}
             </span>
+          </div>
+          <div class="phys-grid">
+            <label class="zone-field">
+              <span>Kind</span>
+              <select
+                aria-label="Body outer kind"
+                value={activeBody.outerKind}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      outerKind: (e.currentTarget as HTMLSelectElement).value,
+                    }),
+                  )}
+              >
+                {#each KNOWN_OUTER_KINDS as k (k)}
+                  <option value={k}>{k}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="zone-field">
+              <span>Parent Body</span>
+              <select
+                aria-label="Body parent"
+                value={activeBody.parent ?? ""}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      parent: (e.currentTarget as HTMLSelectElement).value,
+                    }),
+                  )}
+              >
+                <option value="">Sun (Heliocentric)</option>
+                {#each parentOptions as p (p)}
+                  <option value={p}>{p}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="zone-field">
+              <span>Orbit (AU)</span>
+              <input
+                type="number"
+                class="body-in"
+                step="0.01"
+                min="0.0001"
+                aria-label="Orbit AU"
+                value={activeBody.orbitAu}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      orbitAu: Number((e.currentTarget as HTMLInputElement).value),
+                    }),
+                  )}
+              />
+            </label>
+            <label class="zone-field">
+              <span>Period (days)</span>
+              <div class="period-row">
+                <input
+                  type="number"
+                  class="body-in"
+                  step="1"
+                  min="0.1"
+                  aria-label="Period days"
+                  value={activeBody.periodDays}
+                  onchange={(e) =>
+                    onChange(
+                      updateOuterBodyMetadata(doc, activeBody.id, {
+                        periodDays: Number((e.currentTarget as HTMLInputElement).value),
+                      }),
+                    )}
+                />
+                {#if !activeBody.parent}
+                  <button
+                    type="button"
+                    class="jump-btn"
+                    title="Recompute heliocentric Keplerian period from Orbit AU"
+                    onclick={() =>
+                      onChange(
+                        updateOuterBodyMetadata(doc, activeBody.id, {
+                          recalcKeplerPeriod: true,
+                        }),
+                      )}
+                  >
+                    Kepler
+                  </button>
+                {/if}
+              </div>
+            </label>
+            <label class="zone-field">
+              <span>Phase (°)</span>
+              <input
+                type="number"
+                class="body-in"
+                step="5"
+                aria-label="Epoch phase deg"
+                value={activeBody.phaseDegAtEpoch}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      phaseDegAtEpoch: Number((e.currentTarget as HTMLInputElement).value),
+                    }),
+                  )}
+              />
+            </label>
+            <label class="zone-field">
+              <span>Radius (km)</span>
+              <input
+                type="number"
+                class="body-in"
+                min="1"
+                max="100000"
+                step="50"
+                aria-label="Radius km"
+                value={activeBody.radiusKm}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      radiusKm: Number((e.currentTarget as HTMLInputElement).value),
+                    }),
+                  )}
+              />
+            </label>
+            <label class="zone-field">
+              <span>Gravity (mg)</span>
+              <input
+                type="number"
+                class="body-in"
+                min="1"
+                max="10000"
+                step="10"
+                aria-label="Surface gravity mg"
+                value={activeBody.surfaceMg}
+                onchange={(e) =>
+                  onChange(
+                    updateOuterBodyMetadata(doc, activeBody.id, {
+                      surfaceMg: Number((e.currentTarget as HTMLInputElement).value),
+                    }),
+                  )}
+              />
+            </label>
           </div>
 
           {#if activeBody.outerKind === "asteroid_cluster"}
@@ -427,15 +647,43 @@
     gap: 8px;
   }
   .ephem-summary,
+  .author-bar,
   .planner-controls,
   .transit-stats,
-  .phys-strip,
   .chip-group,
-  .window-row {
+  .window-row,
+  .period-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+  }
+  .phys-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px;
+  }
+  .body-in {
+    background: rgba(2, 6, 23, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #f8fafc;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+    min-width: 0;
+  }
+  .danger-btn {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: rgba(248, 81, 73, 0.16);
+    border: 1px solid rgba(248, 81, 73, 0.5);
+    color: #fca5a5;
+    cursor: pointer;
+  }
+  .danger-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
   .pill {
     padding: 3px 7px;

@@ -893,10 +893,205 @@ export function repairOuterBodiesMetadata(doc: JsonValue): OuterBodiesRepairResu
   return res;
 }
 
+const DEFAULT_EPOCH_IC = 74_152_540_800;
+
+function sanitizeOuterBodyId(raw: string, fallback = "custom_body"): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || fallback;
+}
+
+export function nextUniqueOuterBodyId(doc: JsonValue, preferredRaw: string): string {
+  const root = asObject(doc);
+  const entries = asObject(root?.entries) ?? {};
+  const base = sanitizeOuterBodyId(preferredRaw, "custom_body");
+  if (!(base in entries)) return base;
+  let suffix = 2;
+  while (`${base}_${suffix}` in entries) suffix++;
+  return `${base}_${suffix}`;
+}
+
+export function addOuterBody(
+  doc: JsonValue,
+  opts: {
+    id?: string;
+    outerKind?: "planet" | "moon" | "asteroid_cluster" | string;
+    parent?: string | null;
+    orbitAu?: number;
+    periodDays?: number;
+    phaseDegAtEpoch?: number;
+    radiusKm?: number;
+    surfaceMg?: number;
+    zone?: string;
+  } = {},
+): { doc: JsonValue; bodyId: string } {
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return { doc, bodyId: "" };
+  const entries = (asObject(root.entries) ?? {}) as JsonObject;
+  root.entries = entries;
+
+  const outerKind =
+    opts.outerKind === "planet" || opts.outerKind === "moon" || opts.outerKind === "asteroid_cluster"
+      ? opts.outerKind
+      : "asteroid_cluster";
+  const parent =
+    opts.parent !== undefined
+      ? (opts.parent?.trim() || null)
+      : outerKind === "moon"
+        ? "jupiter"
+        : null;
+  const defaultOrbitAu = outerKind === "moon" ? 0.008 : outerKind === "planet" ? 14.0 : 3.2;
+  const orbitAu =
+    typeof opts.orbitAu === "number" && Number.isFinite(opts.orbitAu) && opts.orbitAu > 0
+      ? Number(opts.orbitAu.toFixed(5))
+      : defaultOrbitAu;
+  const periodDays =
+    typeof opts.periodDays === "number" && Number.isFinite(opts.periodDays) && opts.periodDays > 0
+      ? Number(opts.periodDays.toFixed(3))
+      : parent
+        ? 7.2
+        : Number((365.256 * Math.pow(orbitAu, 1.5)).toFixed(3));
+  const phaseDeg = normalizeAngleDeg(
+    typeof opts.phaseDegAtEpoch === "number" && Number.isFinite(opts.phaseDegAtEpoch)
+      ? opts.phaseDegAtEpoch
+      : 45,
+  );
+  const radiusKm = Math.max(
+    1,
+    Math.min(
+      MAX_OUTER_RADIUS_KM,
+      Math.round(
+        typeof opts.radiusKm === "number" && Number.isFinite(opts.radiusKm) && opts.radiusKm > 0
+          ? opts.radiusKm
+          : outerKind === "planet"
+            ? 22000
+            : outerKind === "moon"
+              ? 1400
+              : 500,
+      ),
+    ),
+  );
+  const surfaceMg = Math.max(
+    1,
+    Math.min(
+      MAX_SURFACE_MG,
+      Math.round(
+        typeof opts.surfaceMg === "number" && Number.isFinite(opts.surfaceMg) && opts.surfaceMg > 0
+          ? opts.surfaceMg
+          : outerKind === "planet"
+            ? 850
+            : outerKind === "moon"
+              ? 120
+              : 1,
+      ),
+    ),
+  );
+
+  const fallbackStem =
+    outerKind === "planet" ? "outer_planet" : outerKind === "moon" ? "outer_moon" : "belt_cluster";
+  const bodyId = nextUniqueOuterBodyId(next, opts.id || fallbackStem);
+  const dailyMotion = periodDays > 0 ? Number((360 / periodDays).toFixed(4)) : 0.1;
+
+  const def: JsonObject = {
+    outer_kind: outerKind,
+    orbit_au: orbitAu,
+    period_days: periodDays,
+    phase_deg_at_epoch: Number(phaseDeg.toFixed(3)),
+    epoch_ic: DEFAULT_EPOCH_IC,
+    radius_km: radiusKm,
+    surface_mg: surfaceMg,
+    elements: [[DEFAULT_EPOCH_IC, orbitAu, 0.03, 1.5, 0, 0, Number(phaseDeg.toFixed(3)), dailyMotion]],
+  };
+  if (parent) {
+    def.parent = parent;
+  }
+  if (outerKind === "asteroid_cluster") {
+    const parentAu = parent ? (PARENT_ORBIT_AU[parent] ?? 0) : 0;
+    const helioAu = parent ? parentAu + orbitAu : orbitAu;
+    def.zone = opts.zone === "core" || opts.zone === "frontier" ? opts.zone : helioAu < 3.0 ? "core" : "frontier";
+    def.ore_families = ["ice_ore", "metal_ore"];
+    def.spectral_classes = ["c_type", "s_type"];
+  }
+
+  entries[bodyId] = { kind: "body", def };
+  return { doc: next, bodyId };
+}
+
+export function duplicateOuterBody(
+  doc: JsonValue,
+  sourceId: string,
+): { doc: JsonValue; bodyId: string } {
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  const entries = asObject(root?.entries);
+  const srcEntry = asObject(entries?.[sourceId]);
+  if (!entries || !srcEntry || asString(srcEntry.kind) !== "body") {
+    return { doc, bodyId: "" };
+  }
+  const newId = nextUniqueOuterBodyId(next, `${sourceId}_copy`);
+  const cloned = cloneJson(srcEntry);
+  const def = asObject(cloned.def);
+  if (def) {
+    const curPhase = asNumber(def.phase_deg_at_epoch, 0);
+    def.phase_deg_at_epoch = Number(normalizeAngleDeg(curPhase + 15).toFixed(3));
+  }
+  entries[newId] = cloned;
+  return { doc: next, bodyId: newId };
+}
+
+export function removeOuterBody(
+  doc: JsonValue,
+  bodyId: string,
+): { doc: JsonValue; removed: boolean; error?: string } {
+  const root = asObject(doc);
+  const entries = asObject(root?.entries);
+  if (!entries || !(bodyId in entries)) {
+    return { doc, removed: false, error: `Body "${bodyId}" was not found.` };
+  }
+  const bodyIds: string[] = [];
+  const dependents: string[] = [];
+  for (const [id, raw] of Object.entries(entries)) {
+    const e = asObject(raw);
+    if (!e || asString(e.kind) !== "body") continue;
+    bodyIds.push(id);
+    const d = asObject(e.def);
+    if (id !== bodyId && asString(d?.parent) === bodyId) {
+      dependents.push(id);
+    }
+  }
+  if (bodyIds.length <= 1) {
+    return { doc, removed: false, error: "At least one outer body must remain in the pack." };
+  }
+  if (dependents.length > 0) {
+    return {
+      doc,
+      removed: false,
+      error: `Cannot remove "${bodyId}" while ${dependents.join(", ")} orbit(s) it as parent.`,
+    };
+  }
+  const next = cloneJson(doc);
+  const nextEntries = asObject(asObject(next)?.entries);
+  if (!nextEntries) return { doc, removed: false };
+  delete nextEntries[bodyId];
+  return { doc: next, removed: true };
+}
+
 export function updateOuterBodyMetadata(
   doc: JsonValue,
   bodyId: string,
   patch: {
+    outerKind?: string;
+    parent?: string | null;
+    orbitAu?: number;
+    periodDays?: number;
+    phaseDegAtEpoch?: number;
+    radiusKm?: number;
+    surfaceMg?: number;
+    recalcKeplerPeriod?: boolean;
     zone?: string;
     oreFamilies?: string[];
     spectralClasses?: string[];
@@ -909,6 +1104,53 @@ export function updateOuterBodyMetadata(
   const def = asObject(entry?.def);
   if (!def) return next;
 
+  if (patch.outerKind !== undefined && patch.outerKind.trim()) {
+    def.outer_kind = patch.outerKind.trim();
+    if (def.outer_kind === "asteroid_cluster") {
+      if (!asString(def.zone)) {
+        const oa = asNumber(def.orbit_au, 3.2);
+        def.zone = oa < 3.0 ? "core" : "frontier";
+      }
+      if (!Array.isArray(def.ore_families) || def.ore_families.length === 0) {
+        def.ore_families = ["ice_ore", "metal_ore"];
+      }
+      if (!Array.isArray(def.spectral_classes) || def.spectral_classes.length === 0) {
+        def.spectral_classes = ["c_type", "s_type"];
+      }
+    }
+  }
+  if (patch.parent !== undefined) {
+    const trimmed = patch.parent?.trim() ?? "";
+    if (trimmed && trimmed !== bodyId) def.parent = trimmed;
+    else delete def.parent;
+  }
+  if (patch.orbitAu !== undefined && Number.isFinite(patch.orbitAu) && patch.orbitAu > 0) {
+    const cleanAu = Number(patch.orbitAu.toFixed(5));
+    def.orbit_au = cleanAu;
+    const els = asArray(def.elements);
+    if (els.length === 1) {
+      const row = asArray(els[0]);
+      if (row.length >= 2) row[1] = cleanAu;
+    }
+  }
+  if (patch.recalcKeplerPeriod && !asString(def.parent)) {
+    const oa = asNumber(def.orbit_au, 0);
+    if (oa > 0) {
+      def.period_days = Number((365.256 * Math.pow(oa, 1.5)).toFixed(3));
+    }
+  }
+  if (patch.periodDays !== undefined && Number.isFinite(patch.periodDays) && patch.periodDays > 0) {
+    def.period_days = Number(patch.periodDays.toFixed(3));
+  }
+  if (patch.phaseDegAtEpoch !== undefined && Number.isFinite(patch.phaseDegAtEpoch)) {
+    def.phase_deg_at_epoch = Number(normalizeAngleDeg(patch.phaseDegAtEpoch).toFixed(3));
+  }
+  if (patch.radiusKm !== undefined && Number.isFinite(patch.radiusKm)) {
+    def.radius_km = Math.max(1, Math.min(MAX_OUTER_RADIUS_KM, Math.round(patch.radiusKm)));
+  }
+  if (patch.surfaceMg !== undefined && Number.isFinite(patch.surfaceMg)) {
+    def.surface_mg = Math.max(1, Math.min(MAX_SURFACE_MG, Math.round(patch.surfaceMg)));
+  }
   if (patch.zone !== undefined) {
     def.zone = patch.zone;
   }
