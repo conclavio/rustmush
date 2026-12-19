@@ -98,6 +98,10 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
 
     let content_pr_submit = Router::new()
         .route(
+            "/api/content-studio/repo-status",
+            get(crate::content_pr::repo_status),
+        )
+        .route(
             "/api/content-studio/pr",
             post(crate::content_pr::submit_content_pr),
         )
@@ -134,10 +138,6 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         .route("/healthz", get(healthz))
         .route("/api/client-downloads", get(downloads::client_downloads))
         .route(
-            "/api/content-studio/repo-status",
-            get(crate::content_pr::repo_status),
-        )
-        .route(
             "/api/bug-reports",
             get(crate::bug_reports::list_bug_reports),
         )
@@ -156,7 +156,6 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
     }
     let mut non_upgrade = auth_routes
         .merge(bug_report_submit)
-        .merge(content_pr_submit)
         .merge(http_ops)
         .fallback(assets::static_handler);
     let req_timeout = Duration::from_millis(state.config.request_timeout_ms);
@@ -164,21 +163,18 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         non_upgrade =
             non_upgrade.layer(middleware::from_fn_with_state(req_timeout, request_timeout));
     }
-    // Keep `/ws` outside `request_timeout` so long-lived WebSocket upgrades
-    // are governed by WS ping/pong and send timeouts instead.
+    // Keep `/ws` and `/api/content-studio/*` outside the 30 s `request_timeout`
+    // middleware: WS is governed by ping/pong timeouts, and Content Studio git/PR
+    // operations manage their own per-command timeouts + worktree cleanup guards
+    // inside spawned tasks (B-110) while remaining rate-limited (B-111).
     let ws_routes = Router::new().route("/ws", get(ws::ws_route));
 
     // P2-EDGE-2: check `is_ip_blocked` across ALL routes (static assets,
-    // `/healthz`, `/metrics`, `/api/auth/*`, and `/ws`), running before body
-    // parsing, rate limiting, and route handlers.
-    let app = security_headers(
-        non_upgrade
-            .merge(ws_routes)
-            .layer(middleware::from_fn_with_state(
-                state.clone(),
-                auth::reject_blocked_ip,
-            )),
-    )
+    // `/healthz`, `/metrics`, `/api/auth/*`, `/api/content-studio/*`, and `/ws`),
+    // running before body parsing, rate limiting, and route handlers.
+    let app = security_headers(non_upgrade.merge(content_pr_submit).merge(ws_routes).layer(
+        middleware::from_fn_with_state(state.clone(), auth::reject_blocked_ip),
+    ))
     .layer(TraceLayer::new_for_http().make_span_with(scrubbed_span))
     .with_state(state);
     (app, combined_limiter_gc)

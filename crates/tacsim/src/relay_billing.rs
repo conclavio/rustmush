@@ -23,20 +23,33 @@ pub struct Government {
     pub institution: String,
     pub government: String,
 }
+impl Seed {
+    /// Validate the billing tariff and recognized government table using the
+    /// exact runtime rules enforced by `seed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a human-readable refusal if the billing tariff or government list
+    /// violates runtime bounds.
+    pub fn validate(&self) -> Result<(), String> {
+        self.tariff.validate()?;
+        if self.governments.is_empty()
+            || self.governments.len() > 8
+            || self
+                .governments
+                .iter()
+                .any(|g| g.government.is_empty() || g.government.len() > 64)
+        {
+            return Err("invalid recognized government authorities".into());
+        }
+        Ok(())
+    }
+}
 fn seed() -> Result<Seed, String> {
     let value: serde_json::Value =
         serde_json::from_str(crate::relay_service::JSON).map_err(|e| e.to_string())?;
     let seed: Seed = serde_json::from_value(value["billing"].clone()).map_err(|e| e.to_string())?;
-    seed.tariff.validate()?;
-    if seed.governments.is_empty()
-        || seed.governments.len() > 8
-        || seed
-            .governments
-            .iter()
-            .any(|g| g.government.is_empty() || g.government.len() > 64)
-    {
-        return Err("invalid recognized government authorities".into());
-    }
+    seed.validate()?;
     Ok(seed)
 }
 fn owner(p: &Principal) -> mush_org::PrincipalId {

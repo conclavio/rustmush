@@ -16,39 +16,30 @@ fn seed() -> Result<Seed, String> {
     serde_json::from_str(JSON).map_err(|e| e.to_string())
 }
 
-/// Validate a candidate `relays/service-v1.json` document for Content Studio.
+/// Validate a candidate `relays/service-v1.json` document for Content Studio
+/// using the exact runtime validators (B-77).
 ///
 /// # Errors
 ///
-/// Returns a human-readable refusal if JSON decoding fails or tariff/policy
-/// invariants are violated.
+/// Returns a human-readable refusal if JSON decoding fails or any retail tariff,
+/// service policy, or billing/government invariant is violated.
 pub fn validate_json(raw: &str) -> Result<(), String> {
     let parsed: Seed = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-    if parsed.policy.bytes_per_unit == 0 || parsed.policy.short_message_bytes == 0 {
+    parsed
+        .retail
+        .validate()
+        .map_err(|e| format!("relays/service-v1.json retail: {e}"))?;
+    parsed
+        .policy
+        .validate()
+        .map_err(|e| format!("relays/service-v1.json policy: {e}"))?;
+    parsed
+        .billing
+        .validate()
+        .map_err(|e| format!("relays/service-v1.json billing: {e}"))?;
+    if parsed.scandal_title.trim().is_empty() || parsed.scandal_summary.trim().is_empty() {
         return Err(
-            "relays/service-v1.json: `policy.bytes_per_unit` and `short_message_bytes` must be > 0"
-                .to_owned(),
-        );
-    }
-    if parsed.policy.window_period_s == 0
-        || parsed.policy.window_duration_s > parsed.policy.window_period_s
-    {
-        return Err(
-            "relays/service-v1.json: `policy.window_duration_s` must not exceed `window_period_s`"
-                .to_owned(),
-        );
-    }
-    if parsed.retail.priority_minor < parsed.retail.standard_minor {
-        return Err(
-            "relays/service-v1.json: `retail.priority_minor` must be >= `retail.standard_minor`"
-                .to_owned(),
-        );
-    }
-    if parsed.billing.tariff.priority_minor < parsed.billing.tariff.standard_minor
-        || parsed.billing.tariff.sovereign_minor < parsed.billing.tariff.priority_minor
-    {
-        return Err(
-            "relays/service-v1.json: billing tariff must satisfy standard <= priority <= sovereign"
+            "relays/service-v1.json: `scandal_title` and `scandal_summary` must not be empty"
                 .to_owned(),
         );
     }

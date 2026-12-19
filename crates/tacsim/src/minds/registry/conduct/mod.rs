@@ -4,7 +4,7 @@ mod cargo;
 pub(crate) mod composition;
 pub(crate) mod factory;
 pub(crate) mod history;
-mod manifest;
+pub(crate) mod manifest;
 mod observation;
 mod run;
 #[cfg(test)]

@@ -53,6 +53,16 @@ impl Recipe {
     }
 }
 
+/// Validate a candidate `proving/conduct.json` document against the runtime
+/// [`Recipe`] schema and bounds (B-77).
+pub(crate) fn validate_conduct_json(raw: &str) -> Result<(), String> {
+    let recipe: Recipe =
+        serde_json::from_str(raw).map_err(|e| format!("proving/conduct.json: {e}"))?;
+    recipe
+        .validate()
+        .map_err(|e| format!("proving/conduct.json failed runtime Recipe::validate: {e:?}"))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
