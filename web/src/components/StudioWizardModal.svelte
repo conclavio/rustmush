@@ -8,6 +8,7 @@
     buildNewLookDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
+    sanitizeSlug,
     type ComponentArchetype,
     type StationArchetype,
     type UnitArchetype,
@@ -16,18 +17,52 @@
   import {
     buildStorefrontBundleDraft,
     validateStorefrontBundle,
+    type StorefrontBundleSpec,
+    type StorefrontGoodSpec,
   } from "$lib/content/storefront-bundle";
+  import type { CatalogData } from "$lib/content/store";
 
   export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront";
 
+  interface GoodDraftRow {
+    id: number;
+    good: string;
+    askPriceMajor: number;
+    stockQty: number;
+    bidPriceMajor: number;
+    intakeQty: number;
+  }
+
+  const FALLBACK_GOODS = [
+    "structural_alloys",
+    "industrial_parts",
+    "water",
+    "carbon_ore",
+    "ration_packs",
+    "propellant_slush",
+  ];
+
+  const FACTION_OPTIONS = [
+    "company",
+    "syndicate",
+    "coop",
+    "guild",
+    "authority",
+    "independent",
+  ];
+
   let {
     onGenerate,
+    onSubmitStorefront,
     onClose,
     initialDomain = "station",
+    catalog,
   }: {
     onGenerate: (result: WizardResult) => void;
+    onSubmitStorefront?: (spec: StorefrontBundleSpec) => void | Promise<void>;
     onClose: () => void;
     initialDomain?: WizardDomain;
+    catalog?: CatalogData;
   } = $props();
 
   let domain = $state<WizardDomain>("station");
@@ -54,33 +89,205 @@
   let sfRoomId = $state<string>("room.c10_slack_line");
   let sfClerkName = $state<string>("Tamsin Sato");
   let sfCapitalMajor = $state<number>(60000);
-  let sfGoodId = $state<string>("structural_alloys");
-  let sfAskPrice = $state<number>(720);
-  let sfStockQty = $state<number>(240);
-  let sfBidPrice = $state<number>(0);
+  let sfFaction = $state<string>("company");
+  let nextGoodRowId = 2;
+  let sfGoods = $state<GoodDraftRow[]>([
+    {
+      id: 1,
+      good: "structural_alloys",
+      askPriceMajor: 720,
+      stockQty: 240,
+      bidPriceMajor: 0,
+      intakeQty: 120,
+    },
+  ]);
+
+  const stationChoices = $derived(
+    (catalog?.stations ?? []).map((s) => ({
+      slug: s.pack_id.replace(/^neighborhood\./, ""),
+      packId: s.pack_id,
+      name: s.name ?? s.pack_id,
+      rooms: s.rooms ?? [],
+    })),
+  );
+  const matchedStation = $derived(
+    stationChoices.find((s) => s.slug === sanitizeSlug(sfStationSlug, "")) ?? null,
+  );
+  const portChoices = $derived(catalog?.ports ?? []);
+  const goodChoices = $derived(catalog?.goods ?? []);
+  const unitChoices = $derived(catalog?.units ?? []);
+
+  function buildStorefrontSpec(): StorefrontBundleSpec {
+    const goods: StorefrontGoodSpec[] = sfGoods.map((row) => ({
+      good: row.good,
+      askPriceMajor: row.askPriceMajor,
+      stockQty: row.stockQty,
+      bidPriceMajor: row.bidPriceMajor > 0 ? row.bidPriceMajor : undefined,
+      intakeQty: row.bidPriceMajor > 0 ? row.intakeQty : undefined,
+    }));
+    return {
+      stationSlug: sfStationSlug,
+      portId: sfPortId,
+      roomId: sfRoomId,
+      vendorSlug: slug,
+      orgName: title,
+      clerkName: sfClerkName,
+      capitalMajor: sfCapitalMajor,
+      faction: sfFaction,
+      goods,
+    };
+  }
 
   const storefrontValidation = $derived(
-    domain === "storefront"
-      ? validateStorefrontBundle({
-          stationSlug: sfStationSlug,
-          portId: sfPortId,
-          roomId: sfRoomId,
-          vendorSlug: slug,
-          orgName: title,
-          clerkName: sfClerkName,
-          capitalMajor: sfCapitalMajor,
-          faction: "company",
-          goods: [
-            {
-              good: sfGoodId,
-              askPriceMajor: sfAskPrice,
-              stockQty: sfStockQty,
-              bidPriceMajor: sfBidPrice > 0 ? sfBidPrice : undefined,
-            },
-          ],
-        })
-      : null,
+    domain === "storefront" ? validateStorefrontBundle(buildStorefrontSpec()) : null,
   );
+
+  const targetFiles = $derived.by(() => {
+    const existingIds = new Set((catalog?.packs ?? []).map((p) => p.id));
+    const clean = sanitizeSlug(
+      slug,
+      domain === "station"
+        ? "new_station"
+        : domain === "unit"
+          ? "custom_unit"
+          : domain === "look"
+            ? "custom_look"
+            : domain === "storefront"
+              ? "belt_factor"
+              : "custom_component",
+    );
+    if (domain === "station") {
+      const files = [
+        {
+          id: `neighborhood.${clean}`,
+          repoPath: `atlas/neighborhood.${clean}.json`,
+          exists: existingIds.has(`neighborhood.${clean}`),
+        },
+      ];
+      if (includeStarterCast) {
+        files.push({
+          id: `tacsim.cast.${clean}`,
+          repoPath: `cast/${clean}.json`,
+          exists: existingIds.has(`tacsim.cast.${clean}`),
+        });
+      }
+      if (includeRegionPack) {
+        files.push({
+          id: `region.${clean}`,
+          repoPath: `atlas/region.${clean}.json`,
+          exists: existingIds.has(`region.${clean}`),
+        });
+      }
+      return files;
+    }
+    if (domain === "unit") {
+      return [
+        {
+          id: `tacsim.pack.${clean}`,
+          repoPath: `units/${clean}.json`,
+          exists: existingIds.has(`tacsim.pack.${clean}`),
+        },
+      ];
+    }
+    if (domain === "look") {
+      const rp = `crates/mush-pixel/looks/${clean}.json`;
+      return [{ id: rp, repoPath: rp, exists: existingIds.has(rp) }];
+    }
+    if (domain === "storefront") {
+      const st = sanitizeSlug(sfStationSlug, "ceres_freeport");
+      const stId = `neighborhood.${st}`;
+      const castId = `tacsim.cast.${st}`;
+      const laneId = "tacsim.lane.ceres_phobos";
+      return [
+        { id: stId, repoPath: `atlas/${stId}.json`, exists: existingIds.has(stId) },
+        { id: castId, repoPath: `cast/${st}.json`, exists: existingIds.has(castId) },
+        { id: laneId, repoPath: "lane/ceres_phobos.json", exists: existingIds.has(laneId) },
+      ];
+    }
+    const folder =
+      componentArchetype === "recipe"
+        ? "industry"
+        : componentArchetype === "sensor_ecm"
+          ? "sensors"
+          : componentArchetype === "space_mount"
+            ? "space"
+            : "weapons";
+    return [
+      {
+        id: `tacsim.pack.${clean}`,
+        repoPath: `${folder}/${clean}.json`,
+        exists: existingIds.has(`tacsim.pack.${clean}`),
+      },
+    ];
+  });
+
+  function addStorefrontGood(): void {
+    const used = new Set(sfGoods.map((g) => g.good.trim().toLowerCase()));
+    const catPick = goodChoices.find((g) => !used.has(g.id.toLowerCase()));
+    const fallbackPick = FALLBACK_GOODS.find((id) => !used.has(id));
+    const goodId = catPick?.id ?? fallbackPick ?? `custom_good_${nextGoodRowId}`;
+    const ask =
+      catPick && catPick.reference_major > 0
+        ? Math.max(10, Math.round(catPick.reference_major))
+        : 320;
+    sfGoods = [
+      ...sfGoods,
+      {
+        id: nextGoodRowId++,
+        good: goodId,
+        askPriceMajor: ask,
+        stockQty: 120,
+        bidPriceMajor: 0,
+        intakeQty: 120,
+      },
+    ];
+  }
+
+  function removeStorefrontGood(rowId: number): void {
+    if (sfGoods.length <= 1) return;
+    sfGoods = sfGoods.filter((g) => g.id !== rowId);
+  }
+
+  function syncStationDefaults(nextSlug: string): void {
+    sfStationSlug = nextSlug;
+    const clean = sanitizeSlug(nextSlug, "");
+    if (!clean) return;
+    const matchPort = portChoices.find(
+      (p) => p.area === `neighborhood.${clean}` || p.location === clean || p.venue === clean,
+    );
+    if (matchPort) sfPortId = matchPort.id;
+    const matchStation = stationChoices.find((s) => s.slug === clean);
+    if (matchStation && matchStation.rooms.length > 0) {
+      const preferred =
+        matchStation.rooms.find(
+          (r) =>
+            r.id.includes("exchange") ||
+            r.id.includes("concourse") ||
+            r.id.includes("slack_line") ||
+            r.name.toLowerCase().includes("exchange"),
+        ) ?? matchStation.rooms[0];
+      if (preferred) sfRoomId = preferred.id;
+    }
+  }
+
+  function prefillLookFromUnit(unitId: string): void {
+    const unit = unitChoices.find((u) => u.unit_id === unitId);
+    if (!unit) return;
+    lookUnitId = unit.unit_id;
+    const derivedSlug = sanitizeSlug(unit.unit_id.replace(/^tacsim\.unit\./, ""), "unit_look");
+    slug = derivedSlug;
+    title = unit.label || derivedSlug;
+    const badgeChars = derivedSlug.replace(/[^a-z0-9]/g, "").slice(0, 3).toUpperCase();
+    lookShortCode = badgeChars || "UNT";
+    lookSpriteKind =
+      unit.class === "walker" ? "walker" : unit.class === "drone" ? "drone" : "vehicle";
+    if (unit.sections && unit.sections.length > 0) {
+      lookSectionsText = unit.sections.join(", ");
+    }
+    if (unit.weapon_slots && unit.weapon_slots.length > 0) {
+      lookWeaponsText = unit.weapon_slots.join(", ");
+    }
+  }
 
   function switchDomain(next: WizardDomain): void {
     domain = next;
@@ -158,26 +365,12 @@
       );
     } else if (domain === "storefront") {
       if (storefrontValidation && !storefrontValidation.ok) return;
-      onGenerate(
-        buildStorefrontBundleDraft({
-          stationSlug: sfStationSlug,
-          portId: sfPortId,
-          roomId: sfRoomId,
-          vendorSlug: slug,
-          orgName: title,
-          clerkName: sfClerkName,
-          capitalMajor: sfCapitalMajor,
-          faction: "company",
-          goods: [
-            {
-              good: sfGoodId,
-              askPriceMajor: sfAskPrice,
-              stockQty: sfStockQty,
-              bidPriceMajor: sfBidPrice > 0 ? sfBidPrice : undefined,
-            },
-          ],
-        }),
-      );
+      const spec = buildStorefrontSpec();
+      if (onSubmitStorefront) {
+        void onSubmitStorefront(spec);
+      } else {
+        onGenerate(buildStorefrontBundleDraft(spec));
+      }
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -284,10 +477,33 @@
         </select>
       </label>
     {:else if domain === "look"}
+      {#if unitChoices.length > 0}
+        <label class="field-label full-row">
+          <span>Prefill from Catalog Unit</span>
+          <select
+            aria-label="Prefill from Catalog Unit"
+            value={unitChoices.some((u) => u.unit_id === lookUnitId) ? lookUnitId : ""}
+            onchange={(e) => {
+              const v = (e.currentTarget as HTMLSelectElement).value;
+              if (v) prefillLookFromUnit(v);
+            }}
+          >
+            <option value="">-- Select a unit to auto-fill sections &amp; weapon slots --</option>
+            {#each unitChoices as u (u.unit_id)}
+              <option value={u.unit_id}>{u.label} ({u.unit_id})</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <label class="field-label">
         <span>Bound Unit ID</span>
-        <input type="text" bind:value={lookUnitId} />
+        <input type="text" list="wiz-unit-ids" bind:value={lookUnitId} />
       </label>
+      <datalist id="wiz-unit-ids">
+        {#each unitChoices as u (u.unit_id)}
+          <option value={u.unit_id}>{u.label}</option>
+        {/each}
+      </datalist>
       <label class="field-label">
         <span>Short Map Badge (1–4 chars)</span>
         <input type="text" maxlength="4" bind:value={lookShortCode} />
@@ -315,16 +531,38 @@
     {:else if domain === "storefront"}
       <label class="field-label">
         <span>Station Slug</span>
-        <input type="text" bind:value={sfStationSlug} />
+        <input
+          type="text"
+          list="wiz-station-slugs"
+          value={sfStationSlug}
+          oninput={(e) => syncStationDefaults((e.currentTarget as HTMLInputElement).value)}
+        />
       </label>
+      <datalist id="wiz-station-slugs">
+        {#each stationChoices as st (st.packId)}
+          <option value={st.slug}>{st.name}</option>
+        {/each}
+      </datalist>
       <label class="field-label">
         <span>Port Entry ID</span>
-        <input type="text" bind:value={sfPortId} />
+        <input type="text" list="wiz-port-ids" bind:value={sfPortId} />
       </label>
+      <datalist id="wiz-port-ids">
+        {#each portChoices as p (p.id)}
+          <option value={p.id}>{p.location || p.venue}</option>
+        {/each}
+      </datalist>
       <label class="field-label">
         <span>Room Entry ID</span>
-        <input type="text" bind:value={sfRoomId} />
+        <input type="text" list="wiz-room-ids" bind:value={sfRoomId} />
       </label>
+      <datalist id="wiz-room-ids">
+        {#if matchedStation}
+          {#each matchedStation.rooms as rm (rm.id)}
+            <option value={rm.id}>{rm.name}</option>
+          {/each}
+        {/if}
+      </datalist>
       <label class="field-label">
         <span>Signatory Clerk Name</span>
         <input type="text" bind:value={sfClerkName} />
@@ -334,28 +572,101 @@
         <input type="number" min="1000" step="1000" bind:value={sfCapitalMajor} />
       </label>
       <label class="field-label">
-        <span>Primary Commodity ID</span>
-        <input type="text" bind:value={sfGoodId} />
+        <span>Faction</span>
+        <select bind:value={sfFaction}>
+          {#each FACTION_OPTIONS as fac (fac)}
+            <option value={fac}>{fac}</option>
+          {/each}
+        </select>
       </label>
-      <label class="field-label">
-        <span>Ask Price (cr)</span>
-        <input type="number" min="1" bind:value={sfAskPrice} />
-      </label>
-      <label class="field-label">
-        <span>Initial Stock Qty</span>
-        <input type="number" min="1" bind:value={sfStockQty} />
-      </label>
-      <label class="field-label">
-        <span>Optional Bid Price (0 = ask only)</span>
-        <input type="number" min="0" bind:value={sfBidPrice} />
-      </label>
+
+      <div class="goods-box">
+        <div class="goods-head">
+          <span>Stocked Commodities ({sfGoods.length})</span>
+          <button type="button" class="mini-btn" onclick={addStorefrontGood}>
+            + Add Commodity
+          </button>
+        </div>
+        <datalist id="wiz-good-ids">
+          {#each goodChoices as g (g.id)}
+            <option value={g.id}>{g.label} (ref {g.reference_major} cr)</option>
+          {/each}
+        </datalist>
+        {#each sfGoods as row, idx (row.id)}
+          <div class="good-row">
+            <label class="field-label">
+              <span>Commodity #{idx + 1}</span>
+              <input
+                type="text"
+                aria-label={`Commodity ID ${idx + 1}`}
+                list="wiz-good-ids"
+                bind:value={row.good}
+              />
+            </label>
+            <label class="field-label">
+              <span>Ask (cr)</span>
+              <input
+                type="number"
+                min="1"
+                aria-label={`Ask Price ${idx + 1}`}
+                bind:value={row.askPriceMajor}
+              />
+            </label>
+            <label class="field-label">
+              <span>Stock Qty</span>
+              <input
+                type="number"
+                min="1"
+                aria-label={`Stock Qty ${idx + 1}`}
+                bind:value={row.stockQty}
+              />
+            </label>
+            <label class="field-label">
+              <span>Bid (0 = off)</span>
+              <input
+                type="number"
+                min="0"
+                aria-label={`Bid Price ${idx + 1}`}
+                bind:value={row.bidPriceMajor}
+              />
+            </label>
+            {#if row.bidPriceMajor > 0}
+              <label class="field-label">
+                <span>Intake Qty</span>
+                <input
+                  type="number"
+                  min="1"
+                  aria-label={`Intake Qty ${idx + 1}`}
+                  bind:value={row.intakeQty}
+                />
+              </label>
+            {/if}
+            <button
+              type="button"
+              class="mini-btn danger-btn"
+              title="Remove commodity"
+              aria-label={`Remove Commodity ${idx + 1}`}
+              disabled={sfGoods.length <= 1}
+              onclick={() => removeStorefrontGood(row.id)}
+            >
+              ×
+            </button>
+          </div>
+        {/each}
+      </div>
+
       {#if storefrontValidation}
         <div class="bundle-preview">
           <span>
             Links: <code>{storefrontValidation.storefrontItemRef}</code> + <code>{storefrontValidation.signatoryNpcRef}</code>
           </span>
           {#if !storefrontValidation.ok}
-            <strong class="bundle-err">{storefrontValidation.errors[0]}</strong>
+            <strong class="bundle-err">
+              {storefrontValidation.errors[0]}
+              {#if storefrontValidation.errors.length > 1}
+                (+{storefrontValidation.errors.length - 1} more)
+              {/if}
+            </strong>
           {/if}
         </div>
       {/if}
@@ -372,8 +683,23 @@
     {/if}
   </div>
 
+  <div class="target-preview" aria-label="Target workspace files">
+    <span class="preview-label">Staged files ({targetFiles.length}):</span>
+    {#each targetFiles as f (f.repoPath)}
+      <span class="file-chip" class:patch={f.exists}>
+        <code>{f.repoPath}</code>
+        <em>{f.exists ? "patch" : "new"}</em>
+      </span>
+    {/each}
+  </div>
+
   <div class="wiz-foot">
-    <button type="button" class="primary" onclick={submitWizard}>
+    <button
+      type="button"
+      class="primary"
+      disabled={storefrontValidation !== null && !storefrontValidation.ok}
+      onclick={submitWizard}
+    >
       Generate &amp; Stage into Workspace
     </button>
   </div>
@@ -470,5 +796,74 @@
   }
   .bundle-err {
     color: #ff7b72;
+  }
+  .full-row {
+    grid-column: 1 / -1;
+  }
+  .goods-box {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 7px;
+  }
+  .goods-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #c9d1d9;
+    font-weight: 600;
+  }
+  .good-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.5fr) repeat(auto-fit, minmax(84px, 1fr)) auto;
+    gap: 6px;
+    align-items: end;
+  }
+  .danger-btn {
+    border-color: rgba(248, 81, 73, 0.45);
+    color: #ff7b72;
+    padding: 4px 8px;
+  }
+  .danger-btn:disabled,
+  .primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .target-preview {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: #8b949e;
+  }
+  .preview-label {
+    font-weight: 600;
+  }
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 2px 6px;
+    color: #c9d1d9;
+  }
+  .file-chip.patch {
+    border-color: #d29922;
+  }
+  .file-chip em {
+    font-style: normal;
+    font-size: 10px;
+    color: #58a6ff;
+  }
+  .file-chip.patch em {
+    color: #e3b341;
   }
 </style>
