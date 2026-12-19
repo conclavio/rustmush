@@ -1025,7 +1025,62 @@ namespace TacSim.World
             if (s == "structural_alloy_stock") return "structural_alloys";
             if (s == "reaction_mass") return "propellant";
             if (s == "voyage_provisions") return "provisions";
+            if (s == "carbon_billet") return "carbon_feedstock";
+            if (s == "space_torpedoes") return "torpedo";
+            if (s == "spinal_gun_rounds") return "spinal_round";
+            if (s == "point_defense_rounds") return "pd_box";
+            if (s == "relay_blanks") return "relay_blank";
+            if (s == "30_mm_ap_rounds") return "ammo_ap_30";
+            if (s == "7.62_mm_ball") return "ammo_ball_762";
+            if (s == "105_mm_he_rounds") return "ammo_he_105";
+            if (s == "anti_armor_missiles") return "ammo_missile";
             return s;
+        }
+
+        /// <summary>
+        /// Review B-65: Maps any server venue display name, venue ID, or port alias onto its
+        /// canonical venue ID (`crates/tacsim/content/lane/ceres_phobos.json`).
+        /// </summary>
+        public static string ResolveCanonicalVenuePortId(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string low = raw.Trim().ToLowerInvariant();
+            if (low == "stickney" || low.Contains("stickney") || low == "phobos") return "stickney";
+            if (low == "ceres" || low.Contains("ceres_freeport") || (low.Contains("ceres") && !low.Contains("commons")) ||
+                (low.Contains("freeport") && !low.Contains("commons"))) return "ceres";
+            if (low == "luna" || low.Contains("aitken") || low.Contains("luna_port")) return "luna";
+            if (low == "deimos" || low.Contains("voltaire") || low.Contains("deimos_port")) return "deimos";
+            if (low == "isidis" || low.Contains("isidis") || low.Contains("mars_port")) return "isidis";
+            if (low == "titan" || low.Contains("ligeia") || low.Contains("titan_port")) return "titan";
+            if (low == "commons" || low.Contains("freeport commons") || low.Contains("ceres_commons")) return "commons";
+            if (low == "kerwan" || low.Contains("kerwan")) return "kerwan";
+            if (low == "ahuna" || low.Contains("ahuna")) return "ahuna";
+            if (low == "juling" || low.Contains("juling")) return "juling";
+            if (low == "occator" || low.Contains("occator")) return "occator";
+            if (low == "rheasilvia" || low.Contains("rheasilvia")) return "rheasilvia";
+            if (low == "urvara" || low.Contains("urvara")) return "urvara";
+            return low;
+        }
+
+        /// <summary>
+        /// Review B-64: Standing orders (`+ship/order`) refuse `GoodClass::Part` and `GoodClass::Kit`
+        /// (`crates/tacsim/src/port/orders.rs:1256-1263`).
+        /// </summary>
+        public static bool IsOrderableTradeGood(string rawGood, GoodItemDef goodDef = null)
+        {
+            string g = (rawGood ?? string.Empty).Trim().ToLowerInvariant();
+            if (g.StartsWith("tacsim:", StringComparison.Ordinal)) g = g.Substring(7);
+            if (string.IsNullOrEmpty(g)) return false;
+            string cls = (goodDef?.GoodClass ?? string.Empty).Trim().ToLowerInvariant();
+            if (cls == "part" || cls == "kit") return false;
+            if (g.StartsWith("tacsim.part.", StringComparison.Ordinal) ||
+                g.StartsWith("part.", StringComparison.Ordinal) ||
+                g.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) ||
+                g.StartsWith("hull_kit.", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            return true;
         }
 
         /// <summary>
@@ -1359,12 +1414,19 @@ namespace TacSim.World
 
         private bool TryFindBulletinBidForPort(string destPort, string goodSlug, out long bidMinor, out string portLabel)
         {
+            return TryFindBulletinBidForPort(destPort, goodSlug, out bidMinor, out _, out portLabel);
+        }
+
+        private bool TryFindBulletinBidForPort(string destPort, string goodSlug, out long bidMinor, out int bidQty, out string portLabel)
+        {
             bidMinor = 0;
+            bidQty = 0;
             portLabel = string.Empty;
             var quotes = GetBulletinQuotesForGood(goodSlug);
             if (quotes == null || quotes.Count == 0 || string.IsNullOrWhiteSpace(destPort))
                 return false;
             string needle = destPort.Trim().ToLowerInvariant();
+            string canonNeedle = ResolveCanonicalVenuePortId(needle);
             for (int i = 0; i < quotes.Count; i++)
             {
                 var q = quotes[i];
@@ -1373,18 +1435,18 @@ namespace TacSim.World
                 string pid = (q.PortId ?? string.Empty).Trim().ToLowerInvariant();
                 string ven = (q.Venue ?? string.Empty).Trim().ToLowerInvariant();
                 string pnm = (q.PortName ?? string.Empty).Trim().ToLowerInvariant();
+                string canonQ = ResolveCanonicalVenuePortId(!string.IsNullOrEmpty(pid) ? pid : (!string.IsNullOrEmpty(ven) ? ven : pnm));
                 bool match =
-                    pid == needle || ven == needle || pnm == needle ||
-                    (!string.IsNullOrEmpty(pid) && needle.Contains(pid, StringComparison.Ordinal)) ||
-                    (!string.IsNullOrEmpty(pnm) && pnm.Contains(needle, StringComparison.Ordinal)) ||
-                    (needle == "phobos" && (pid == "stickney" || pnm.Contains("stickney", StringComparison.Ordinal)));
+                    (!string.IsNullOrEmpty(canonNeedle) && !string.IsNullOrEmpty(canonQ) && canonNeedle == canonQ) ||
+                    pid == needle || ven == needle || pnm == needle;
                 if (match && q.BestBidMinor.Value > bidMinor)
                 {
                     bidMinor = q.BestBidMinor.Value;
+                    bidQty = q.BidQuantity;
                     portLabel = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destPort);
                 }
             }
-            return bidMinor > 0;
+            return bidMinor > 0 && bidQty > 0;
         }
 
         /// <summary>
@@ -1787,27 +1849,23 @@ namespace TacSim.World
             public string DestLabel;
             public long AskUnitMinor;
             public long DestBidMinor;
+            public int DestBidQty;
             public long UnitSpreadMinor;
             public int LoadableQty;
+            public long TotalCostMinor;
             public long EstTotalProfitMinor;
             public string AtomicBuyCommand;
         }
 
         /// <summary>
-        /// Wave LZ: Scans local Exchange asks against the destination port's Daily Bulletin bid
-        /// (falling back to corridor reference bids) to surface the highest-profit outbound cargo
-        /// trade a captain can load before departing for <paramref name="destPort"/>.
+        /// Wave LZ / Review B-63: Scans local Exchange asks against the destination port's LIVE Daily
+        /// Bulletin bid (never invented fallback bids) and caps loadable quantity by destination
+        /// `bid_qty`, ask stock, hold fit, and available credits.
         /// </summary>
         public bool TryFindBestOutboundArbitrageForPort(string destPort, out OutboundRouteArbitrage arbitrage)
         {
             arbitrage = default;
-            if (string.IsNullOrWhiteSpace(destPort) || Listings == null || Listings.Count == 0)
-                return false;
-
-            string d = destPort.Trim().ToLowerInvariant();
-            bool isStickney = d == "stickney" || d.Contains("stickney") || d == "phobos";
-            bool isCeres = d == "ceres" || d.Contains("ceres") || d.Contains("freeport");
-            if (!isStickney && !isCeres && !HasMarketBulletin)
+            if (string.IsNullOrWhiteSpace(destPort) || Listings == null || Listings.Count == 0 || !HasMarketBulletin)
                 return false;
 
             bool hasCreditBaseline = CreditsMinor > 0 ||
@@ -1828,20 +1886,23 @@ namespace TacSim.World
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
                     continue;
 
-                long destBidMinor = ResolveDestinationBidMinor(destPort, slug, isStickney, isCeres, out string destLabel);
-                if (destBidMinor <= askMinor) continue;
+                // Review B-63: Offer outbound load ONLY against a live Daily Bulletin bid with positive bid_qty.
+                if (!TryFindBulletinBidForPort(destPort, slug, out long destBidMinor, out int destBidQty, out string destLabel))
+                    continue;
+                if (destBidMinor <= askMinor || destBidQty <= 0) continue;
 
                 long unitSpread = destBidMinor - askMinor;
                 int fitUnits = !string.IsNullOrEmpty(ShipHullId)
                     ? ComputeMaxAdditionalUnitsForHold(slug)
                     : row.Quantity;
-                int loadable = Math.Min(row.Quantity, Math.Max(0, fitUnits));
+                int loadable = Math.Min(Math.Min(row.Quantity, destBidQty), Math.Max(0, fitUnits));
                 if (hasCreditBaseline)
                 {
                     int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / askMinor);
                     loadable = Math.Min(loadable, affordable);
                 }
-                long totalProfit = loadable > 0 ? unitSpread * loadable : 0;
+                long totalCost = loadable > 0 ? askMinor * loadable : 0L;
+                long totalProfit = loadable > 0 ? unitSpread * loadable : 0L;
 
                 bool better = !found ||
                     (totalProfit > arbitrage.EstTotalProfitMinor) ||
@@ -1862,8 +1923,10 @@ namespace TacSim.World
                         DestLabel = destLabel,
                         AskUnitMinor = askMinor,
                         DestBidMinor = destBidMinor,
+                        DestBidQty = destBidQty,
                         UnitSpreadMinor = unitSpread,
                         LoadableQty = loadable,
+                        TotalCostMinor = totalCost,
                         EstTotalProfitMinor = totalProfit,
                         AtomicBuyCommand = buyCmd ?? string.Empty
                     };
@@ -2290,7 +2353,9 @@ namespace TacSim.World
                     });
                 }
 
-                if (destQuote.BestAskMinor.HasValue && destQuote.BestAskMinor.Value > 0 && destQuote.AskQuantity > 0)
+                if (IsOrderableTradeGood(kv.Key, goodDef) &&
+                    IsOrderableTradeGood(slug, goodDef) &&
+                    destQuote.BestAskMinor.HasValue && destQuote.BestAskMinor.Value > 0 && destQuote.AskQuantity > 0)
                 {
                     long askMinor = destQuote.BestAskMinor.Value;
                     for (int j = 0; j < quotes.Count; j++)
@@ -2388,6 +2453,8 @@ namespace TacSim.World
                     continue;
                 if (string.IsNullOrEmpty(outLeg.BuyPortId) || string.IsNullOrEmpty(outLeg.SellPortId))
                     continue;
+                if (!IsOrderableTradeGood(outLeg.GoodSlug, FindGoodByNameOrCode(outLeg.GoodSlug)))
+                    continue;
 
                 int outQty = outLeg.HoldLoadQty > 0
                     ? outLeg.HoldLoadQty
@@ -2406,6 +2473,8 @@ namespace TacSim.World
                 {
                     if (i == j) continue;
                     var retLeg = spreads[j];
+                    if (!IsOrderableTradeGood(retLeg.GoodSlug, FindGoodByNameOrCode(retLeg.GoodSlug)))
+                        continue;
                     if (!string.Equals(retLeg.BuyPortId, outLeg.SellPortId, StringComparison.OrdinalIgnoreCase) ||
                         !string.Equals(retLeg.SellPortId, outLeg.BuyPortId, StringComparison.OrdinalIgnoreCase))
                     {
@@ -4553,6 +4622,11 @@ namespace TacSim.World
             public string SummaryText;
         }
 
+        // Review B-65: Server renders `buy {label}, {qty} {unit}` / `sell {label}, all` (`crates/tacsim/src/port/orders.rs:910-931`),
+        // where `{label}` may contain commas (e.g. `yard fittings, crated, 10 t`), and `depart for {venue_name} now|at ...`.
+        private static readonly Regex RxOrderBuySellComma = new Regex(
+            @"^\s*(buy|sell)\s+(.+?),\s*(all|fill|\d+(?:\s+[a-z][a-z0-9_./-]*)?)(?:\s*,|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxOrderBuySellQtyFirst = new Regex(
             @"^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -4560,23 +4634,23 @@ namespace TacSim.World
             @"^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxOrderDepartPort = new Regex(
-            @"^\s*depart\s+([a-z0-9_-]+)",
+            @"^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|daily\s+at\b|at\b|until\b|via\b|throttle\b)|,|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private long ResolveOrderPortAskUnitMinor(string portId, string slug)
         {
-            if (!string.IsNullOrWhiteSpace(portId))
+            string canon = ResolveCanonicalVenuePortId(portId);
+            if (!string.IsNullOrWhiteSpace(canon))
             {
                 var quotes = GetBulletinQuotesForGood(slug);
-                string p = portId.Trim().ToLowerInvariant();
                 if (quotes != null)
                 {
                     for (int i = 0; i < quotes.Count; i++)
                     {
                         var q = quotes[i];
                         if (q == null || !q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0 || q.AskQuantity <= 0) continue;
-                        if (string.Equals(q.PortId, p, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(q.Venue, p, StringComparison.OrdinalIgnoreCase))
+                        string qCanon = ResolveCanonicalVenuePortId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                        if (string.Equals(qCanon, canon, StringComparison.OrdinalIgnoreCase))
                             return q.BestAskMinor.Value;
                     }
                 }
@@ -4586,21 +4660,47 @@ namespace TacSim.World
 
         private long ResolveOrderPortBidUnitMinor(string portId, string slug)
         {
-            if (!string.IsNullOrWhiteSpace(portId))
+            string canon = ResolveCanonicalVenuePortId(portId);
+            if (!string.IsNullOrWhiteSpace(canon))
             {
-                string p = portId.Trim().ToLowerInvariant();
-                bool isStickney = p == "stickney" || p.Contains("stickney") || p == "phobos";
-                bool isCeres = p == "ceres" || p.Contains("ceres") || p.Contains("freeport");
-                long bid = ResolveDestinationBidMinor(p, slug, isStickney, isCeres, out _);
+                if (TryFindBulletinBidForPort(canon, slug, out long bBid, out _, out _) && bBid > 0L)
+                    return bBid;
+                bool isStickney = canon == "stickney";
+                bool isCeres = canon == "ceres";
+                long bid = ResolveDestinationBidMinor(canon, slug, isStickney, isCeres, out _);
                 if (bid > 0L) return bid;
             }
             return ResolveWorksOutputBestSellMinor(slug, out _);
         }
 
         /// <summary>
-        /// Wave ML: Simulates remaining non-terminal legs in a filed `+ship/orders` plan across
-        /// ports (tracking `depart <port>` transitions) and estimates buy outlay, sell revenue,
-        /// and net automated loop margin from Daily Port Bulletins and local market quotes.
+        /// Review B-64: Resolves the canonical port where the ship will end up after all non-terminal
+        /// legs in the currently filed `+ship/orders` plan (falling back to current port).
+        /// </summary>
+        public static string ResolveSailingPlanTerminalPortId(
+            IReadOnlyList<SailingOrderLegInput> orders,
+            string currentPort)
+        {
+            string port = ResolveCanonicalVenuePortId(currentPort);
+            if (orders == null) return port;
+            for (int i = 0; i < orders.Count; i++)
+            {
+                var leg = orders[i];
+                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
+                var dm = RxOrderDepartPort.Match(leg.Summary);
+                if (dm.Success)
+                {
+                    string next = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
+                    if (!string.IsNullOrEmpty(next)) port = next;
+                }
+            }
+            return port;
+        }
+
+        /// <summary>
+        /// Wave ML / Review B-65: Simulates remaining non-terminal legs in a filed `+ship/orders` plan
+        /// across ports (tracking `depart for <Port> now` transitions and server `buy/sell <label>, <qty> <unit>`
+        /// rows) and estimates buy outlay, sell revenue, and net automated loop margin.
         /// </summary>
         public bool TryEvaluateSailingPlanPnl(
             IReadOnlyList<SailingOrderLegInput> orders,
@@ -4609,9 +4709,8 @@ namespace TacSim.World
             summary = default;
             if (orders == null || orders.Count == 0) return false;
 
-            string simPort = !string.IsNullOrWhiteSpace(ActiveVenue)
-                ? ActiveVenue.Trim().ToLowerInvariant()
-                : (!string.IsNullOrWhiteSpace(ShipDockedPort) ? ShipDockedPort.Trim().ToLowerInvariant() : string.Empty);
+            string simPort = ResolveCanonicalVenuePortId(
+                !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
 
             var plannedBoughtQty = new Dictionary<string, int>(StringComparer.Ordinal);
             int remainingLegs = 0;
@@ -4628,34 +4727,46 @@ namespace TacSim.World
                 remainingLegs++;
 
                 if (!string.IsNullOrWhiteSpace(leg.PortLabel))
-                    simPort = leg.PortLabel.Trim().ToLowerInvariant();
+                    simPort = ResolveCanonicalVenuePortId(leg.PortLabel);
 
                 var dm = RxOrderDepartPort.Match(leg.Summary);
                 if (dm.Success)
                 {
                     departLegs++;
-                    simPort = dm.Groups[1].Value.Trim().ToLowerInvariant();
+                    simPort = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
                     continue;
                 }
 
                 string action = string.Empty;
                 string goodTok = string.Empty;
                 string qtyTok = string.Empty;
-                var m1 = RxOrderBuySellQtyFirst.Match(leg.Summary);
-                if (m1.Success)
+                var mc = RxOrderBuySellComma.Match(leg.Summary);
+                if (mc.Success)
                 {
-                    action = m1.Groups[1].Value.ToLowerInvariant();
-                    qtyTok = m1.Groups[2].Value.ToLowerInvariant();
-                    goodTok = m1.Groups[3].Value;
+                    action = mc.Groups[1].Value.ToLowerInvariant();
+                    goodTok = mc.Groups[2].Value.Trim();
+                    string rawAmt = mc.Groups[3].Value.Trim().ToLowerInvariant();
+                    var numM = Regex.Match(rawAmt, @"^(\d+)");
+                    qtyTok = numM.Success ? numM.Groups[1].Value : rawAmt;
                 }
                 else
                 {
-                    var m2 = RxOrderBuySellGoodFirst.Match(leg.Summary);
-                    if (m2.Success)
+                    var m1 = RxOrderBuySellQtyFirst.Match(leg.Summary);
+                    if (m1.Success)
                     {
-                        action = m2.Groups[1].Value.ToLowerInvariant();
-                        goodTok = m2.Groups[2].Value;
-                        qtyTok = m2.Groups[3].Value.ToLowerInvariant();
+                        action = m1.Groups[1].Value.ToLowerInvariant();
+                        qtyTok = m1.Groups[2].Value.ToLowerInvariant();
+                        goodTok = m1.Groups[3].Value;
+                    }
+                    else
+                    {
+                        var m2 = RxOrderBuySellGoodFirst.Match(leg.Summary);
+                        if (m2.Success)
+                        {
+                            action = m2.Groups[1].Value.ToLowerInvariant();
+                            goodTok = m2.Groups[2].Value;
+                            qtyTok = m2.Groups[3].Value.ToLowerInvariant();
+                        }
                     }
                 }
                 if (string.IsNullOrEmpty(action)) continue;

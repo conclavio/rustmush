@@ -1737,6 +1737,15 @@ function canonicalCargoGoodSlug(raw: string | null | undefined): string {
   if (cleaned === "structural_alloy_stock") return "structural_alloys";
   if (cleaned === "reaction_mass") return "propellant";
   if (cleaned === "voyage_provisions") return "provisions";
+  if (cleaned === "carbon_billet") return "carbon_feedstock";
+  if (cleaned === "space_torpedoes") return "torpedo";
+  if (cleaned === "spinal_gun_rounds") return "spinal_round";
+  if (cleaned === "point_defense_rounds") return "pd_box";
+  if (cleaned === "relay_blanks") return "relay_blank";
+  if (cleaned === "30_mm_ap_rounds") return "ammo_ap_30";
+  if (cleaned === "7.62_mm_ball") return "ammo_ball_762";
+  if (cleaned === "105_mm_he_rounds") return "ammo_he_105";
+  if (cleaned === "anti_armor_missiles") return "ammo_missile";
   return cleaned;
 }
 
@@ -1816,7 +1825,7 @@ function findBulletinBidForPort(
   marketBulletins: MarketBulletinSnapshot | null | undefined,
   destPort: string,
   goodSlug: string,
-): { bidMinor: number; portName: string } | null {
+): { bidMinor: number; bidQty: number; portName: string } | null {
   if (!marketBulletins?.byGood) return null;
   const want = canonicalCargoGoodSlug(goodSlug);
   const rows =
@@ -1825,7 +1834,8 @@ function findBulletinBidForPort(
     null;
   if (!rows || rows.length === 0) return null;
   const needle = destPort.trim().toLowerCase();
-  let best: { bidMinor: number; portName: string } | null = null;
+  const canonDest = resolveCanonicalVenuePortId(needle);
+  let best: { bidMinor: number; bidQty: number; portName: string } | null = null;
   for (const q of rows) {
     if (q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
     const pid = (q.portId || "").trim().toLowerCase();
@@ -1835,11 +1845,12 @@ function findBulletinBidForPort(
       pid === needle ||
       ven === needle ||
       pnm === needle ||
+      (canonDest.length > 0 && (pid === canonDest || ven === canonDest)) ||
       (pid.length > 0 && needle.includes(pid)) ||
       (pnm.length > 0 && pnm.includes(needle)) ||
       (needle === "phobos" && (pid === "stickney" || pnm.includes("stickney")));
     if (match && (!best || q.bestBidMinor > best.bidMinor)) {
-      best = { bidMinor: q.bestBidMinor, portName: q.portName || destPort };
+      best = { bidMinor: q.bestBidMinor, bidQty: q.bidQty, portName: q.portName || destPort };
     }
   }
   return best;
@@ -3600,57 +3611,23 @@ export function compareGroundWashFamilies(
 
 // ── Wave LZ: Solar Map Destination Net Cargo P/L & Outbound Bulletin Arbitrage ─
 
+/**
+ * Review B-63 / B-44 / B-139: Only trust live Daily Port Bulletin bids with positive `bidQty`;
+ * never invent hardcoded reference bids when no live bulletin bid exists.
+ */
 function resolveDestinationRefBidMinor(
   destPort: string,
   goodSlug: string,
   marketBulletins?: MarketBulletinSnapshot | null,
-): { bidMinor: number; destLabel: string } | null {
-  const d = destPort.trim().toLowerCase();
-  const isStickney = d === "stickney" || d.includes("stickney") || d === "phobos";
-  const isCeres = d === "ceres" || d.includes("ceres") || d.includes("freeport");
-
+): { bidMinor: number; bidQty: number; destLabel: string } | null {
   const bMatch = findBulletinBidForPort(marketBulletins, destPort, goodSlug);
-  if (bMatch && bMatch.bidMinor > 0) {
+  if (bMatch && bMatch.bidMinor > 0 && bMatch.bidQty > 0) {
     return {
       bidMinor: bMatch.bidMinor,
-      destLabel:
-        bMatch.portName ||
-        (isStickney ? "Stickney Yards" : isCeres ? "Ceres Freeport" : destPort.trim()),
+      bidQty: bMatch.bidQty,
+      destLabel: bMatch.portName || destPort.trim(),
     };
   }
-
-  if (isStickney) {
-    const ref =
-      goodSlug === "metals"
-        ? 28000
-        : goodSlug === "volatiles"
-          ? 15000
-          : goodSlug === "strategic_ore"
-            ? 70000
-            : goodSlug === "carbon_ore"
-              ? 6000
-              : 0;
-    return ref > 0 ? { bidMinor: ref, destLabel: "Stickney Yards" } : null;
-  }
-
-  if (isCeres) {
-    const ref =
-      goodSlug === "industrial_parts"
-        ? 60000
-        : goodSlug === "structural_alloys"
-          ? 45000
-          : goodSlug === "strategic_ore"
-            ? 60000
-            : goodSlug === "metal_ore"
-              ? 7000
-              : goodSlug === "carbon_ore"
-                ? 5000
-                : goodSlug === "ice_ore"
-                  ? 3500
-                  : 0;
-    return ref > 0 ? { bidMinor: ref, destLabel: "Ceres Freeport" } : null;
-  }
-
   return null;
 }
 
@@ -3715,16 +3692,18 @@ export interface OutboundRouteArbitrage {
   destLabel: string;
   askUnitMinor: number;
   destBidMinor: number;
+  destBidQty: number;
   unitSpreadMinor: number;
   loadableQty: number;
+  totalCostMinor: number;
   estTotalProfitMinor: number;
   buyCommand: string | null;
 }
 
 /**
- * Wave LZ: Finds the best profitable local ask to load before departing for `destPort`,
- * using live Daily Port Bulletin bids (or Stickney/Ceres corridor reference bids) and
- * clamping loadable units to remaining hold capacity, listing stock, and liquid credits.
+ * Wave LZ / Review B-63: Finds the best profitable local ask to load before departing for
+ * `destPort`, using ONLY live Daily Port Bulletin bids and capping loadable units to the
+ * destination bid's remaining `bidQty`, listing stock, hold capacity, and liquid credits.
  */
 export function findBestOutboundArbitrageForPort(params: {
   destPort: string | null | undefined;
@@ -3747,10 +3726,11 @@ export function findBestOutboundArbitrageForPort(params: {
     if (!slug || slug === "propellant" || slug === "provisions") continue;
 
     const bidInfo = resolveDestinationRefBidMinor(destPort, slug, marketBulletins);
-    if (!bidInfo || bidInfo.bidMinor <= row.unitPriceMinor) continue;
+    if (!bidInfo || bidInfo.bidMinor <= row.unitPriceMinor || bidInfo.bidQty <= 0) continue;
 
     const unitSpreadMinor = bidInfo.bidMinor - row.unitPriceMinor;
-    let loadableQty = row.quantity;
+    // Review B-63: Cap quantity at destination bulletin `bidQty` so we never overbuy beyond bid intake.
+    let loadableQty = Math.min(row.quantity, bidInfo.bidQty);
     if (stowage && hasActiveHull !== false) {
       const fits = computeRemainingFitUnits(row, gMap, stowage);
       if (fits !== null) {
@@ -3764,6 +3744,7 @@ export function findBestOutboundArbitrageForPort(params: {
       const affordable = Math.floor(creditsMinor / row.unitPriceMinor);
       loadableQty = Math.min(loadableQty, Math.max(0, affordable));
     }
+    const totalCostMinor = loadableQty > 0 ? row.unitPriceMinor * loadableQty : 0;
     const estTotalProfitMinor = loadableQty > 0 ? unitSpreadMinor * loadableQty : 0;
     const better =
       !best ||
@@ -3781,12 +3762,14 @@ export function findBestOutboundArbitrageForPort(params: {
         destLabel: bidInfo.destLabel,
         askUnitMinor: row.unitPriceMinor,
         destBidMinor: bidInfo.bidMinor,
+        destBidQty: bidInfo.bidQty,
         unitSpreadMinor,
         loadableQty,
+        totalCostMinor,
         estTotalProfitMinor,
         buyCommand:
           loadableQty > 0
-            ? `+market/buy #${row.listingId}=${loadableQty} go max=${row.unitPriceMinor * loadableQty}`
+            ? `+market/buy #${row.listingId}=${loadableQty} go max=${totalCostMinor}`
             : null,
       };
     }
@@ -5079,22 +5062,57 @@ export interface SailingPlanPnlSummary {
   summaryText: string;
 }
 
+// Review B-65: Match real server order rows (`crates/tacsim/src/port/orders.rs:910-965`):
+//   `buy metal concentrate, 20 t, not over 200 cr/t`
+//   `buy yard fittings, crated, 10 t`
+//   `sell Metals, all, not under 250 cr/t`
+//   `depart for Stickney Yards now`
+//   `depart for Aitken Highport at 14:30 UTC tomorrow, via Kirkwood Depot`
+// while preserving compatibility with compact shorthand rows (`buy 20 metals`, `depart stickney`).
+const ORDER_BUY_SELL_COMMA_RE =
+  /^\s*(buy|sell)\s+(.+?),\s*(all|fill|\d+(?:\s+[a-z][a-z0-9_-]*)?)(?:\s*,|\s*\(|$)/i;
 const ORDER_BUY_SELL_QTY_FIRST_RE = /^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)/i;
 const ORDER_BUY_SELL_GOOD_FIRST_RE = /^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)/i;
-const ORDER_DEPART_PORT_RE = /^\s*depart\s+([a-z0-9_-]+)/i;
+const ORDER_DEPART_PORT_RE =
+  /^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|at\s+\d{2}:\d{2}\s+UTC|daily\s+at\s+\d{2}:\d{2}\s+UTC)\b|,|$)/i;
+
+/**
+ * Review B-65: Maps a server port display name or venue id (e.g. `"Stickney Yards"`,
+ * `"Aitken Highport"`, `"Ceres Freeport"`, `"Voltaire Anchorage"`) to its canonical
+ * bulletin venue id (`"stickney"`, `"luna"`, `"ceres"`, `"deimos"`, `"isidis"`, `"titan"`, etc.).
+ */
+export function resolveCanonicalVenuePortId(raw: string | null | undefined): string {
+  const low = (raw ?? "").trim().toLowerCase();
+  if (!low) return "";
+  if (low === "stickney" || low.includes("stickney") || low === "phobos") return "stickney";
+  if (low === "ceres" || low.includes("ceres") || (low.includes("freeport") && !low.includes("commons"))) return "ceres";
+  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) return "luna";
+  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) return "deimos";
+  if (low === "isidis" || low.includes("isidis")) return "isidis";
+  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) return "titan";
+  if (low === "commons" || low.includes("commons")) return "commons";
+  if (low === "kerwan" || low.includes("kerwan")) return "kerwan";
+  if (low === "ahuna" || low.includes("ahuna")) return "ahuna";
+  if (low === "juling" || low.includes("juling")) return "juling";
+  if (low === "occator" || low.includes("occator")) return "occator";
+  if (low === "rheasilvia" || low.includes("rheasilvia")) return "rheasilvia";
+  if (low === "urvara" || low.includes("urvara")) return "urvara";
+  return low;
+}
 
 function resolveOrderPortAskUnitMinor(
   portId: string,
   slug: string,
   trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
 ): number {
-  if (portId) {
+  const canon = resolveCanonicalVenuePortId(portId);
+  if (canon) {
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
     for (const q of quotes ?? []) {
       if (!q || q.bestAskMinor === null || q.bestAskMinor <= 0 || q.askQty <= 0) continue;
-      const qp = (q.portId || q.venue || "").trim().toLowerCase();
-      if (qp === portId) return q.bestAskMinor;
+      const qp = resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "");
+      if (qp === canon) return q.bestAskMinor;
     }
   }
   return resolveWorksInputUnitMinor(slug, trade);
@@ -5105,13 +5123,14 @@ function resolveOrderPortBidUnitMinor(
   slug: string,
   trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
 ): number {
-  if (portId) {
+  const canon = resolveCanonicalVenuePortId(portId);
+  if (canon) {
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
     for (const q of quotes ?? []) {
       if (!q || q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
-      const qp = (q.portId || q.venue || "").trim().toLowerCase();
-      if (qp === portId) return q.bestBidMinor;
+      const qp = resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "");
+      if (qp === canon) return q.bestBidMinor;
     }
   }
   const sell = resolveWorksOutputBestSell(slug, trade);
@@ -5119,9 +5138,52 @@ function resolveOrderPortBidUnitMinor(
 }
 
 /**
- * Wave ML: Simulates remaining non-terminal legs in a filed `+ship/orders` plan across ports
- * (tracking `depart <port>` transitions) and estimates buy outlay, sell revenue, and net automated
- * loop margin from Daily Port Bulletins and local quotes.
+ * Review B-64: Returns true when a good can be traded by `+ship/order` standing orders.
+ * Server refuses `GoodClass::Part` and `GoodClass::Kit` (`crates/tacsim/src/port/orders.rs:1256-1263`).
+ */
+export function isOrderableTradeGood(
+  goodSlug: string | null | undefined,
+  goodDef?: Pick<GoodItemDef, "goodClass"> | null,
+): boolean {
+  const g = (goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!g) return false;
+  const cls = (goodDef?.goodClass ?? "").trim().toLowerCase();
+  if (cls === "part" || cls === "kit") return false;
+  if (
+    g.startsWith("tacsim.part.") ||
+    g.startsWith("part.") ||
+    g.startsWith("tacsim.hull_kit.") ||
+    g.startsWith("hull_kit.")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Review B-64: Resolves the canonical port where the ship will end up after executing all
+ * non-terminal legs in the currently filed `+ship/orders` plan (falling back to current port).
+ */
+export function resolveSailingPlanTerminalPortId(
+  orders: ReadonlyArray<{ summary: string; portLabel?: string | null; isTerminal?: boolean }> | null | undefined,
+  currentPort: string | null | undefined,
+): string {
+  let port = resolveCanonicalVenuePortId(currentPort || "");
+  for (const leg of orders ?? []) {
+    if (!leg || leg.isTerminal || !leg.summary) continue;
+    const dm = ORDER_DEPART_PORT_RE.exec(leg.summary);
+    if (dm && dm[1]) {
+      const next = resolveCanonicalVenuePortId(dm[1]);
+      if (next) port = next;
+    }
+  }
+  return port;
+}
+
+/**
+ * Wave ML / Review B-65: Simulates remaining non-terminal legs in a filed `+ship/orders` plan
+ * across ports (tracking `depart for <Port> now` transitions and real server `buy/sell <label>, <qty> <unit>`
+ * rows) and estimates buy outlay, sell revenue, and net automated loop margin.
  */
 export function evaluateSailingPlanPnl(
   orders: ReadonlyArray<{ summary: string; portLabel?: string | null; isTerminal?: boolean }> | null | undefined,
@@ -5130,7 +5192,7 @@ export function evaluateSailingPlanPnl(
 ): SailingPlanPnlSummary | null {
   if (!orders || orders.length === 0) return null;
 
-  let simPort = (trade?.venueId || trade?.hullPort || "").trim().toLowerCase();
+  let simPort = resolveCanonicalVenuePortId(trade?.venueId || trade?.hullPort || "");
   const heldBySlug = new Map<string, number>();
   for (const line of stowage?.cargoLines ?? []) {
     if (!line || line.qty <= 0) continue;
@@ -5151,30 +5213,39 @@ export function evaluateSailingPlanPnl(
     remainingLegs++;
 
     if (leg.portLabel && leg.portLabel.trim()) {
-      simPort = leg.portLabel.trim().toLowerCase();
+      simPort = resolveCanonicalVenuePortId(leg.portLabel);
     }
 
     const dm = ORDER_DEPART_PORT_RE.exec(leg.summary);
     if (dm && dm[1]) {
       departLegs++;
-      simPort = dm[1].trim().toLowerCase();
+      simPort = resolveCanonicalVenuePortId(dm[1]);
       continue;
     }
 
     let action = "";
     let goodTok = "";
     let qtyTok = "";
-    const m1 = ORDER_BUY_SELL_QTY_FIRST_RE.exec(leg.summary);
-    if (m1 && m1[1] && m1[2] && m1[3]) {
-      action = m1[1].toLowerCase();
-      qtyTok = m1[2].toLowerCase();
-      goodTok = m1[3];
+    const mc = ORDER_BUY_SELL_COMMA_RE.exec(leg.summary);
+    if (mc && mc[1] && mc[2] && mc[3]) {
+      action = mc[1].toLowerCase();
+      goodTok = mc[2].trim();
+      const rawAmt = mc[3].trim().toLowerCase();
+      const numMatch = /^(\d+)/.exec(rawAmt);
+      qtyTok = numMatch ? numMatch[1]! : rawAmt;
     } else {
-      const m2 = ORDER_BUY_SELL_GOOD_FIRST_RE.exec(leg.summary);
-      if (m2 && m2[1] && m2[2] && m2[3]) {
-        action = m2[1].toLowerCase();
-        goodTok = m2[2];
-        qtyTok = m2[3].toLowerCase();
+      const m1 = ORDER_BUY_SELL_QTY_FIRST_RE.exec(leg.summary);
+      if (m1 && m1[1] && m1[2] && m1[3]) {
+        action = m1[1].toLowerCase();
+        qtyTok = m1[2].toLowerCase();
+        goodTok = m1[3];
+      } else {
+        const m2 = ORDER_BUY_SELL_GOOD_FIRST_RE.exec(leg.summary);
+        if (m2 && m2[1] && m2[2] && m2[3]) {
+          action = m2[1].toLowerCase();
+          goodTok = m2[2];
+          qtyTok = m2[3].toLowerCase();
+        }
       }
     }
     if (!action) continue;
@@ -5502,6 +5573,7 @@ export function computeBestRoundTripBulletinLoops(
     const outLeg = spreads[i]!;
     if (onlyFromCurrentPort && !outLeg.isBuyAtCurrentPort) continue;
     if (!outLeg.buyPortId || !outLeg.sellPortId) continue;
+    if (!isOrderableTradeGood(outLeg.goodSlug)) continue;
 
     const outQty =
       outLeg.holdLoadQty > 0
@@ -5520,6 +5592,7 @@ export function computeBestRoundTripBulletinLoops(
     for (let j = 0; j < spreads.length; j++) {
       if (i === j) continue;
       const retLeg = spreads[j]!;
+      if (!isOrderableTradeGood(retLeg.goodSlug)) continue;
       if (
         retLeg.buyPortId.toLowerCase() !== outLeg.sellPortId.toLowerCase() ||
         retLeg.sellPortId.toLowerCase() !== outLeg.buyPortId.toLowerCase()
@@ -5852,10 +5925,11 @@ export function evaluateDestinationBackhaulBrief(
     if (!Array.isArray(quotes) || quotes.length === 0) continue;
     const slug = normalizeArbitrageGoodSlug(rawGood);
     if (!slug || slug === "propellant" || slug === "provisions") continue;
-    const goodLabel = goodsById?.get(slug)?.label ?? slug.replace(/_/g, " ");
+    const goodDef = goodsById?.get(rawGood) ?? goodsById?.get(slug) ?? goodsById?.get(`tacsim:${slug}`);
+    const goodLabel = goodDef?.label ?? slug.replace(/_/g, " ");
 
     const destQuote = quotes.find(
-      (q) => (q.portId || q.venue || "").trim().toLowerCase() === normDest,
+      (q) => resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "") === resolveCanonicalVenuePortId(normDest),
     );
     if (!destQuote) continue;
     if (destQuote.portName) destPortName = destQuote.portName;
@@ -5869,7 +5943,13 @@ export function evaluateDestinationBackhaulBrief(
       });
     }
 
-    if (destQuote.bestAskMinor !== null && destQuote.bestAskMinor > 0 && destQuote.askQty > 0) {
+    if (
+      isOrderableTradeGood(rawGood, goodDef) &&
+      isOrderableTradeGood(slug, goodDef) &&
+      destQuote.bestAskMinor !== null &&
+      destQuote.bestAskMinor > 0 &&
+      destQuote.askQty > 0
+    ) {
       const askMinor = destQuote.bestAskMinor;
       for (const sellQ of quotes) {
         if (sellQ.bestBidMinor === null || sellQ.bestBidMinor <= askMinor || sellQ.bidQty <= 0) {

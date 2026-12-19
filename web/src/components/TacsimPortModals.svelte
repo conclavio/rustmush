@@ -41,6 +41,7 @@
     formatMarketDepthCommand,
     formatMarketHistoryCommand,
     formatPersonalPostCommand,
+    isValidPersonalPostTarget,
     formatSailingOrderLegCommand,
     formatSurveyAcceptCommand,
     type SailingOrderLegAction,
@@ -139,6 +140,8 @@
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     planPortLockerBulkMoves,
+    resolveCanonicalVenuePortId,
+    resolveSailingPlanTerminalPortId,
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
@@ -181,8 +184,14 @@
   let debtIdDraft = $state<string>("");
   let postListingOpen = $state<boolean>(false);
   let postTargetDraft = $state<string>("");
+  let postPricingGoodRef = $state<string>("");
   let postPriceCrDraft = $state<number>(250);
   let postDaysDraft = $state<number>(7);
+  let armedWithdrawListingId = $state<string | null>(null);
+  let armedWithdrawAllStale = $state<boolean>(false);
+  let armedRoundTripKey = $state<string | null>(null);
+  let armedBackhaulKey = $state<string | null>(null);
+  let armedEmptyHoldArbCmd = $state<string | null>(null);
   let legActionDraft = $state<SailingOrderLegAction>("buy");
   let legGoodDraft = $state<string>("metals");
   let legQtyModeDraft = $state<SailingOrderQtyMode>("count");
@@ -343,6 +352,7 @@
       freeHoldTonnes: freeHoldT,
       hasHoldCapacity: hasHoldCap,
       availCreditsMinor: app.tacsim.trade.creditsMinor,
+      goodsById: app.tacsim.goodsById,
     });
   });
   const visibleJobBoardCards = $derived(
@@ -364,15 +374,22 @@
   const stalePersonalListings = $derived(
     parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
   );
-  function handleWithdrawAndReprice(withdrawCmd: string, goodSlug: string, suggestedCr: number): void {
+  function handleWithdrawSingleListing(listingId: string, withdrawCmd: string): void {
+    if (armedWithdrawListingId !== listingId) {
+      armedWithdrawListingId = listingId;
+      return;
+    }
+    armedWithdrawListingId = null;
     onCmd(withdrawCmd);
-    postListingOpen = true;
-    postTargetDraft = goodSlug;
-    postPriceCrDraft = suggestedCr;
     runQuery("+market/mine");
   }
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
+    if (!armedWithdrawAllStale) {
+      armedWithdrawAllStale = true;
+      return;
+    }
+    armedWithdrawAllStale = false;
     for (const item of stalePersonalListings) {
       onCmd(item.withdrawCommand);
     }
@@ -962,8 +979,18 @@
   const topRoundTripLoop = $derived(
     computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere)[0] ?? null,
   );
+  const topRoundTripLoopKey = $derived(
+    topRoundTripLoop
+      ? `${topRoundTripLoop.portAId}:${topRoundTripLoop.portBId}:${topRoundTripLoop.outGoodSlug}:${topRoundTripLoop.backGoodSlug}:${topRoundTripLoop.outQty}:${topRoundTripLoop.backQty}`
+      : null,
+  );
   function queueTopRoundTripLoop(): void {
-    if (!topRoundTripLoop || portSailBlocked) return;
+    if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
+    if (armedRoundTripKey !== topRoundTripLoopKey) {
+      armedRoundTripKey = topRoundTripLoopKey;
+      return;
+    }
+    armedRoundTripKey = null;
     const outCmds = buildArbitrageLoopCommands({
       goodSlug: topRoundTripLoop.outGoodSlug,
       quantity: topRoundTripLoop.outQty,
@@ -1044,6 +1071,29 @@
     }
     if (modal !== "trade" || tradeSubView !== "industry") {
       armedIndustryCancelKey = null;
+    }
+    if (modal !== "trade") {
+      armedWithdrawListingId = null;
+      armedWithdrawAllStale = false;
+      armedRoundTripKey = null;
+    }
+    if (stalePersonalListings.length < 2) {
+      armedWithdrawAllStale = false;
+    }
+    if (armedRoundTripKey !== null && armedRoundTripKey !== topRoundTripLoopKey) {
+      armedRoundTripKey = null;
+    }
+    const curArbCmd = selectedRouteEmptyHoldArb?.buyCommand ?? null;
+    if (armedEmptyHoldArbCmd !== null && (modal !== "sailing" || armedEmptyHoldArbCmd !== curArbCmd)) {
+      armedEmptyHoldArbCmd = null;
+    }
+    const bh = selectedDestBackhaul?.bestBackhaul ?? null;
+    const curBhKey =
+      selectedDestBackhaul && bh
+        ? `${selectedDestBackhaul.destPortId}:${bh.goodSlug}:${bh.sellPortId}:${bh.loadableQty}`
+        : null;
+    if (armedBackhaulKey !== null && (modal !== "sailing" || armedBackhaulKey !== curBhKey)) {
+      armedBackhaulKey = null;
     }
   });
   const sailingPlanPnl = $derived(
@@ -2154,7 +2204,7 @@
             </div>
           </div>
 
-          {#if postListingOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders}
+          {#if postListingOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
@@ -2165,9 +2215,12 @@
                     <button
                       type="button"
                       class="sellbtn sm"
+                      class:armed={armedWithdrawAllStale}
                       onclick={handleWithdrawAllStaleListings}
                     >
-                      Withdraw All Undercut ({stalePersonalListings.length})
+                      {armedWithdrawAllStale
+                        ? `Confirm Withdraw All (${stalePersonalListings.length})`
+                        : `Withdraw All Undercut (${stalePersonalListings.length})`}
                     </button>
                   {/if}
                   <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>
@@ -2178,20 +2231,27 @@
                   </button>
                 </div>
               </div>
+              {#if parsedPersonalMarket.notice}
+                <div class="ppa-row" role="alert" aria-label="personal market server notice">
+                  <span class="ppa-pill high">{parsedPersonalMarket.notice}</span>
+                </div>
+              {/if}
               {#if postListingOpen}
                 {@const postPricing = evaluatePersonalPostPricing(
-                  postTargetDraft,
+                  postPricingGoodRef || postTargetDraft,
                   postPriceCrDraft,
                   app.tacsim.trade,
                   app.tacsim.trade.stowage,
                 )}
+                {@const invalidPostTarget =
+                  postTargetDraft.trim().length > 0 && !isValidPersonalPostTarget(postTargetDraft)}
                 <div class="post-listing-row" aria-label="post personal market listing">
                   <input
                     type="text"
                     class="mini-input"
                     aria-label="listing lot or hull ref"
                     bind:value={postTargetDraft}
-                    placeholder="Lot ID or #Hull"
+                    placeholder="Lot ID (16 hex) or #Hull"
                   />
                   <label class="post-num-field">
                     <span class="muted">Price (cr)</span>
@@ -2229,6 +2289,13 @@
                     Post Ask
                   </button>
                 </div>
+                {#if invalidPostTarget}
+                  <div class="ppa-row" role="alert" aria-label="invalid personal post target">
+                    <span class="muted">
+                      Enter a 16-hex lot ID (e.g. lot#0123456789abcdef) or titled #hull ref — goods names are refused by +market/post.
+                    </span>
+                  </div>
+                {/if}
                 {#if app.tacsim.trade.stowage.cargoLines.length > 0 || postPricing}
                   <div
                     class="post-pricing-assistant"
@@ -2237,14 +2304,15 @@
                   >
                     {#if app.tacsim.trade.stowage.cargoLines.length > 0}
                       <div class="ppa-row">
-                        <span class="muted">Hold Lots:</span>
+                        <span class="muted">Hold Price Ref:</span>
                         {#each app.tacsim.trade.stowage.cargoLines as holdLot (`ppa-${holdLot.good}`)}
                           <button
                             type="button"
                             class="qchip"
-                            class:on={postTargetDraft.trim().toLowerCase() === holdLot.good.toLowerCase()}
+                            class:on={postPricingGoodRef.trim().toLowerCase() === holdLot.good.toLowerCase()}
+                            title="Inspect live book price & prefill suggested ask credits (enter your 16-hex Lot ID above to post)"
                             onclick={() => {
-                              postTargetDraft = holdLot.good;
+                              postPricingGoodRef = holdLot.good;
                               const hinted = evaluatePersonalPostPricing(
                                 holdLot.good,
                                 postPriceCrDraft,
@@ -2374,20 +2442,18 @@
                       </div>
                       <div class="ac-btns">
                         {#if audit && audit.isStale && item.side === "ask" && audit.suggestedRepriceCr > 0}
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() => handleWithdrawAndReprice(item.withdrawCommand, audit.goodSlug, audit.suggestedRepriceCr)}
-                          >
-                            Withdraw &amp; Reprice ({audit.suggestedRepriceCr}cr)
-                          </button>
+                          <span class="muted" title="Suggested competitive undercut if reposting by 16-hex lot ID">
+                            Target ~{audit.suggestedRepriceCr}cr
+                          </span>
                         {/if}
                         <button
                           type="button"
                           class="sellbtn sm"
-                          onclick={() => onCmd(item.withdrawCommand)}
+                          class:armed={armedWithdrawListingId === item.listingId}
+                          title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
+                          onclick={() => handleWithdrawSingleListing(item.listingId, item.withdrawCommand)}
                         >
-                          Withdraw
+                          {armedWithdrawListingId === item.listingId ? "Confirm Withdraw" : "Withdraw"}
                         </button>
                       </div>
                     </div>
@@ -2506,18 +2572,25 @@
                 <button
                   type="button"
                   class="rtl-queue-btn"
-                  disabled={portSailBlocked}
+                  class:armed={armedRoundTripKey === topRoundTripLoopKey && topRoundTripLoop.startsAtCurrentPort}
+                  disabled={portSailBlocked || !topRoundTripLoop.startsAtCurrentPort}
                   title={portHullWrecked
                     ? "Hull wrecked — drive offline"
                     : portDockingActive
                       ? "6-DOF docking active — abort dock first"
-                      : "Queue both outbound and return sailing plan order legs"}
+                      : !topRoundTripLoop.startsAtCurrentPort
+                        ? `Starts at ${topRoundTripLoop.portAName} — dock there or filter 'From Here' before queueing`
+                        : "Queue both outbound and return sailing plan order legs (click twice to confirm)"}
                   onclick={queueTopRoundTripLoop}
                 >
                   {#if portHullWrecked}
                     Hull Wrecked
                   {:else if portDockingActive}
                     Docking Active
+                  {:else if !topRoundTripLoop.startsAtCurrentPort}
+                    Starts at {topRoundTripLoop.portAName}
+                  {:else if armedRoundTripKey === topRoundTripLoopKey}
+                    Confirm Round-Trip (+{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr)
                   {:else}
                     Queue Round-Trip (+{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr)
                   {/if}
@@ -5390,12 +5463,26 @@
                   <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
                     Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                     {#if !app.tacsim.isAboardShip && arb.buyCommand && arb.loadableQty > 0}
+                      {@const arbArmed = armedEmptyHoldArbCmd === arb.buyCommand}
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => onCmd(arb.buyCommand!)}
+                        class:armed={arbArmed}
+                        title={arbArmed
+                          ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
+                          : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
+                        onclick={() => {
+                          if (!arbArmed) {
+                            armedEmptyHoldArbCmd = arb.buyCommand!;
+                            return;
+                          }
+                          armedEmptyHoldArbCmd = null;
+                          onCmd(arb.buyCommand!);
+                        }}
                       >
-                        Load {arb.loadableQty}t {arb.itemLabel}
+                        {arbArmed
+                          ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
+                          : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
                       </button>
                     {:else if !app.tacsim.isAboardShip}
                       <button
@@ -5492,13 +5579,30 @@
                 </div>
                 {#if selectedDestBackhaul.bestBackhaul}
                   {@const bh = selectedDestBackhaul.bestBackhaul}
+                  {@const bhKey = `${selectedDestBackhaul.destPortId}:${bh.goodSlug}:${bh.sellPortId}:${bh.loadableQty}`}
+                  {@const bhArmed = armedBackhaulKey === bhKey}
+                  {@const planTerminalPort = resolveSailingPlanTerminalPortId(
+                    parsedSailingPlan.orders,
+                    currentVenueId || trade.venueId || trade.hullPort,
+                  )}
+                  {@const needsPreDepart =
+                    resolveCanonicalVenuePortId(selectedDestBackhaul.destPortId) !== planTerminalPort}
                   <button
                     type="button"
                     class="sbh-queue-btn"
+                    class:armed={bhArmed}
                     disabled={sailingPlanBlock !== null}
-                    title={sailingPlanBlock?.reason ?? `Queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`}
+                    title={sailingPlanBlock?.reason ??
+                      (needsPreDepart
+                        ? `Click twice to queue depart to ${selectedDestBackhaul.destPortName} + backhaul buy/depart/sell legs to ${bh.sellPortName}`
+                        : `Click twice to queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`)}
                     onclick={() => {
                       if (sailingPlanBlock) return;
+                      if (!bhArmed) {
+                        armedBackhaulKey = bhKey;
+                        return;
+                      }
+                      armedBackhaulKey = null;
                       const cmds = buildArbitrageLoopCommands({
                         goodSlug: bh.goodSlug,
                         quantity: bh.loadableQty,
@@ -5507,12 +5611,20 @@
                         remoteUnitBidMinor: bh.sellBidMinor,
                         includeConsumableFill: false,
                         viaKirkwood: false,
+                        preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
+                        preDepartViaKirkwood: needsPreDepart ? effectiveSailViaKirkwood : false,
                       });
                       for (const c of cmds) onCmd(c);
                       if (cmds.length > 0) onCmd("+ship/orders");
                     }}
                   >
-                    Queue Backhaul (+{Math.round(bh.estProfitMinor / 100)}cr)
+                    {#if bhArmed}
+                      {needsPreDepart
+                        ? `Confirm Depart + Backhaul (+${Math.round(bh.estProfitMinor / 100)}cr)`
+                        : `Confirm Backhaul (+${Math.round(bh.estProfitMinor / 100)}cr)`}
+                    {:else}
+                      Queue Backhaul (+{Math.round(bh.estProfitMinor / 100)}cr)
+                    {/if}
                   </button>
                 {/if}
               </div>

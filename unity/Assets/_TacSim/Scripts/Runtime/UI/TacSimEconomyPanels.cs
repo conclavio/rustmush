@@ -259,9 +259,10 @@ namespace TacSim.UI
         private readonly Dictionary<string, Text> _orderCancelLblByKey = new Dictionary<string, Text>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, bool> _orderCancelPastHalfByKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private string _armedIndustryCancelKey = string.Empty;
-        private string _firstRepriceWithdrawCmd = string.Empty;
-        private string _firstRepriceGoodSlug = string.Empty;
         private int _firstRepriceSuggestedCr;
+        private string _postPricingGoodRef = string.Empty;
+        private string _armedWithdrawListingId = string.Empty;
+        private bool _armedWithdrawAllStale;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
         private readonly List<string> _openQuoteAcceptCmds = new List<string>();
         private bool _openQuotesBatchAffordable = true;
@@ -269,6 +270,8 @@ namespace TacSim.UI
         private Button _acceptAllQuotesBtn;
         private Text _acceptAllQuotesBtnLbl;
         private long _openQuotesTotalMinor;
+
+        public string PersonalMarketNoticeSnapshot { get; private set; } = string.Empty;
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -400,31 +403,20 @@ namespace TacSim.UI
             RefreshJobsHaulReadiness();
         }
         public int StalePersonalListingCountSnapshot => _staleListingWithdrawCmds.Count;
-        public string FirstRepriceWithdrawCommandSnapshot => _firstRepriceWithdrawCmd;
         public int FirstRepriceSuggestedCrSnapshot => _firstRepriceSuggestedCr;
-        public bool TriggerFirstListingRepriceForTests()
-        {
-            if (string.IsNullOrEmpty(_firstRepriceWithdrawCmd) || _firstRepriceSuggestedCr <= 0) return false;
-            ApplyWithdrawAndReprice(_firstRepriceWithdrawCmd, _firstRepriceGoodSlug, _firstRepriceSuggestedCr);
-            return true;
-        }
+        public bool IsWithdrawAllStaleArmedSnapshot => _armedWithdrawAllStale;
         public bool TriggerWithdrawAllStaleListingsForTests()
         {
             if (_staleListingWithdrawCmds.Count < 2) return false;
+            if (!_armedWithdrawAllStale)
+            {
+                _armedWithdrawAllStale = true;
+                return true;
+            }
+            _armedWithdrawAllStale = false;
             for (int i = 0; i < _staleListingWithdrawCmds.Count; i++)
                 _emitCommand?.Invoke(_staleListingWithdrawCmds[i]);
             return true;
-        }
-        private void ApplyWithdrawAndReprice(string withdrawCmd, string goodSlug, int suggestedCr)
-        {
-            if (!string.IsNullOrEmpty(withdrawCmd))
-                _emitCommand?.Invoke(withdrawCmd);
-            SetPersonalPostOpen(true);
-            if (_postTargetInput != null && !string.IsNullOrEmpty(goodSlug))
-                _postTargetInput.text = goodSlug;
-            if (_postPriceInput != null && suggestedCr > 0)
-                _postPriceInput.text = suggestedCr.ToString(CultureInfo.InvariantCulture);
-            RefreshPersonalPostPricingAssistant();
         }
         public int FirstOrderDeliverAllCountSnapshot => _firstOrderDeliverAllCmds.Count;
         public string IndustryOrdersSummarySnapshot { get; private set; } = string.Empty;
@@ -533,11 +525,17 @@ namespace TacSim.UI
             _postAskPanel.SetActive(open);
             if (open)
             {
-                if (_postTargetInput != null && string.IsNullOrWhiteSpace(_postTargetInput.text))
-                    _postTargetInput.text = !string.IsNullOrEmpty(SelectedHistoryGood) ? SelectedHistoryGood : "metals";
+                // Review B-58: Never prefill bare goods slugs into `_postTargetInput` — server requires 16-hex lot ID or #hull.
+                _postPricingGoodRef = !string.IsNullOrEmpty(SelectedHistoryGood) ? SelectedHistoryGood : "metals";
                 RefreshPersonalPostPricingAssistant();
             }
             UpdateHistoryVerticalLayout();
+        }
+
+        public void SetPersonalPostPricingGoodRefForTests(string goodSlug)
+        {
+            _postPricingGoodRef = goodSlug ?? string.Empty;
+            RefreshPersonalPostPricingAssistant();
         }
 
         public void SetPersonalPostTargetAndPriceForTests(string target, decimal priceCr, int days = 7)
@@ -1083,9 +1081,11 @@ namespace TacSim.UI
             ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
             PersonalListingAuditSummarySnapshot = string.Empty;
-            _firstRepriceWithdrawCmd = string.Empty;
-            _firstRepriceGoodSlug = string.Empty;
+            PersonalMarketNoticeSnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
+            _postPricingGoodRef = string.Empty;
+            _armedWithdrawListingId = string.Empty;
+            _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
@@ -1427,11 +1427,19 @@ namespace TacSim.UI
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             string target = _postTargetInput != null ? _postTargetInput.text : string.Empty;
+            string pricingRef = !string.IsNullOrWhiteSpace(target) && !TacSimEconomyParsers.IsValidPersonalPostTarget(target)
+                ? target
+                : (!string.IsNullOrEmpty(_postPricingGoodRef) ? _postPricingGoodRef : SelectedHistoryGood);
+            bool hasInvalidTarget = !string.IsNullOrWhiteSpace(target) && !TacSimEconomyParsers.IsValidPersonalPostTarget(target);
             decimal draftCr = 0m;
             if (_postPriceInput != null)
                 decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out draftCr);
 
-            if (trade != null && trade.TryEvaluatePersonalPostPricing(target, draftCr, out var hint))
+            if (hasInvalidTarget)
+            {
+                _postPricingHintText.text = "Enter a 16-hex lot ID (lot#...) or #hull ref — goods names are refused by +market/post.";
+            }
+            else if (trade != null && trade.TryEvaluatePersonalPostPricing(pricingRef, draftCr, out var hint))
             {
                 _cachedPostUndercutCr = hint.UndercutAskCr;
                 _cachedPostMatchAskCr = hint.MatchAskCr;
@@ -1448,7 +1456,7 @@ namespace TacSim.UI
             }
             else
             {
-                _postPricingHintText.text = "Enter a commodity or #hull ref to compare live book asks & bids.";
+                _postPricingHintText.text = "Enter a 16-hex lot ID or #hull ref to post (+market/post).";
             }
 
             if (_postUndercutBtn != null) _postUndercutBtn.interactable = _cachedPostUndercutCr > 0;
@@ -2049,7 +2057,7 @@ namespace TacSim.UI
 
             _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -228f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
             var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
-            _postTargetInput = CreateMiniInput(postInputsRow, "Good/#Hull", string.Empty);
+            _postTargetInput = CreateMiniInput(postInputsRow, "Lot ID/#Hull", string.Empty);
             _postTargetInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
             _postPriceInput = CreateMiniInput(postInputsRow, "Price cr", "250");
             _postPriceInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
@@ -2533,9 +2541,11 @@ namespace TacSim.UI
             ParsedDebtCount = debts.Count;
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
+            PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
+            bool hasNotice = !string.IsNullOrEmpty(personalDesk.Notice);
             int totalItems = debts.Count + personalDesk.Listings.Count + personalDesk.Quotes.Count;
             if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            if (totalItems == 0 && !settledEmpty)
+            if (totalItems == 0 && !settledEmpty && !hasNotice)
             {
                 UpdateHistoryVerticalLayout();
                 return;
@@ -2543,6 +2553,13 @@ namespace TacSim.UI
 
             _debtCardsPanel.SetActive(true);
             UpdateHistoryVerticalLayout();
+
+            if (hasNotice)
+            {
+                var noticeCard = CreateCardRow(_debtCardsRoot, "PersonalMarketNoticeCard", new Color(0.36f, 0.14f, 0.10f, 0.96f), 34f);
+                var nLbl = CreateText(noticeCard.transform, personalDesk.Notice, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.66f));
+                SetRect(nLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+            }
 
             if (totalItems == 0 && settledEmpty)
             {
@@ -2568,9 +2585,9 @@ namespace TacSim.UI
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             PersonalListingAuditSummarySnapshot = string.Empty;
-            _firstRepriceWithdrawCmd = string.Empty;
-            _firstRepriceGoodSlug = string.Empty;
             _firstRepriceSuggestedCr = 0;
+            _armedWithdrawListingId = string.Empty;
+            _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
@@ -2600,10 +2617,8 @@ namespace TacSim.UI
                     if (audit.IsStale)
                     {
                         staleWithdrawBatch.Add(l.WithdrawCommand);
-                        if (!l.IsBid && audit.SuggestedRepriceCr > 0 && string.IsNullOrEmpty(_firstRepriceWithdrawCmd))
+                        if (!l.IsBid && audit.SuggestedRepriceCr > 0 && _firstRepriceSuggestedCr == 0)
                         {
-                            _firstRepriceWithdrawCmd = l.WithdrawCommand;
-                            _firstRepriceGoodSlug = audit.GoodSlug;
                             _firstRepriceSuggestedCr = audit.SuggestedRepriceCr;
                         }
                     }
@@ -2620,23 +2635,34 @@ namespace TacSim.UI
                 var batchCard = CreateCardRow(_debtCardsRoot, "StaleListingsBatchCard", new Color(0.32f, 0.16f, 0.10f, 0.96f), 36f);
                 var bLbl = CreateText(
                     batchCard.transform,
-                    $"[MARKET AUDIT] {capturedBatch.Count} listings undercut/outbid — withdraw stale orders to reprice.",
+                    $"[MARKET AUDIT] {capturedBatch.Count} listings undercut/outbid — withdrawing forfeits listing fees.",
                     11,
                     FontStyle.Bold,
                     TextAnchor.MiddleLeft,
                     new Color(1f, 0.88f, 0.62f));
                 SetRect(bLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
-                var batchBtn = CreateButton(batchCard.transform, $"WITHDRAW ALL STALE ({capturedBatch.Count})", new Color(0.62f, 0.24f, 0.16f), () =>
+                Button batchBtn = null;
+                Text batchBtnLbl = null;
+                batchBtn = CreateButton(batchCard.transform, $"WITHDRAW ALL STALE ({capturedBatch.Count})", new Color(0.62f, 0.24f, 0.16f), () =>
                 {
+                    if (!_armedWithdrawAllStale)
+                    {
+                        _armedWithdrawAllStale = true;
+                        if (batchBtnLbl != null) batchBtnLbl.text = $"CONFIRM WITHDRAW ({capturedBatch.Count})";
+                        return;
+                    }
+                    _armedWithdrawAllStale = false;
                     for (int k = 0; k < capturedBatch.Count; k++)
                         _emitCommand?.Invoke(capturedBatch[k]);
                 });
+                batchBtnLbl = batchBtn.GetComponentInChildren<Text>();
                 SetRect(batchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
             }
 
             for (int i = 0; i < personalDesk.Listings.Count; i++)
             {
                 var l = personalDesk.Listings[i];
+                string capListingId = l.ListingId;
                 string wCmd = l.WithdrawCommand;
                 bool hasAudit = auditsByListing[i].hasAudit;
                 var audit = auditsByListing[i].audit;
@@ -2647,24 +2673,29 @@ namespace TacSim.UI
                     : new Color(0.09f, 0.19f, 0.30f, 0.95f);
                 var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", bgCol, 40f);
                 string tag = l.IsBid ? "MY BID" : "MY ASK";
-                string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]" : string.Empty;
-                bool canReprice = hasAudit && audit.IsStale && !l.IsBid && audit.SuggestedRepriceCr > 0;
+                string targetHint = hasAudit && audit.IsStale && !l.IsBid && audit.SuggestedRepriceCr > 0
+                    ? $" · Target ~{audit.SuggestedRepriceCr}cr"
+                    : string.Empty;
+                string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]{targetHint}" : string.Empty;
                 var lbl = CreateText(card.transform,
                     $"[{tag} #{l.ListingId}] {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]{auditSuffix}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(canReprice ? -258f : -128f, -2f));
-                if (canReprice)
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
+                Button btn = null;
+                Text btnLbl = null;
+                btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () =>
                 {
-                    string capSlug = audit.GoodSlug;
-                    int capCr = audit.SuggestedRepriceCr;
-                    var repBtn = CreateButton(card.transform, $"REPRICE ({capCr}cr)", new Color(0.14f, 0.50f, 0.36f), () =>
+                    if (!string.Equals(_armedWithdrawListingId, capListingId, StringComparison.Ordinal))
                     {
-                        ApplyWithdrawAndReprice(wCmd, capSlug, capCr);
-                    });
-                    SetRect(repBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-252f, 4f), new Vector2(-126f, -4f));
-                }
-                var btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () => _emitCommand?.Invoke(wCmd));
-                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
+                        _armedWithdrawListingId = capListingId;
+                        if (btnLbl != null) btnLbl.text = "CONFIRM WITHDRAW";
+                        return;
+                    }
+                    _armedWithdrawListingId = string.Empty;
+                    _emitCommand?.Invoke(wCmd);
+                });
+                btnLbl = btn.GetComponentInChildren<Text>();
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 4f), new Vector2(-8f, -4f));
             }
 
             long availCreditsMinor = trade != null ? trade.CreditsMinor : 0L;
@@ -2967,7 +2998,14 @@ namespace TacSim.UI
                 freeHoldTonnes,
                 hasHoldCap,
                 availCreditsMinor,
-                out string synergySummary);
+                out string synergySummary,
+                trade != null
+                    ? (Func<string, double>)(g =>
+                    {
+                        var def = trade.FindGoodByNameOrCode(g);
+                        return def != null && def.MassKgPerUnit > 0 ? def.MassKgPerUnit : 0.0;
+                    })
+                    : null);
             int takeableCount = 0;
             for (int ti = 0; ti < rankedJobs.Count; ti++)
             {
