@@ -36,10 +36,14 @@ export interface QuestPackIntegrityReport {
 export function auditQuestPack(
   quests: ReadonlyArray<QuestEditorModel>,
   catalog: CatalogData | null,
+  packId = "",
 ): QuestPackIntegrityReport {
   const findings: QuestIntegrityFinding[] = [];
   const giverCounts = new Map<string, number>();
   const choiceMap = new Map<string, { paths: string[]; questIds: string[] }>();
+  const localQuestIds = new Set(quests.map((q) => q.entryId));
+  const localPrereqParent = new Map<string, string>();
+  const normalizedPackId = packId.trim();
 
   const npcByEntry = new Map(
     (catalog?.npcs ?? []).map((n) => [n.entry_id, n]),
@@ -59,6 +63,23 @@ export function auditQuestPack(
       rec.paths.push(q.choicePath.trim() || "(unnamed)");
       rec.questIds.push(q.entryId);
       choiceMap.set(grp, rec);
+      if (q.prerequisiteKind === "paid_passage") {
+        findings.push({
+          severity: "error",
+          code: "CHOICE_WITH_PAID_PASSAGE",
+          questId: q.entryId,
+          message: `Quest '${q.entryId}' combines a choice group with 'paid_passage' prerequisite (disallowed by engine).`,
+        });
+      }
+    }
+
+    if (!q.title.trim()) {
+      findings.push({
+        severity: "error",
+        code: "EMPTY_QUEST_TITLE",
+        questId: q.entryId,
+        message: `Quest '${q.entryId}' requires a non-empty title.`,
+      });
     }
 
     // UTF-8 byte budget checks (canonical crates/tacsim/src/quest/model.rs bounds)
@@ -129,6 +150,33 @@ export function auditQuestPack(
           questId: q.entryId,
           message: `Quest '${q.entryId}' cannot require itself as a prerequisite.`,
         });
+      } else {
+        const slashIdx = pre.indexOf("/");
+        let localTarget = "";
+        let isIntraPack = false;
+        if (slashIdx < 0) {
+          localTarget = pre;
+          isIntraPack = true;
+        } else {
+          const prePack = pre.slice(0, slashIdx);
+          const preEntry = pre.slice(slashIdx + 1);
+          if (normalizedPackId && prePack === normalizedPackId) {
+            localTarget = preEntry;
+            isIntraPack = true;
+          } else if (localQuestIds.has(preEntry)) {
+            localTarget = preEntry;
+          }
+        }
+        if (isIntraPack && !localQuestIds.has(localTarget)) {
+          findings.push({
+            severity: "error",
+            code: "MISSING_PREREQUISITE_QUEST",
+            questId: q.entryId,
+            message: `Quest '${q.entryId}' requires missing intra-pack prerequisite '${pre}'.`,
+          });
+        } else if (localTarget && localQuestIds.has(localTarget)) {
+          localPrereqParent.set(q.entryId, localTarget);
+        }
       }
     }
 
@@ -315,6 +363,49 @@ export function auditQuestPack(
           });
         }
       }
+      if (cp.objective.kind === "survey") {
+        const mode = (cp.objective.mode ?? "").trim();
+        if (mode !== "scan" && mode !== "sound") {
+          findings.push({
+            severity: "error",
+            code: "INVALID_SURVEY_MODE",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Survey objective on '${cp.id}' has invalid mode '${mode || "(empty)"}' (must be 'scan' or 'sound').`,
+          });
+        }
+      }
+    }
+  }
+
+  // Detect multi-hop prerequisite cycles (length >= 2) within the pack
+  const cycleReported = new Set<string>();
+  for (const startId of localPrereqParent.keys()) {
+    const pathIndex = new Map<string, number>();
+    const path: string[] = [];
+    let cur: string | undefined = startId;
+    while (cur && !pathIndex.has(cur)) {
+      pathIndex.set(cur, path.length);
+      path.push(cur);
+      cur = localPrereqParent.get(cur);
+    }
+    if (cur && pathIndex.has(cur)) {
+      const cycleStart = pathIndex.get(cur)!;
+      const members = path.slice(cycleStart);
+      if (members.length >= 2) {
+        const chain = [...members, cur].join(" -> ");
+        for (const member of members) {
+          if (!cycleReported.has(member)) {
+            cycleReported.add(member);
+            findings.push({
+              severity: "error",
+              code: "PREREQUISITE_CYCLE",
+              questId: member,
+              message: `Quest '${member}' participates in a prerequisite cycle (${chain}).`,
+            });
+          }
+        }
+      }
     }
   }
 
@@ -423,6 +514,10 @@ export function repairQuestIntegrity(
       fixedCount += 1;
     }
   }
+  if (quest.choiceGroup.trim() && prerequisiteKind === "paid_passage") {
+    prerequisiteKind = "open";
+    fixedCount += 1;
+  }
   if (turnInDestination?.trim() && !quest.turnInNpc?.trim()) {
     turnInDestination = "";
     fixedCount += 1;
@@ -473,6 +568,27 @@ export function repairQuestIntegrity(
       nextCp.objective.quantity <= 0
     ) {
       nextCp.objective.quantity = 1;
+      fixedCount += 1;
+    }
+
+    // Separate identical origin and destination on trade / paid_passage
+    if (
+      (nextCp.objective.kind === "trade" || nextCp.objective.kind === "paid_passage") &&
+      nextCp.objective.origin.trim() &&
+      nextCp.objective.origin.trim() === nextCp.objective.destination.trim()
+    ) {
+      nextCp.objective.destination =
+        nextCp.objective.origin.trim() === "ceres" ? "stickney" : "ceres";
+      fixedCount += 1;
+    }
+
+    // Normalize invalid survey mode
+    if (
+      nextCp.objective.kind === "survey" &&
+      nextCp.objective.mode !== "scan" &&
+      nextCp.objective.mode !== "sound"
+    ) {
+      nextCp.objective.mode = "scan";
       fixedCount += 1;
     }
 

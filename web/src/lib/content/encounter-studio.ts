@@ -464,6 +464,13 @@ export type EncounterAuditFindingCode =
   | "INVALID_COOLDOWN"
   | "INVALID_DIRECTOR_THRESHOLD"
   | "INVALID_UNIT_COUNT"
+  | "INVALID_SCENARIOS_FORMAT"
+  | "MISSING_GROUND_ARENA"
+  | "MISSING_CHASSIS_TIER"
+  | "NO_SCENARIOS"
+  | "EMPTY_SCENARIO_NAME"
+  | "DUPLICATE_SCENARIO_NAME"
+  | "INVALID_SCENARIO_MODE"
   | "UNKNOWN_CHASSIS_UNIT"
   | "ASYMMETRIC_SPAWN_COUNT"
   | "DUPLICATE_SPAWN_CELL"
@@ -705,7 +712,7 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
   return { doc: next as JsonValue, fixedCount };
 }
 
-/** Cross-pack audit of `proving/scenarios.json` chassis refs & Red/Blue spawn geometry. */
+/** Cross-pack audit of `proving/scenarios.json` format, chassis tiers/refs, scenario names/modes, and Red/Blue spawn geometry. */
 export function auditProvingScenarios(
   doc: JsonValue | null,
   catalog: CatalogData | null = null,
@@ -714,9 +721,42 @@ export function auditProvingScenarios(
   const findings: EncounterAuditFinding[] = [];
   const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
 
+  if (isRecord(doc)) {
+    const fmt = Number(doc.format ?? 0);
+    if (fmt !== 1) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_SCENARIOS_FORMAT",
+        subject: "format",
+        message: `Proving scenarios format must be 1 (found ${fmt}).`,
+      });
+    }
+    if (!String(doc.ground ?? "").trim()) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_GROUND_ARENA",
+        subject: "ground",
+        message: "Proving scenarios requires a non-empty ground arena id.",
+      });
+    }
+    if (isRecord(doc.chassis)) {
+      for (const tier of ["I", "II", "III"] as const) {
+        const uid = typeof doc.chassis[tier] === "string" ? doc.chassis[tier].trim() : "";
+        if (!uid) {
+          findings.push({
+            severity: "error",
+            code: "MISSING_CHASSIS_TIER",
+            subject: `chassis.${tier}`,
+            message: `Proving chassis tier ${tier} must name a unit id.`,
+          });
+        }
+      }
+    }
+  }
+
   if (knownUnits.size > 0) {
     for (const [tier, uid] of Object.entries(report.chassis)) {
-      if (!knownUnits.has(uid)) {
+      if (uid && !knownUnits.has(uid)) {
         findings.push({
           severity: "error",
           code: "UNKNOWN_CHASSIS_UNIT",
@@ -724,6 +764,49 @@ export function auditProvingScenarios(
           message: `Proving tier ${tier} references unknown unit "${uid}".`,
         });
       }
+    }
+  }
+
+  const rawScenarios = isRecord(doc) && Array.isArray(doc.scenarios) ? doc.scenarios : [];
+  if (rawScenarios.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "NO_SCENARIOS",
+      subject: "scenarios",
+      message: "Proving scenarios table must author at least one scenario.",
+    });
+  }
+  const seenScenarioNames = new Set<string>();
+  for (let i = 0; i < rawScenarios.length; i++) {
+    const raw = rawScenarios[i];
+    if (!isRecord(raw)) continue;
+    const rawName = String(raw.name ?? "").trim();
+    const label = rawName || `scenario_${i}`;
+    if (!rawName) {
+      findings.push({
+        severity: "error",
+        code: "EMPTY_SCENARIO_NAME",
+        subject: label,
+        message: `Scenario #${i} requires a non-empty name.`,
+      });
+    } else if (seenScenarioNames.has(rawName)) {
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_SCENARIO_NAME",
+        subject: rawName,
+        message: `Duplicate proving scenario name "${rawName}".`,
+      });
+    } else {
+      seenScenarioNames.add(rawName);
+    }
+    const mode = String(raw.mode ?? "").trim();
+    if (mode !== "skirmish" && mode !== "hold") {
+      findings.push({
+        severity: "error",
+        code: "INVALID_SCENARIO_MODE",
+        subject: label,
+        message: `Scenario "${label}" mode "${mode || "(empty)"}" must be "skirmish" or "hold".`,
+      });
     }
   }
 
@@ -788,15 +871,57 @@ function pickFreeCell(
   return [x0, y0];
 }
 
-/** 1-click normalizer clamping spawn cells to 0..=255, deduplicating intra- and cross-team cells, and mirroring asymmetric Red -> Blue spawns safely around the centerline. */
+/** 1-click normalizer fixing format, missing chassis tiers, blank/duplicate scenario names, modes, spawn bounds, collisions, and Red/Blue symmetry. */
 export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const scenarios = next.scenarios as Array<Record<string, unknown>>;
   let fixedCount = 0;
 
-  for (const sc of scenarios) {
+  if (Number(next.format ?? 0) !== 1) {
+    next.format = 1;
+    fixedCount++;
+  }
+  if (!String(next.ground ?? "").trim()) {
+    next.ground = "tacsim.arena.proving_ground";
+    fixedCount++;
+  }
+  if (isRecord(next.chassis)) {
+    const defaults: Record<string, string> = {
+      I: "tacsim.unit.line_tank",
+      II: "tacsim.unit.line_tank",
+      III: "tacsim.unit.heavy_mk1",
+    };
+    for (const tier of ["I", "II", "III"] as const) {
+      if (!String(next.chassis[tier] ?? "").trim()) {
+        next.chassis[tier] = defaults[tier];
+        fixedCount++;
+      }
+    }
+  }
+
+  const seenNames = new Set<string>();
+  for (let i = 0; i < scenarios.length; i++) {
+    const sc = scenarios[i];
     if (!isRecord(sc)) continue;
+    const baseName = String(sc.name ?? "").trim() || `scenario_${i + 1}`;
+    let uniqueName = baseName;
+    let suffix = 2;
+    while (seenNames.has(uniqueName)) {
+      uniqueName = `${baseName}_${suffix++}`;
+    }
+    if (uniqueName !== sc.name) {
+      sc.name = uniqueName;
+      fixedCount++;
+    }
+    seenNames.add(uniqueName);
+
+    const mode = String(sc.mode ?? "").trim();
+    if (mode !== "skirmish" && mode !== "hold") {
+      sc.mode = "skirmish";
+      fixedCount++;
+    }
+
     const rawRed = Array.isArray(sc.red) ? sc.red.map((p) => readPair(p)) : [];
     const rawBlue = Array.isArray(sc.blue) ? sc.blue.map((p) => readPair(p)) : [];
 
@@ -904,13 +1029,60 @@ export function auditPicketCast(
       });
     }
   }
+  if (report.interdictorIntercept) {
+    if (report.interdictorIntercept.closingSpeedMs <= 0) {
+      findings.push({
+        severity: "warning",
+        code: "DIVERGING_INTERCEPT_VECTOR",
+        subject: "interdictor",
+        message: `Interdictor and corvette are diverging (closing speed ${report.interdictorIntercept.closingSpeedMs} m/s).`,
+      });
+    } else if (report.interdictorIntercept.closestApproachKm > 50) {
+      findings.push({
+        severity: "warning",
+        code: "WIDE_MISS_CPA",
+        subject: "interdictor",
+        message: `Interdictor closest approach (${report.interdictorIntercept.closestApproachKm} km) exceeds 50 km picket engagement envelope.`,
+      });
+    }
+  }
   return finalizeEncounterAudit(findings);
 }
 
+function alignTargetToCorvette(
+  corv: Record<string, unknown>,
+  target: Record<string, unknown>,
+): boolean {
+  const cPos = readTriple(corv.pos_m);
+  const cVel = readTriple(corv.vel_mmps);
+  const tPos = readTriple(target.pos_m);
+  const tVel = readTriple(target.vel_mmps);
+
+  const dx = cPos[0] - tPos[0];
+  const dy = cPos[1] - tPos[1];
+  const dz = cPos[2] - tPos[2];
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1) return false;
+
+  const curSpeedMmps = Math.hypot(tVel[0], tVel[1], tVel[2]);
+  const closingSpeedMmps = Math.max(10000, curSpeedMmps >= 5000 ? curSpeedMmps : 20000);
+  const newVel: [number, number, number] = [
+    Math.round(cVel[0] + (dx / dist) * closingSpeedMmps),
+    Math.round(cVel[1] + (dy / dist) * closingSpeedMmps),
+    Math.round(cVel[2] + (dz / dist) * closingSpeedMmps),
+  ];
+  if (newVel[0] !== tVel[0] || newVel[1] !== tVel[1] || newVel[2] !== tVel[2]) {
+    target.vel_mmps = newVel;
+    return true;
+  }
+  return false;
+}
+
 /**
- * 1-click orbital intercept aligner setting the raider onto a true relative-velocity
- * collision course against the moving corvette (guaranteed CPA = 0 km) and
- * normalizing any uppercase 64-hex doctrine_sha256 digests to lowercase.
+ * 1-click orbital intercept aligner setting the raider (and any diverging or
+ * wide-miss interdictor) onto a true relative-velocity collision course against
+ * the moving corvette (guaranteed CPA = 0 km) and normalizing any uppercase
+ * 64-hex doctrine_sha256 digests to lowercase.
  */
 export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc)) {
@@ -930,27 +1102,18 @@ export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fi
   }
 
   if (isRecord(next.corvette) && isRecord(next.raider)) {
-    const corv = next.corvette as Record<string, unknown>;
-    const raid = next.raider as Record<string, unknown>;
-    const cPos = readTriple(corv.pos_m);
-    const cVel = readTriple(corv.vel_mmps);
-    const rPos = readTriple(raid.pos_m);
-    const rVel = readTriple(raid.vel_mmps);
-
-    const dx = cPos[0] - rPos[0];
-    const dy = cPos[1] - rPos[1];
-    const dz = cPos[2] - rPos[2];
-    const dist = Math.hypot(dx, dy, dz);
-    if (dist >= 1) {
-      const curSpeedMmps = Math.hypot(rVel[0], rVel[1], rVel[2]);
-      const closingSpeedMmps = Math.max(10000, curSpeedMmps >= 5000 ? curSpeedMmps : 20000);
-      const newVel: [number, number, number] = [
-        Math.round(cVel[0] + (dx / dist) * closingSpeedMmps),
-        Math.round(cVel[1] + (dy / dist) * closingSpeedMmps),
-        Math.round(cVel[2] + (dz / dist) * closingSpeedMmps),
-      ];
-      if (newVel[0] !== rVel[0] || newVel[1] !== rVel[1] || newVel[2] !== rVel[2]) {
-        raid.vel_mmps = newVel;
+    if (alignTargetToCorvette(next.corvette, next.raider)) {
+      fixedCount++;
+    }
+  }
+  if (isRecord(next.corvette) && isRecord(next.interdictor)) {
+    const current = analyzePicketCast(next as JsonValue);
+    if (
+      current.interdictorIntercept &&
+      (current.interdictorIntercept.closingSpeedMs <= 0 ||
+        current.interdictorIntercept.closestApproachKm > 50)
+    ) {
+      if (alignTargetToCorvette(next.corvette, next.interdictor)) {
         fixedCount++;
       }
     }

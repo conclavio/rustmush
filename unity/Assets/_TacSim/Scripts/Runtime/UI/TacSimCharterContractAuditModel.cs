@@ -21,6 +21,7 @@ namespace TacSim.UI
         public int MiningDuties;
         public int CombatDuties;
         public int RecoveryDuties;
+        public int TechnicianDuties;
         public long TotalPassengerFundingCr;
         public readonly List<StudioCharterFinding> Findings = new List<StudioCharterFinding>();
         public int ErrorCount;
@@ -30,6 +31,9 @@ namespace TacSim.UI
 
     public static class TacSimCharterContractAuditModel
     {
+        private static bool IsValidCrewDuty(string d) =>
+            d == "mining" || d == "combat" || d == "recovery" || d == "technician";
+
         public static StudioCharterContractAuditReport Audit(JsonNode doc, IReadOnlyList<StudioPortEntry> ports = null)
         {
             var rep = new StudioCharterContractAuditReport();
@@ -77,6 +81,7 @@ namespace TacSim.UI
                     string port = terms.Str("port", string.Empty).Trim();
                     var duties = terms["duties"].AsArray();
                     int dutyCount = 0;
+                    var seenDuties = new HashSet<string>(StringComparer.Ordinal);
                     if (duties != null)
                     {
                         for (int i = 0; i < duties.Count; i++)
@@ -87,6 +92,12 @@ namespace TacSim.UI
                             if (d == "mining") rep.MiningDuties++;
                             else if (d == "combat") rep.CombatDuties++;
                             else if (d == "recovery") rep.RecoveryDuties++;
+                            else if (d == "technician") rep.TechnicianDuties++;
+
+                            if (!IsValidCrewDuty(d))
+                                AddFinding(rep, "error", "UNKNOWN_CREW_DUTY", kv.Key, $"Crew contract '{kv.Key}' declares unknown duty '{d}'.");
+                            else if (!seenDuties.Add(d))
+                                AddFinding(rep, "warn", "DUPLICATE_CREW_DUTY", kv.Key, $"Crew contract '{kv.Key}' lists duplicate duty '{d}'.");
                         }
                     }
 
@@ -117,19 +128,24 @@ namespace TacSim.UI
                         ? (long)Math.Round(def.Double("funding_minor", 0.0))
                         : maxMinor;
 
-                    rep.TotalPassengerFundingCr += Math.Max(0L, fundMinor / 100L);
+                    long fundCr = (long)Math.Round(fundMinor / 100.0, MidpointRounding.AwayFromZero);
+                    long openCr = (long)Math.Round(openMinor / 100.0, MidpointRounding.AwayFromZero);
+                    long maxCr = (long)Math.Round(maxMinor / 100.0, MidpointRounding.AwayFromZero);
+                    rep.TotalPassengerFundingCr += Math.Max(0L, fundCr);
 
                     if (string.IsNullOrEmpty(npcId) || !npcCmds.TryGetValue(npcId, out var cmds))
                         AddFinding(rep, "error", "ORPHAN_CONTRACT_NPC", kv.Key, $"Passenger '{kv.Key}' references missing character '{npcId}'.");
                     else if (!cmds.Contains("+passage"))
                         AddFinding(rep, "warn", "MISSING_CHARTER_COMMAND", kv.Key, $"Passenger character '{npcId}' lacks '+passage' command ref.");
 
-                    if (!string.IsNullOrEmpty(origin) && origin == dest)
+                    if (string.IsNullOrEmpty(origin) || string.IsNullOrEmpty(dest))
+                        AddFinding(rep, "error", "MISSING_CONTRACT_PORT", kv.Key, $"Passenger '{kv.Key}' requires both origin and destination ports.");
+                    else if (origin == dest)
                         AddFinding(rep, "error", "SAME_ORIGIN_DESTINATION", kv.Key, $"Passenger '{kv.Key}' origin and destination are identical ('{origin}').");
                     if (openMinor <= 0L || maxMinor < openMinor)
-                        AddFinding(rep, "error", "INVERTED_FARE_BAND", kv.Key, $"Passenger '{kv.Key}' opening fare ({openMinor / 100} cr) exceeds max fare ({maxMinor / 100} cr).");
+                        AddFinding(rep, "error", "INVERTED_FARE_BAND", kv.Key, $"Passenger '{kv.Key}' opening fare ({openCr} cr) exceeds max fare ({maxCr} cr).");
                     if (fundMinor < maxMinor)
-                        AddFinding(rep, "error", "UNFUNDED_MAX_FARE", kv.Key, $"Passenger '{kv.Key}' max fare ({maxMinor / 100} cr) exceeds funded bankroll ({fundMinor / 100} cr).");
+                        AddFinding(rep, "error", "UNFUNDED_MAX_FARE", kv.Key, $"Passenger '{kv.Key}' max fare ({maxCr} cr) exceeds funded bankroll ({fundCr} cr).");
                     if (knownPorts.Count > 0)
                     {
                         if (!string.IsNullOrEmpty(origin) && !knownPorts.Contains(origin))
@@ -162,10 +178,30 @@ namespace TacSim.UI
                 {
                     var terms = (kind == "crew_offer" && def["terms"].IsObject) ? def["terms"] : def;
                     var duties = terms["duties"].AsArray();
-                    if (duties == null || duties.Count == 0)
+                    var validUnique = new List<string>();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    int rawCount = 0;
+                    if (duties != null)
+                    {
+                        for (int i = 0; i < duties.Count; i++)
+                        {
+                            string d = duties[i].Kind == JsonKind.String ? duties[i].AsString().Trim() : string.Empty;
+                            if (string.IsNullOrEmpty(d)) continue;
+                            rawCount++;
+                            if (IsValidCrewDuty(d) && seen.Add(d)) validUnique.Add(d);
+                        }
+                    }
+                    if (validUnique.Count == 0)
                     {
                         var arr = JsonNode.NewArray();
                         arr.Add(JsonNode.FromString("recovery"));
+                        terms["duties"] = arr;
+                        fixedCount++;
+                    }
+                    else if (validUnique.Count != rawCount || (duties != null && duties.Count != validUnique.Count))
+                    {
+                        var arr = JsonNode.NewArray();
+                        for (int i = 0; i < validUnique.Count; i++) arr.Add(JsonNode.FromString(validUnique[i]));
                         terms["duties"] = arr;
                         fixedCount++;
                     }
@@ -175,7 +211,19 @@ namespace TacSim.UI
                 {
                     string origin = def.Str("origin", string.Empty).Trim();
                     string dest = def.Str("destination", string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(origin) && origin == dest)
+                    if (string.IsNullOrEmpty(origin))
+                    {
+                        origin = dest == "ceres" ? "stickney" : "ceres";
+                        def["origin"] = JsonNode.FromString(origin);
+                        fixedCount++;
+                    }
+                    if (string.IsNullOrEmpty(dest))
+                    {
+                        dest = origin == "ceres" ? "stickney" : "ceres";
+                        def["destination"] = JsonNode.FromString(dest);
+                        fixedCount++;
+                    }
+                    if (origin == dest)
                     {
                         def["destination"] = JsonNode.FromString(origin == "ceres" ? "stickney" : "ceres");
                         fixedCount++;
@@ -202,10 +250,44 @@ namespace TacSim.UI
                             fixedCount++;
                         }
                     }
-                    else if (HasNum(def, "fare_minor") && def.Double("fare_minor", 0.0) <= 0.0)
+                    else if (HasNum(def, "fare_minor"))
                     {
-                        def["fare_minor"] = JsonNode.FromLong(30000L);
+                        long openVal = (long)Math.Round(def.Double("fare_minor", 0.0));
+                        if (openVal <= 0L)
+                        {
+                            openVal = 30000L;
+                            def["fare_minor"] = JsonNode.FromLong(openVal);
+                            fixedCount++;
+                        }
+                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0)) : openVal;
+                        if (maxVal < openVal)
+                        {
+                            maxVal = openVal;
+                            def["max_fare_minor"] = JsonNode.FromLong(maxVal);
+                            fixedCount++;
+                        }
+                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0)) < maxVal)
+                        {
+                            def["funding_minor"] = JsonNode.FromLong(maxVal);
+                            fixedCount++;
+                        }
+                    }
+                    else
+                    {
+                        def["opening_fare_minor"] = JsonNode.FromLong(30000L);
                         fixedCount++;
+                        long maxVal = HasNum(def, "max_fare_minor") ? (long)Math.Round(def.Double("max_fare_minor", 0.0)) : 50000L;
+                        if (!HasNum(def, "max_fare_minor") || maxVal < 30000L)
+                        {
+                            maxVal = Math.Max(30000L, maxVal);
+                            def["max_fare_minor"] = JsonNode.FromLong(maxVal);
+                            fixedCount++;
+                        }
+                        if (HasNum(def, "funding_minor") && (long)Math.Round(def.Double("funding_minor", 0.0)) < maxVal)
+                        {
+                            def["funding_minor"] = JsonNode.FromLong(maxVal);
+                            fixedCount++;
+                        }
                     }
                     EnsureNpcCommand(entries, def.Str("npc", string.Empty).Trim(), "+passage", null, ref fixedCount);
                 }

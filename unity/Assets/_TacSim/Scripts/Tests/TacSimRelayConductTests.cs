@@ -120,5 +120,49 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void RelayAndConductAuditors_FlagAndRepairNonPositiveTariffsCargoQtyGradeAndNegativeSeeds()
+        {
+            var badRelay = JsonNode.Parse(@"{
+              ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": -10, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600 },
+              ""retail"": { ""standard_minor"": -50, ""priority_minor"": -10 },
+              ""billing"": { ""tariff"": { ""standard_minor"": 0, ""priority_minor"": 0, ""sovereign_minor"": 0 }, ""governments"": [] }
+            }");
+            var rAudit = TacSimRelayConductModel.AuditRelayServiceSla(badRelay);
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "NON_POSITIVE_TARIFF"));
+            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVERTED_DEFERRED_DELAY"));
+
+            var rFixed = TacSimRelayConductModel.RepairRelayServiceSla(badRelay, out int rFixes);
+            Assert.GreaterOrEqual(rFixes, 5);
+            var rAfter = TacSimRelayConductModel.AuditRelayServiceSla(rFixed);
+            Assert.AreEqual(0, rAfter.ErrorCount);
+            Assert.AreEqual(0, rAfter.WarningCount);
+            Assert.AreEqual(100, rAfter.SlaScore);
+
+            var badConduct = JsonNode.Parse(@"{
+              ""format"": 1,
+              ""name"": ""safe_conduct.edge"",
+              ""escort"": ""tacsim.unit.line_tank"",
+              ""carrier"": ""tacsim.unit.conduct_carrier"",
+              ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 2000, ""si.volume_l"": 4000 }, ""commodity"": ""metals"", ""quantity"": 0, ""grade"": 150 },
+              ""seeds"": [-5, 2350],
+              ""maximum_ms"": 120000,
+              ""cases"": [""convoy""],
+              ""escort_cases"": [""convoy""],
+              ""transit_cases"": [""convoy""]
+            }");
+            var cAudit = TacSimRelayConductModel.AuditProvingConduct(badConduct);
+            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "INVALID_CARGO_QTY"));
+            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "INVALID_CARGO_GRADE"));
+            Assert.IsTrue(cAudit.Findings.Exists(f => f.Code == "EMPTY_OR_DUP_SEEDS"));
+
+            var cFixed = TacSimRelayConductModel.RepairProvingConduct(badConduct, null, out int cFixes);
+            Assert.GreaterOrEqual(cFixes, 3);
+            var cAfter = TacSimRelayConductModel.AuditProvingConduct(cFixed);
+            Assert.AreEqual(0, cAfter.ErrorCount);
+            Assert.AreEqual(0, cAfter.WarningCount);
+            Assert.AreEqual(100, cAfter.ConductScore);
+        }
     }
 }

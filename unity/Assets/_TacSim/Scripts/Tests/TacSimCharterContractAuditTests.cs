@@ -37,5 +37,37 @@ namespace TacSim.Tests
             Assert.That(after.ErrorCount, Is.EqualTo(0));
             Assert.That(after.WarningCount, Is.EqualTo(0));
         }
+
+        [Test]
+        public void CharterContractAudit_HandlesTechnicianDutiesLegacyUnfundedFaresMissingPortsAndRoundingParity()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.charters.edge"", ""version"": 1 },
+                ""entries"": {
+                    ""npc.tech"": { ""kind"": ""npc"", ""def"": { ""name"": ""Tech"", ""profile"": { ""command_refs"": [""+sortie""] } } },
+                    ""crew.tech"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.tech"", ""terms"": { ""schema"": 1, ""port"": ""ceres"", ""duties"": [""technician"", ""technician"", ""piracy""] } } },
+                    ""npc.legacy"": { ""kind"": ""npc"", ""def"": { ""name"": ""Legacy"", ""profile"": { ""command_refs"": [""+passage""] } } },
+                    ""passenger.legacy"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.legacy"", ""origin"": """", ""destination"": ""stickney"", ""fare_minor"": 40000, ""funding_minor"": 15060 } },
+                    ""npc.nofare"": { ""kind"": ""npc"", ""def"": { ""name"": ""NoFare"", ""profile"": { ""command_refs"": [""+passage""] } } },
+                    ""passenger.nofare"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.nofare"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""funding_minor"": 10000 } }
+                }
+            }");
+
+            var rep = TacSimCharterContractAuditModel.Audit(doc);
+            Assert.That(rep.TechnicianDuties, Is.EqualTo(2));
+            Assert.That(rep.TotalPassengerFundingCr, Is.EqualTo(251)); // 151 (rounded from 150.6) + 100
+            Assert.That(rep.Findings.Exists(f => f.Code == "UNKNOWN_CREW_DUTY"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "DUPLICATE_CREW_DUTY"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "MISSING_CONTRACT_PORT"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "UNFUNDED_MAX_FARE"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "INVERTED_FARE_BAND"), Is.True);
+
+            var fixedDoc = TacSimCharterContractAuditModel.Repair(doc, out int fixedCount);
+            Assert.That(fixedCount, Is.GreaterThanOrEqualTo(5));
+            var after = TacSimCharterContractAuditModel.Audit(fixedDoc);
+            Assert.That(after.ErrorCount, Is.EqualTo(0));
+            Assert.That(after.WarningCount, Is.EqualTo(0));
+            Assert.That(after.TechnicianDuties, Is.EqualTo(1));
+        }
     }
 }

@@ -188,5 +188,45 @@ namespace TacSim.Tests
             var rAdded = TacSimEncounterStudioModel.MutateRaiderUnits(rFixed, 0, true, "tacsim.unit.scout_mk1", "U3");
             Assert.AreEqual(2, TacSimEncounterStudioModel.AnalyzeRaiders(rAdded).Parties[0].UnitCount);
         }
+
+        [Test]
+        public void ProvingScenarioSchemaAndInterdictorOnlyPicketCast_AuditAndRepairWithParity()
+        {
+            var brokenSc = JsonNode.Parse(@"{
+                ""format"": 2,
+                ""ground"": """",
+                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": """" },
+                ""scenarios"": [
+                    { ""name"": """", ""mode"": ""bogus"", ""red"": [[100, 97]], ""blue"": [[150, 97]] },
+                    { ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[150, 97]] },
+                    { ""name"": ""duel"", ""mode"": ""hold"", ""red"": [], ""blue"": [] }
+                ]
+            }");
+            var scAudit = TacSimEncounterStudioModel.AuditProvingScenarios(brokenSc);
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "INVALID_SCENARIOS_FORMAT"));
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "MISSING_GROUND_ARENA"));
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "MISSING_CHASSIS_TIER"));
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "EMPTY_SCENARIO_NAME"));
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "DUPLICATE_SCENARIO_NAME"));
+            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "INVALID_SCENARIO_MODE"));
+
+            var scFixed = TacSimEncounterStudioModel.RepairProvingScenarios(brokenSc, out int scFixes);
+            Assert.GreaterOrEqual(scFixes, 7);
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditProvingScenarios(scFixed).EncounterScore);
+
+            const string ValidSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
+            var interdictorOnly = JsonNode.Parse($@"{{
+                ""corvette"": {{ ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 0, 0] }},
+                ""interdictor"": {{ ""commander"": ""I"", ""hull_name"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""patrol"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [18000, 0, 0], ""vel_mmps"": [20000, 0, 0] }},
+                ""drone"": {{ ""doctrine"": ""drone"", ""doctrine_sha256"": ""{ValidSha}"" }}
+            }}");
+            var pAudit = TacSimEncounterStudioModel.AuditPicketCast(interdictorOnly);
+            Assert.IsTrue(pAudit.Findings.Exists(f => f.Code == "DIVERGING_INTERCEPT_VECTOR" && f.Subject == "interdictor"));
+            Assert.IsFalse(pAudit.Findings.Exists(f => f.Subject == "raider"));
+
+            var aligned = TacSimEncounterStudioModel.AlignPicketInterceptVector(interdictorOnly, out int pFixes);
+            Assert.AreEqual(1, pFixes);
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(aligned).EncounterScore);
+        }
     }
 }

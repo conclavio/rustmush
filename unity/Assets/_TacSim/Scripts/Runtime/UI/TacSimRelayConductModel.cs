@@ -206,17 +206,21 @@ namespace TacSim.UI
             if (periodS <= 0 || durS <= 0 || startS < 0 || rep.WindowEndS > periodS)
                 AddFinding(rep.Findings, true, "WINDOW_OVERFLOW", $"Transmission window [{startS}s .. {rep.WindowEndS}s] does not fit within period {periodS}s.");
 
-            if (defMinS <= stdDelayS)
-                AddFinding(rep.Findings, false, "INVERTED_DEFERRED_DELAY", $"deferred_min_s ({defMinS}s) must exceed standard_delay_s ({stdDelayS}s).");
+            if (stdDelayS < 0 || defMinS <= stdDelayS)
+                AddFinding(rep.Findings, false, "INVERTED_DEFERRED_DELAY", $"standard_delay_s ({stdDelayS}s) must be non-negative and below deferred_min_s ({defMinS}s).");
 
             long rStd = retail.IsObject ? retail.Long("standard_minor", 0) : 0;
             long rPri = retail.IsObject ? retail.Long("priority_minor", 0) : 0;
+            if (rStd <= 0 || rPri <= 0)
+                AddFinding(rep.Findings, true, "NON_POSITIVE_TARIFF", $"Retail tariffs (standard={rStd}, priority={rPri}) must both be positive.");
             if (rPri < rStd)
                 AddFinding(rep.Findings, true, "INVERTED_RETAIL_TARIFF", $"Retail priority ({rPri}) is below standard ({rStd}).");
 
             long bStd = tariff != null && tariff.IsObject ? tariff.Long("standard_minor", 0) : 0;
             long bPri = tariff != null && tariff.IsObject ? tariff.Long("priority_minor", 0) : 0;
             long bSov = tariff != null && tariff.IsObject ? tariff.Long("sovereign_minor", 0) : 0;
+            if (bStd <= 0 || bPri <= 0 || bSov <= 0)
+                AddFinding(rep.Findings, true, "NON_POSITIVE_TARIFF", $"Billing tariff tiers ({bStd}/{bPri}/{bSov}) must all be positive.");
             if (bPri < bStd || bSov < bPri)
                 AddFinding(rep.Findings, true, "INVERTED_BILLING_LADDER", $"Billing tariff ladder ({bStd}/{bPri}/{bSov}) must satisfy standard <= priority <= sovereign.");
 
@@ -276,23 +280,27 @@ namespace TacSim.UI
                 policy["window_duration_s"] = JsonNode.FromLong(durS);
                 fixes++;
             }
-            int stdDelay = Math.Max(0, policy.Int("standard_delay_s", 60));
+            int stdDelay = policy.Int("standard_delay_s", 60);
+            if (stdDelay < 0) { stdDelay = 60; policy["standard_delay_s"] = JsonNode.FromLong(60); fixes++; }
             if (policy.Int("deferred_min_s", 7200) <= stdDelay) { policy["deferred_min_s"] = JsonNode.FromLong(stdDelay + 3600); fixes++; }
 
             if (!next["retail"].IsObject) next["retail"] = JsonNode.NewObject();
             var retail = next["retail"];
-            long rStd = Math.Max(1, retail.Long("standard_minor", 100));
-            if (retail.Long("priority_minor", rStd * 5) < rStd) { retail["priority_minor"] = JsonNode.FromLong(rStd * 5); fixes++; }
+            long rStd = retail.Long("standard_minor", 0);
+            if (rStd <= 0) { rStd = 100; retail["standard_minor"] = JsonNode.FromLong(rStd); fixes++; }
+            long rPri = retail.Long("priority_minor", rStd * 5);
+            if (rPri <= 0 || rPri < rStd) { retail["priority_minor"] = JsonNode.FromLong(rStd * 5); fixes++; }
 
             if (!next["billing"].IsObject) next["billing"] = JsonNode.NewObject();
             var billing = next["billing"];
             if (!billing["tariff"].IsObject) billing["tariff"] = JsonNode.NewObject();
             var tariff = billing["tariff"];
-            long bStd = Math.Max(1, tariff.Long("standard_minor", 2500));
+            long bStd = tariff.Long("standard_minor", 0);
+            if (bStd <= 0) { bStd = 2500; tariff["standard_minor"] = JsonNode.FromLong(bStd); fixes++; }
             long bPri = tariff.Long("priority_minor", bStd * 4);
             long bSov = tariff.Long("sovereign_minor", bPri * 5);
-            if (bPri < bStd) { bPri = bStd * 4; tariff["priority_minor"] = JsonNode.FromLong(bPri); fixes++; }
-            if (bSov < bPri) { bSov = bPri * 5; tariff["sovereign_minor"] = JsonNode.FromLong(bSov); fixes++; }
+            if (bPri <= 0 || bPri < bStd) { bPri = bStd * 4; tariff["priority_minor"] = JsonNode.FromLong(bPri); fixes++; }
+            if (bSov <= 0 || bSov < bPri) { bSov = bPri * 5; tariff["sovereign_minor"] = JsonNode.FromLong(bSov); fixes++; }
 
             var govs = billing["governments"].AsArray();
             if (govs != null)
@@ -335,7 +343,16 @@ namespace TacSim.UI
             var cargo = doc["cargo"];
             var limits = cargo.IsObject ? cargo["limits"] : null;
             string commodity = cargo.IsObject ? cargo.Str("commodity", string.Empty).Trim() : string.Empty;
-            int qty = cargo.IsObject ? Math.Max(0, cargo.Int("quantity", 0)) : 0;
+            int rawQty = cargo.IsObject ? cargo.Int("quantity", 0) : 0;
+            int qty = Math.Max(0, rawQty);
+            if (cargo.IsObject && rawQty <= 0)
+                AddFinding(rep.Findings, true, "INVALID_CARGO_QTY", $"Cargo quantity ({rawQty}) must be a positive integer.");
+            if (cargo.IsObject && (cargo["grade"].Kind == JsonKind.Int || cargo["grade"].Kind == JsonKind.Float))
+            {
+                int grade = cargo.Int("grade", 0);
+                if (grade < 0 || grade > 100)
+                    AddFinding(rep.Findings, true, "INVALID_CARGO_GRADE", $"Cargo grade ({grade}) must lie within 0..=100.");
+            }
             rep.CargoLimitMassKg = limits != null && limits.IsObject ? Math.Max(0.0, limits.Double("si.mass_kg", 0.0)) : 0.0;
             rep.CargoLimitVolL = limits != null && limits.IsObject ? Math.Max(0.0, limits.Double("si.volume_l", 0.0)) : 0.0;
             var accepts = new List<string>();
@@ -375,14 +392,17 @@ namespace TacSim.UI
             var seeds = doc["seeds"].AsArray();
             var seedSet = new HashSet<long>();
             int seedCount = seeds != null ? seeds.Count : 0;
-            bool dupSeed = false;
+            bool dupOrInvalidSeed = false;
             if (seeds != null)
             {
                 for (int i = 0; i < seeds.Count; i++)
-                    if (!seedSet.Add(seeds[i].AsLong(-1))) dupSeed = true;
+                {
+                    long sv = seeds[i].AsLong(-1);
+                    if (sv < 0 || !seedSet.Add(sv)) dupOrInvalidSeed = true;
+                }
             }
-            if (seedCount == 0 || dupSeed)
-                AddFinding(rep.Findings, false, "EMPTY_OR_DUP_SEEDS", seedCount == 0 ? "At least one seed is required." : "Duplicate seeds found.");
+            if (seedCount == 0 || dupOrInvalidSeed)
+                AddFinding(rep.Findings, false, "EMPTY_OR_DUP_SEEDS", seedCount == 0 ? "At least one seed is required." : "Duplicate or negative seeds found.");
 
             var caseList = new List<string>();
             ContentStudioCatalog.ReadStringList(doc["cases"], caseList);
@@ -474,6 +494,24 @@ namespace TacSim.UI
             next["transit_cases"] = tNode;
 
             var cargo = next["cargo"];
+            if (cargo.IsObject)
+            {
+                if (cargo.Int("quantity", 0) <= 0)
+                {
+                    cargo["quantity"] = JsonNode.FromLong(1);
+                    fixes++;
+                }
+                if (cargo["grade"].Kind == JsonKind.Int || cargo["grade"].Kind == JsonKind.Float)
+                {
+                    int rawGrade = cargo.Int("grade", 0);
+                    int clamped = Math.Max(0, Math.Min(100, rawGrade));
+                    if (clamped != rawGrade)
+                    {
+                        cargo["grade"] = JsonNode.FromLong(clamped);
+                        fixes++;
+                    }
+                }
+            }
             if (cargo.IsObject && catalog != null && catalog.Goods != null)
             {
                 string commodity = cargo.Str("commodity", string.Empty).Trim();

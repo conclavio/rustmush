@@ -66,7 +66,7 @@ export interface QuestEditorModel {
   turnInNpc?: string;
   turnInNpcPack?: string;
   turnInDestination?: string;
-  prerequisiteKind: "open" | "completed";
+  prerequisiteKind: "open" | "completed" | "paid_passage";
   prerequisiteQuest: string;
   choiceGroup: string;
   choicePath: string;
@@ -201,9 +201,11 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
     if (entry.kind !== "quest") continue;
     const def = asRecord(entry.def);
 
-    let prerequisiteKind: "open" | "completed" = "open";
+    let prerequisiteKind: "open" | "completed" | "paid_passage" = "open";
     let prerequisiteQuest = "";
-    if (typeof def.prerequisite === "object" && def.prerequisite !== null) {
+    if (def.prerequisite === "paid_passage") {
+      prerequisiteKind = "paid_passage";
+    } else if (typeof def.prerequisite === "object" && def.prerequisite !== null) {
       const preObj = asRecord(def.prerequisite);
       const completed = asRecord(preObj.completed);
       if (typeof completed.quest === "string") {
@@ -333,7 +335,9 @@ export function applyQuestModelToDoc(
     prerequisite:
       model.prerequisiteKind === "completed" && model.prerequisiteQuest.trim()
         ? { completed: { quest: model.prerequisiteQuest.trim() } }
-        : "open",
+        : model.prerequisiteKind === "paid_passage"
+          ? "paid_passage"
+          : "open",
     title: model.title,
   };
   if (model.npcPack.trim() && model.npcPack.trim() !== selfPackId) {
