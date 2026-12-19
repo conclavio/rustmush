@@ -6826,4 +6826,39 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).not.toHaveBeenCalledWith("+market/withdraw 43");
     r.unmount();
   });
+
+  it("Wave NL: 24-Week History renders visual Public Market Depth order-book ladder with VWAP, cumulative qty, and cross-port venue selector", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    (app.tacsim as unknown as { marketDepthLines: string[] }).marketDepthLines = [
+      "tacsim:metals in stickney",
+      "  last trade: 95.00cr   band: 88.00cr..112.00cr   volume (7 d): 14200.00cr",
+      "  depth: 90.00cr×30  94.00cr×10  102.00cr×40",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Refined Metals" }));
+
+    // 1. Visual Public Market Depth order-book ladder renders 7d tape, VWAP (96.50 Cr), and cumulative levels
+    const ladder = screen.getByRole("region", { name: "public market depth ladder" });
+    expect(ladder.textContent).toContain("Public Depth — metals @ stickney");
+    expect(ladder.textContent).toContain("Last: 95.00cr");
+    expect(ladder.textContent).toContain("7d Band: 88.00cr–112.00cr");
+    expect(ladder.textContent).toContain("7d Vol: 14200.00cr");
+    expect(ladder.textContent).toContain("Depth: 80 units · VWAP 96.50 Cr");
+    expect(ladder.textContent).toContain("90.00cr");
+    expect(ladder.textContent).toContain("×30");
+    expect(ladder.textContent).toContain("cum 30");
+    expect(ladder.textContent).toContain("cum 40");
+    expect(ladder.textContent).toContain("cum 80");
+
+    // 2. Selecting remote venue Stickney emits cross-port +market/depth tacsim:metals market=stickney
+    onCmd.mockClear();
+    const venueSelect = screen.getByLabelText("public depth venue") as HTMLSelectElement;
+    await fireEvent.change(venueSelect, { target: { value: "stickney" } });
+    expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:metals market=stickney");
+    r.unmount();
+  });
 });

@@ -3012,4 +3012,158 @@ namespace TacSim.UI
             return res;
         }
     }
+
+    // ── Wave NL: Public Market Depth Order-Book Ladder (`+market/depth`) ────
+
+    public sealed class ParsedMarketDepthLevel
+    {
+        public string PriceText;
+        public long PriceMinor;
+        public int Quantity;
+        public int CumulativeQty;
+        public int SharePct;
+    }
+
+    public sealed class ParsedMarketDepthBook
+    {
+        public bool HasData;
+        public string GoodCode = string.Empty;
+        public string Venue = string.Empty;
+        public string LastTradeText = "—";
+        public string BandLoText = "—";
+        public string BandHiText = "—";
+        public int WindowDays = 7;
+        public string VolumeText = "0.00cr";
+        public bool EmptyDepth;
+        public int TotalDepthQty;
+        public long WeightedAvgMinor;
+        public readonly List<ParsedMarketDepthLevel> Levels = new List<ParsedMarketDepthLevel>();
+    }
+
+    public static class TacSimMarketDepthParser
+    {
+        private static readonly Regex RxDepthHead = new Regex(
+            @"^([a-z0-9_]+):([a-z0-9_]+)\s+in\s+([a-z0-9_\-]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepthTape = new Regex(
+            @"^last\s+trade:\s*(.+?)\s{2,}band:\s*(.+?)\.\.(.+?)\s{2,}volume\s*\((\d+)\s*d\):\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepthLine = new Regex(
+            @"^depth:\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepthBucket = new Regex(
+            @"([^\s×x]+)[×x](\d+)",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxMoneyNum = new Regex(
+            @"(\d+(?:,\d{3})*(?:\.\d+)?)",
+            RegexOptions.Compiled);
+
+        private static long ParsePriceMinor(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0L;
+            var m = RxMoneyNum.Match(text);
+            if (!m.Success) return 0L;
+            string cleaned = m.Groups[1].Value.Replace(",", string.Empty);
+            if (decimal.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal major) && major > 0m)
+                return (long)Math.Round(major * 100m, MidpointRounding.AwayFromZero);
+            return 0L;
+        }
+
+        public static ParsedMarketDepthBook ParseMarketDepthLines(IReadOnlyList<string> rawLines)
+        {
+            var book = new ParsedMarketDepthBook();
+            if (rawLines == null || rawLines.Count == 0) return book;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var hm = RxDepthHead.Match(line);
+                    if (hm.Success)
+                    {
+                        book = new ParsedMarketDepthBook
+                        {
+                            HasData = true,
+                            GoodCode = hm.Groups[2].Value.Trim().ToLowerInvariant(),
+                            Venue = hm.Groups[3].Value.Trim().ToLowerInvariant()
+                        };
+                        continue;
+                    }
+
+                    if (!book.HasData) continue;
+
+                    var tm = RxDepthTape.Match(line);
+                    if (tm.Success)
+                    {
+                        book.LastTradeText = tm.Groups[1].Value.Trim();
+                        book.BandLoText = tm.Groups[2].Value.Trim();
+                        book.BandHiText = tm.Groups[3].Value.Trim();
+                        int.TryParse(tm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int wDays);
+                        book.WindowDays = wDays > 0 ? wDays : 7;
+                        book.VolumeText = tm.Groups[5].Value.Trim();
+                        continue;
+                    }
+
+                    var dm = RxDepthLine.Match(line);
+                    if (dm.Success)
+                    {
+                        string rest = dm.Groups[1].Value.Trim();
+                        book.Levels.Clear();
+                        book.TotalDepthQty = 0;
+                        book.WeightedAvgMinor = 0L;
+                        if (rest == "—" || rest == "-" || rest.Equals("none", StringComparison.OrdinalIgnoreCase))
+                        {
+                            book.EmptyDepth = true;
+                            continue;
+                        }
+                        book.EmptyDepth = false;
+                        var matches = RxDepthBucket.Matches(rest);
+                        int maxQty = 0;
+                        int cumQty = 0;
+                        long weightedSum = 0L;
+                        for (int mIdx = 0; mIdx < matches.Count; mIdx++)
+                        {
+                            var bm = matches[mIdx];
+                            string pTxt = bm.Groups[1].Value.Trim();
+                            int qty = int.TryParse(bm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qVal) ? qVal : 0;
+                            if (qty <= 0) continue;
+                            long pMinor = ParsePriceMinor(pTxt);
+                            cumQty += qty;
+                            if (qty > maxQty) maxQty = qty;
+                            if (pMinor > 0L) weightedSum += pMinor * qty;
+                            book.Levels.Add(new ParsedMarketDepthLevel
+                            {
+                                PriceText = pTxt,
+                                PriceMinor = pMinor,
+                                Quantity = qty,
+                                CumulativeQty = cumQty
+                            });
+                        }
+                        book.TotalDepthQty = cumQty;
+                        book.WeightedAvgMinor = cumQty > 0 ? weightedSum / cumQty : 0L;
+                        for (int li = 0; li < book.Levels.Count; li++)
+                        {
+                            book.Levels[li].SharePct = maxQty > 0
+                                ? Math.Max(8, (int)Math.Round((book.Levels[li].Quantity * 100.0) / maxQty))
+                                : 100;
+                        }
+                        if (book.Levels.Count == 0)
+                            book.EmptyDepth = true;
+                    }
+                }
+            }
+
+            return book;
+        }
+    }
 }

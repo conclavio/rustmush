@@ -159,6 +159,21 @@ namespace TacSim.UI
         /// <summary>The last `+market/history` reply; the HUD feeds it every server line.</summary>
         public MarketHistoryReply HistoryReply { get; } = new MarketHistoryReply();
 
+        private static readonly (string code, string label)[] DepthVenues =
+        {
+            ("", "Here"),
+            ("ceres", "Ceres"),
+            ("stickney", "Stickney"),
+            ("vesta", "Vesta"),
+            ("pallas", "Pallas"),
+            ("hygiea", "Hygiea"),
+            ("europa", "Europa")
+        };
+
+        private int _selectedDepthVenueIndex;
+        public string SelectedDepthVenue => DepthVenues[_selectedDepthVenueIndex].code;
+        public ParsedMarketDepthBook LatestMarketDepth { get; private set; } = new ParsedMarketDepthBook();
+
         private Text _historySparkText;
         private Transform _historyChartBarsRoot;
         private GameObject _historyLiveStrip;
@@ -168,6 +183,9 @@ namespace TacSim.UI
         private Button _historySellJumpBtn;
         private Text _historySellJumpBtnLbl;
         private string _historyLiveGoodSlug = string.Empty;
+        private GameObject _historyDepthCard;
+        private Text _historyDepthText;
+        private Text _depthVenueBtnLbl;
         private GameObject _postAskPanel;
         private InputField _postTargetInput;
         private InputField _postPriceInput;
@@ -267,6 +285,22 @@ namespace TacSim.UI
         public string HistorySparkSummarySnapshot => _historySparkText != null ? _historySparkText.text : string.Empty;
         public bool IsHistoryLiveStripVisible => _historyLiveStrip != null && _historyLiveStrip.activeSelf;
         public string HistoryLiveSummarySnapshot => _historyLiveLabel != null ? _historyLiveLabel.text : string.Empty;
+        public bool IsHistoryDepthCardVisible => _historyDepthCard != null && _historyDepthCard.activeSelf;
+        public string HistoryDepthSummarySnapshot => _historyDepthText != null ? _historyDepthText.text : string.Empty;
+        public string CycleDepthVenueForTests()
+        {
+            _selectedDepthVenueIndex = (_selectedDepthVenueIndex + 1) % DepthVenues.Length;
+            if (_depthVenueBtnLbl != null)
+                _depthVenueBtnLbl.text = $"Venue: {DepthVenues[_selectedDepthVenueIndex].label}";
+            return SelectedDepthVenue;
+        }
+        public void TriggerPublicDepthQueryForTests()
+        {
+            string cmd = string.IsNullOrEmpty(SelectedDepthVenue)
+                ? $"+market/depth tacsim:{SelectedHistoryGood}"
+                : $"+market/depth tacsim:{SelectedHistoryGood} market={SelectedDepthVenue}";
+            _emitCommand?.Invoke(cmd);
+        }
         public bool IsHistoryBuyJumpVisible => _historyBuyJumpBtn != null && _historyBuyJumpBtn.gameObject.activeSelf;
         public bool IsHistorySellJumpVisible => _historySellJumpBtn != null && _historySellJumpBtn.gameObject.activeSelf;
         public string HistoryBuyJumpLabelSnapshot => _historyBuyJumpBtnLbl != null ? _historyBuyJumpBtnLbl.text : string.Empty;
@@ -892,6 +926,11 @@ namespace TacSim.UI
             if (_postDaysInput != null) _postDaysInput.text = "7";
             if (_postPricingHintText != null) _postPricingHintText.text = string.Empty;
             _historyLiveGoodSlug = string.Empty;
+            _selectedDepthVenueIndex = 0;
+            LatestMarketDepth = new ParsedMarketDepthBook();
+            if (_depthVenueBtnLbl != null) _depthVenueBtnLbl.text = "Venue: Here";
+            if (_historyDepthCard != null) _historyDepthCard.SetActive(false);
+            if (_historyDepthText != null) _historyDepthText.text = string.Empty;
             if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
             if (_historyLiveLabel != null) _historyLiveLabel.text = string.Empty;
             UpdateHistoryVerticalLayout();
@@ -922,6 +961,12 @@ namespace TacSim.UI
                 var rt = _historyLiveStrip.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 36f), new Vector2(0f, y));
                 y -= 40f;
+            }
+            if (_historyDepthCard != null && _historyDepthCard.activeSelf)
+            {
+                var rt = _historyDepthCard.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 62f), new Vector2(0f, y));
+                y -= 66f;
             }
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
@@ -1477,6 +1522,7 @@ namespace TacSim.UI
                 }
 
                 RefreshHistoryLiveStrip();
+                RebuildHistoryDepthCard(echoLines);
                 RebuildDebtCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
@@ -1609,7 +1655,9 @@ namespace TacSim.UI
                 ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(SelectedHistoryGood)}</b>...");
                 _emitCommand?.Invoke($"+market/history tacsim:{SelectedHistoryGood}");
             });
-            CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), () => _emitCommand?.Invoke($"+market/depth tacsim:{SelectedHistoryGood}"));
+            CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), TriggerPublicDepthQueryForTests);
+            var depthVenBtn = CreateButton(actRow, "Venue: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenueForTests());
+            _depthVenueBtnLbl = depthVenBtn.GetComponentInChildren<Text>();
             CreateButton(actRow, "My Listings", new Color(0.20f, 0.34f, 0.44f), () => _emitCommand?.Invoke("+market/mine"));
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Check Locker", new Color(0.18f, 0.42f, 0.36f), () => _emitCommand?.Invoke("+locker"));
@@ -1666,6 +1714,16 @@ namespace TacSim.UI
             SetRect(_historySellJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 4f), new Vector2(-8f, -4f));
             _historySellJumpBtn.gameObject.SetActive(false);
             _historyLiveStrip.SetActive(false);
+
+            _historyDepthCard = CreatePanel(HistoryTabBody.transform, "HistoryMarketDepthCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -264f), new Vector2(0f, -202f), new Color(0.04f, 0.11f, 0.19f, 0.96f));
+            CreatePanel(_historyDepthCard.transform, "HistoryDepthAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.36f, 0.92f, 0.72f, 1f));
+            _historyDepthText = CreateText(_historyDepthCard.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _historyDepthText.supportRichText = true;
+            _historyDepthText.resizeTextForBestFit = true;
+            _historyDepthText.resizeTextMinSize = 9;
+            _historyDepthText.resizeTextMaxSize = 11;
+            SetRect(_historyDepthText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
+            _historyDepthCard.SetActive(false);
 
             _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -228f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
             var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
@@ -2071,6 +2129,44 @@ namespace TacSim.UI
             var img = go.GetComponent<Image>();
             img.color = col;
             img.raycastTarget = false;
+        }
+
+        private void RebuildHistoryDepthCard(IReadOnlyList<string> echoLines)
+        {
+            var depth = TacSimMarketDepthParser.ParseMarketDepthLines(echoLines);
+            if (!depth.HasData) return;
+            LatestMarketDepth = depth;
+            if (_historyDepthCard == null || _historyDepthText == null) return;
+
+            var sb = new StringBuilder(256);
+            string vwapPart = depth.TotalDepthQty > 0 && depth.WeightedAvgMinor > 0L
+                ? string.Format(CultureInfo.InvariantCulture, " · Depth: {0} units (VWAP {1:0.00}cr)", depth.TotalDepthQty, depth.WeightedAvgMinor / 100m)
+                : (depth.EmptyDepth ? " · No public depth" : string.Empty);
+            sb.AppendLine(
+                $"<color=#66EECC><b>[PUBLIC DEPTH — {MushProtocol.EscapeUnityRichText(depth.GoodCode.ToUpperInvariant())} @ {MushProtocol.EscapeUnityRichText(depth.Venue.ToUpperInvariant())}]</b></color> " +
+                $"Last: <b>{MushProtocol.EscapeUnityRichText(depth.LastTradeText)}</b> · Band: {MushProtocol.EscapeUnityRichText(depth.BandLoText)}..{MushProtocol.EscapeUnityRichText(depth.BandHiText)} · {depth.WindowDays}d Vol: <b>{MushProtocol.EscapeUnityRichText(depth.VolumeText)}</b>{vwapPart}");
+
+            if (depth.Levels.Count > 0)
+            {
+                sb.Append("BOOK: ");
+                int shown = Math.Min(5, depth.Levels.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    var lv = depth.Levels[i];
+                    if (i > 0) sb.Append("  |  ");
+                    int blocks = Math.Max(1, (int)Math.Round(lv.SharePct / 16.0));
+                    string bar = new string('█', Math.Min(6, blocks));
+                    sb.Append($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(lv.PriceText)}</b></color> ×{lv.Quantity} <color=#55EEAA>{bar}</color> (cum {lv.CumulativeQty})");
+                }
+            }
+            else
+            {
+                sb.Append("<color=#99B8CC>No open public asks on this venue book.</color>");
+            }
+
+            _historyDepthText.text = sb.ToString();
+            _historyDepthCard.SetActive(true);
+            UpdateHistoryVerticalLayout();
         }
 
         private void RebuildDebtCards(IReadOnlyList<string> echoLines)
