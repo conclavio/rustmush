@@ -1,0 +1,90 @@
+{
+  "manifest": {
+    "id": "tacsim.cast.vesta_depot",
+    "version": 1,
+    "kind": "campaign_seed",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": [
+      {
+        "id": "neighborhood.vesta_depot",
+        "version": 1
+      }
+    ]
+  },
+  "entries": {
+    "npc.vesta_depot_dockmaster": {
+      "kind": "npc",
+      "def": {
+        "name": "Vesta Depot Dockmaster",
+        "tier": "major",
+        "room_pack": "neighborhood.vesta_depot",
+        "room": "room.vesta_depot_berth",
+        "tags": [
+          "corridor_trade",
+          "port_vesta_depot"
+        ],
+        "profile": {
+          "persona": "Calm, exacting berthing officer keeping traffic orderly at Vesta Depot.",
+          "background": "Has overseen docking manifests and berth clearances at Vesta Depot for a decade.",
+          "speech_style": "Crisp, practical, and attentive to mass and clearance schedules.",
+          "goals": [
+            "Keep berths clear and manifests accurate."
+          ],
+          "knows": [
+            "Vesta Depot berth traffic, deck layout, and corridor routes."
+          ],
+          "does_not_know": [
+            "Sealed military fleet movement orders."
+          ],
+          "fallback": [
+            "Berth log is open on my slate; give me a moment."
+          ],
+          "interfaces": [
+            "quest",
+            "help"
+          ],
+          "command_refs": [
+            "+ship",
+            "+quest"
+          ]
+        }
+      }
+    },
+    "npc.vesta_depot_factor": {
+      "kind": "npc",
+      "def": {
+        "name": "Vesta Depot Trade Factor",
+        "tier": "minor",
+        "room_pack": "neighborhood.vesta_depot",
+        "room": "room.vesta_depot_exchange",
+        "tags": [
+          "corridor_trade",
+          "port_vesta_depot"
+        ],
+        "profile": {
+          "persona": "Straight-dealing commodity broker managing the storefront terminal at Vesta Depot.",
+          "background": "Tracks spot asks, bids, and freight rates across the solar corridor.",
+          "speech_style": "Direct and numbers-focused.",
+          "goals": [
+            "Quote fair spot prices and settle cargo tallies promptly."
+          ],
+          "knows": [
+            "Vesta Depot storefront bids, asks, and local stock."
+          ],
+          "does_not_know": [
+            "Private syndicate ledgers."
+          ],
+          "fallback": [
+            "Check the board for live quotes; I settle in credits only."
+          ],
+          "interfaces": [
+            "help"
+          ],
+          "command_refs": [
+            "+market"
+          ]
+        }
+      }
+    }
+  }
+}

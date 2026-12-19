@@ -1,0 +1,79 @@
+{
+  "manifest": {
+    "id": "region.vesta_depot",
+    "version": 1,
+    "kind": "region",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": []
+  },
+  "entries": {
+    "region.vesta_depot": {
+      "kind": "region",
+      "def": {
+        "name": "Vesta Depot",
+        "kind": "orbital",
+        "body": "sol",
+        "extent": [
+          [
+            0,
+            0
+          ],
+          [
+            400,
+            400
+          ]
+        ],
+        "datum_m": 0,
+        "background": {
+          "surface": "rock",
+          "mix": [],
+          "relief_cm": 0,
+          "relief_period_cm": 1000,
+          "seed": 2350
+        },
+        "ground_resolution_cm": 1000,
+        "theme": {
+          "name": "TacSim 2350",
+          "banned": [
+            "warp",
+            "hyperspace",
+            "FTL",
+            "teleport",
+            "alien",
+            "android",
+            "gravity plating",
+            "you see"
+          ],
+          "desc_length": "medium",
+          "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+        }
+      }
+    },
+    "locality.vesta_depot": {
+      "kind": "locality",
+      "def": {
+        "region": "region.vesta_depot",
+        "name": "Vesta Depot",
+        "kind": "port",
+        "footprint": [
+          [
+            0,
+            0
+          ],
+          [
+            400,
+            0
+          ],
+          [
+            400,
+            400
+          ],
+          [
+            0,
+            400
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.test_alloy_recipe",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": []
+  },
+  "entries": {
+    "test_alloy_recipe": {
+      "kind": "recipe",
+      "def": {
+        "label": "Test Alloy Recipe",
+        "inputs": [
+          {
+            "commodity": "structural_alloys",
+            "units": 4
+          }
+        ],
+        "outputs": [
+          {
+            "commodity": "industrial_parts",
+            "units": 4
+          }
+        ],
+        "work_units": 6,
+        "output_lots": "pooled",
+        "requires": [
+          "tacsim.works"
+        ]
+      }
+    }
+  }
+}
