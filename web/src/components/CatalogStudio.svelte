@@ -41,9 +41,13 @@
   } from "$lib/content/catalog-editor";
   import { buildSupplyChainGraph } from "$lib/content/supply-chain-graph";
   import {
+    INDUSTRY_RECIPE_PRESETS,
+    analyzeSupplyChainBottlenecks,
     auditIndustryPack,
+    autoBalanceAllRecipeWorkUnits,
     rebalanceRecipeWorkUnits,
     repairIndustryPack,
+    stampIndustryRecipePreset,
   } from "$lib/content/industry-facility-audit";
   import {
     auditHullLayupPack,
@@ -2158,11 +2162,27 @@
                 </div>
               {/if}
               {@const indAudit = auditIndustryPack(documentJson, goodsCatalog)}
+              {@const chainFlow = analyzeSupplyChainBottlenecks(documentJson)}
               <div class="calc-box" aria-label="Industry facility and margin balance audit">
                 <div class="calc-head">
                   <strong>
-                    Industry Balance: {indAudit.balanceScore}% · Median {indAudit.medianCrPerHour} cr/hr · {indAudit.underwaterCount} underwater · {indAudit.outlierCount} outlier(s)
+                    Industry Balance: {indAudit.balanceScore}% · Median {indAudit.medianCrPerHour} cr/hr · {indAudit.underwaterCount} underwater · {indAudit.outlierCount} outlier(s) · Chain Flow {chainFlow.balancedChainScore}%
                   </strong>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = autoBalanceAllRecipeWorkUnits(
+                        documentJson,
+                        goodsCatalog,
+                        120,
+                      );
+                      if (res.adjustedCount > 0) onChange(res.doc);
+                    }}
+                  >
+                    Balance All (120 cr/hr)
+                  </button>
                   {#if indAudit.findings.some((f) => f.recipeId === activeRuleEntry.id && f.code === "CR_PER_HOUR_OUTLIER")}
                     <button
                       type="button"
@@ -2199,6 +2219,25 @@
                     </button>
                   {/if}
                 </div>
+                <div class="mind-chip-row" aria-label="Industry recipe archetype presets">
+                  {#each INDUSTRY_RECIPE_PRESETS as preset (preset.id)}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const { doc: stamped, createdRecipeId } = stampIndustryRecipePreset(
+                          documentJson,
+                          preset.id,
+                        );
+                        onChange(stamped);
+                        selectedId = createdRecipeId;
+                      }}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  {/each}
+                </div>
                 <div class="mind-chip-row">
                   {#each indAudit.facilities as fac (fac.facility)}
                     <span class="band-pill">
@@ -2206,6 +2245,15 @@
                     </span>
                   {/each}
                 </div>
+                {#if chainFlow.intermediates.length > 0}
+                  <div class="mind-chip-row" aria-label="Supply-chain intermediate bottlenecks">
+                    {#each chainFlow.intermediates as row (row.commodity)}
+                      <span class="band-pill">
+                        {row.commodity}: {row.producedPerHour} prod / {row.consumedPerHour} cons ({row.coveragePct}%{row.bottlenecked ? " bottleneck" : ""})
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
                 {#if indAudit.findings.length > 0}
                   <div class="ind-findings">
                     {#each indAudit.findings.slice(0, 8) as finding, idx (idx)}

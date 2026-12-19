@@ -1064,5 +1064,46 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_IndustryRecipePresetsAndSupplyBalancer_EliminateBottleneck()
+        {
+            var host = new GameObject("IndustryBalancerHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.Add(new StudioGoodEntry { Id = "metal_ore", Label = "Metal ore", ReferenceMajor = 70.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "metals", Label = "Metals", ReferenceMajor = 200.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon ore", ReferenceMajor = 50.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "structural_alloys", Label = "Structural alloys", ReferenceMajor = 400.0 });
+                var bnDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.recipes"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""ore_milling"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Slow Milling"", ""requires"": [""tacsim.works""], ""work_units"": 10, ""output_lots"": ""pooled"", ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 10 }], ""outputs"": [{ ""commodity"": ""metals"", ""units"": 4 }] } },
+                        ""alloy_smelting"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Fast Smelting"", ""requires"": [""tacsim.works""], ""work_units"": 1, ""output_lots"": ""pooled"", ""inputs"": [{ ""commodity"": ""metals"", ""units"": 5 }, { ""commodity"": ""carbon_ore"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 4 }] } }
+                    }
+                }");
+                view.Refresh(bnDoc, "ore_milling", cat);
+                Assert.IsNotNull(view.LastSupplyBottlenecks);
+                Assert.AreEqual(1, view.LastSupplyBottlenecks.BottleneckCount);
+                Assert.AreEqual(80, view.LastSupplyBottlenecks.BalancedChainScore);
+
+                var balRep = view.TriggerAutoBalanceIndustryWorkUnits(120.0);
+                Assert.AreEqual(2, balRep.AdjustedCount);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "ore_milling", cat);
+                Assert.AreEqual(0, view.LastSupplyBottlenecks.BottleneckCount);
+                Assert.AreEqual(100, view.LastSupplyBottlenecks.BalancedChainScore);
+
+                string stampedId = view.TriggerStampIndustryRecipePreset("cannon_assembly");
+                Assert.AreEqual("cannon_assembly", stampedId);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

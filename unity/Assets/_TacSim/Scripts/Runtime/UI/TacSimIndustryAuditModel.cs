@@ -454,5 +454,275 @@ namespace TacSim.UI
 
             return fixedCount > 0 ? next : doc;
         }
+
+        // =========================================================================
+        // Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (PR 151)
+        // =========================================================================
+
+        public sealed class StudioSupplyBottleneckRow
+        {
+            public string Commodity = string.Empty;
+            public double ProducedPerHour;
+            public double ConsumedPerHour;
+            public double NetPerHour;
+            public int CoveragePct;
+            public bool Bottlenecked;
+            public int ProducerCount;
+            public int ConsumerCount;
+        }
+
+        public sealed class StudioSupplyBottleneckReport
+        {
+            public readonly List<StudioSupplyBottleneckRow> Intermediates = new List<StudioSupplyBottleneckRow>();
+            public int BottleneckCount;
+            public string WorstBottleneckCommodity = string.Empty;
+            public int BalancedChainScore = 100;
+        }
+
+        public sealed class StudioAutoBalanceReport
+        {
+            public int AdjustedCount;
+            public double PreviousMedianCrPerHour;
+            public double NextMedianCrPerHour;
+        }
+
+        private static JsonNode MakeIoLine(string commodity, long units)
+        {
+            var obj = JsonNode.NewObject();
+            obj["commodity"] = JsonNode.FromString(commodity);
+            obj["units"] = JsonNode.FromLong(units);
+            return obj;
+        }
+
+        public static JsonNode StampIndustryRecipePreset(JsonNode doc, string presetId, out string createdRecipeId)
+        {
+            createdRecipeId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"].AsObject();
+
+            string baseId;
+            string label;
+            string facility;
+            string outputLots;
+            long workUnits;
+            var ins = JsonNode.NewArray();
+            var outs = JsonNode.NewArray();
+
+            switch (presetId)
+            {
+                case "alloy_smelting":
+                    baseId = "alloy_smelting";
+                    label = "Structural Alloy Smelting";
+                    facility = "tacsim.works";
+                    outputLots = "pooled";
+                    workUnits = 4L;
+                    ins.AsArray().Add(MakeIoLine("metals", 5L));
+                    ins.AsArray().Add(MakeIoLine("carbon_ore", 2L));
+                    outs.AsArray().Add(MakeIoLine("structural_alloys", 4L));
+                    break;
+                case "munitions_run":
+                    baseId = "munitions_run";
+                    label = "105 mm HE Munitions Run";
+                    facility = "tacsim.works";
+                    outputLots = "pooled";
+                    workUnits = 45L;
+                    ins.AsArray().Add(MakeIoLine("structural_alloys", 1L));
+                    ins.AsArray().Add(MakeIoLine("carbon_ore", 1L));
+                    ins.AsArray().Add(MakeIoLine("volatiles", 1L));
+                    outs.AsArray().Add(MakeIoLine("ammo_he_105", 40L));
+                    break;
+                case "cannon_assembly":
+                    baseId = "cannon_assembly";
+                    label = "105 mm Cannon Mount Assembly";
+                    facility = "tacsim.yard";
+                    outputLots = "each";
+                    workUnits = 120L;
+                    ins.AsArray().Add(MakeIoLine("structural_alloys", 20L));
+                    ins.AsArray().Add(MakeIoLine("industrial_parts", 15L));
+                    outs.AsArray().Add(MakeIoLine("tacsim.part.weapon.cannon_105", 1L));
+                    break;
+                default:
+                    baseId = "ore_milling";
+                    label = "Metal Ore Milling";
+                    facility = "tacsim.works";
+                    outputLots = "pooled";
+                    workUnits = 2L;
+                    ins.AsArray().Add(MakeIoLine("metal_ore", 10L));
+                    outs.AsArray().Add(MakeIoLine("metals", 4L));
+                    break;
+            }
+
+            string id = baseId;
+            if (entries.ContainsKey(id))
+            {
+                int suffix = 2;
+                while (entries.ContainsKey(baseId + "_" + suffix)) suffix++;
+                id = baseId + "_" + suffix;
+            }
+            createdRecipeId = id;
+
+            var def = JsonNode.NewObject();
+            def["label"] = JsonNode.FromString(label);
+            var reqs = JsonNode.NewArray();
+            reqs.AsArray().Add(JsonNode.FromString(facility));
+            def["requires"] = reqs;
+            def["work_units"] = JsonNode.FromLong(workUnits);
+            def["output_lots"] = JsonNode.FromString(outputLots);
+            def["inputs"] = ins;
+            def["outputs"] = outs;
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("recipe");
+            entry["def"] = def;
+            entries[id] = entry;
+            return next;
+        }
+
+        public static StudioSupplyBottleneckReport AnalyzeSupplyChainBottlenecks(JsonNode doc)
+        {
+            var rep = new StudioSupplyBottleneckReport();
+            var entries = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
+            if (entries == null) return rep;
+
+            var flow = new Dictionary<string, (double prod, double cons, int prodCount, int consCount)>(StringComparer.Ordinal);
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                double wu = Math.Max(1.0, def.Double("work_units", 1.0));
+
+                var ins = def["inputs"].AsArray();
+                if (ins != null)
+                {
+                    var seenIn = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < ins.Count; i++)
+                    {
+                        if (!ins[i].IsObject) continue;
+                        string comm = ins[i].Str("commodity", string.Empty).Trim();
+                        double u = Math.Max(0.0, ins[i].Double("units", 0.0));
+                        if (string.IsNullOrEmpty(comm) || u <= 0.0) continue;
+                        flow.TryGetValue(comm, out var cur);
+                        int nextCons = seenIn.Add(comm) ? cur.consCount + 1 : cur.consCount;
+                        flow[comm] = (cur.prod, cur.cons + (u / wu), cur.prodCount, nextCons);
+                    }
+                }
+
+                var outs = def["outputs"].AsArray();
+                if (outs != null)
+                {
+                    var seenOut = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < outs.Count; i++)
+                    {
+                        if (!outs[i].IsObject) continue;
+                        string comm = outs[i].Str("commodity", string.Empty).Trim();
+                        double u = Math.Max(0.0, outs[i].Double("units", 0.0));
+                        if (string.IsNullOrEmpty(comm) || u <= 0.0) continue;
+                        flow.TryGetValue(comm, out var cur);
+                        int nextProd = seenOut.Add(comm) ? cur.prodCount + 1 : cur.prodCount;
+                        flow[comm] = (cur.prod + (u / wu), cur.cons, nextProd, cur.consCount);
+                    }
+                }
+            }
+
+            var keys = new List<string>(flow.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            int worstPct = int.MaxValue;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string comm = keys[i];
+                var f = flow[comm];
+                if (f.prodCount <= 0 || f.consCount <= 0) continue;
+                int cov = f.cons > 0.0
+                    ? Math.Min(999, (int)Math.Round((f.prod / f.cons) * 100.0, MidpointRounding.AwayFromZero))
+                    : 100;
+                bool bn = f.prod + 1e-9 < f.cons;
+                if (bn)
+                {
+                    rep.BottleneckCount++;
+                    if (cov < worstPct)
+                    {
+                        worstPct = cov;
+                        rep.WorstBottleneckCommodity = comm;
+                    }
+                }
+                rep.Intermediates.Add(new StudioSupplyBottleneckRow
+                {
+                    Commodity = comm,
+                    ProducedPerHour = Math.Round(f.prod, 2, MidpointRounding.AwayFromZero),
+                    ConsumedPerHour = Math.Round(f.cons, 2, MidpointRounding.AwayFromZero),
+                    NetPerHour = Math.Round(f.prod - f.cons, 2, MidpointRounding.AwayFromZero),
+                    CoveragePct = cov,
+                    Bottlenecked = bn,
+                    ProducerCount = f.prodCount,
+                    ConsumerCount = f.consCount,
+                });
+            }
+
+            rep.BalancedChainScore = rep.Intermediates.Count == 0
+                ? 100
+                : Math.Max(0, 100 - rep.BottleneckCount * 20);
+            return rep;
+        }
+
+        public static JsonNode AutoBalanceAllRecipeWorkUnits(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods,
+            out StudioAutoBalanceReport report,
+            double targetCrPerHour = 120.0)
+        {
+            report = new StudioAutoBalanceReport();
+            if (doc == null || !doc["entries"].IsObject) return doc;
+            var before = Audit(doc, goods);
+            report.PreviousMedianCrPerHour = before.MedianCrPerHour;
+
+            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                    goodLookup[goods[i].Id] = goods[i];
+            }
+
+            var next = doc.Clone();
+            var entries = next["entries"].AsObject();
+            double safeTarget = Math.Max(10.0, targetCrPerHour);
+            int adjusted = 0;
+
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
+                bool outputsKit = false;
+                for (int oi = 0; oi < econ.Outputs.Count; oi++)
+                {
+                    string cid = econ.Outputs[oi].Commodity;
+                    if (cid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) ||
+                        (goodLookup.TryGetValue(cid, out var meta) && string.Equals(meta.GoodClass, "kit", StringComparison.Ordinal)))
+                    {
+                        outputsKit = true;
+                        break;
+                    }
+                }
+                if (outputsKit || econ.UnknownCommodities.Count > 0 || econ.GrossMarginCr <= 0.0) continue;
+
+                long nextWu = Math.Max(1L, Math.Min(MaxRecipeUnits, (long)Math.Round(econ.GrossMarginCr / safeTarget, MidpointRounding.AwayFromZero)));
+                long curWu = def.Long("work_units", 0L);
+                if (nextWu != curWu)
+                {
+                    def.AsObject()["work_units"] = JsonNode.FromLong(nextWu);
+                    adjusted++;
+                }
+            }
+
+            var outDoc = adjusted > 0 ? next : doc;
+            var after = Audit(outDoc, goods);
+            report.AdjustedCount = adjusted;
+            report.NextMedianCrPerHour = after.MedianCrPerHour;
+            return outDoc;
+        }
     }
 }
