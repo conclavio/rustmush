@@ -338,6 +338,7 @@ namespace TacSim.UI
         private Button _helmMatchBtn;
         private Button _helmAutopilotBtn;
         private Button _helmRunPicketBtn;
+        private float _helmRunPicketArmedUntil = -100f;
         private Button _helmDockBtn;
         private Text _helmDockBtnLbl;
         private bool _helmDockingActive;
@@ -2047,7 +2048,21 @@ namespace TacSim.UI
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
             AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 0.98f);
             _helmAutopilotBtn = AddOpsCtrlBtn("AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.02f);
-            _helmRunPicketBtn = AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/run"), 1.10f);
+            _helmRunPicketBtn = AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
+            {
+                float now = Time.unscaledTime;
+                if (now > _helmRunPicketArmedUntil)
+                {
+                    _helmRunPicketArmedUntil = now + 6f;
+                    var lbl = _helmRunPicketBtn != null ? _helmRunPicketBtn.GetComponentInChildren<Text>() : null;
+                    if (lbl != null) lbl.text = "CONFIRM RUN";
+                    return;
+                }
+                _helmRunPicketArmedUntil = -100f;
+                var resetLbl = _helmRunPicketBtn != null ? _helmRunPicketBtn.GetComponentInChildren<Text>() : null;
+                if (resetLbl != null) resetLbl.text = "RUN PICKET";
+                OnCommandSubmitted?.Invoke("+helm/run");
+            }, 1.10f);
             _helmDockBtn = AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(_helmDockingActive ? "+helm/dock abort" : ResolveDockCommand()), 1.12f);
             _helmDockBtnLbl = _helmDockBtn.GetComponentInChildren<Text>();
             AddOpsCtrlBtn("◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
@@ -6370,7 +6385,12 @@ namespace TacSim.UI
             bool hasMatchTarget = sp == null || hasTargetLock || !string.IsNullOrEmpty(sp.SelectedRockId);
             bool isDocking = sp != null && sp.IsDockingActive;
             _helmDockingActive = isDocking;
-            bool helmMotionBlocked = isWrecked || isDocking;
+            bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
+            bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
+            string seat = sp != null ? sp.ActiveBridgeSeat : string.Empty;
+            bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
+            bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
+            bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
 
             if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
@@ -6380,11 +6400,19 @@ namespace TacSim.UI
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || hasTargetLock);
             if (_helmMatchBtn != null) _helmMatchBtn.interactable = !helmMotionBlocked && !isDryDv && hasMatchTarget;
-            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmRunPicketBtn != null) _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !helmMotionBlocked;
+            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
+            if (_helmRunPicketBtn != null)
+            {
+                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
+                if (Time.unscaledTime > _helmRunPicketArmedUntil)
+                {
+                    var rpLbl = _helmRunPicketBtn.GetComponentInChildren<Text>();
+                    if (rpLbl != null && rpLbl.text != "RUN PICKET") rpLbl.text = "RUN PICKET";
+                }
+            }
+            if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !isWrecked && !isDocking;
 
-            if (_helmDockBtn != null) _helmDockBtn.interactable = isDocking || !isWrecked;
+            if (_helmDockBtn != null) _helmDockBtn.interactable = isDocking || (!isWrecked && seatCanMove);
             if (_helmDockBtnLbl != null)
                 _helmDockBtnLbl.text = isDocking ? "ABORT DOCK" : (isWrecked ? "HULL WRECKED" : "6-DOF Dock");
             if (_helmDockBtn != null && _helmDockBtn.GetComponent<Image>() != null)
@@ -6392,17 +6420,18 @@ namespace TacSim.UI
                     ? new Color(0.68f, 0.20f, 0.18f)
                     : (isWrecked ? new Color(0.36f, 0.14f, 0.14f) : new Color(0.16f, 0.42f, 0.52f));
 
-            static void TintEmcon(Button btn, bool active, bool wrecked, Color activeCol, Color idleCol)
+            static void TintEmcon(Button btn, bool active, bool blocked, Color activeCol, Color idleCol)
             {
                 if (btn == null) return;
-                btn.interactable = !wrecked;
+                btn.interactable = !blocked;
                 var img = btn.GetComponent<Image>();
-                if (img != null) img.color = (!wrecked && active) ? activeCol : idleCol;
+                if (img != null) img.color = (!blocked && active) ? activeCol : idleCol;
             }
-            TintEmcon(_helmEmconGhostBtn, emNorm == "ghost", isWrecked, new Color(0.28f, 0.56f, 0.82f), new Color(0.18f, 0.28f, 0.42f));
-            TintEmcon(_helmEmconPassiveBtn, emNorm == "passive", isWrecked, new Color(0.24f, 0.58f, 0.72f), new Color(0.16f, 0.30f, 0.40f));
-            TintEmcon(_helmEmconStdBtn, emNorm == "standard" || emNorm == "std", isWrecked, new Color(0.22f, 0.62f, 0.66f), new Color(0.16f, 0.34f, 0.38f));
-            TintEmcon(_helmEmconCombatBtn, emNorm == "combat", isWrecked, new Color(0.76f, 0.28f, 0.20f), new Color(0.48f, 0.22f, 0.18f));
+            bool emconBlocked = isWrecked || !seatCanSensors;
+            TintEmcon(_helmEmconGhostBtn, emNorm == "ghost", emconBlocked, new Color(0.28f, 0.56f, 0.82f), new Color(0.18f, 0.28f, 0.42f));
+            TintEmcon(_helmEmconPassiveBtn, emNorm == "passive", emconBlocked, new Color(0.24f, 0.58f, 0.72f), new Color(0.16f, 0.30f, 0.40f));
+            TintEmcon(_helmEmconStdBtn, emNorm == "standard" || emNorm == "std", emconBlocked, new Color(0.22f, 0.62f, 0.66f), new Color(0.16f, 0.34f, 0.38f));
+            TintEmcon(_helmEmconCombatBtn, emNorm == "combat", emconBlocked, new Color(0.76f, 0.28f, 0.20f), new Color(0.48f, 0.22f, 0.18f));
         }
 
         private Button ResolveHelmOpsButtonForTests(string key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch

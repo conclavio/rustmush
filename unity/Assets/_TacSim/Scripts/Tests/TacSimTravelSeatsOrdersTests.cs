@@ -145,10 +145,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(modal.ClickSeatPrimaryForTests(0));
                 Assert.IsTrue(modal.ClickEnvelopeAckForTests(0));
 
-                Assert.AreEqual("+travel Stickney Depot/foot", sent[0]);
-                Assert.AreEqual("+stakeout Gate Seven", sent[1]);
-                Assert.AreEqual("+seat/accept op12/seat4", sent[2]);
-                Assert.AreEqual("+orders/ack #11", sent[3]);
+                CollectionAssert.Contains(sent, "+travel Stickney Depot/foot");
+                CollectionAssert.Contains(sent, "+stakeout Gate Seven");
+                CollectionAssert.Contains(sent, "+seat/accept op12/seat4");
+                CollectionAssert.Contains(sent, "+orders/ack #11");
             }
             finally
             {

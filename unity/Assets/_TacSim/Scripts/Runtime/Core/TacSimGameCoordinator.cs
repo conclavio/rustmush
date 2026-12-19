@@ -2575,7 +2575,8 @@ namespace TacSim.Core
                         double rangeKm = lk.RangeM / 1000.0;
                         bool spaceWrecked = ownSpaceWrecked;
                         bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
-                        bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
+                        bool lockedIsNeutral = lockedNonThreat && !lockedIsDerelict && SpaceStage.IsLockedContactNeutral();
+                        bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict && !lockedIsNeutral;
                         bool inPdc = !spaceWrecked && !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
                         string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
                         string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
@@ -2588,39 +2589,47 @@ namespace TacSim.Core
                         bool lockedIsTowed = lockedIsDerelict &&
                             !string.IsNullOrEmpty(activeTowId) &&
                             string.Equals(
-                                activeTowId.TrimStart('#'),
-                                (lk.ShipId ?? string.Empty).TrimStart('#'),
+                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId),
+                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(lk.ShipId),
                                 StringComparison.OrdinalIgnoreCase);
-                        string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : "LOCK");
+                        string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
                         Color tgtCrestCol = lockedIsDerelict
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
-                            : (lockedIsFriendly ? new Color(0.16f, 0.48f, 0.72f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f));
+                            : (lockedIsFriendly
+                                ? new Color(0.16f, 0.48f, 0.72f, 0.96f)
+                                : (lockedIsNeutral
+                                    ? new Color(0.32f, 0.48f, 0.58f, 0.96f)
+                                    : new Color(0.72f, 0.22f, 0.18f, 0.96f)));
                         string tgtSubRole = spaceWrecked
                             ? "OFFLINE"
-                            : (lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : lk.Facet.ToUpperInvariant()));
+                            : (lockedIsDerelict ? "SALVAGE" : (lockedIsFriendly ? "FRIENDLY" : (lockedIsNeutral ? "NEUTRAL" : lk.Facet.ToUpperInvariant())));
                         string tgtBarTxt = spaceWrecked
                             ? "HULL WRECKED"
                             : (lockedIsDerelict
                                 ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
-                                : (lockedIsFriendly ? "FRIENDLY SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})"));
+                                : (lockedIsFriendly ? "FRIENDLY SHIP" : (lockedIsNeutral ? "NEUTRAL SHIP" : $"LOCKED ({lk.Facet.ToUpperInvariant()})")));
                         Color tgtBarCol = spaceWrecked
                             ? new Color(0.76f, 0.18f, 0.16f, 0.95f)
                             : (lockedIsDerelict
                                 ? new Color(0.22f, 0.86f, 0.62f, 0.95f)
-                                : (lockedIsFriendly ? new Color(0.24f, 0.72f, 0.94f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f)));
+                                : (lockedIsFriendly
+                                    ? new Color(0.24f, 0.72f, 0.94f, 0.95f)
+                                    : (lockedIsNeutral
+                                        ? new Color(0.56f, 0.72f, 0.84f, 0.95f)
+                                        : new Color(0.88f, 0.32f, 0.24f, 0.95f))));
                         string act1Label = lockedIsDerelict
                             ? (lockedIsTowed ? "RELEASE" : "TOW")
-                            : (lockedIsFriendly ? "HAIL" : "BEAM");
+                            : ((lockedIsFriendly || lockedIsNeutral) ? "HAIL" : "BEAM");
                         Action act1Cb = lockedIsDerelict
                             ? (lockedIsTowed
                                 ? (Action)(() => ExecutePlayerCommand("+helm/tow release"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
-                            : (lockedIsFriendly
+                            : ((lockedIsFriendly || lockedIsNeutral)
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
                         bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
                             ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
-                            : (lockedIsFriendly || !spaceBeamsBlocked));
+                            : ((lockedIsFriendly || lockedIsNeutral) || !spaceBeamsBlocked));
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
                             tgtCrestCol,
@@ -2966,12 +2975,17 @@ namespace TacSim.Core
         private void RefreshOrbitalReadout()
         {
             if (Hud?.Overlays == null || SpaceStage == null) return;
+            string rockForSpeed = !string.IsNullOrEmpty(SpaceStage.SelectedRockId)
+                ? SpaceStage.SelectedRockId
+                : (SpaceStage.HasClusterMiningTelemetry ? SpaceStage.AuthoritativeApproachingRockId : string.Empty);
+            double rockRelSpeed = SpaceStage.TryGetRockRelSpeedMps(rockForSpeed, out double rSpd) ? rSpd : -1.0;
             Hud.Overlays.UpdateOrbitalTargetReadout(
                 SpaceStage.SelectedRockId,
                 SpaceStage.LockedContactId,
                 SpaceStage.HasClusterMiningTelemetry ? SpaceStage.AuthoritativeMatchedRockId : null,
                 SpaceStage.HasClusterMiningTelemetry ? SpaceStage.AuthoritativeApproachingRockId : null,
-                SpaceStage.ActiveLock?.Facet);
+                SpaceStage.ActiveLock?.Facet,
+                rockRelSpeedMps: rockRelSpeed);
         }
 
         /// <summary>

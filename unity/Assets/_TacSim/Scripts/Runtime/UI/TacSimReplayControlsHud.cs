@@ -37,7 +37,7 @@ namespace TacSim.UI
         public event Action OnCycleOpticsRequested;
         public event Action OnFocusUnitChanged;
 
-        private const int MaxRosterRows = 12;
+        private const int MaxRosterRows = 24;
         private const int MaxTimelineMarkers = 32;
         private const int MaxClickableEventRows = 6;
 
@@ -640,8 +640,12 @@ namespace TacSim.UI
             if (doc == null) return false;
             var frame = _arena.LatestReplayFrame;
             var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
-            string aar = TacSimArenaReplayModel.FormatReplayAfterActionReport(doc, frame, teamStats, TopGunSummarySnapshot);
+            string plainTopGun = string.IsNullOrEmpty(TopGunSummarySnapshot)
+                ? string.Empty
+                : System.Text.RegularExpressions.Regex.Replace(TopGunSummarySnapshot, "<[^>]+>", string.Empty);
+            string aar = TacSimArenaReplayModel.FormatReplayAfterActionReport(doc, frame, teamStats, plainTopGun);
             if (string.IsNullOrEmpty(aar)) return false;
+            aar = System.Text.RegularExpressions.Regex.Replace(aar, "<[^>]+>", string.Empty);
             LastCopiedAarSummary = aar;
             try { GUIUtility.systemCopyBuffer = aar; } catch { /* headless runtime */ }
             _copiedAarUntil = Time.unscaledTime + 1.8f;
@@ -729,10 +733,18 @@ namespace TacSim.UI
                 var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
                 string redAcc = teamStats.RedShots > 0 ? $" ({teamStats.RedAccuracyPct}%)" : string.Empty;
                 string blueAcc = teamStats.BlueShots > 0 ? $" ({teamStats.BlueAccuracyPct}%)" : string.Empty;
+                string truncTag = (doc.Truncated || doc.Cut.Count > 0)
+                    ? (doc.Cut.Count > 0
+                        ? $"   <color=#FFAA44>[TRUNCATED: {MushProtocol.EscapeUnityRichText(string.Join(",", doc.Cut))}]</color>"
+                        : "   <color=#FFAA44>[TRUNCATED]</color>")
+                    : string.Empty;
                 _headerBannerText.text =
                     $"<color=#FFCC55>[REPLAY]</color> MATCH #{doc.MatchId}{modeTag} — {outcomeTxt}   |   " +
-                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>{leadTag}";
-                _provenanceLabelText.text = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
+                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>{leadTag}{truncTag}";
+                string baseProv = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
+                _provenanceLabelText.text = (doc.Truncated || doc.Cut.Count > 0)
+                    ? $"{baseProv} (Tape truncated{(doc.Cut.Count > 0 ? $": {string.Join(", ", doc.Cut)}" : string.Empty)})"
+                    : baseProv;
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
                 int pct = Mathf.RoundToInt(frac * 100f);
@@ -846,60 +858,21 @@ namespace TacSim.UI
             out int[] unitKills,
             out int topGunIdx)
         {
-            topGunIdx = -1;
-            int n = (!isLive && doc != null) ? doc.Roster.Count : 0;
-            unitShots = n > 0 ? new int[n] : Array.Empty<int>();
-            unitHits = n > 0 ? new int[n] : Array.Empty<int>();
-            unitKills = n > 0 ? new int[n] : Array.Empty<int>();
-            if (n <= 0 || _arena == null) return;
-
-            float curMs = _arena.ReplayCursorMs;
-            for (int i = 0; i < doc.Shots.Count; i++)
+            if (isLive || doc == null || _arena == null)
             {
-                var s = doc.Shots[i];
-                if (s.TimeMs > curMs) continue;
-                if (s.ShooterIndex >= 0 && s.ShooterIndex < n)
-                {
-                    unitShots[s.ShooterIndex]++;
-                    if (string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
-                        unitHits[s.ShooterIndex]++;
-                }
+                unitShots = Array.Empty<int>();
+                unitHits = Array.Empty<int>();
+                unitKills = Array.Empty<int>();
+                topGunIdx = -1;
+                return;
             }
-
-            // Attribute each wreck up to curMs to the last hit scored on that victim at or before the wreck timestamp
-            for (int i = 0; i < doc.Destroyed.Count; i++)
-            {
-                var w = doc.Destroyed[i];
-                if (w.TimeMs > curMs) continue;
-                int killer = -1;
-                long bestHitTime = -1;
-                for (int sIdx = 0; sIdx < doc.Shots.Count; sIdx++)
-                {
-                    var s = doc.Shots[sIdx];
-                    if (s.TimeMs > w.TimeMs) continue;
-                    if (s.TargetIndex == w.RosterIndex &&
-                        string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
-                        s.ShooterIndex >= 0 && s.ShooterIndex < n &&
-                        s.TimeMs >= bestHitTime)
-                    {
-                        bestHitTime = s.TimeMs;
-                        killer = s.ShooterIndex;
-                    }
-                }
-                if (killer >= 0)
-                    unitKills[killer]++;
-            }
-
-            int bestScore = 0;
-            for (int i = 0; i < n; i++)
-            {
-                int score = unitKills[i] * 100 + unitHits[i] * 10;
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    topGunIdx = i;
-                }
-            }
+            TacSimArenaReplayModel.ComputeUnitScorecard(
+                doc,
+                _arena.ReplayCursorMs,
+                out unitShots,
+                out unitHits,
+                out unitKills,
+                out topGunIdx);
         }
 
         private void RefreshTimelineMarkers(ArenaReplayDocument doc, bool isLive)

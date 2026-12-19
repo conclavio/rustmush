@@ -324,6 +324,30 @@ namespace TacSim.Surface
             BatteryPct = 100;
             StatusSummaryLine = "Rig 1 cradled in Dray-P Vehicle Bay.";
             if (_padRoot != null) _padRoot.gameObject.SetActive(false);
+            if (_roverRouteLine != null)
+            {
+                _roverRouteLine.positionCount = 0;
+                _roverRouteLine.enabled = false;
+            }
+            if (_roverWaypointRing != null) _roverWaypointRing.gameObject.SetActive(false);
+            if (_markersRoot != null)
+            {
+                for (int i = _markersRoot.childCount - 1; i >= 0; i--)
+                {
+                    var ch = _markersRoot.GetChild(i).gameObject;
+                    if (Application.isPlaying) Destroy(ch);
+                    else DestroyImmediate(ch);
+                }
+            }
+            if (_otherRigsRoot != null)
+            {
+                for (int i = _otherRigsRoot.childCount - 1; i >= 0; i--)
+                {
+                    var ch = _otherRigsRoot.GetChild(i).gameObject;
+                    if (Application.isPlaying) Destroy(ch);
+                    else DestroyImmediate(ch);
+                }
+            }
             OnSurfaceTelemetryChanged?.Invoke();
         }
 
@@ -1642,8 +1666,9 @@ namespace TacSim.Surface
             halo.transform.localScale = new Vector3(haloDia, 0.08f, haloDia);
             var hc = halo.GetComponent<Collider>();
             if (hc != null) { if (Application.isPlaying) Destroy(hc); else DestroyImmediate(hc); }
+            string colorKey = $"{Mathf.RoundToInt(Mathf.Clamp01(color.r) * 255f):X2}{Mathf.RoundToInt(Mathf.Clamp01(color.g) * 255f):X2}{Mathf.RoundToInt(Mathf.Clamp01(color.b) * 255f):X2}";
             halo.GetComponent<MeshRenderer>().sharedMaterial =
-                UrpMaterialFactory.GetHologramUnlit($"BeaconHalo_{isRich}", new Color(color.r, color.g, color.b, isRich ? 0.42f : 0.26f));
+                UrpMaterialFactory.GetHologramUnlit($"BeaconHalo_{isRich}_{colorKey}", new Color(color.r, color.g, color.b, isRich ? 0.42f : 0.26f));
 
             var beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             beam.transform.SetParent(root.transform, false);

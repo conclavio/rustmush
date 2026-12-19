@@ -47,18 +47,19 @@ namespace TacSim.UI
         public bool IsClusterAutopilotVisible => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf;
         public bool IsClusterAutopilotInteractable => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf && _clusterAutopilotBtn.interactable;
         public string ClusterAutopilotButtonLabelSnapshot => _clusterAutopilotBtnLbl != null ? _clusterAutopilotBtnLbl.text : string.Empty;
-        public bool TriggerClusterAutopilotForTests() => TriggerSelectedClusterAutopilot();
+        public bool TriggerClusterAutopilotForTests()
+        {
+            if (_clusterAutopilotBtn == null || !_clusterAutopilotBtn.gameObject.activeSelf || !_clusterAutopilotBtn.interactable)
+                return false;
+            _clusterAutopilotBtn.onClick.Invoke();
+            return true;
+        }
+        /// <summary>Review T-15: Selects the top-ranked cluster and invokes the live Belt Autopilot button.</summary>
         public bool TriggerBestBeltAutopilotForTests()
         {
             if (_cachedClusters.Count == 0) return false;
-            bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
-            bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
-            bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            if (hullWrecked || dockingActive || underway || IsShipDockedForClusterAutopilot()) return false;
-            string cmd = _cachedClusters[0].AutopilotCommand;
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
-            return true;
+            SelectOrbitalCluster(_cachedClusters[0].ClusterId);
+            return TriggerClusterAutopilotForTests();
         }
         public void SetClusterZoneFilter(OrbitalClusterZoneFilter filter)
         {
@@ -1051,7 +1052,9 @@ namespace TacSim.UI
             int frontierCount = 0;
             if (_boundTradeState != null)
             {
-                var all = _boundTradeState.EvaluateOrbitalMiningClusters();
+                var all = _boundTradeState.EvaluateOrbitalMiningClusters(
+                    CurrentFrame?.Vantage?.Body ?? CurrentFrame?.Vantage?.Port,
+                    CurrentFrame?.Routes);
                 _allClusters.AddRange(all);
                 for (int ci = 0; ci < all.Count; ci++)
                 {
@@ -1578,6 +1581,12 @@ namespace TacSim.UI
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
             bool departBlocked = IsDepartureBlocked(out string departLabel);
+            // Review B-208: Clarify that the port DEPART CTA targets the cluster's anchor port (not the belt itself).
+            if (!departBlocked && hasPort && !string.IsNullOrEmpty(SelectedClusterId) &&
+                departLabel.StartsWith("DEPART", StringComparison.OrdinalIgnoreCase))
+            {
+                departLabel = $"ANCHOR PORT ({route.To.ToUpperInvariant()})";
+            }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
             if (_plotBtn != null) _plotBtn.interactable = !IsPlanBlocked();

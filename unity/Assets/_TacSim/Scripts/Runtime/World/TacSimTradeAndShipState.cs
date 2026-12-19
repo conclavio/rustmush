@@ -3027,15 +3027,21 @@ namespace TacSim.World
             public string BestPortLabel;
             public int FreeHoldTonnes;
             public long EstFullHoldMinor;
+            /// <summary>Review B-208: Optional one-way transit estimate &amp; net value adjusted for round-trip fuel.</summary>
+            public int TransitSeconds;
+            public int TransitFuelTonnes;
+            public long EstNetRunMinor;
             public string AutopilotCommand;
         }
 
         /// <summary>
-        /// Wave MR: Evaluates the 4 canonical orbital asteroid mining clusters
-        /// (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins
-        /// and ship hold capacity, ranking highest-value open clusters first.
+        /// Wave MR + Review B-208: Evaluates the 4 canonical orbital asteroid mining clusters
+        /// (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins,
+        /// ship hold capacity, and optional transit distance/fuel, ranking best net-value belts first.
         /// </summary>
-        public List<OrbitalMiningClusterSummary> EvaluateOrbitalMiningClusters()
+        public List<OrbitalMiningClusterSummary> EvaluateOrbitalMiningClusters(
+            string currentBodyId = null,
+            IReadOnlyList<TacSim.Space.SolarChartRoute> routes = null)
         {
             var defs = new (string id, string label, string zone, string tenure, string anchor, string comp, string[] spectrals, bool syndicate)[]
             {
@@ -3050,7 +3056,35 @@ namespace TacSim.World
                 ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
                 : (HoldMassLimitTonnes > 0 ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes) : 0);
 
-            var list = new List<OrbitalMiningClusterSummary>(defs.Length);
+            string curBodyNorm = (currentBodyId ?? string.Empty).Trim().ToLowerInvariant();
+            const long PropRefMinorPerT = 5000L;
+            (int secs, int fuelT, int distRank) ResolveAnchorTransit(string anchor)
+            {
+                string anchorNorm = (anchor ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(curBodyNorm) && curBodyNorm == anchorNorm)
+                    return (0, 0, 0);
+                if (routes != null)
+                {
+                    for (int ri = 0; ri < routes.Count; ri++)
+                    {
+                        var r = routes[ri];
+                        if (r == null) continue;
+                        if (string.Equals(r.To, anchorNorm, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(r.Body, anchorNorm, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var p = r.Loaded ?? r.Empty;
+                            int secs = p != null && p.TotalSeconds > 0.0 ? (int)Math.Round(p.TotalSeconds) : -1;
+                            int burn = p != null && p.BurnTonnes > 0.0 ? (int)Math.Ceiling(p.BurnTonnes) : -1;
+                            int rank = secs >= 0 ? secs : (burn >= 0 ? burn * 100 : 1000000);
+                            return (secs, burn, rank);
+                        }
+                    }
+                }
+                int fb = anchorNorm == "ceres" ? 1 : (anchorNorm == "pallas" ? 2 : 3);
+                return (-1, -1, fb * 1000000);
+            }
+
+            var ranked = new List<(OrbitalMiningClusterSummary item, int distRank)>(defs.Length);
             for (int i = 0; i < defs.Length; i++)
             {
                 var d = defs[i];
@@ -3077,7 +3111,11 @@ namespace TacSim.World
                 }
                 // Review B-203: Cap full-hold payout by live port bid intake (`bid_qty`).
                 int sellableTonnes = topBidQty > 0 ? Math.Min(estTonnes, topBidQty) : estTonnes;
-                list.Add(new OrbitalMiningClusterSummary
+                long estFullHold = topBid * sellableTonnes;
+                var tr = ResolveAnchorTransit(d.anchor);
+                long roundTripFuelMinor = tr.fuelT > 0 ? tr.fuelT * 2L * PropRefMinorPerT : 0L;
+                long estNetRun = Math.Max(0L, estFullHold - roundTripFuelMinor);
+                ranked.Add((new OrbitalMiningClusterSummary
                 {
                     ClusterId = d.id,
                     Label = d.label,
@@ -3091,22 +3129,33 @@ namespace TacSim.World
                     TopBidMinor = topBid,
                     BestPortLabel = bestPort,
                     FreeHoldTonnes = estTonnes,
-                    EstFullHoldMinor = topBid * sellableTonnes,
+                    EstFullHoldMinor = estFullHold,
+                    TransitSeconds = tr.secs,
+                    TransitFuelTonnes = tr.fuelT,
+                    EstNetRunMinor = estNetRun,
                     AutopilotCommand = $"+helm/autopilot {d.id}"
-                });
+                }, tr.distRank));
             }
 
-            list.Sort((a, b) =>
+            ranked.Sort((a, b) =>
             {
-                int bCmp = b.TopBidMinor.CompareTo(a.TopBidMinor);
+                long netA = estTonnes > 0 ? a.item.EstNetRunMinor : a.item.TopBidMinor;
+                long netB = estTonnes > 0 ? b.item.EstNetRunMinor : b.item.TopBidMinor;
+                int nCmp = netB.CompareTo(netA);
+                if (nCmp != 0) return nCmp;
+                int dCmp = a.distRank.CompareTo(b.distRank);
+                if (dCmp != 0) return dCmp;
+                int bCmp = b.item.TopBidMinor.CompareTo(a.item.TopBidMinor);
                 if (bCmp != 0) return bCmp;
-                int sCmp = a.IsSyndicateHeld.CompareTo(b.IsSyndicateHeld);
+                int sCmp = a.item.IsSyndicateHeld.CompareTo(b.item.IsSyndicateHeld);
                 if (sCmp != 0) return sCmp;
-                int zCmp = string.Equals(b.Zone, "Core", StringComparison.OrdinalIgnoreCase)
-                    .CompareTo(string.Equals(a.Zone, "Core", StringComparison.OrdinalIgnoreCase));
+                int zCmp = string.Equals(b.item.Zone, "Core", StringComparison.OrdinalIgnoreCase)
+                    .CompareTo(string.Equals(a.item.Zone, "Core", StringComparison.OrdinalIgnoreCase));
                 if (zCmp != 0) return zCmp;
-                return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+                return string.Compare(a.item.Label, b.item.Label, StringComparison.OrdinalIgnoreCase);
             });
+            var list = new List<OrbitalMiningClusterSummary>(ranked.Count);
+            for (int i = 0; i < ranked.Count; i++) list.Add(ranked[i].item);
             return list;
         }
 

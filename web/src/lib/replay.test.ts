@@ -76,7 +76,7 @@ describe("decodeReplay", () => {
       { t_ms: 6000, shooter: 0, target: 2, outcome: "hit" },
       { t_ms: 8000, shooter: 2, target: 0, outcome: "miss" },
     ]);
-    expect(r.destroyed).toEqual([[7000, 3]]);
+    expect(r.destroyed).toEqual([[7000, 3, null]]);
     expect(r.end_ms).toBe(10000);
     expect(r.truncated).toBe(false);
   });
@@ -508,5 +508,106 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
     expect(sc.pins[1]!.tMs).toBe(5_000);
     expect(sc.pins[1]!.kind).toBe("wreck");
     expect(sc.pins[23]!.tMs).toBe(51_000);
+  });
+
+  it("Review B-192/B-193/B-209/T-21: authoritative by killer, friendly-fire exclusion, cut guard, flying shots, and wreck pin priority", () => {
+    // 1. Authoritative 3-element destroyed overrides flight-time inversion & explicit null stays unattributed
+    const doc = decodeReplay({
+      schema: { shape: "replay" },
+      match: 202,
+      end_ms: 40_000,
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "RB", team: "red" },
+        { callsign: "BA", team: "blue" },
+        { callsign: "BB", team: "blue" },
+      ],
+      keyframes: [],
+      shots: [
+        // RA fires lethal slow shot at BA at t=10s; RB fires faster hit at t=12s (flight-time inversion)
+        [10_000, 0, 2, "hit"],
+        [12_000, 1, 2, "hit"],
+        // Friendly fire: RA hits teammate RB — must NOT credit hits/kills/Top Gun
+        [15_000, 0, 1, "hit"],
+        // Unresolved flying shot: BA at RA — must NOT inflate resolved shot count or lower accuracy
+        [16_000, 2, 0, "flying"],
+      ],
+      destroyed: [
+        [13_000, 2, 0], // Authoritative killer is RA (0), NOT RB (1)
+        [20_000, 3, null], // Explicitly unattributed wreck
+        [21_000, 1, 0], // Friendly-fire kill by RA on RB -> must NOT credit RA
+      ],
+      truncated: false,
+      cut: [],
+    })!;
+    expect(doc.destroyed).toEqual([
+      [13_000, 2, 0],
+      [20_000, 3, null],
+      [21_000, 1, 0],
+    ]);
+    const sc = computeReplayScorecard(doc, 40_000);
+    // RA had 2 resolved shots (1 enemy hit on BA, 1 friendly-fire on RB -> only 1 credited hit), 1 enemy kill (BA)
+    expect(sc.unitStats[0]).toEqual({ shots: 2, hits: 1, kills: 1 });
+    expect(sc.unitStats[1]).toEqual({ shots: 1, hits: 1, kills: 0 });
+    // BA only fired a `"flying"` shot -> 0 resolved shots
+    expect(sc.unitStats[2]).toEqual({ shots: 0, hits: 0, kills: 0 });
+    expect(sc.blueShots).toBe(0);
+    expect(sc.topGun?.callsign).toBe("RA");
+    expect(sc.topGun?.kills).toBe(1);
+
+    // 2. Legacy 2-element destroyed with `cut: ["shots"]` refuses heuristic attribution
+    const cutDoc = decodeReplay({
+      schema: { shape: "replay" },
+      match: 203,
+      end_ms: 50_000,
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [],
+      shots: [[5_000, 0, 1, "hit"]],
+      destroyed: [[45_000, 1]],
+      truncated: true,
+      cut: ["shots"],
+    })!;
+    const cutSc = computeReplayScorecard(cutDoc, 50_000);
+    expect(cutSc.unitStats[0]?.kills).toBe(0);
+
+    // 3. B-193: >=24 early hits must NEVER drop late-match wrecks from the 24 timeline pins
+    const earlyHits = Array.from({ length: 26 }, (_, i) => ({
+      t_ms: 1_000 + i * 500,
+      shooter: 0,
+      target: 1,
+      outcome: "hit" as const,
+    }));
+    const pinDoc: Replay = {
+      match: 204,
+      arena: "proving_ground",
+      cell_cm: 100,
+      width: 32,
+      height: 32,
+      summary_ms: 5000,
+      end_ms: 90_000,
+      outcome: "red",
+      reason: "elimination",
+      mode: "skirmish",
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "BA", team: "blue" },
+        { callsign: "BB", team: "blue" },
+      ],
+      keyframes: [],
+      shots: earlyHits,
+      destroyed: [
+        [75_000, 1, 0],
+        [85_000, 2, 0],
+      ],
+      truncated: false,
+      cut: [],
+    };
+    const pinSc = computeReplayScorecard(pinDoc, 90_000);
+    expect(pinSc.pins).toHaveLength(24);
+    const wreckPins = pinSc.pins.filter((p) => p.kind === "wreck");
+    expect(wreckPins.map((p) => p.tMs)).toEqual([75_000, 85_000]);
   });
 });

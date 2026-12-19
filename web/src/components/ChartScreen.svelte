@@ -54,9 +54,9 @@
   const PORT_LABELS: Record<string, string> = {
     ceres: "Ceres Freeport",
     stickney: "Stickney Yards",
-    luna: "Aitken Basin",
-    deimos: "Voltaire Base",
-    titan: "Ligeia Dock",
+    luna: "Aitken Highport",
+    deimos: "Voltaire Anchorage",
+    titan: "Ligeia Terminal",
   };
 
   const frame = $derived(app.chart.frame);
@@ -90,7 +90,10 @@
   );
   let clusterZoneFilter = $state<OrbitalClusterZoneFilter>("all");
   const orbitalMiningClusters = $derived(
-    evaluateOrbitalMiningClusters(app.tacsim?.trade, liveStowage),
+    evaluateOrbitalMiningClusters(app.tacsim?.trade, liveStowage, {
+      currentBodyId: chart?.vantage.body || chart?.vantage.port || null,
+      routes: chart?.routes ?? null,
+    }),
   );
   const coreClusterCount = $derived(orbitalMiningClusters.filter((c) => c.zone === "Core").length);
   const frontierClusterCount = $derived(orbitalMiningClusters.filter((c) => c.zone === "Frontier").length);

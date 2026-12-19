@@ -7586,4 +7586,36 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(indCards[1] as HTMLElement).getByRole("button", { name: "Cancel" })).toBeTruthy();
     r3.unmount();
   });
+
+  it("Review B-197 + T-20: manual Pay Debt requires 2-click confirm and blessed port_trade.json renders live Exchange", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { decodePortTradeFeed, emptyPortTradeSnapshot } = await import("../lib/tacsim/trade");
+    const rawFixture = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "src/lib/fixtures/port/port_trade.json"), "utf8"),
+    );
+    const decoded = decodePortTradeFeed(rawFixture, new Map(), emptyPortTradeSnapshot());
+    expect(decoded).not.toBeNull();
+
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.trade = decoded!;
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    // Blessed fixture hydrates Exchange listings cleanly
+    expect(screen.getAllByText(/Exchange/i).length).toBeGreaterThan(0);
+
+    // Switch to History tab -> manual Pay Debt fallback enforces B-28 2-click confirmation
+    await fireEvent.click(screen.getByRole("button", { name: /History/i }));
+    const debtInput = screen.getByLabelText("debt obligation id") as HTMLInputElement;
+    await fireEvent.input(debtInput, { target: { value: "99" } });
+    onCmd.mockClear();
+    const payBtn = screen.getByRole("button", { name: "Pay Debt" });
+    await fireEvent.click(payBtn);
+    expect(onCmd).not.toHaveBeenCalledWith("+debts/pay 99");
+    const confirmBtn = screen.getByRole("button", { name: "Confirm Pay #99" });
+    await fireEvent.click(confirmBtn);
+    expect(onCmd).toHaveBeenCalledWith("+debts/pay 99");
+    r.unmount();
+  });
 });

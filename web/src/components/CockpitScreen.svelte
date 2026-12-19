@@ -2902,7 +2902,7 @@
                 ? "destroyed"
                 : row.pct < 45 || row.condition === "crippled"
                   ? "critical"
-                  : row.pct < 80 || row.condition === "scarred"
+                  : row.pct < 80 || row.condition === "damaged" || row.condition === "scarred"
                     ? "warn"
                     : "ok"}
             <div class="damage-section" data-tone={secTone}>

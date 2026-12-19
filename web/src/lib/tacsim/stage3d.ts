@@ -1408,6 +1408,8 @@ export class TacsimStage3D {
     this.cargoCrateGeo.dispose();
     this.cargoCrateMat.dispose();
     this.holoBlipGeo.dispose();
+    this.holoTetherGeo.dispose();
+    this.holoPdcRingGeo.dispose();
     for (const mat of this.holoBlipMats.values()) {
       mat.dispose();
     }
@@ -3794,7 +3796,7 @@ export class TacsimStage3D {
     let minInboundTtiS: number | null = null;
     const seenTorpIds = new Set<string>();
     let lockedContactLabel = "";
-    let lockedContactRole: "derelict" | "friendly" | "rock" | null = null;
+    let lockedContactRole: "derelict" | "friendly" | "neutral" | "rock" | null = null;
     let lockedContactInPdc = false;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
@@ -3853,10 +3855,12 @@ export class TacsimStage3D {
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
         const isRockKind = kind === "asteroid" || kind === "rock";
+        const isNeutralShip = !isDerelictRec && !isRockKind && !isFriendlyRec && !isHostileRec;
         if (isDerelictRec) lockedContactRole = "derelict";
         else if (isRockKind) lockedContactRole = "rock";
         else if (isFriendlyRec) lockedContactRole = "friendly";
-        const isNonThreat = isDerelictRec || isRockKind || isFriendlyRec;
+        else if (isNeutralShip) lockedContactRole = "neutral";
+        const isNonThreat = isDerelictRec || isRockKind || isFriendlyRec || isNeutralShip;
         if (!isNonThreat && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           lockedContactInPdc = true;
         }
@@ -3875,14 +3879,28 @@ export class TacsimStage3D {
           typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
             ? rec["target_z_km"]
             : obsZ;
-        const isFriendlyTorp =
-          isFriendlyRec ||
-          (hasInlineTgt &&
+        // Review B-170 / B-12: Honor explicit `relation`/`iff`/`friendly` first; never misclassify
+        // hostile/undetected torpedoes (`target_pos == torp.pos` or aimed at wingmen) as outbound.
+        const hasExplicitInlineRel =
+          typeof rec["friendly"] === "boolean" ||
+          typeof rec["hostile"] === "boolean" ||
+          (typeof rec["relation"] === "string" && rec["relation"].trim().length > 0) ||
+          (typeof rec["iff"] === "string" && rec["iff"].trim().length > 0);
+        const inlineTgtDiffersFromPos =
+          hasInlineTgt &&
+          Math.hypot(
+            (rec["target_x_km"] as number) - cx,
+            (rec["target_y_km"] as number) - cy,
+            inlineTtz - cz,
+          ) > 0.05;
+        const isFriendlyTorp = hasExplicitInlineRel
+          ? isFriendlyRec
+          : inlineTgtDiffersFromPos &&
             Math.hypot(
               (rec["target_x_km"] as number) - obsX,
               (rec["target_y_km"] as number) - obsY,
               inlineTtz - obsZ,
-            ) > 1.0);
+            ) > 1.0;
         const torpHex = isFriendlyTorp ? 0x38bdf8 : 0xff6622;
         const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
         addDropStem(tMesh, 0.036, y, torpHex);
@@ -3904,6 +3922,7 @@ export class TacsimStage3D {
         plottedTorpedoes += 1;
       } else {
         const isFriendlyShip = isFriendlyRec;
+        const isNeutralShip = !isDerelictRec && kind !== "asteroid" && kind !== "rock" && !isFriendlyShip && !isHostileRec;
         const col =
           isDerelictRec
             ? 0x34d399
@@ -3911,11 +3930,13 @@ export class TacsimStage3D {
               ? 0xffc844
               : isFriendlyShip
                 ? 0x38bdf8
-                : isLocked
-                  ? 0xff3344
-                  : isHostileRec
-                    ? 0xff5544
-                    : 0x55ccff;
+                : isNeutralShip
+                  ? 0x94a3b8
+                  : isLocked
+                    ? 0xff3344
+                    : isHostileRec
+                      ? 0xff5544
+                      : 0x55ccff;
         const blipR = isLocked ? 0.058 : 0.045;
         const cMesh = addBlip(x, y, z, blipR, col, "contact");
         cMesh.userData["holoColorHex"] = col;
@@ -3950,7 +3971,7 @@ export class TacsimStage3D {
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
           }
-          const leadNonThreat = isDerelictRec || isFriendlyRec;
+          const leadNonThreat = isDerelictRec || isFriendlyRec || !isHostileRec;
           if (
             isLocked &&
             !leadNonThreat &&
@@ -4032,6 +4053,9 @@ export class TacsimStage3D {
             } else if (isFriendlyShip) {
               tetherHex = 0x38bdf8;
               tetherState = "friendly";
+            } else if (!isHostileRec) {
+              tetherHex = 0x94a3b8;
+              tetherState = "neutral";
             } else if (lockSolutionKind === "weapons_hot") {
               tetherHex = 0x4ade80;
               tetherState = "weapons_hot";
@@ -4114,14 +4138,22 @@ export class TacsimStage3D {
         tRel === "friendly" ||
         tRel === "own" ||
         tRel === "ally";
-      const isOutboundTorp =
-        isFriendlyTorpRel ||
-        (hasTorpTarget &&
+      const hasExplicitTorpRel = typeof rec["friendly"] === "boolean" || tRel.length > 0;
+      const torpTargetDiffersFromPos =
+        hasTorpTarget &&
+        Math.hypot(
+          (rec["target_x_km"] as number) - tx,
+          (rec["target_y_km"] as number) - ty,
+          ttz - tz,
+        ) > 0.05;
+      const isOutboundTorp = hasExplicitTorpRel
+        ? isFriendlyTorpRel
+        : torpTargetDiffersFromPos &&
           Math.hypot(
             (rec["target_x_km"] as number) - obsX,
             (rec["target_y_km"] as number) - obsY,
             ttz - obsZ,
-          ) > 1.0);
+          ) > 1.0;
       const torpHex = isOutboundTorp ? 0x38bdf8 : 0xff6622;
       const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
       addDropStem(tMesh, 0.036, y, torpHex);
@@ -4193,11 +4225,13 @@ export class TacsimStage3D {
         ? " [Hulk]"
         : lockedContactRole === "friendly"
           ? " [Ally]"
-          : lockedContactRole === "rock"
-            ? " [Rock]"
-            : !hullWrecked && !dockingActive && lockedContactInPdc
-              ? " [In PDC]"
-              : "";
+          : lockedContactRole === "neutral"
+            ? " [Neutral]"
+            : lockedContactRole === "rock"
+              ? " [Rock]"
+              : !hullWrecked && !dockingActive && lockedContactInPdc
+                ? " [In PDC]"
+                : "";
     const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}${lockRoleSuffix}` : "";
     const torpSplit =
       plottedInboundTorps > 0 && plottedOutboundTorps > 0

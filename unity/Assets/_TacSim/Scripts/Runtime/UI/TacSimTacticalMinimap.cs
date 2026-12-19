@@ -343,15 +343,34 @@ namespace TacSim.UI
 
         public void StepInspectedFloor(int delta)
         {
-            if (_station?.Pack == null || _station.Pack.Rooms.Count == 0) return;
-            int minF = int.MaxValue, maxF = int.MinValue;
+            if (_station?.Pack == null || _station.Pack.Rooms.Count == 0 || delta == 0) return;
+            // Review B-194: Step across actual sorted distinct floor indices (handling sparse floors cleanly).
+            var floors = new List<int>();
             foreach (var r in _station.Pack.Rooms.Values)
             {
-                int f = r.FloorIndex;
-                if (f < minF) minF = f;
-                if (f > maxF) maxF = f;
+                if (!floors.Contains(r.FloorIndex))
+                    floors.Add(r.FloorIndex);
             }
-            InspectedStationFloor = Mathf.Clamp(InspectedStationFloor + delta, minF, maxF);
+            if (floors.Count == 0) return;
+            floors.Sort();
+            int curIdx = floors.IndexOf(InspectedStationFloor);
+            if (curIdx < 0)
+            {
+                int bestIdx = 0;
+                int bestDist = int.MaxValue;
+                for (int i = 0; i < floors.Count; i++)
+                {
+                    int dist = Math.Abs(floors[i] - InspectedStationFloor);
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        bestIdx = i;
+                    }
+                }
+                curIdx = bestIdx;
+            }
+            int nextIdx = Mathf.Clamp(curIdx + (delta > 0 ? 1 : -1), 0, floors.Count - 1);
+            InspectedStationFloor = floors[nextIdx];
             _nextRedrawAt = 0f;
         }
 
@@ -467,8 +486,12 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && _surface?.TerrainGrid != null)
             {
-                int cx = _surfaceOriginX + Mathf.RoundToInt(uv.x * _surfaceSpanCells);
-                int cy = _surfaceOriginY + Mathf.RoundToInt(uv.y * _surfaceSpanCells);
+                var sGrid = _surface.TerrainGrid;
+                int sSpan = Math.Max(1, sGrid.SpanCells);
+                int maxCellX = sGrid.OriginCellX + Math.Max(1, sGrid.Width * sSpan) - 1;
+                int maxCellY = sGrid.OriginCellY + Math.Max(1, sGrid.Height * sSpan) - 1;
+                int cx = Mathf.Clamp(_surfaceOriginX + Mathf.FloorToInt(uv.x * _surfaceSpanCells), sGrid.OriginCellX, maxCellX);
+                int cy = Mathf.Clamp(_surfaceOriginY + Mathf.FloorToInt(uv.y * _surfaceSpanCells), sGrid.OriginCellY, maxCellY);
                 OnSurfaceCellClicked?.Invoke(cx, cy);
                 return true;
             }
@@ -1052,8 +1075,8 @@ namespace TacSim.UI
                 _headerText.text = $"HULL DECKPLAN — {(activeId ?? "ABOARD").ToUpperInvariant()}{stateTag}{questTag}";
             }
 
-            // Clean schematic layout of Dray / Corvette compartments
-            var layout = new (string id, Rect r)[]
+            // Clean schematic layout of Dray / Corvette compartments (Review B-194: filter to hull template when present).
+            var baseLayout = new (string id, Rect r)[]
             {
                 ("bridge",      new Rect(0.32f, 0.72f, 0.36f, 0.20f)),
                 ("passage",     new Rect(0.36f, 0.44f, 0.28f, 0.24f)),
@@ -1063,6 +1086,22 @@ namespace TacSim.UI
                 ("bay",         new Rect(0.08f, 0.16f, 0.18f, 0.24f)),
                 ("engineering", new Rect(0.74f, 0.16f, 0.18f, 0.24f)),
             };
+            var shipTemplateComps = _ship?.Template?.Compartments;
+            var layoutList = new List<(string id, Rect r)>(baseLayout.Length);
+            if (shipTemplateComps != null && shipTemplateComps.Count > 0)
+            {
+                for (int i = 0; i < baseLayout.Length; i++)
+                {
+                    if (shipTemplateComps.ContainsKey(baseLayout[i].id))
+                        layoutList.Add(baseLayout[i]);
+                }
+            }
+            if (layoutList.Count == 0)
+            {
+                for (int i = 0; i < baseLayout.Length; i++)
+                    layoutList.Add(baseLayout[i]);
+            }
+            var layout = layoutList.ToArray();
 
             var rectById = new Dictionary<string, Rect>(layout.Length, StringComparer.OrdinalIgnoreCase);
             bool recoverBayTarget = _questRecoverRigFirst &&
@@ -1225,9 +1264,18 @@ namespace TacSim.UI
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             if (_spaceRangeRingsText != null)
             {
-                int r1 = Math.Max(1, Mathf.RoundToInt((float)(rangeKm * (0.16 / 0.46))));
-                int r2 = Math.Max(1, Mathf.RoundToInt((float)(rangeKm * (0.32 / 0.46))));
-                int r3 = Math.Max(1, Mathf.RoundToInt((float)rangeKm));
+                // Review B-194 / B-48: Preserve one decimal place on sub-10 km non-integer rings.
+                string FormatRingKm(double km)
+                {
+                    double safe = Math.Max(0.1, km);
+                    double rounded = Math.Round(safe);
+                    if (safe >= 10.0 || Math.Abs(safe - rounded) < 0.05)
+                        return ((int)rounded).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return safe.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                }
+                string r1 = FormatRingKm(rangeKm * (0.16 / 0.46));
+                string r2 = FormatRingKm(rangeKm * (0.32 / 0.46));
+                string r3 = FormatRingKm(rangeKm);
                 _spaceRangeRingsText.text = $"RINGS {r1}/{r2}/{r3} KM";
                 if (!_spaceRangeRingsText.gameObject.activeSelf)
                     _spaceRangeRingsText.gameObject.SetActive(true);
@@ -1252,7 +1300,8 @@ namespace TacSim.UI
                 : string.Empty;
             bool lockedIsDerelict = false;
             bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out lockedIsDerelict);
-            bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict;
+            bool lockedIsNeutral = lockedNonThreat && !lockedIsDerelict && _space != null && _space.IsLockedContactNeutral();
+            bool lockedIsFriendly = lockedNonThreat && !lockedIsDerelict && !lockedIsNeutral;
             bool lockedInPdc = !spaceWrecked && !spaceDocking && !lockedNonThreat && useActiveLock && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
@@ -1270,11 +1319,20 @@ namespace TacSim.UI
                         {
                             lockedIsDerelict = true;
                             lockedIsFriendly = false;
+                            lockedIsNeutral = false;
                             lockedInPdc = false;
                         }
                         else if (hb.IsFriendly)
                         {
                             lockedIsFriendly = true;
+                            lockedIsDerelict = false;
+                            lockedIsNeutral = false;
+                            lockedInPdc = false;
+                        }
+                        else if (!hb.IsHostile)
+                        {
+                            lockedIsNeutral = true;
+                            lockedIsFriendly = false;
                             lockedIsDerelict = false;
                             lockedInPdc = false;
                         }
@@ -1303,7 +1361,9 @@ namespace TacSim.UI
                     : string.Empty;
                 string lockRoleTag = lockedIsDerelict
                     ? " [HULK]"
-                    : (lockedIsFriendly ? " [ALLY]" : (lockedInPdc ? " [IN PDC]" : string.Empty));
+                    : (lockedIsFriendly
+                        ? " [ALLY]"
+                        : (lockedIsNeutral ? " [NEUTRAL]" : (lockedInPdc ? " [IN PDC]" : string.Empty)));
                 string lockPart = !string.IsNullOrEmpty(lockedHeaderLabel)
                     ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}{lockRoleTag}"
                     : string.Empty;
@@ -1388,7 +1448,7 @@ namespace TacSim.UI
                 for (int i = 0; i < blips.Count; i++)
                 {
                     var lb = blips[i];
-                    if (!IsBlipLocked(lb) || lb.IsTorpedo || lb.IsRock || lb.IsDerelict || lb.IsFriendly) continue;
+                    if (!IsBlipLocked(lb) || lb.IsTorpedo || lb.IsRock || lb.IsDerelict || lb.IsFriendly || !lb.IsHostile) continue;
                     if (Math.Abs(lb.OffsetXKm) > 1e-4 || Math.Abs(lb.OffsetYKm) > 1e-4)
                     {
                         float brg = (float)((Math.Atan2(lb.OffsetYKm, lb.OffsetXKm) * (180.0 / Math.PI) + 360.0) % 360.0);
@@ -1414,12 +1474,20 @@ namespace TacSim.UI
             DrawHeadingArrowUv(new Vector2(0.5f, 0.5f), shipYawDeg, new Color32(82, 255, 178, 255));
 
             if (blips == null) return;
+            static Vector2 ClampRadialRadar(double eastKm, double northKm, double rKm)
+            {
+                Vector2 v = new Vector2((float)(eastKm / rKm), (float)(northKm / rKm));
+                float mag = v.magnitude;
+                if (mag > 0.95f)
+                    v = v * (0.95f / mag);
+                return v;
+            }
             for (int i = 0; i < blips.Count; i++)
             {
                 var b = blips[i];
-                float nx = Mathf.Clamp((float)(b.OffsetYKm / rangeKm), -0.95f, 0.95f);
-                float ny = Mathf.Clamp((float)(b.OffsetXKm / rangeKm), -0.95f, 0.95f);
-                Vector2 uv = new Vector2(0.5f + nx * 0.46f, 0.5f + ny * 0.46f);
+                // Review B-194: Clamp radially to the circular radar rim so bearings never distort to 45° corners.
+                Vector2 normPt = ClampRadialRadar(b.OffsetYKm, b.OffsetXKm, rangeKm);
+                Vector2 uv = new Vector2(0.5f + normPt.x * 0.46f, 0.5f + normPt.y * 0.46f);
                 Vector2 px = UvToPx(uv);
 
                 if (b.IsDerelict)
@@ -1443,7 +1511,9 @@ namespace TacSim.UI
                 bool blipLocked = IsBlipLocked(b);
                 Color32 lockAccentCol = b.IsDerelict
                     ? new Color32(52, 211, 153, 255)
-                    : (b.IsFriendly ? new Color32(82, 184, 255, 255) : new Color32(255, 224, 96, 255));
+                    : (b.IsFriendly
+                        ? new Color32(82, 184, 255, 255)
+                        : (!b.IsHostile ? new Color32(148, 184, 214, 255) : new Color32(255, 224, 96, 255)));
                 if (!spaceWrecked && !spaceDocking && blipLocked)
                 {
                     DrawLine(center, px, lockAccentCol);
@@ -1457,9 +1527,8 @@ namespace TacSim.UI
                             flightMs,
                             out double leadXKm, out double leadYKm, out _, out _, out _))
                     {
-                        float lnx = Mathf.Clamp((float)(leadYKm / rangeKm), -0.95f, 0.95f);
-                        float lny = Mathf.Clamp((float)(leadXKm / rangeKm), -0.95f, 0.95f);
-                        Vector2 leadPx = UvToPx(new Vector2(0.5f + lnx * 0.46f, 0.5f + lny * 0.46f));
+                        Vector2 leadNorm = ClampRadialRadar(leadYKm, leadXKm, rangeKm);
+                        Vector2 leadPx = UvToPx(new Vector2(0.5f + leadNorm.x * 0.46f, 0.5f + leadNorm.y * 0.46f));
                         DrawLine(px, leadPx, new Color32(110, 231, 183, 255));
                         Color32 pipCol = new Color32(250, 204, 21, 255);
                         DrawLine(leadPx + new Vector2(0f, 4f), leadPx + new Vector2(4f, 0f), pipCol);
@@ -1482,9 +1551,8 @@ namespace TacSim.UI
                 }
                 if (b.IsTorpedo && b.HasTargetOffset)
                 {
-                    float tnx = Mathf.Clamp((float)(b.TargetOffsetYKm / rangeKm), -0.95f, 0.95f);
-                    float tny = Mathf.Clamp((float)(b.TargetOffsetXKm / rangeKm), -0.95f, 0.95f);
-                    Vector2 tgtPx = UvToPx(new Vector2(0.5f + tnx * 0.46f, 0.5f + tny * 0.46f));
+                    Vector2 tgtNorm = ClampRadialRadar(b.TargetOffsetYKm, b.TargetOffsetXKm, rangeKm);
+                    Vector2 tgtPx = UvToPx(new Vector2(0.5f + tgtNorm.x * 0.46f, 0.5f + tgtNorm.y * 0.46f));
                     DrawLine(px, tgtPx, b.IsFriendly ? new Color32(56, 189, 248, 255) : new Color32(251, 146, 60, 255));
                     LastSpaceMinimapTorpedoTrajectoryCount++;
                 }
@@ -1522,25 +1590,38 @@ namespace TacSim.UI
                 return;
             }
 
-            _surfaceSpanCells = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(grid.Width, grid.Height) / _zoom), 12, Math.Max(grid.Width, grid.Height));
-            _surfaceOriginX = Mathf.Clamp((_surface?.AuthoritativeSiteCellX ?? grid.Width / 2) - _surfaceSpanCells / 2, 0, Math.Max(0, grid.Width - _surfaceSpanCells));
-            _surfaceOriginY = Mathf.Clamp((_surface?.AuthoritativeSiteCellY ?? grid.Height / 2) - _surfaceSpanCells / 2, 0, Math.Max(0, grid.Height - _surfaceSpanCells));
+            // Review B-169: Account for windowed `OriginCellX`/`OriginCellY` and `SpanCells`
+            // (matching `site_map_512_drive.json` and `site_map_512_site.json`).
+            int span = Math.Max(1, grid.SpanCells);
+            int originX = grid.OriginCellX;
+            int originY = grid.OriginCellY;
+            int totalCellsX = Math.Max(1, grid.Width * span);
+            int totalCellsY = Math.Max(1, grid.Height * span);
+            int maxTotalCells = Math.Max(totalCellsX, totalCellsY);
+            int roverCellX = _surface?.AuthoritativeSiteCellX ?? (originX + totalCellsX / 2);
+            int roverCellY = _surface?.AuthoritativeSiteCellY ?? (originY + totalCellsY / 2);
+
+            _surfaceSpanCells = Mathf.Clamp(Mathf.RoundToInt(maxTotalCells / _zoom), Math.Min(12, maxTotalCells), maxTotalCells);
+            _surfaceOriginX = Mathf.Clamp(roverCellX - _surfaceSpanCells / 2, originX, originX + Math.Max(0, totalCellsX - _surfaceSpanCells));
+            _surfaceOriginY = Mathf.Clamp(roverCellY - _surfaceSpanCells / 2, originY, originY + Math.Max(0, totalCellsY - _surfaceSpanCells));
 
             for (int py = 0; py < MapTexSize; py++)
             {
-                int gy = Mathf.Clamp(_surfaceOriginY + (py * _surfaceSpanCells) / MapTexSize, 0, grid.Height - 1);
+                float siteY = _surfaceOriginY + ((py + 0.5f) / MapTexSize) * _surfaceSpanCells;
+                int gy = Mathf.Clamp(Mathf.FloorToInt((siteY - originY) / span), 0, grid.Height - 1);
                 int row = py * MapTexSize;
                 for (int px = 0; px < MapTexSize; px++)
                 {
-                    int gx = Mathf.Clamp(_surfaceOriginX + (px * _surfaceSpanCells) / MapTexSize, 0, grid.Width - 1);
+                    float siteX = _surfaceOriginX + ((px + 0.5f) / MapTexSize) * _surfaceSpanCells;
+                    int gx = Mathf.Clamp(Mathf.FloorToInt((siteX - originX) / span), 0, grid.Width - 1);
                     float h = SampleGridElev(grid, gx, gy);
                     byte shade = (byte)Mathf.Clamp(Mathf.RoundToInt(26 + h * 18f), 18, 125);
                     _pixels[row + px] = new Color32((byte)(shade * 0.78f), (byte)(shade * 0.86f), shade, 255);
                 }
             }
 
-            float rU = ((_surface?.AuthoritativeSiteCellX ?? grid.Width / 2) - _surfaceOriginX) / (float)Math.Max(1, _surfaceSpanCells);
-            float rV = ((_surface?.AuthoritativeSiteCellY ?? grid.Height / 2) - _surfaceOriginY) / (float)Math.Max(1, _surfaceSpanCells);
+            float rU = (roverCellX - _surfaceOriginX) / (float)Math.Max(1, _surfaceSpanCells);
+            float rV = (roverCellY - _surfaceOriginY) / (float)Math.Max(1, _surfaceSpanCells);
             DrawHeadingArrowUv(new Vector2(Mathf.Clamp01(rU), Mathf.Clamp01(rV)), roverYawDeg, new Color32(110, 255, 180, 255));
         }
 

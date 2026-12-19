@@ -141,6 +141,9 @@ namespace TacSim.Tests
                 sent.Clear();
                 Assert.IsTrue(hud.SocialModal.ClickLawPreviewForTests(0));
                 Assert.IsTrue(hud.SocialModal.ClickLawConfirmForTests());
+                // Review T-15 / B-28: First click arms note delete; second click executes `+note me/route=`.
+                Assert.IsTrue(hud.SocialModal.ClickNoteDeleteForTests(0));
+                CollectionAssert.DoesNotContain(sent, "+note me/route=");
                 Assert.IsTrue(hud.SocialModal.ClickNoteDeleteForTests(0));
                 CollectionAssert.Contains(sent, "+law/report 104");
                 CollectionAssert.Contains(sent, "+law/report 104 go");
