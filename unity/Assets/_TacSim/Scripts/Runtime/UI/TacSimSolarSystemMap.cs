@@ -75,6 +75,7 @@ namespace TacSim.UI
         public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
         public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
         public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
+        public bool IsClusterLicenseArmed => _clusterLicenseBuyArmed;
         public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
@@ -135,6 +136,8 @@ namespace TacSim.UI
         private Button _clusterLicenseBtn;
         private Image _clusterLicenseBtnImg;
         private Text _clusterLicenseBtnLbl;
+        private bool _clusterLicenseBuyArmed;
+        private string _clusterLicenseArmedState = string.Empty;
         private string _activeClusterLicenseCmd = string.Empty;
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
@@ -1266,6 +1269,21 @@ namespace TacSim.UI
                 btnCol = new Color(0.56f, 0.24f, 0.14f);
             }
 
+            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
+            string licenseSig = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
+            if (!isPaidBuy || !string.Equals(_clusterLicenseArmedState, licenseSig, StringComparison.OrdinalIgnoreCase))
+            {
+                _clusterLicenseBuyArmed = false;
+                _clusterLicenseArmedState = string.Empty;
+            }
+            if (isPaidBuy && _clusterLicenseBuyArmed)
+            {
+                btnLabel = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
+                    ? "CONFIRM RENEW (2500cr)"
+                    : "CONFIRM BUY (2500cr)";
+                btnCol = new Color(0.74f, 0.24f, 0.14f);
+            }
+
             if (_clusterLicenseBtn != null)
             {
                 _clusterLicenseBtn.gameObject.SetActive(showBtn);
@@ -1280,6 +1298,18 @@ namespace TacSim.UI
             RefreshClusterLicenseReadiness();
             if (!IsClusterLicenseButtonVisible || !IsClusterLicenseButtonInteractable || string.IsNullOrEmpty(_activeClusterLicenseCmd))
                 return false;
+            // Review B-85: Require 2-click confirm before spending 2,500 cr on `+license/buy go`.
+            bool isPaidBuy = string.Equals(_activeClusterLicenseCmd, "+license/buy go", StringComparison.OrdinalIgnoreCase);
+            if (isPaidBuy && !_clusterLicenseBuyArmed)
+            {
+                var standing = ResolveClusterLicenseStanding();
+                _clusterLicenseBuyArmed = true;
+                _clusterLicenseArmedState = $"{standing.HasLicense}:{standing.LicenseState}:{_activeClusterLicenseCmd}";
+                RefreshClusterLicenseReadiness();
+                return false;
+            }
+            _clusterLicenseBuyArmed = false;
+            _clusterLicenseArmedState = string.Empty;
             OnCommandRequested?.Invoke(_activeClusterLicenseCmd);
             return true;
         }

@@ -16586,12 +16586,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(within(collar).getByRole("button", { name: "Check License" }));
     expect(onCmd).toHaveBeenCalledWith("+license");
 
-    // 2. No license -> Buy License sends +license/buy go
+    // 2. No license -> Review B-85: 2-click confirm before spending 2,500 cr on +license/buy go
     app.tacsim.recordOutboundCommand("+license");
     app.tacsim.observeSys("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
     await tick();
     expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("2,500cr");
     await fireEvent.click(within(collar).getByRole("button", { name: "Buy License" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+license/buy go");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Confirm Buy License (2,500cr)" }));
     expect(onCmd).toHaveBeenCalledWith("+license/buy go");
 
     // 3. Active license -> Active pill with days left and action button hidden

@@ -7,6 +7,7 @@ import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
+import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 function makeApp(
@@ -61,6 +62,10 @@ function makeApp(
       },
       closeModal: vi.fn(),
       requestPortTrade: vi.fn(),
+      batchDispatcher: new SequentialBatchDispatcher(),
+      notifyBatchReceipt(): boolean {
+        return (this as { batchDispatcher: SequentialBatchDispatcher }).batchDispatcher.onReceipt();
+      },
     },
   } as unknown as GameApp;
 }
@@ -5689,11 +5694,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr",
     ];
 
-    // 1. 24-Week History Buy Signal + 24w average
+    // 1. Price History Buy Signal + dynamic sample window ("4w avg", Review B-139)
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     const sig1 = screen.getByLabelText("24-week market price signal");
-    expect(sig1.textContent).toContain("Buy Signal (-20% vs 24w avg)");
+    expect(sig1.textContent).toContain("Buy Signal (-20% vs 4w avg)");
     expect(document.body.textContent).toContain("24w Avg: 100.00 cr");
 
     // 2. Port Works refining value-add & hold readiness
@@ -5707,7 +5712,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(carbonMargin.textContent).toContain("Hold 3/5 Carbon Ore");
     r1.unmount();
 
-    // 3. 24-Week History Sell Signal when latest bid surges above 24w average
+    // 3. Price History Sell Signal when latest bid surges above 4w average
     app.tacsim.marketHistoryLines = [
       "House prices of Metals here, by IC week, newest first (4):",
       "  this IC week: ask 340.00 cr, bid 300.00 cr",
@@ -5718,7 +5723,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     const sig2 = screen.getByLabelText("24-week market price signal");
-    expect(sig2.textContent).toContain("Sell Signal (+20% vs 24w avg)");
+    expect(sig2.textContent).toContain("Sell Signal (+20% vs 4w avg)");
     expect(document.body.textContent).toContain("24w Avg: 250.00 cr");
     r2.unmount();
   });
@@ -5939,7 +5944,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(assistant.textContent).toContain("Best Ask 250.00 Cr");
     expect(assistant.textContent).toContain("Best Bid 210.00 Cr");
     expect(assistant.textContent).toContain("Undercuts best ask (-1%)");
-    expect(assistant.textContent).toContain("Hold 10t ≈ 2,470.00 Cr");
+    // Review B-79: Hold proceeds are net of 1% listing fee + 3% operator cut + 1% sink levy (95% of 2,470 = 2,346.50 Cr).
+    expect(assistant.textContent).toContain("Hold 10t ≈ 2,346.50 Cr");
 
     // 2. Entering bare slug "metals" keeps Post Ask disabled & shows warning; valid 16-hex lot ID submits +market/post lot#... price=24700 days=7
     const postRow = screen.getByLabelText("post personal market listing");
@@ -5955,9 +5961,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(postBtn);
     expect(onCmd).toHaveBeenCalledWith("+market/post lot#0123456789abcdef price=24700 days=7");
 
-    // 3. Click Match Bid (210cr) -> switches badge to Instant fill range
+    // 3. Click Match Bid (210cr) -> Review B-79: recommends selling into bid to avoid 1% listing fee (never "Instant fill")
     await fireEvent.click(within(assistant).getByRole("button", { name: "Match Bid (210cr)" }));
-    expect(assistant.textContent).toContain("Instant fill range (≤ best bid)");
+    expect(assistant.textContent).not.toContain("Instant fill");
+    expect(assistant.textContent).toContain("At/below best bid — sell into bid to avoid 1% listing fee");
 
     r.unmount();
   });
@@ -6418,9 +6425,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
 
-    // 1. 20t metal_ore -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw -> +680cr value-add)
+    // 1. 20t metal_ore -> 8t Metals at exact recipes-v2.json 10:4 ratio (~2080cr @ Stickney Yards vs ~1400cr raw -> +680cr value-add)
     const refBar = screen.getByRole("status", { name: "ore refining value-add advisor" });
-    expect(refBar.textContent).toContain("Refining (5:2)");
+    expect(refBar.textContent).toContain("Refining (10:4)");
     expect(refBar.textContent).toContain("20t → 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw)");
     expect(refBar.textContent).toContain("+680cr value-add");
 
@@ -6542,20 +6549,26 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const valBar = screen.getByRole("status", { name: "port locker valuation and arrears" });
     expect(valBar.textContent).toContain("7d Rent: ~56.00 Cr");
 
-    // 2. Stow All fits 10t Metal Ore + 2t Carbon Ore into 12t remaining locker mass
+    // 2. Stow All fits 10t Metal Ore + 2t Carbon Ore into 12t remaining locker mass (Review B-86 receipt-paced)
     const stowAllBtn = screen.getByRole("button", { name: "Stow All (2 · 12t) →" }) as HTMLButtonElement;
     expect(stowAllBtn.disabled).toBe(false);
     await fireEvent.click(stowAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metal_ore:10=502");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/carbon_ore:2=502");
+    app.tacsim.notifyBatchReceipt();
 
-    // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold
+    // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold (receipt-paced)
     onCmd.mockClear();
     const loadAllBtn = screen.getByRole("button", { name: "← Load All (2 · 8t)" }) as HTMLButtonElement;
     expect(loadAllBtn.disabled).toBe(false);
     await fireEvent.click(loadAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("@inv/move 502/metals:5=401");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("@inv/move 502/volatiles:3=401");
+    app.tacsim.notifyBatchReceipt();
     r1.unmount();
 
     // 4. Charter-locked hold disables Stow All with Charter Locked label
@@ -6598,11 +6611,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(deliverBtn);
     expect(onCmd).toHaveBeenCalledWith("+works/deliver 14=metal_ore 30");
 
-    // 2. Collect All Ready (2) emits both +works/collect 15 and +works/collect 16
+    // 2. Collect All Ready (2) paces +works/collect 15 then +works/collect 16 on server receipt (Review B-86)
     onCmd.mockClear();
     const collectAllBtn = screen.getByRole("button", { name: "Collect All Ready (2)" });
     await fireEvent.click(collectAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+works/collect 15");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+works/collect 16");
     r.unmount();
   });
@@ -6843,14 +6858,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(desk).queryByRole("button", { name: /Withdraw & Reprice/i })).toBeNull();
     expect(desk.textContent).toContain("Target ~108cr");
 
-    // 3. Two-click confirm on Withdraw All Undercut (2) withdraws both stale listings #42 and #44 while sparing Top-of-Book #43
+    // 3. Two-click confirm on Withdraw All Undercut (2) paces #42 then #44 on server receipt while sparing Top-of-Book #43 (Review B-86)
     onCmd.mockClear();
     const withdrawAllBtn = within(desk).getByRole("button", { name: "Withdraw All Undercut (2)" });
     await fireEvent.click(withdrawAllBtn);
     expect(onCmd).not.toHaveBeenCalled();
     const confirmWithdrawAllBtn = within(desk).getByRole("button", { name: "Confirm Withdraw All (2)" });
     await fireEvent.click(confirmWithdrawAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+market/withdraw 42");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+market/withdraw 44");
     expect(onCmd).not.toHaveBeenCalledWith("+market/withdraw 43");
     r.unmount();
@@ -7180,7 +7197,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(batchBtn.textContent?.trim()).toBe("Confirm Accept All (2)");
 
     await fireEvent.click(batchBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+market/accept #701");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+market/accept #702");
     r3.unmount();
   });
@@ -7356,9 +7375,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const shortBillBtn = within(card21).getByRole("button", { name: "Short Bill" }) as HTMLButtonElement;
     expect(shortBillBtn.disabled).toBe(true);
 
+    onCmd.mockClear();
     const deliverAllBtn = within(card21).getByRole("button", { name: "Deliver All Held (2)" });
     await fireEvent.click(deliverAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=metals 15");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=volatiles 10");
     onCmd.mockClear();
 
@@ -7450,6 +7472,45 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const cards3 = [...screen.getByLabelText("open job board cards").querySelectorAll(".action-card")];
     expect(cards3[0]?.textContent).toContain("600cr/t");
     expect(cards3[0]?.textContent).toContain("Fits hold (2/5t free)");
+    r3.unmount();
+  });
+
+  it("Review B-84 & B-140: depth selector lists only shipped commercial venues, 0 credits flags open quotes short, and empty haul draft disables Post Haul", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+
+    // 1. B-84: Depth venue dropdown lists the 6 shipped commercial venues (no vesta/pallas/hygiea/europa)
+    const app1 = makeApp(quests, "trade");
+    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    const venueSel = screen.getByLabelText("public depth venue") as HTMLSelectElement;
+    const venueCodes = [...venueSel.options].map((o) => o.value);
+    expect(venueCodes).toEqual(["", "ceres", "stickney", "luna", "deimos", "isidis", "titan"]);
+    r1.unmount();
+
+    // 2. B-140: 0 credits treats open quotes as short (not unknown/affordable)
+    const app2 = makeApp(quests, "trade");
+    app2.tacsim.trade.creditsMinor = 0;
+    app2.tacsim.trade.creditsText = "0.00cr";
+    app2.tacsim.personalMarketLines = [
+      "#801 5 × 100.00cr = 500.00cr — open (expires in 15m)",
+      "#802 5 × 100.00cr = 500.00cr — open (expires in 12m)",
+    ];
+    const r2 = render(TacsimPortModals, { props: { app: app2, onCmd } });
+    const bar2 = screen.getByRole("status", { name: "open buyer quotes summary" });
+    expect(bar2.textContent).toContain("Short 1,000.00 Cr (0.00 Cr avail)");
+    const shortBatchBtn = within(bar2).getByRole("button", { name: "Insufficient Credits" }) as HTMLButtonElement;
+    expect(shortBatchBtn.disabled).toBe(true);
+    r2.unmount();
+
+    // 3. B-140: Empty/zero haul qty closes the Haul Post gate
+    const app3 = makeApp(quests, "trade");
+    const r3 = render(TacsimPortModals, { props: { app: app3, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const qtyInput = screen.getByLabelText("haul quantity tonnes") as HTMLInputElement;
+    await fireEvent.input(qtyInput, { target: { value: "0" } });
+    const postHaulBtn = screen.getByRole("button", { name: /Post Haul/i }) as HTMLButtonElement;
+    expect(postHaulBtn.disabled).toBe(true);
     r3.unmount();
   });
 });

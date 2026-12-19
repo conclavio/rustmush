@@ -1385,10 +1385,12 @@ describe("ChartScreen quest destination guidance", () => {
     expect(unchecked.submit).toHaveBeenCalledWith("+license");
     r1.unmount();
 
-    // 2. No license -> Buy License (2,500cr) submits +license/buy go
+    // 2. No license -> Review B-85: 2-click confirm before spending 2,500 cr on +license/buy go
     const noneLic = makeLicApp(["You hold no prospecting license. +license/buy takes one from the Freeport Registry."]);
     const r2 = render(ChartScreen, { props: { app: noneLic.app } });
     await fireEvent.click(screen.getByRole("button", { name: /Buy License \(2,500cr\)/i }));
+    expect(noneLic.submit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /Confirm Buy License \(2,500cr\)/i }));
     expect(noneLic.submit).toHaveBeenCalledWith("+license/buy go");
     r2.unmount();
 

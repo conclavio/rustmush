@@ -244,10 +244,29 @@ namespace TacSim.UI
         public bool IsSpaceLicenseButtonVisible => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf;
         public bool IsSpaceLicenseButtonInteractable => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf && _spaceLicenseBtn.interactable;
         public string SpaceLicenseButtonLabelSnapshot => _spaceLicenseBtnLbl != null ? _spaceLicenseBtnLbl.text : string.Empty;
+        public bool IsSpaceLicenseArmed => _spaceLicenseBuyArmed;
         public bool TriggerSpaceLicenseForTests()
+        {
+            return HandleSpaceLicenseClick();
+        }
+        private bool HandleSpaceLicenseClick()
         {
             if (!IsSpaceLicenseButtonVisible || !IsSpaceLicenseButtonInteractable || string.IsNullOrEmpty(_spaceLicenseCmd))
                 return false;
+            // Review B-85: Require 2-click confirm before spending 2,500 cr on `space:license_buy`.
+            bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
+            if (isPaidBuy && !_spaceLicenseBuyArmed)
+            {
+                _spaceLicenseBuyArmed = true;
+                _spaceLicenseArmedSig = _spaceLicenseCurrentSig;
+                if (_spaceLicenseBtnLbl != null)
+                    _spaceLicenseBtnLbl.text = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
+                if (_spaceLicenseBtnImg != null)
+                    _spaceLicenseBtnImg.color = new Color(0.74f, 0.24f, 0.14f);
+                return false;
+            }
+            _spaceLicenseBuyArmed = false;
+            _spaceLicenseArmedSig = string.Empty;
             OnCommandRequested?.Invoke(_spaceLicenseCmd);
             return true;
         }
@@ -501,6 +520,10 @@ namespace TacSim.UI
         private Image _spaceLicenseBtnImg;
         private Text _spaceLicenseBtnLbl;
         private string _spaceLicenseCmd = string.Empty;
+        private bool _spaceLicenseBuyArmed;
+        private bool _spaceLicenseIsGrace;
+        private string _spaceLicenseCurrentSig = string.Empty;
+        private string _spaceLicenseArmedSig = string.Empty;
         private Button _spaceRockABtn;
         private Button _spaceRockBBtn;
         private Button _spaceRockCBtn;
@@ -2694,6 +2717,20 @@ namespace TacSim.UI
                 btnCol = new Color(0.56f, 0.24f, 0.14f);
             }
 
+            bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
+            _spaceLicenseIsGrace = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase);
+            _spaceLicenseCurrentSig = $"{standing.HasLicense}:{standing.LicenseState}:{_spaceLicenseCmd}";
+            if (!isPaidBuy || !string.Equals(_spaceLicenseArmedSig, _spaceLicenseCurrentSig, StringComparison.OrdinalIgnoreCase))
+            {
+                _spaceLicenseBuyArmed = false;
+                _spaceLicenseArmedSig = string.Empty;
+            }
+            if (isPaidBuy && _spaceLicenseBuyArmed)
+            {
+                btnLabel = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
+                btnCol = new Color(0.74f, 0.24f, 0.14f);
+            }
+
             if (_spaceLicenseBtn != null)
             {
                 _spaceLicenseBtn.gameObject.SetActive(showBtn);
@@ -3571,11 +3608,7 @@ namespace TacSim.UI
 
             _spacePingRocksBtn = CreateBtn(rowMine.transform, "PING ROCKS", new Color(0.12f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_ping"));
             _spaceMineStatusBtn = CreateBtn(rowMine.transform, "MINE STATUS", new Color(0.14f, 0.32f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_status"));
-            _spaceLicenseBtn = CreateBtn(rowMine.transform, "CHECK LICENSE", new Color(0.16f, 0.38f, 0.50f), () =>
-            {
-                if (!string.IsNullOrEmpty(_spaceLicenseCmd))
-                    OnCommandRequested?.Invoke(_spaceLicenseCmd);
-            });
+            _spaceLicenseBtn = CreateBtn(rowMine.transform, "CHECK LICENSE", new Color(0.16f, 0.38f, 0.50f), () => HandleSpaceLicenseClick());
             _spaceLicenseBtnImg = _spaceLicenseBtn.GetComponent<Image>();
             _spaceLicenseBtnLbl = _spaceLicenseBtn.GetComponentInChildren<Text>();
             _spaceLicenseBtn.gameObject.SetActive(false);

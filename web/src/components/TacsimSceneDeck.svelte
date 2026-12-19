@@ -1969,6 +1969,8 @@
       : null,
   );
   let selectedMineFamily = $state<string>("");
+  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
+  let armedOrbitalLicenseBuy = $state<boolean>(false);
   $effect(() => {
     void orbitalCollar?.rockId;
     selectedMineFamily = "";
@@ -2070,6 +2072,11 @@
       disabled: false,
       showButton: true,
     };
+  });
+  $effect(() => {
+    if (orbitalLicenseReadiness.command !== "+license/buy go") {
+      armedOrbitalLicenseBuy = false;
+    }
   });
   const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
     const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
@@ -2973,18 +2980,30 @@
                 Mine Status
               </button>
               {#if orbitalLicenseReadiness.showButton && orbitalLicenseReadiness.buttonLabel}
+                {@const isPaidLicense = orbitalLicenseReadiness.command === "+license/buy go"}
                 <button
                   type="button"
                   class="qbtn oc-license-btn {orbitalLicenseReadiness.tone}"
+                  class:armed={isPaidLicense && armedOrbitalLicenseBuy}
                   disabled={orbitalLicenseReadiness.disabled}
-                  title={orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry"}
+                  title={isPaidLicense
+                    ? (armedOrbitalLicenseBuy
+                        ? "Confirm spending 2,500cr (+license/buy go)"
+                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                    : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
-                    if (!orbitalLicenseReadiness.disabled && orbitalLicenseReadiness.command) {
-                      sendTacCmd(orbitalLicenseReadiness.command);
+                    if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
+                    if (isPaidLicense && !armedOrbitalLicenseBuy) {
+                      armedOrbitalLicenseBuy = true;
+                      return;
                     }
+                    armedOrbitalLicenseBuy = false;
+                    sendTacCmd(orbitalLicenseReadiness.command);
                   }}
                 >
-                  {orbitalLicenseReadiness.buttonLabel}
+                  {isPaidLicense && armedOrbitalLicenseBuy
+                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
+                    : orbitalLicenseReadiness.buttonLabel}
                 </button>
               {/if}
               {#if bestAssayedRockAction}

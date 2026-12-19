@@ -40,6 +40,7 @@ import {
   foldSailingOrderLines,
   foldSortieBoardLines,
   isValidHullDbref,
+  SequentialBatchDispatcher,
 } from "../tacsim/economy";
 import {
   mergeSimHistoryReplays,
@@ -344,6 +345,15 @@ export class TacsimPortStore {
   activeRosterLines = $state<string[]>([]);
   /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
   activeContractLines = $state<string[]>([]);
+  /** Review B-86: Receipt-paced sequential dispatcher for multi-command authoritative batches. */
+  batchDispatcher = new SequentialBatchDispatcher();
+  batchReceiptSeq = $state(0);
+
+  notifyBatchReceipt(): boolean {
+    this.batchReceiptSeq += 1;
+    return this.batchDispatcher.onReceipt();
+  }
+
   /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
   personalMarketLines = $state<string[]>([]);
   /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
@@ -613,6 +623,7 @@ export class TacsimPortStore {
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.personalMarketLines = [];
+    this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
     this.accountStandingLines = [];
@@ -995,6 +1006,10 @@ export class TacsimPortStore {
     }
 
     let consumedBySilentQuery = false;
+    // Review B-86: Any non-empty server output line acts as a receipt advancing a paced batch queue.
+    if (trimmed.length > 0) {
+      this.notifyBatchReceipt();
+    }
     const markConsumed = (entry: { silent: boolean } | null): void => {
       if (entry?.silent) consumedBySilentQuery = true;
     };

@@ -894,10 +894,11 @@ namespace TacSim.UI
         private int _sailingLegClampQty;
         private string _sailingLegPreviewCmd = string.Empty;
         private static readonly int[] SailingAwaitHourPresets = { 0, 12, 24, 48, 72 };
+        // Review B-90: Only real shipped goods from `crates/tacsim/content/market/goods.json`.
         private static readonly string[] SailingLegGoods =
         {
             "metals", "volatiles", "structural_alloys", "industrial_parts",
-            "fuel_cells", "rare_alloys", "propellant", "provisions",
+            "carbon_feedstock", "instrument_boards", "propellant", "provisions",
             "carbon_ore", "metal_ore", "ice_ore"
         };
         private RectTransform _sailingOutputViewportRect;

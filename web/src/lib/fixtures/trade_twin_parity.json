@@ -1,0 +1,151 @@
+{
+  "_comment": "Review T-11: Shared Web + Unity twin parity fixtures pinning B-78, B-79, B-80, B-81, B-82, B-83, B-88, B-89, and B-139 against identical inputs and expected minor-unit outputs.",
+  "rounding_half_up": {
+    "venue": "ceres",
+    "good": "metals",
+    "best_ask_minor": 10250,
+    "best_bid_minor": 9850,
+    "hold_qty": 10,
+    "draft_price_cr": 98.5,
+    "expected_match_ask_cr": 103,
+    "expected_undercut_ask_cr": 101,
+    "expected_match_bid_cr": 99,
+    "expected_competitiveness_kind": "instant",
+    "expected_est_hold_proceeds_minor": 93575,
+    "audit_listing_id": "#901",
+    "audit_my_price_text": "110.00cr",
+    "expected_audit_status_kind": "undercut",
+    "expected_audit_suggested_reprice_cr": 101,
+    "cost_basis_lots": [
+      { "qty": 1, "avg_cost_minor": 10000 },
+      { "qty": 1, "avg_cost_minor": 10001 }
+    ],
+    "expected_avg_cost_minor": 10001
+  },
+  "mixed_cost_basis_and_bid_qty_cap": {
+    "dest_port": "stickney",
+    "good": "metals",
+    "reference_minor": 20000,
+    "bid_minor": 30000,
+    "bid_qty": 15,
+    "costed_qty": 10,
+    "costed_avg_minor": 20000,
+    "uncosted_qty": 10,
+    "expected_unchartered": {
+      "total_tonnes": 15,
+      "est_gross_minor": 450000,
+      "matched_cost_basis_minor": 200000,
+      "net_pnl_minor": 250000
+    },
+    "expected_chartered": {
+      "total_tonnes": 15,
+      "est_gross_minor": 450000,
+      "matched_cost_basis_minor": 200000,
+      "net_pnl_minor": 212500
+    }
+  },
+  "sale_proceeds_cases": [
+    {
+      "name": "house_bid_unchartered",
+      "unit_price_minor": 30000,
+      "quantity": 10,
+      "reference_minor": 20000,
+      "charter_locked": false,
+      "is_personal": false,
+      "import_duty_permille": 0,
+      "expected_gross_minor": 300000,
+      "expected_coop_share_minor": 0,
+      "expected_venue_cut_minor": 0,
+      "expected_venue_levy_minor": 0,
+      "expected_import_duty_minor": 0,
+      "expected_net_proceeds_minor": 300000
+    },
+    {
+      "name": "house_bid_chartered_above_ref",
+      "unit_price_minor": 30000,
+      "quantity": 10,
+      "reference_minor": 20000,
+      "charter_locked": true,
+      "is_personal": false,
+      "import_duty_permille": 0,
+      "expected_gross_minor": 300000,
+      "expected_coop_share_minor": 25000,
+      "expected_venue_cut_minor": 0,
+      "expected_venue_levy_minor": 0,
+      "expected_import_duty_minor": 0,
+      "expected_net_proceeds_minor": 275000
+    },
+    {
+      "name": "house_bid_chartered_below_ref",
+      "unit_price_minor": 18000,
+      "quantity": 10,
+      "reference_minor": 20000,
+      "charter_locked": true,
+      "is_personal": false,
+      "import_duty_permille": 0,
+      "expected_gross_minor": 180000,
+      "expected_coop_share_minor": 0,
+      "expected_venue_cut_minor": 0,
+      "expected_venue_levy_minor": 0,
+      "expected_import_duty_minor": 0,
+      "expected_net_proceeds_minor": 180000
+    },
+    {
+      "name": "personal_bid_chartered_with_duty",
+      "unit_price_minor": 30000,
+      "quantity": 10,
+      "reference_minor": 20000,
+      "charter_locked": true,
+      "is_personal": true,
+      "import_duty_permille": 50,
+      "expected_gross_minor": 300000,
+      "expected_coop_share_minor": 25000,
+      "expected_venue_cut_minor": 9000,
+      "expected_venue_levy_minor": 3000,
+      "expected_import_duty_minor": 10000,
+      "expected_net_proceeds_minor": 253000
+    }
+  ],
+  "refining_cases": [
+    { "good": "metal_ore", "qty": 10, "supported": true, "output": "metals", "ratio_in": 10, "ratio_out": 4, "convertible_in": 10, "refined_out": 4, "needs_more": 0 },
+    { "good": "metal_ore", "qty": 5, "supported": true, "output": "metals", "ratio_in": 10, "ratio_out": 4, "convertible_in": 0, "refined_out": 0, "needs_more": 5 },
+    { "good": "ice_ore", "qty": 20, "supported": true, "output": "volatiles", "ratio_in": 20, "ratio_out": 8, "convertible_in": 20, "refined_out": 8, "needs_more": 0 },
+    { "good": "ice_ore", "qty": 10, "supported": true, "output": "volatiles", "ratio_in": 20, "ratio_out": 8, "convertible_in": 0, "refined_out": 0, "needs_more": 10 },
+    { "good": "carbon_ore", "qty": 5, "supported": true, "output": "carbon_feedstock", "ratio_in": 5, "ratio_out": 4, "convertible_in": 5, "refined_out": 4, "needs_more": 0 },
+    { "good": "metals", "qty": 5, "supported": true, "output": "structural_alloys", "ratio_in": 5, "ratio_out": 4, "convertible_in": 5, "refined_out": 4, "needs_more": 0 },
+    { "good": "volatiles", "qty": 10, "supported": false }
+  ],
+  "haul_locker_cap_cases": [
+    {
+      "name": "exceeds_20t_cap",
+      "locker_used_kg": 0,
+      "locker_limit_kg": 20000,
+      "hold_qty": 25,
+      "haul_qty": 25,
+      "expected_ready": false,
+      "expected_blocker_kind": "short_locker",
+      "expected_quick_fix_empty": true
+    },
+    {
+      "name": "exceeds_remaining_locker_room",
+      "locker_used_kg": 15000,
+      "locker_limit_kg": 20000,
+      "hold_qty": 10,
+      "haul_qty": 10,
+      "expected_ready": false,
+      "expected_blocker_kind": "short_locker",
+      "expected_quick_fix_empty": true
+    },
+    {
+      "name": "fits_in_locker_emits_move",
+      "locker_used_kg": 0,
+      "locker_limit_kg": 20000,
+      "hold_qty": 10,
+      "haul_qty": 10,
+      "expected_ready": false,
+      "expected_blocker_kind": "short_locker",
+      "expected_quick_fix_empty": false,
+      "expected_quick_fix_command": "@inv/move 101/metals:10=202"
+    }
+  ]
+}
