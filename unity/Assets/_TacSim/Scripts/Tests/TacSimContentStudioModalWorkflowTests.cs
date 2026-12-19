@@ -1144,5 +1144,42 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_SensorEwPresetsAndEnvelopeSimulator_RestoreCoverWithFilter()
+        {
+            var host = new GameObject("SensorEwHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var sensorDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.sensor"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": { ""tacsim.sensor.custom"": { ""kind"": ""sensor"", ""def"": { ""label"": ""custom"", ""max_range_cells"": 10, ""max_attenuation"": 0 } } }
+                }");
+                view.Refresh(sensorDoc, "tacsim.sensor.custom", ContentStudioCatalog.Empty());
+                view.TriggerAction(1); // visual_mk1
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.sensor.custom", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastSensorEnvelope);
+                Assert.AreEqual(15, view.LastSensorEnvelope.AttenuationBudget);
+                Assert.AreEqual(4, view.LastSensorEnvelope.PiercedCoverCount);
+                StringAssert.Contains("budget 15, 4/6 cover", view.TelemetryText);
+
+                view.SetSensorEnvelopeParams(1, true);
+                Assert.AreEqual(40, view.LastSensorEnvelope.AttenuationBudget);
+                Assert.AreEqual(5, view.LastSensorEnvelope.PiercedCoverCount);
+                StringAssert.Contains("budget 40, 5/6 cover", view.TelemetryText);
+
+                view.TriggerAction(2); // thermal_mk1
+                view.Refresh(committed, "tacsim.sensor.custom", ContentStudioCatalog.Empty());
+                Assert.AreEqual(0, view.LastSensorEwReport.ErrorCount);
+                Assert.AreEqual(30, view.LastSensorEnvelope.AttenuationBudget);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

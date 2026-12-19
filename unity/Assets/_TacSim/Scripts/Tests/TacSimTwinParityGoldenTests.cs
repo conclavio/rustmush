@@ -1197,6 +1197,74 @@ namespace TacSim.Tests
             Assert.AreEqual(0, cabAfter.WarningCount);
             Assert.AreEqual(expCab.Int("armourUnitCount", -1), cabAfter.Rows.Find(r => r.TemplateKey == "armour_cab").UnitCount);
             Assert.AreEqual(expCab.Int("walkerUnitCount", -1), cabAfter.Rows.Find(r => r.TemplateKey == "walker_cab").UnitCount);
+
+            // Sensor / EW Archetype Presets & Terrain Jamming Envelope Simulator (engine #35)
+            var ewSec = fx["sensorEwPresetsAndEnvelope"];
+            var sensorSeed = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.sensor"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": { ""s"": { ""kind"": ""sensor"", ""def"": {} } } }");
+            var presetDefs = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            var ewPresetsArr = ewSec["presets"].AsArray();
+            for (int i = 0; i < ewPresetsArr.Count; i++)
+            {
+                string pid = ewPresetsArr[i].AsString("");
+                var applied = TacSimSensorEwMatrixModel.ApplySensorEwPreset(sensorSeed, "s", pid);
+                var defNode = applied["entries"]["s"]["def"];
+                presetDefs[pid] = defNode;
+                var ewAud = TacSimSensorEwMatrixModel.Analyze(defNode);
+                Assert.AreEqual(0, ewAud.ErrorCount, $"sensor={pid} errs");
+                Assert.AreEqual(0, ewAud.WarningCount, $"sensor={pid} warns");
+            }
+
+            var vClear = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["visual_mk1"], 0, false);
+            var expVC = ewSec["visualClear"];
+            Assert.AreEqual(expVC.Int("effectiveSigPermille", -1), vClear.EffectiveSigPermille);
+            Assert.AreEqual(expVC.Int("attenuationBudget", -1), vClear.AttenuationBudget);
+            Assert.AreEqual(expVC.Int("piercedCoverCount", -1), vClear.PiercedCoverCount);
+            Assert.AreEqual(expVC.Int("groundStoppedM", -1), vClear.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+            Assert.AreEqual(expVC.Int("heavyWoodsStoppedM", -1), vClear.Rows.Find(r => r.Terrain == "woods_heavy").StoppedRangeM);
+
+            var vJam1 = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["visual_mk1"], 1, false);
+            var expVJ1 = ewSec["visualJam1"];
+            Assert.AreEqual(expVJ1.Int("effectiveSigPermille", -1), vJam1.EffectiveSigPermille);
+            Assert.AreEqual(expVJ1.Int("attenuationBudget", -1), vJam1.AttenuationBudget);
+            Assert.AreEqual(expVJ1.Int("piercedCoverCount", -1), vJam1.PiercedCoverCount);
+            Assert.AreEqual(expVJ1.Int("groundStoppedM", -1), vJam1.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+            Assert.AreEqual(expVJ1.Bool("lightWoodsPierced", true), vJam1.Rows.Find(r => r.Terrain == "woods_light").PiercesCover);
+
+            var vJam1F = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["visual_mk1"], 1, true);
+            var expVJ1F = ewSec["visualJam1Filter"];
+            Assert.AreEqual(expVJ1F.Int("effectiveSigPermille", -1), vJam1F.EffectiveSigPermille);
+            Assert.AreEqual(expVJ1F.Int("attenuationBudget", -1), vJam1F.AttenuationBudget);
+            Assert.AreEqual(expVJ1F.Int("piercedCoverCount", -1), vJam1F.PiercedCoverCount);
+            Assert.AreEqual(expVJ1F.Int("groundStoppedM", -1), vJam1F.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+            Assert.AreEqual(expVJ1F.Bool("lightWoodsPierced", false), vJam1F.Rows.Find(r => r.Terrain == "woods_light").PiercesCover);
+
+            var tClear = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["thermal_mk1"], 0, false);
+            var expTC = ewSec["thermalClear"];
+            Assert.AreEqual(expTC.Int("attenuationBudget", -1), tClear.AttenuationBudget);
+            Assert.AreEqual(expTC.Int("piercedCoverCount", -1), tClear.PiercedCoverCount);
+            Assert.AreEqual(expTC.Int("groundStoppedM", -1), tClear.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+            Assert.AreEqual(expTC.Int("heavyWoodsStoppedM", -1), tClear.Rows.Find(r => r.Terrain == "woods_heavy").StoppedRangeM);
+
+            var tJam1 = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["thermal_mk1"], 1, false);
+            var expTJ1 = ewSec["thermalJam1"];
+            Assert.AreEqual(expTJ1.Int("attenuationBudget", -1), tJam1.AttenuationBudget);
+            Assert.AreEqual(expTJ1.Int("piercedCoverCount", -1), tJam1.PiercedCoverCount);
+            Assert.AreEqual(expTJ1.Int("groundStoppedM", -1), tJam1.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+            Assert.AreEqual(expTJ1.Bool("rubblePierced", true), tJam1.Rows.Find(r => r.Terrain == "rubble").PiercesCover);
+
+            var ecm2F = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["ecm_mk1"], 2, true);
+            var expEcm = ewSec["ecmJam2Filter"];
+            Assert.AreEqual(expEcm.Int("effectiveSigPermille", -1), ecm2F.EffectiveSigPermille);
+            Assert.AreEqual(expEcm.Int("attenuationBudget", -1), ecm2F.AttenuationBudget);
+            Assert.AreEqual(expEcm.Int("piercedCoverCount", -1), ecm2F.PiercedCoverCount);
+            Assert.AreEqual(expEcm.Int("groundStoppedM", -1), ecm2F.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+
+            var eccm1F = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(presetDefs["eccm_mk1"], 1, true);
+            var expEccm = ewSec["eccmJam1Filter"];
+            Assert.AreEqual(expEccm.Int("effectiveSigPermille", -1), eccm1F.EffectiveSigPermille);
+            Assert.AreEqual(expEccm.Int("attenuationBudget", -1), eccm1F.AttenuationBudget);
+            Assert.AreEqual(expEccm.Int("piercedCoverCount", -1), eccm1F.PiercedCoverCount);
+            Assert.AreEqual(expEccm.Int("groundStoppedM", -1), eccm1F.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
         }
     }
 }

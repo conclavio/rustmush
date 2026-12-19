@@ -388,4 +388,40 @@ describe("CatalogStudio.svelte", () => {
     expect(updatedCab.templates.armour_cab.applies).toContain("tacsim.unit.heavy_mk1");
     expect(updatedCab.templates.walker_cab.applies).toContain("tacsim.unit.biped_mk2");
   });
+
+  it("applies sensor/EW presets and updates terrain jamming envelope when toggling filter", async () => {
+    const onChange = vi.fn();
+    const sensorDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.visual_mk1", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.sensor.visual_mk1": {
+          kind: "sensor",
+          def: {
+            label: "Mk1 visual sight",
+            max_range_cells: 60,
+            max_attenuation: 40,
+            classify_after_ms: 3000,
+            share_range_cells: 30,
+            signature: [
+              { class: "ground", moving_permille: 1000, stopped_permille: 900 },
+              { class: "woods_light", moving_permille: 900, stopped_permille: 650 },
+            ],
+          },
+        },
+      },
+    };
+    render(CatalogStudio, { documentJson: sensorDoc, onChange });
+    expect(screen.getByTestId("sensor-envelope-summary").textContent).toContain("Budget 15");
+    await fireEvent.click(screen.getByRole("button", { name: "Filter: Off" }));
+    expect(screen.getByTestId("sensor-envelope-summary").textContent).toContain("Budget 40");
+    expect(screen.getByTestId("sensor-envelope-summary").textContent).toContain("5/6 cover");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Mk1 Thermal" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as {
+      entries: { "tacsim.sensor.visual_mk1": { def: { max_range_cells: number; max_attenuation: number } } };
+    };
+    expect(updated.entries["tacsim.sensor.visual_mk1"].def.max_range_cells).toBe(45);
+    expect(updated.entries["tacsim.sensor.visual_mk1"].def.max_attenuation).toBe(30);
+  });
 });

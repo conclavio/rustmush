@@ -906,5 +906,15 @@
       "walkerUnitCount": 2,
       "afterUncovered": 0
     }
+  },
+  "sensorEwPresetsAndEnvelope": {
+    "presets": ["visual_mk1", "thermal_mk1", "ecm_mk1", "eccm_mk1"],
+    "visualClear": { "effectiveSigPermille": 1000, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 540, "heavyWoodsStoppedM": 300 },
+    "visualJam1": { "effectiveSigPermille": 150, "attenuationBudget": 15, "piercedCoverCount": 4, "groundStoppedM": 81, "lightWoodsPierced": false },
+    "visualJam1Filter": { "effectiveSigPermille": 225, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 121, "lightWoodsPierced": true },
+    "thermalClear": { "effectiveSigPermille": 1000, "attenuationBudget": 30, "piercedCoverCount": 5, "groundStoppedM": 441, "heavyWoodsStoppedM": 396 },
+    "thermalJam1": { "effectiveSigPermille": 150, "attenuationBudget": 5, "piercedCoverCount": 3, "groundStoppedM": 66, "rubblePierced": false },
+    "ecmJam2Filter": { "effectiveSigPermille": 97, "attenuationBudget": 15, "piercedCoverCount": 4, "groundStoppedM": 52 },
+    "eccmJam1Filter": { "effectiveSigPermille": 225, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 121 }
   }
 }
