@@ -2939,7 +2939,7 @@
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
     <EncounterStudio {documentJson} {shape} {onChange} />
   {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}
-    <RelayServiceAndConductStudio {documentJson} {shape} {onChange} />
+    <RelayServiceAndConductStudio {documentJson} {shape} {catalog} {onChange} />
   {/if}
 </div>
 
