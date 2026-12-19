@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import CatalogStudio from "./CatalogStudio.svelte";
+import type { JsonValue } from "$lib/proto";
+
+describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
+  it("flags CC.2 cycle floor and beam muzzle violations and normalizes them in one click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.laser_mk1", version: 1 },
+      entries: {
+        "tacsim.weapon.laser_mk1": {
+          kind: "weapon",
+          def: {
+            label: "Mk1 pulse laser",
+            delivery: "beam",
+            bands: [
+              { max_range_cm: 240000, dispersion_mrad: 0 },
+              { max_range_cm: 120000, dispersion_mrad: 5 },
+            ],
+            cycle_ms: 2000,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 1,
+            muzzle_speed_cms: 90000,
+            heat_per_shot: 20,
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+
+    render(CatalogStudio, { props: { documentJson: doc, onChange } });
+
+    const box = screen.getByTestId("ground-weapon-audit");
+    expect(box.textContent).toContain("CYCLE_BELOW_CC2_FLOOR");
+    expect(box.textContent).toContain("BEAM_NONZERO_MUZZLE");
+    expect(box.textContent).toContain("BANDS_NOT_ASCENDING");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Normalize Weapon Bounds" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
+    const entries = updated.entries as Record<string, Record<string, unknown>>;
+    const def = entries["tacsim.weapon.laser_mk1"]?.def as Record<string, unknown>;
+    expect(def.cycle_ms).toBe(5000);
+    expect(def.muzzle_speed_cms).toBe(0);
+    const bands = def.bands as Array<Record<string, number>>;
+    expect(bands[0]?.max_range_cm).toBe(120000);
+    expect(bands[1]?.max_range_cm).toBe(240000);
+    expect(bands[1]?.dispersion_mrad).toBe(1);
+  });
+});

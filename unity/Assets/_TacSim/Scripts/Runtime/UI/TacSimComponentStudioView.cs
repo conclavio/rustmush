@@ -53,6 +53,7 @@ namespace TacSim.UI
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
+        public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
@@ -289,9 +290,12 @@ namespace TacSim.UI
             {
                 var bal = TacSimContentStudioModel.ComputeWeaponBallistics(def);
                 double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
+                var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
+                LastGroundWeaponAudit = wAudit;
+                string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
                 _telemetryText.text =
-                    $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
-                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms  |  Burst: {def.Int("burst_rounds", 1)}";
+                    $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
+                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%";
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
                 for (int i = 0; i < bal.Bands.Count; i++)
@@ -303,7 +307,9 @@ namespace TacSim.UI
                     float ratio = (float)(b.DispersionRadiusM / maxDisp);
                     bars.Add(($"Band {b.BandIndex} ({b.MaxRangeM:0}m)", ratio, $"1s={b.DispersionRadiusM:0.##}m | {hitPct}% hit | {b.FlightTimeS:0.##}s", new Color(0.28f, 0.62f, 0.94f)));
                 }
-                _detailText.text = def.Str("note", "Use the action buttons below to append range bands or tune cycle time and heat.");
+                _detailText.text = wAudit.Findings.Count > 0
+                    ? $"{wAudit.Findings[0].Code}: {wAudit.Findings[0].Message}"
+                    : def.Str("note", "Use the action buttons below to append range bands or tune cycle time and heat.");
                 SetActionLabels("Add Band", "Cycle -1s", "Cycle +1s", "Heat +5");
             }
             else if (kind == "sensor")
@@ -819,6 +825,13 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return;
             var next = TacSimHullLayupAuditModel.Repair(_doc, _catalog?.Units, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
+        }
+
+        public void TriggerNormalizeGroundWeaponBounds()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimGroundWeaponAuditModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} ground weapon bound(s) on {_entryId}.");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)

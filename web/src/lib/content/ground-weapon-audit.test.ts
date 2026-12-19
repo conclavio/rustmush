@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "$lib/proto";
+import { auditGroundWeaponDef, normalizeGroundWeaponBounds } from "./ground-weapon-audit";
+
+describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
+  it("passes shipped cannon, laser, and missile weapons with zero findings", () => {
+    const cannon = auditGroundWeaponDef({
+      label: "105 mm cannon",
+      delivery: "direct",
+      bands: [
+        { max_range_cm: 150000, dispersion_mrad: 3 },
+        { max_range_cm: 300000, dispersion_mrad: 6 },
+      ],
+      cycle_ms: 15000,
+      ammunition: "tacsim.ammunition.he_105",
+      burst_rounds: 1,
+      muzzle_speed_cms: 100000,
+      heat_per_shot: 0,
+    });
+    expect(cannon.errorCount).toBe(0);
+    expect(cannon.warningCount).toBe(0);
+    expect(cannon.engagedPulsesPerCycle).toBe(30);
+    expect(cannon.sustainedFireMin).toBe(6);
+
+    const laser = auditGroundWeaponDef({
+      label: "Mk1 pulse laser",
+      delivery: "beam",
+      bands: [
+        { max_range_cm: 120000, dispersion_mrad: 2 },
+        { max_range_cm: 240000, dispersion_mrad: 5 },
+      ],
+      cycle_ms: 5000,
+      ammunition: "tacsim.ammunition.laser_charge",
+      burst_rounds: 1,
+      muzzle_speed_cms: 0,
+      heat_per_shot: 20,
+    });
+    expect(laser.errorCount).toBe(0);
+    expect(laser.warningCount).toBe(0);
+    expect(laser.shotsToLockout).toBe(3);
+    expect(laser.flightTimeMaxS).toBe(0);
+
+    // Missile rack intentionally narrows dispersion in outer shared-plot band
+    const missile = auditGroundWeaponDef({
+      label: "missile rack",
+      delivery: "direct",
+      bands: [
+        { max_range_cm: 60000, dispersion_mrad: 12 },
+        { max_range_cm: 300000, dispersion_mrad: 2 },
+      ],
+      cycle_ms: 30000,
+      ammunition: "tacsim.ammunition.missile_round",
+      burst_rounds: 1,
+      muzzle_speed_cms: 25000,
+      heat_per_shot: 0,
+    });
+    expect(missile.errorCount).toBe(0);
+    expect(missile.warningCount).toBe(0);
+    expect(missile.flightTime600mS).toBe(2.4);
+    expect(missile.sustainedFireMin).toBe(2);
+  });
+
+  it("flags CC.2 floor violations, beam muzzle error, unsorted bands, and normalizes cleanly", () => {
+    const brokenDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.bad_gun", version: 1 },
+      entries: {
+        "tacsim.weapon.bad_gun": {
+          kind: "weapon",
+          def: {
+            label: "Broken Beam",
+            delivery: "beam",
+            bands: [
+              { max_range_cm: 240000, dispersion_mrad: 0 },
+              { max_range_cm: 120000, dispersion_mrad: 5 },
+            ],
+            cycle_ms: 1500,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 0,
+            muzzle_speed_cms: 80000,
+            heat_per_shot: 20,
+            automatic_defence: true,
+          },
+        },
+      },
+    };
+
+    const entries = (brokenDoc as Record<string, Record<string, Record<string, unknown>>>).entries;
+    const before = auditGroundWeaponDef(entries?.["tacsim.weapon.bad_gun"]?.def as JsonValue);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("CYCLE_BELOW_CC2_FLOOR")).toBe(true);
+    expect(codes.has("AUTOMATIC_DEFENCE_REFUSED")).toBe(true);
+    expect(codes.has("BEAM_NONZERO_MUZZLE")).toBe(true);
+    expect(codes.has("BANDS_NOT_ASCENDING")).toBe(true);
+    expect(codes.has("INVALID_BAND_DISPERSION")).toBe(true);
+    expect(codes.has("INVALID_BURST_ROUNDS")).toBe(true);
+
+    const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(brokenDoc, "tacsim.weapon.bad_gun");
+    expect(fixedCount).toBeGreaterThanOrEqual(5);
+    const fixedEntries = (fixed as Record<string, Record<string, Record<string, unknown>>>).entries;
+    const after = auditGroundWeaponDef(fixedEntries?.["tacsim.weapon.bad_gun"]?.def as JsonValue);
+    expect(after.errorCount).toBe(0);
+    expect(after.cycleMs).toBe(5000);
+    expect(after.muzzleSpeedMps).toBe(0);
+    expect(after.maxRangeM).toBe(2400);
+  });
+});
