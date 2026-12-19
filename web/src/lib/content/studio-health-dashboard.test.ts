@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { emptyCatalog, type CatalogData } from "./store";
+import { buildStudioExecutiveDashboard } from "./studio-health-dashboard";
+
+describe("buildStudioExecutiveDashboard", () => {
+  it("computes 6 domain health pillars, detects uncovered looks & empty room details, and surfaces top priority jump", () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 1,
+          latched_version: 1,
+          rooms: [
+            { id: "c01", name: "Gallery", zone: "dock", tags: [], details: ["glass"] },
+            { id: "c02", name: "Airlock", zone: "dock", tags: [], details: [] },
+          ],
+        },
+      ],
+      units: [
+        {
+          pack_id: "tacsim.unit.line_tank",
+          repo_path: "units/line_tank.json",
+          unit_id: "tacsim.unit.line_tank",
+          label: "Line Tank",
+          class: "vehicle",
+          is_ship: false,
+          total_armor: 400,
+          total_internals: 200,
+          section_count: 4,
+          weapon_count: 2,
+          interior_room_count: 2,
+          dry_mass_t: 45,
+        },
+        {
+          pack_id: "tacsim.unit.scout_mk1",
+          repo_path: "units/scout_mk1.json",
+          unit_id: "tacsim.unit.scout_mk1",
+          label: "Scout",
+          class: "vehicle",
+          is_ship: false,
+          total_armor: 200,
+          total_internals: 100,
+          section_count: 4,
+          weapon_count: 1,
+          interior_room_count: 2,
+          dry_mass_t: 22,
+        },
+      ],
+      looks: [
+        {
+          id: "line_tank",
+          repo_path: "looks/line_tank.json",
+          label: "Line Tank",
+          short: "TNK",
+          model: "tank_01",
+          size_cm: [500, 300],
+          units: ["tacsim.unit.line_tank"],
+          has_doll: true,
+          doll_view: "top",
+          doll_size: [10, 6],
+          has_sprites: false,
+        },
+      ],
+      goods: [
+        {
+          id: "broken_good",
+          label: "Broken",
+          family: "metals",
+          class: "trade",
+          ledger_unit: "t",
+          quote_unit: "t",
+          stowage: "stow.bulk",
+          measures: { "si.mass_kg": 1000, "si.volume_l": 400 },
+          reference_major: 0,
+        },
+      ],
+    };
+
+    const dash = buildStudioExecutiveDashboard(cat, [
+      {
+        id: "tacsim.crew.ceres",
+        repoPath: "crew/ceres.json",
+        baselineDoc: {},
+        currentDoc: {},
+        checked: false,
+        digest: null,
+        refusals: ["Missing required persona prompt"],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ]);
+
+    expect(dash.pillars).toHaveLength(6);
+    expect(dash.emptyDetailRoomCount).toBe(1);
+    expect(dash.uncoveredLookUnits).toEqual(["tacsim.unit.scout_mk1"]);
+    expect(dash.overallScore).toBeLessThan(100);
+    expect(dash.topPriorityPackId).toBe("tacsim.crew.ceres");
+
+    const ws = dash.pillars.find((p) => p.id === "workspace");
+    expect(ws?.errorCount).toBe(1);
+    const econ = dash.pillars.find((p) => p.id === "economy");
+    expect(econ?.errorCount).toBe(1);
+    expect(econ?.focusPackId).toBe("market/goods.json");
+  });
+});

@@ -3,6 +3,7 @@
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import { evaluateProjectAudit } from "$lib/content/integrity-audit";
+  import { buildStudioExecutiveDashboard } from "$lib/content/studio-health-dashboard";
 
   let {
     catalog,
@@ -17,6 +18,7 @@
   let filter = $state<"all" | "error" | "warning" | "drift">("all");
 
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
+  const dashboard = $derived(buildStudioExecutiveDashboard(catalog, stagedFiles));
 
   const visibleFindings = $derived(
     filter === "drift"
@@ -41,6 +43,56 @@
     >
       Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
     </span>
+    {#if dashboard.topPriorityPackId}
+      <button
+        type="button"
+        class="jump-btn priority-btn"
+        onclick={() => {
+          if (dashboard.topPriorityPackId) onOpenPack(dashboard.topPriorityPackId);
+        }}
+      >
+        Jump to Top Priority
+      </button>
+    {/if}
+  </div>
+
+  <div class="exec-pillar-grid" data-testid="studio-executive-dashboard">
+    {#each dashboard.pillars as pillar (pillar.id)}
+      <div
+        class="pillar-card"
+        class:is-critical={pillar.grade === "critical"}
+        class:is-watch={pillar.grade === "watch"}
+      >
+        <div class="pillar-top">
+          <strong>{pillar.label}</strong>
+          <span
+            class="pillar-score"
+            class:healthy={pillar.grade === "healthy"}
+            class:watch={pillar.grade === "watch"}
+            class:critical={pillar.grade === "critical"}
+          >
+            {pillar.score}%
+          </span>
+        </div>
+        <div class="pillar-metric">{pillar.headlineMetric}</div>
+        {#if pillar.errorCount > 0 || pillar.warningCount > 0}
+          <div class="pillar-issue" title={pillar.topIssue ?? ""}>
+            {pillar.errorCount} error(s) · {pillar.warningCount} warning(s)
+          </div>
+        {/if}
+        {#if pillar.focusPackId}
+          <button
+            type="button"
+            class="jump-btn pillar-jump"
+            onclick={() => {
+              if (pillar.focusPackId) onOpenPack(pillar.focusPackId);
+            }}
+          >
+            Inspect {pillar.label}
+          </button>
+        {/if}
+      </div>
+    {/each}
   </div>
 
   <div class="audit-filters">
@@ -270,5 +322,68 @@
   }
   .jump-btn:hover {
     border-color: #58a6ff;
+  }
+  .priority-btn {
+    border-color: #d29922;
+    color: #e3b341;
+  }
+  .exec-pillar-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 6px;
+  }
+  .pillar-card {
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pillar-card.is-watch {
+    border-color: rgba(210, 153, 34, 0.5);
+  }
+  .pillar-card.is-critical {
+    border-color: rgba(248, 81, 73, 0.65);
+  }
+  .pillar-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .pillar-score {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .pillar-score.healthy {
+    background: rgba(63, 185, 80, 0.2);
+    color: #56d364;
+  }
+  .pillar-score.watch {
+    background: rgba(210, 153, 34, 0.22);
+    color: #e3b341;
+  }
+  .pillar-score.critical {
+    background: rgba(248, 81, 73, 0.22);
+    color: #ff7b72;
+  }
+  .pillar-metric {
+    font-size: 10.5px;
+    color: #8b949e;
+  }
+  .pillar-issue {
+    font-size: 10px;
+    color: #e3b341;
+  }
+  .pillar-jump {
+    align-self: flex-start;
+    margin-top: auto;
+    font-size: 10px;
+    padding: 2px 7px;
   }
 </style>

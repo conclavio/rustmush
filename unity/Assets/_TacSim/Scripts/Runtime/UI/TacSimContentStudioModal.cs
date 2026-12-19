@@ -797,6 +797,14 @@ namespace TacSim.UI
             return TacSimIntegrityAuditModel.EvaluateProjectAudit(Catalog, Workspace);
         }
 
+        public StudioExecutiveDashboardReport LastExecutiveDashboard { get; private set; }
+
+        public StudioExecutiveDashboardReport RunExecutiveDashboard()
+        {
+            LastExecutiveDashboard = TacSimStudioHealthDashboardModel.Build(Catalog, Workspace);
+            return LastExecutiveDashboard;
+        }
+
         public ulong RequestCheck(bool liveCheck = true)
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
@@ -1963,9 +1971,11 @@ namespace TacSim.UI
             if (ActiveTab == ContentStudioTab.Workspace)
             {
                 var auditReport = RunProjectAudit();
-                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | Readiness {auditReport.ReadinessScore}%)";
+                var execDash = RunExecutiveDashboard();
+                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | Readiness {auditReport.ReadinessScore}% | Health {execDash.OverallScore}%)";
                 var sb = new StringBuilder();
                 sb.AppendLine(auditReport.FormatCompactSummary());
+                sb.AppendLine(execDash.FormatCompactDashboard());
                 sb.AppendLine(Workspace.BuildDigestPinSummary());
                 if (!string.IsNullOrEmpty(LastPrBranch))
                     sb.AppendLine($"Last PR Branch: {LastPrBranch}" + (!string.IsNullOrEmpty(LastPrUrl) ? $"  |  {LastPrUrl}" : string.Empty));
