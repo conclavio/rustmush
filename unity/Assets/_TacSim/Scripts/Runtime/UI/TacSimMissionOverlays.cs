@@ -49,6 +49,8 @@ namespace TacSim.UI
         public string SurfaceDriveNearestLabelForTests => _surfDriveNearestBtnLbl != null ? _surfDriveNearestBtnLbl.text : string.Empty;
         public string SurfaceRigButtonLabelsSnapshot { get; private set; } = string.Empty;
         public string SurfaceOreMarketSnapshot { get; private set; } = string.Empty;
+        public string SurfaceFleetExtractionSnapshot { get; private set; } = string.Empty;
+        public bool IsSurfaceDrillInteractable => _surfMineBtn != null && _surfMineBtn.interactable;
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
@@ -1398,6 +1400,7 @@ namespace TacSim.UI
         private readonly List<Text> _familyBtnLabels = new List<Text>();
         private Image _surfScanBtnBg;
         private Image _surfSoundBtnBg;
+        private Button _surfMineBtn;
         private Image _surfMineBtnBg;
         private Image _surfUnloadBtnBg;
         private Image _surfRecoverBtnBg;
@@ -5144,7 +5147,8 @@ namespace TacSim.UI
             CreateStancePill(actionBar.transform, "Surface Rig", new Color(0.10f, 0.50f, 0.36f, 0.96f), new Color(0.92f, 1f, 0.96f));
             _surfScanBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 1, "SCAN 9 FIELDS", new Color(0.14f, 0.44f, 0.54f), () => OnCommandRequested?.Invoke("surface:scan")).GetComponent<Image>();
             _surfSoundBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 2, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
-            _surfMineBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine")).GetComponent<Image>();
+            _surfMineBtn = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine"));
+            _surfMineBtnBg = _surfMineBtn.GetComponent<Image>();
             RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnCommandRequested?.Invoke("surface:claim_stake"));
             _surfUnloadBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload")).GetComponent<Image>();
             _surfRecoverBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 6, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
@@ -5281,7 +5285,8 @@ namespace TacSim.UI
             _surfReturnPortId = string.Empty;
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
-            if (_surfMineBtnBg != null) _surfMineBtnBg.color = new Color(0.14f, 0.52f, 0.34f);
+            if (_surfMineBtn != null) _surfMineBtn.interactable = !isHopperFull && !isLowBattery;
+            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isHopperFull || isLowBattery) ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.14f, 0.52f, 0.34f);
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
@@ -5296,8 +5301,11 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(_surface.ActivePlanSummary))
                 sb.AppendLine($"<color=#88CCEE><b>FILL PLAN:</b></color> {MushProtocol.EscapeUnityRichText(_surface.ActivePlanSummary)}");
             SurfaceOreMarketSnapshot = string.Empty;
+            SurfaceFleetExtractionSnapshot = string.Empty;
+            long siteBestBidMinor = 0;
             if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(_surface.ActiveOreFamily, out var siteOreQ))
             {
+                siteBestBidMinor = siteOreQ.BestBidMinor;
                 long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
                 string hopperClause = string.Empty;
                 if (_surface.HopperLoadedTonnes > 0)
@@ -5315,6 +5323,45 @@ namespace TacSim.UI
                     : string.Empty;
                 SurfaceOreMarketSnapshot = $"SITE ORE MARKET: {siteOreQ.OreLabel} {crPerT:0}cr/t @ {siteOreQ.BestPortLabel}{hopperClause}{holdClause}";
                 sb.AppendLine($"<color=#66EECC><b>SITE ORE MARKET:</b></color> {MushProtocol.EscapeUnityRichText(siteOreQ.OreLabel)} <b>{crPerT:0}cr/t</b> @ {MushProtocol.EscapeUnityRichText(siteOreQ.BestPortLabel)}{MushProtocol.EscapeUnityRichText(hopperClause)}{MushProtocol.EscapeUnityRichText(holdClause)}");
+            }
+            // Wave MS: Fleet-wide hopper extraction estimator & remaining loads to fill ship hold
+            int fleetLoadedT = 0;
+            int fleetCapT = 0;
+            if (_surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0)
+            {
+                for (int ri = 0; ri < _surface.OwnedRigs.Count; ri++)
+                {
+                    fleetLoadedT += Math.Max(0, _surface.OwnedRigs[ri].HopperLoadedTonnes);
+                    fleetCapT += Math.Max(0, _surface.OwnedRigs[ri].HopperCapacityTonnes);
+                }
+            }
+            else
+            {
+                fleetLoadedT = Math.Max(0, _surface.HopperLoadedTonnes);
+                fleetCapT = Math.Max(0, _surface.HopperCapacityTonnes);
+            }
+            int freeHoldEstT = _surface.HoldUnreservedTonnes > 0
+                ? _surface.HoldUnreservedTonnes
+                : (_tradeState != null && _tradeState.HoldMassLimitTonnes > 0
+                    ? Math.Max(0, _tradeState.HoldMassLimitTonnes - _tradeState.HoldMassTonnes)
+                    : 0);
+            int unitCapT = _surface.HopperCapacityTonnes > 0 ? _surface.HopperCapacityTonnes : fleetCapT;
+            if (fleetCapT > 0)
+            {
+                int remToFillT = Math.Max(0, freeHoldEstT - fleetLoadedT);
+                int estLoads = (remToFillT > 0 && unitCapT > 0)
+                    ? (int)Math.Ceiling(remToFillT / (double)unitCapT)
+                    : 0;
+                string fleetValPart = (fleetLoadedT > 0 && siteBestBidMinor > 0)
+                    ? $" (~{Math.Round(siteBestBidMinor * fleetLoadedT / 100.0):0}cr)"
+                    : string.Empty;
+                string loadsPart = freeHoldEstT > 0
+                    ? (estLoads > 0
+                        ? $" · ~{estLoads} {(estLoads == 1 ? "load" : "loads")} to fill {freeHoldEstT}t hold"
+                        : $" · Hold fill ready ({freeHoldEstT}t free)")
+                    : string.Empty;
+                SurfaceFleetExtractionSnapshot = $"FLEET HOPPERS: {fleetLoadedT}/{fleetCapT}t{fleetValPart}{loadsPart}";
+                sb.AppendLine($"<color=#99DDFF><b>FLEET HOPPERS:</b></color> {fleetLoadedT}/{fleetCapT}t{MushProtocol.EscapeUnityRichText(fleetValPart)}{MushProtocol.EscapeUnityRichText(loadsPart)}");
             }
             string recommendedFam = string.Empty;
             QuestSurfaceMiningStatus activeQuestMine = default;

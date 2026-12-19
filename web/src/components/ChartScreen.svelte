@@ -40,6 +40,7 @@
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
+    evaluateOrbitalMiningClusters,
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
   } from "$lib/tacsim/trade";
@@ -82,6 +83,12 @@
     app.tacsim?.ambient?.ownStowage ??
       app.tacsim?.ambient?.stowage ??
       (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
+  );
+  const orbitalMiningClusters = $derived(
+    evaluateOrbitalMiningClusters(app.tacsim?.trade, liveStowage),
+  );
+  const isShipDockedAtBerth = $derived(
+    Boolean(app.tacsim?.ambient?.docked) && !Boolean(app.tacsim?.trade?.voyage),
   );
   const trackedHold = $derived(
     app.quests?.trackedQuest ? formatQuestHoldReadinessSummary(app.quests.trackedQuest, liveStowage) : null,
@@ -819,6 +826,43 @@
             {/each}
           </ul>
         {/if}
+        {#if orbitalMiningClusters.length > 0}
+          <section class="orbital-clusters-panel" aria-label="orbital asteroid mining clusters">
+            <h3>orbital mining clusters</h3>
+            <ul class="cluster-list">
+              {#each orbitalMiningClusters as cl (cl.clusterId)}
+                <li class="cluster-item" class:m-type={cl.hasMType}>
+                  <div class="cluster-copy">
+                    <span class="cluster-zone" class:core={cl.zone === "Core"}>{cl.zone}</span>
+                    <strong>{cl.label}</strong>
+                    <span class="cluster-meta">{cl.tenureSummary} · Rocks {cl.rockComposition}</span>
+                    <span class="cluster-econ">
+                      {cl.topOreLabel} {Math.round(cl.topBidMinor / 100)}cr/t @ {cl.bestPortLabel} · ~{Math.round(cl.estFullHoldMinor / 100)}cr hold ({cl.freeHoldTonnes}t)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="cluster-ap-btn"
+                    aria-label={`Autopilot to ${cl.label}`}
+                    disabled={chartPlanBlocked || isShipDockedAtBerth}
+                    title={chartPlanBlocked
+                      ? chartDepartBlock?.reason
+                      : isShipDockedAtBerth
+                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
+                        : cl.autopilotCommand}
+                    onclick={() => {
+                      if (!chartPlanBlocked && !isShipDockedAtBerth) {
+                        dispatchMapCommand(cl.autopilotCommand);
+                      }
+                    }}
+                  >
+                    {isShipDockedAtBerth && !chartPlanBlocked ? "Undock First" : "Autopilot"}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
       </div>
     </div>
   {/if}
@@ -898,6 +942,76 @@
     padding: 0.12rem 0.35rem;
     cursor: pointer;
     width: 100%;
+  }
+  .orbital-clusters-panel {
+    margin-top: 0.75rem;
+  }
+  .cluster-list {
+    list-style: none;
+    padding-left: 0;
+    margin: 0.25rem 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .cluster-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.32rem 0.48rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    background: rgba(12, 22, 36, 0.78);
+    font-size: 0.76rem;
+  }
+  .cluster-item.m-type {
+    border-color: rgba(250, 204, 21, 0.5);
+    background: rgba(52, 38, 12, 0.45);
+  }
+  .cluster-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .cluster-zone {
+    padding: 0.04rem 0.3rem;
+    border-radius: 3px;
+    background: rgba(180, 83, 9, 0.72);
+    color: #fef3c7;
+    font-size: 0.66rem;
+    font-weight: 800;
+  }
+  .cluster-zone.core {
+    background: rgba(16, 84, 52, 0.78);
+    color: #a7f3d0;
+  }
+  .cluster-meta {
+    color: #94a3b8;
+    font-size: 0.72rem;
+  }
+  .cluster-econ {
+    color: #6ee7b7;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.71rem;
+    font-weight: 700;
+  }
+  .cluster-ap-btn {
+    flex: 0 0 auto;
+    border-radius: 4px;
+    padding: 0.18rem 0.5rem;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(250, 204, 21, 0.65);
+    background: rgba(120, 78, 14, 0.88);
+    color: #fef9c3;
+  }
+  .cluster-ap-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
   }
   .passage-btn:hover {
     border-color: rgba(212, 166, 74, 0.55);

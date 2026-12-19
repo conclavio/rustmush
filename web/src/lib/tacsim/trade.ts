@@ -5469,3 +5469,130 @@ export function getSpectralOreFamilyOptions(
   }
   return out;
 }
+
+// ── Wave MR: Solar System Chart Orbital Asteroid Mining Clusters ─────────────
+
+export interface OrbitalMiningClusterSummary {
+  clusterId: string;
+  label: string;
+  zone: "Core" | "Frontier";
+  tenureSummary: string;
+  anchorBody: string;
+  rockComposition: string;
+  hasMType: boolean;
+  isSyndicateHeld: boolean;
+  topOreLabel: string;
+  topBidMinor: number;
+  bestPortLabel: string;
+  freeHoldTonnes: number;
+  estFullHoldMinor: number;
+  autopilotCommand: string;
+}
+
+/**
+ * Wave MR: Evaluates the 4 canonical orbital asteroid mining clusters
+ * (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins
+ * and ship hold capacity, ranking highest-value open clusters first.
+ */
+export function evaluateOrbitalMiningClusters(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): OrbitalMiningClusterSummary[] {
+  const defs: Array<{
+    clusterId: string;
+    label: string;
+    zone: "Core" | "Frontier";
+    tenureSummary: string;
+    anchorBody: string;
+    rockComposition: string;
+    spectrals: string[];
+    isSyndicateHeld: boolean;
+  }> = [
+    {
+      clusterId: "ceres_halo",
+      label: "Ceres Halo",
+      zone: "Core",
+      tenureSummary: "Patrolled Commons",
+      anchorBody: "ceres",
+      rockComposition: "C / S / C",
+      spectrals: ["C-TYPE", "S-TYPE"],
+      isSyndicateHeld: false,
+    },
+    {
+      clusterId: "kirkwood_gap_3_1",
+      label: "Kirkwood 3:1 Gap",
+      zone: "Frontier",
+      tenureSummary: "Open Claims",
+      anchorBody: "ceres",
+      rockComposition: "S / M / C",
+      spectrals: ["S-TYPE", "M-TYPE", "C-TYPE"],
+      isSyndicateHeld: false,
+    },
+    {
+      clusterId: "pallas_inclined_belt",
+      label: "Pallas Inclined Belt",
+      zone: "Frontier",
+      tenureSummary: "Syndicate + Open",
+      anchorBody: "pallas",
+      rockComposition: "S / M / S",
+      spectrals: ["S-TYPE", "M-TYPE"],
+      isSyndicateHeld: true,
+    },
+    {
+      clusterId: "saturn_b_ring_edge",
+      label: "Saturn B-Ring Edge",
+      zone: "Frontier",
+      tenureSummary: "Open Claims",
+      anchorBody: "titan",
+      rockComposition: "C / C / S",
+      spectrals: ["C-TYPE", "S-TYPE"],
+      isSyndicateHeld: false,
+    },
+  ];
+
+  const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
+  const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
+  const freeHold = maxT > 0 ? Math.max(0, maxT - usedT) : 100;
+  const estTonnes = freeHold > 0 ? freeHold : 100;
+
+  const out: OrbitalMiningClusterSummary[] = defs.map((d) => {
+    let topOreLabel = "Metal Ore";
+    let topBidMinor = 0;
+    let bestPortLabel = "Ceres Freeport";
+    let hasMType = false;
+    for (const spec of d.spectrals) {
+      if (spec === "M-TYPE") hasMType = true;
+      for (const opt of getSpectralOreFamilyOptions(spec, trade)) {
+        if (opt.bestBidMinor > topBidMinor) {
+          topBidMinor = opt.bestBidMinor;
+          topOreLabel = opt.oreLabel;
+          bestPortLabel = opt.bestPortLabel;
+        }
+      }
+    }
+    return {
+      clusterId: d.clusterId,
+      label: d.label,
+      zone: d.zone,
+      tenureSummary: d.tenureSummary,
+      anchorBody: d.anchorBody,
+      rockComposition: d.rockComposition,
+      hasMType,
+      isSyndicateHeld: d.isSyndicateHeld,
+      topOreLabel,
+      topBidMinor,
+      bestPortLabel,
+      freeHoldTonnes: estTonnes,
+      estFullHoldMinor: topBidMinor * estTonnes,
+      autopilotCommand: `+helm/autopilot ${d.clusterId}`,
+    };
+  });
+
+  out.sort((a, b) => {
+    if (b.topBidMinor !== a.topBidMinor) return b.topBidMinor - a.topBidMinor;
+    if (a.isSyndicateHeld !== b.isSyndicateHeld) return a.isSyndicateHeld ? 1 : -1;
+    if (a.zone !== b.zone) return a.zone === "Core" ? -1 : 1;
+    return a.label.localeCompare(b.label);
+  });
+  return out;
+}

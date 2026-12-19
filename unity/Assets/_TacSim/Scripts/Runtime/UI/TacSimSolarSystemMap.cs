@@ -30,6 +30,12 @@ namespace TacSim.UI
         public TacSimSolarChartFrame CurrentFrame { get; private set; }
         public string SelectedBodyId { get; private set; }
         public string SelectedPortId { get; private set; }
+        public string SelectedClusterId { get; private set; } = string.Empty;
+        public string OrbitalClustersSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsClusterAutopilotVisible => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf;
+        public bool IsClusterAutopilotInteractable => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf && _clusterAutopilotBtn.interactable;
+        public string ClusterAutopilotButtonLabelSnapshot => _clusterAutopilotBtnLbl != null ? _clusterAutopilotBtnLbl.text : string.Empty;
+        public bool TriggerClusterAutopilotForTests() => TriggerSelectedClusterAutopilot();
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
         public bool LastOrreryHasQuestDestinationRing { get; private set; }
@@ -79,6 +85,11 @@ namespace TacSim.UI
         private Button _groundBtn;
         private Image _groundBtnImg;
         private Text _groundBtnLbl;
+        private Button _clusterAutopilotBtn;
+        private Image _clusterAutopilotBtnImg;
+        private Text _clusterAutopilotBtnLbl;
+        private string _activeClusterAutopilotCmd = string.Empty;
+        private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private Button _questFocusBtn;
         private Text _questFocusBtnLbl;
         private Button _plotBtn;
@@ -314,6 +325,10 @@ namespace TacSim.UI
 
             _windowBtn = CreateButton(actRow2.transform, "LAUNCH WINDOWS", new Color(0.24f, 0.34f, 0.52f), DispatchWindowScan);
             _sailingTabBtn = CreateButton(actRow2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
+            _clusterAutopilotBtn = CreateButton(actRow2.transform, "BELT AUTOPILOT", new Color(0.42f, 0.32f, 0.12f), () => TriggerSelectedClusterAutopilot());
+            _clusterAutopilotBtnImg = _clusterAutopilotBtn.GetComponent<Image>();
+            _clusterAutopilotBtnLbl = _clusterAutopilotBtn.GetComponentInChildren<Text>();
+            _clusterAutopilotBtn.gameObject.SetActive(false);
 
             RefreshToggleHighlights();
             RedrawOrreryTexture();
@@ -604,6 +619,7 @@ namespace TacSim.UI
         public void SelectBody(string bodyId, string explicitPortId = null)
         {
             if (CurrentFrame == null) return;
+            SelectedClusterId = string.Empty;
             SelectedBodyId = bodyId;
             if (!string.IsNullOrEmpty(explicitPortId))
             {
@@ -963,6 +979,116 @@ namespace TacSim.UI
                 le.minHeight = 26f;
                 le.preferredHeight = 26f;
             }
+
+            // 3. Wave MR: Orbital Asteroid Mining Clusters with live Daily Bulletin ore valuation & 1-click Autopilot
+            _cachedClusters.Clear();
+            OrbitalClustersSummarySnapshot = string.Empty;
+            if (_boundTradeState != null)
+            {
+                var clusters = _boundTradeState.EvaluateOrbitalMiningClusters();
+                _cachedClusters.AddRange(clusters);
+                var cSb = new StringBuilder(256);
+                for (int ci = 0; ci < clusters.Count; ci++)
+                {
+                    var cl = clusters[ci];
+                    long crPerT = (long)Math.Round(cl.TopBidMinor / 100.0);
+                    long holdCr = (long)Math.Round(cl.EstFullHoldMinor / 100.0);
+                    string line = $"[BELT] {cl.Label} ({cl.Zone} · {cl.RockComposition} · {cl.TopOreLabel} {crPerT:0}cr/t · ~{holdCr:0}cr hold)";
+                    if (ci > 0) cSb.Append(" | ");
+                    cSb.Append(line);
+                    bool isSelCl = string.Equals(SelectedClusterId, cl.ClusterId, StringComparison.OrdinalIgnoreCase);
+                    Color clCol = isSelCl
+                        ? new Color(0.58f, 0.42f, 0.12f)
+                        : (cl.HasMType ? new Color(0.28f, 0.22f, 0.10f) : new Color(0.12f, 0.20f, 0.26f));
+                    string capturedId = cl.ClusterId;
+                    var cBtn = CreateButton(_routeListRoot, line, clCol, () => SelectOrbitalCluster(capturedId));
+                    var cLe = cBtn.gameObject.AddComponent<LayoutElement>();
+                    cLe.minHeight = 28f;
+                    cLe.preferredHeight = 28f;
+                }
+                OrbitalClustersSummarySnapshot = cSb.ToString();
+            }
+            RefreshClusterAutopilotButton();
+        }
+
+        public void SelectOrbitalCluster(string clusterId)
+        {
+            SelectedClusterId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(SelectedClusterId))
+            {
+                for (int i = 0; i < _cachedClusters.Count; i++)
+                {
+                    if (string.Equals(_cachedClusters[i].ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SelectedBodyId = _cachedClusters[i].AnchorBody;
+                        SelectedPortId = string.Empty;
+                        break;
+                    }
+                }
+            }
+            RebuildSidebarList();
+            RefreshSelectedDossier();
+            RedrawOrreryTexture();
+        }
+
+        private bool IsShipDockedForClusterAutopilot() =>
+            _boundTradeState != null &&
+            !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) &&
+            !_boundTradeState.HasActiveVoyage;
+
+        private void RefreshClusterAutopilotButton()
+        {
+            if (_clusterAutopilotBtn == null) return;
+            _activeClusterAutopilotCmd = string.Empty;
+            if (_cachedClusters.Count == 0)
+            {
+                _clusterAutopilotBtn.gameObject.SetActive(false);
+                return;
+            }
+            var target = _cachedClusters[0];
+            if (!string.IsNullOrEmpty(SelectedClusterId))
+            {
+                for (int i = 0; i < _cachedClusters.Count; i++)
+                {
+                    if (string.Equals(_cachedClusters[i].ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = _cachedClusters[i];
+                        break;
+                    }
+                }
+            }
+            bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
+            bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
+            bool docked = IsShipDockedForClusterAutopilot();
+            bool canAutopilot = !hullWrecked && !dockingActive && !docked;
+            _activeClusterAutopilotCmd = canAutopilot ? target.AutopilotCommand : string.Empty;
+            _clusterAutopilotBtn.gameObject.SetActive(true);
+            _clusterAutopilotBtn.interactable = canAutopilot;
+            if (_clusterAutopilotBtnLbl != null)
+            {
+                _clusterAutopilotBtnLbl.text = hullWrecked
+                    ? "BELT: HULL WRECKED"
+                    : dockingActive
+                        ? "BELT: DOCKING"
+                        : docked
+                            ? "BELT: UNDOCK FIRST"
+                            : $"AUTOPILOT: {target.Label.ToUpperInvariant()}";
+            }
+            if (_clusterAutopilotBtnImg != null)
+            {
+                _clusterAutopilotBtnImg.color = canAutopilot
+                    ? new Color(0.56f, 0.42f, 0.12f)
+                    : new Color(0.24f, 0.22f, 0.20f);
+            }
+        }
+
+        public bool TriggerSelectedClusterAutopilot()
+        {
+            RefreshClusterAutopilotButton();
+            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(_activeClusterAutopilotCmd))
+                return false;
+            OnCommandRequested?.Invoke(_activeClusterAutopilotCmd);
+            return true;
         }
 
         private void RefreshSelectedDossier()
@@ -1169,7 +1295,25 @@ namespace TacSim.UI
                     liveRouteBlock = rsb.ToString();
                 }
             }
-            _dossierText.text = questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            string clusterDossierBlock = string.Empty;
+            if (!string.IsNullOrEmpty(SelectedClusterId))
+            {
+                for (int ci = 0; ci < _cachedClusters.Count; ci++)
+                {
+                    var cl = _cachedClusters[ci];
+                    if (!string.Equals(cl.ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase)) continue;
+                    long crPerT = (long)Math.Round(cl.TopBidMinor / 100.0);
+                    long holdCr = (long)Math.Round(cl.EstFullHoldMinor / 100.0);
+                    string dockNote = IsShipDockedForClusterAutopilot()
+                        ? " <color=#FFBB55>(Undock first to autopilot)</color>"
+                        : $" <color=#55EE99>({MushProtocol.EscapeUnityRichText(cl.AutopilotCommand)})</color>";
+                    clusterDossierBlock =
+                        $"<color=#FFDD55><b>[ORBITAL CLUSTER] {MushProtocol.EscapeUnityRichText(cl.Label.ToUpperInvariant())}</b></color> ({MushProtocol.EscapeUnityRichText(cl.Zone)} · {MushProtocol.EscapeUnityRichText(cl.TenureSummary)} · Rocks {MushProtocol.EscapeUnityRichText(cl.RockComposition)})\n" +
+                        $"<color=#66EECC><b>Top Ore:</b></color> {MushProtocol.EscapeUnityRichText(cl.TopOreLabel)} <b>{crPerT:0}cr/t</b> @ {MushProtocol.EscapeUnityRichText(cl.BestPortLabel)} · Full Hold ({cl.FreeHoldTonnes}t): ~<b>{holdCr:0}cr</b>{dockNote}\n";
+                    break;
+                }
+            }
+            _dossierText.text = clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
             RefreshPreflightDrawer(route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
