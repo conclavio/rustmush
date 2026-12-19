@@ -75,4 +75,45 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.eccm_mk1"]?.def ?? null;
     expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
   });
+
+  it("enforces canonical Rust SensorDef bounds (range, attenuation, classify, share, duplicate & >1000 signature) and normalizes cleanly", () => {
+    const broken: JsonValue = {
+      manifest: { id: "tacsim.pack.broken_sight", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.sensor.broken_sight": {
+          kind: "sensor",
+          def: {
+            label: "Broken Sight",
+            max_range_cells: 2048,
+            max_attenuation: 150,
+            classify_after_ms: 900_000,
+            share_range_cells: 300,
+            signature: [
+              { class: "ground", moving_permille: 1200, stopped_permille: 900 },
+              { class: "ground", moving_permille: 900, stopped_permille: 800 },
+            ],
+            emission: null,
+            jamming: null,
+          },
+        },
+      },
+    };
+    const def = (broken as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.broken_sight"]?.def ?? null;
+    const before = analyzeSensorEwMatrix(def);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("RANGE_OUT_OF_BOUNDS")).toBe(true);
+    expect(codes.has("ATTENUATION_OUT_OF_BOUNDS")).toBe(true);
+    expect(codes.has("CLASSIFY_OUT_OF_BOUNDS")).toBe(true);
+    expect(codes.has("SHARE_OUT_OF_BOUNDS")).toBe(true);
+    expect(codes.has("DUPLICATE_SIGNATURE_CLASS")).toBe(true);
+    expect(codes.has("SIGNATURE_OVER_1000")).toBe(true);
+
+    const { doc: fixed, fixedCount } = normalizeSensorCounterBounds(
+      broken,
+      "tacsim.sensor.broken_sight",
+    );
+    expect(fixedCount).toBeGreaterThanOrEqual(6);
+    const afterDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries?.["tacsim.sensor.broken_sight"]?.def ?? null;
+    expect(analyzeSensorEwMatrix(afterDef).findings).toHaveLength(0);
+  });
 });

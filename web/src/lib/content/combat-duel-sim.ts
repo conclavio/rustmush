@@ -169,23 +169,26 @@ export const DUEL_TARGET_PRESETS: DuelTargetPreset[] = [
   { id: "corvette", label: "Customs Corvette", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 8.0 },
 ];
 
-function lookupWeaponPreset(refId: string): WeaponBallisticsPreset {
-  return (
-    WEAPON_PRESETS[refId] ?? {
-      id: refId,
-      label: refId.replace(/^tacsim\.weapon\./, ""),
-      delivery: refId.includes("laser") ? "beam" : "direct",
-      cycleMs: 10000,
-      burstRounds: 1,
-      damagePerHit: 40,
-      heatPerShot: 0,
-      countPerLoad: 30,
-      maxRangeM: 2000,
-      innerRangeM: 1000,
-      innerMrad: 4,
-      outerMrad: 8,
-    }
-  );
+function lookupWeaponPreset(
+  refId: string,
+  overrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>,
+): WeaponBallisticsPreset {
+  const base: WeaponBallisticsPreset = WEAPON_PRESETS[refId] ?? {
+    id: refId,
+    label: refId.replace(/^tacsim\.weapon\./, ""),
+    delivery: refId.includes("laser") ? "beam" : "direct",
+    cycleMs: 10000,
+    burstRounds: 1,
+    damagePerHit: 40,
+    heatPerShot: 0,
+    countPerLoad: 30,
+    maxRangeM: 2000,
+    innerRangeM: 1000,
+    innerMrad: 4,
+    outerMrad: 8,
+  };
+  const custom = overrides?.[refId];
+  return custom ? { ...base, ...custom, id: refId } : base;
 }
 
 /** Read primary hull armor for a facet, mapping `"side"` to shipped `"left"`/`"right"` facets. */
@@ -230,6 +233,7 @@ export function simulateUnitDuel(
     targetPresetId: string;
     rangeM: number;
     targetFacet: "front" | "side" | "rear";
+    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
   },
 ): DuelSimulationResult {
   const rangeM = Math.max(50, Math.min(4000, opts.rangeM));
@@ -261,7 +265,7 @@ export function simulateUnitDuel(
 
   for (const comp of attacker.components) {
     if (comp.roleKind !== "weapon") continue;
-    const wp = lookupWeaponPreset(comp.refId);
+    const wp = lookupWeaponPreset(comp.refId, opts.weaponOverrides);
     const inRange = rangeM <= wp.maxRangeM;
     const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
     const sigmaM = (rangeM * mrad) / 1000;
@@ -271,7 +275,7 @@ export function simulateUnitDuel(
     const effectiveDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
     const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
     const armorEffectiveDps = Number((effectiveDps * armorMult).toFixed(2));
-    const heatPerSec = Number((wp.heatPerShot / cycleS).toFixed(2));
+    const heatPerSec = Number(((wp.heatPerShot * Math.max(1, wp.burstRounds)) / cycleS).toFixed(2));
     const pulls = Math.max(1, Math.floor(wp.countPerLoad / Math.max(1, wp.burstRounds)));
     const ammoEnduranceS = Math.round(pulls * cycleS);
 

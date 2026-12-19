@@ -66,5 +66,31 @@ namespace TacSim.Tests
             Assert.AreEqual(120, missileDuel.Weapons[0].AmmoEnduranceS);
             Assert.IsTrue(missileDuel.RunsDryBeforeKill);
         }
+
+        [Test]
+        public void CombatDuelModel_ScalesBurstHeatAndSupportsWeaponOverrides()
+        {
+            var tankDraft = TacSimContentWizardModel.BuildNewUnitDraft("burst_laser_tank", "Burst Laser Tank", "line_tank");
+            var tank = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            for (int i = 0; i < tank.Components.Count; i++)
+                if (tank.Components[i].RoleKind == "weapon") tank.Components[i].RefId = "tacsim.weapon.pulse_burst_mk2";
+
+            var overrides = new System.Collections.Generic.Dictionary<string, DuelWeaponSpec>
+            {
+                ["tacsim.weapon.pulse_burst_mk2"] = new DuelWeaponSpec
+                {
+                    Label = "Mk2 Burst Laser",
+                    Delivery = "beam",
+                    CycleMs = 5000,
+                    Burst = 3,
+                    Damage = 50,
+                    Heat = 10,
+                    CountPerLoad = 300,
+                }
+            };
+            var res = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front", overrides);
+            Assert.AreEqual("Mk2 Burst Laser", res.Weapons[0].Label);
+            Assert.AreEqual(6.0, res.Weapons[0].HeatPerSec, 0.01);
+        }
     }
 }

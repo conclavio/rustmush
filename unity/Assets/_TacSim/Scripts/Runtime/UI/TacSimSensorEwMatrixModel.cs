@@ -31,6 +31,13 @@ namespace TacSim.UI
 
     public static class TacSimSensorEwMatrixModel
     {
+        public const int MaxSensorRangeCells = 1_024;
+        public const int MaxSensorAttenuation = 100;
+        public const int MaxSensorClassifyMs = 600_000;
+        public const int MaxSensorShareCells = 256;
+        public const int MaxSensorSignaturePermille = 1_000;
+        public const int MaxJamRadiusCells = 256;
+
         private const int RefSightClearGroundM = 540;
         private const int RefSightAttenuation = 40;
         private const int RefJamAttenuation = 25;
@@ -54,21 +61,29 @@ namespace TacSim.UI
             {
                 var jam = def["jamming"];
                 int radiusCells = jam.Int("radius_cells", 0);
-                int attenCost = Math.Max(0, jam.Int("attenuation_cost", 25));
-                int sigPm = Math.Max(0, jam.Int("signature_permille", 150));
+                int attenCost = jam.Int("attenuation_cost", 25);
+                int sigPm = jam.Int("signature_permille", 150);
 
                 if (radiusCells <= 0)
                     AddFinding(rep, "error", "JAMMER_RADIUS_ZERO", "Jamming bubble radius_cells must be positive.");
-                if (sigPm > 750)
+                else if (radiusCells > MaxJamRadiusCells)
+                    AddFinding(rep, "error", "JAMMER_OUT_OF_BOUNDS", $"Jamming bubble radius_cells ({radiusCells}) exceeds {MaxJamRadiusCells}.");
+                if (attenCost < 0 || attenCost > MaxSensorAttenuation)
+                    AddFinding(rep, "error", "JAMMER_OUT_OF_BOUNDS", $"Jamming attenuation_cost ({attenCost}) must be within 0..{MaxSensorAttenuation}.");
+                if (sigPm < 0 || sigPm > MaxSensorSignaturePermille)
+                    AddFinding(rep, "error", "JAMMER_OUT_OF_BOUNDS", $"Jamming signature_permille ({sigPm}) must be within 0..{MaxSensorSignaturePermille}.");
+                else if (sigPm > 750)
                     AddFinding(rep, "warn", "JAMMER_SIG_TOO_WEAK", $"Jamming signature factor ({sigPm} permille) barely hides targets.");
 
+                int clampedAtten = Math.Max(0, Math.Min(MaxSensorAttenuation, attenCost));
+                int clampedSig = Math.Max(0, Math.Min(MaxSensorSignaturePermille, sigPm));
                 rep.ClearRangeM = RefSightClearGroundM;
-                rep.JammedOnePodRangeM = (rep.ClearRangeM * sigPm) / 1000;
-                rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, sigPm + RefFilterSigPermille)) / 1000;
-                int twoPm = (int)Math.Round(sigPm * sigPm / 1000.0);
+                rep.JammedOnePodRangeM = (rep.ClearRangeM * clampedSig) / 1000;
+                rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, clampedSig + RefFilterSigPermille)) / 1000;
+                int twoPm = (int)Math.Round(clampedSig * clampedSig / 1000.0);
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + RefFilterSigPermille)) / 1000;
                 rep.PiercesLightWoodsClear = true;
-                rep.RestoresLightWoodsUnderJamming = Math.Max(0, RefSightAttenuation - attenCost) + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.RestoresLightWoodsUnderJamming = Math.Max(0, RefSightAttenuation - clampedAtten) + RefFilterAttenuation >= LightWoodsOpacity;
             }
             else if (rep.Role == "filter")
             {
@@ -78,7 +93,11 @@ namespace TacSim.UI
 
                 if (attenRec <= 0 && sigRec <= 0)
                     AddFinding(rep, "error", "NON_POSITIVE_RECOVERY", "Counter-filter must recover positive attenuation or signature permille.");
-                if (sigRec >= 850)
+                if (attenRec < 0 || attenRec > MaxSensorAttenuation)
+                    AddFinding(rep, "error", "FILTER_OUT_OF_BOUNDS", $"Counter-filter attenuation_recovery ({attenRec}) must be within 0..{MaxSensorAttenuation}.");
+                if (sigRec < 0 || sigRec > MaxSensorSignaturePermille)
+                    AddFinding(rep, "error", "FILTER_OUT_OF_BOUNDS", $"Counter-filter signature_recovery_permille ({sigRec}) must be within 0..{MaxSensorSignaturePermille}.");
+                else if (sigRec >= 850)
                     AddFinding(rep, "warn", "OVER_RECOVERY_FILTER", $"Signature recovery ({sigRec} permille) completely negates a jamming pod.");
 
                 rep.ClearRangeM = RefSightClearGroundM;
@@ -91,16 +110,27 @@ namespace TacSim.UI
             }
             else
             {
-                int maxCells = Math.Max(1, def.Int("max_range_cells", 60));
+                int rawMaxCells = def.Int("max_range_cells", 60);
+                int maxCells = Math.Max(1, rawMaxCells);
                 int maxAtten = def.Int("max_attenuation", 0);
+                int classifyMs = def.Int("classify_after_ms", 0);
                 int shareCells = def.Int("share_range_cells", 0);
 
-                if (shareCells > maxCells)
-                    AddFinding(rep, "warn", "SHARE_EXCEEDS_RANGE", $"Share range ({shareCells} cells) exceeds max range ({maxCells} cells).");
-                if (maxAtten <= 0)
+                if (rawMaxCells < 1 || rawMaxCells > MaxSensorRangeCells)
+                    AddFinding(rep, "error", "RANGE_OUT_OF_BOUNDS", $"max_range_cells ({rawMaxCells}) must be within 1..{MaxSensorRangeCells}.");
+                if (maxAtten < 0 || maxAtten > MaxSensorAttenuation)
+                    AddFinding(rep, "error", "ATTENUATION_OUT_OF_BOUNDS", $"max_attenuation ({maxAtten}) must be within 0..{MaxSensorAttenuation}.");
+                else if (maxAtten == 0)
                     AddFinding(rep, "warn", "ZERO_ATTENUATION_SIGHT", "Sight max_attenuation is 0.");
+                if (classifyMs < 0 || classifyMs > MaxSensorClassifyMs)
+                    AddFinding(rep, "error", "CLASSIFY_OUT_OF_BOUNDS", $"classify_after_ms ({classifyMs}) must be within 0..{MaxSensorClassifyMs}.");
+                if (shareCells < 0 || shareCells > MaxSensorShareCells)
+                    AddFinding(rep, "error", "SHARE_OUT_OF_BOUNDS", $"share_range_cells ({shareCells}) must be within 0..{MaxSensorShareCells}.");
+                else if (shareCells > maxCells)
+                    AddFinding(rep, "warn", "SHARE_EXCEEDS_RANGE", $"Share range ({shareCells} cells) exceeds max range ({maxCells} cells).");
 
                 int groundStoppedPm = 900;
+                var seenClasses = new HashSet<string>(StringComparer.Ordinal);
                 var sigArr = def["signature"].AsArray();
                 if (sigArr != null)
                 {
@@ -111,7 +141,11 @@ namespace TacSim.UI
                         string cls = row.Str("class", string.Empty);
                         int mov = row.Int("moving_permille", 1000);
                         int stp = row.Int("stopped_permille", 1000);
-                        if (cls == "ground") groundStoppedPm = stp;
+                        if (!string.IsNullOrEmpty(cls) && !seenClasses.Add(cls))
+                            AddFinding(rep, "error", "DUPLICATE_SIGNATURE_CLASS", $"Signature table names terrain class '{cls}' more than once.");
+                        if (mov < 0 || mov > MaxSensorSignaturePermille || stp < 0 || stp > MaxSensorSignaturePermille)
+                            AddFinding(rep, "error", "SIGNATURE_OVER_1000", $"Terrain '{cls}' signature factors ({mov}/{stp}) must be within 0..{MaxSensorSignaturePermille}.");
+                        if (cls == "ground") groundStoppedPm = Math.Max(0, Math.Min(MaxSensorSignaturePermille, stp));
                         if (stp > mov)
                             AddFinding(rep, "warn", "STOPPED_EXCEEDS_MOVING", $"Terrain '{cls}' stopped signature ({stp}) exceeds moving ({mov}).");
                     }
@@ -143,31 +177,61 @@ namespace TacSim.UI
             if (def["jamming"].IsObject)
             {
                 var jam = def["jamming"];
-                if (jam.Int("radius_cells", 0) <= 0) { jam["radius_cells"] = JsonNode.FromLong(6L); fixedCount++; }
-                if (jam.Int("signature_permille", 150) > 750) { jam["signature_permille"] = JsonNode.FromLong(750L); fixedCount++; }
+                int rad = jam.Int("radius_cells", 0);
+                if (rad <= 0) { jam["radius_cells"] = JsonNode.FromLong(6L); fixedCount++; }
+                else if (rad > MaxJamRadiusCells) { jam["radius_cells"] = JsonNode.FromLong(MaxJamRadiusCells); fixedCount++; }
+                int att = jam.Int("attenuation_cost", 25);
+                if (att < 0 || att > MaxSensorAttenuation) { jam["attenuation_cost"] = JsonNode.FromLong(Math.Max(0, Math.Min(MaxSensorAttenuation, att))); fixedCount++; }
+                int sig = jam.Int("signature_permille", 150);
+                if (sig < 0 || sig > 750) { jam["signature_permille"] = JsonNode.FromLong(Math.Max(0, Math.Min(750, sig))); fixedCount++; }
             }
             else if (def["emission"].IsObject)
             {
                 var em = def["emission"];
-                if (em.Int("attenuation_recovery", 0) <= 0) { em["attenuation_recovery"] = JsonNode.FromLong(25L); fixedCount++; }
+                int attRec = em.Int("attenuation_recovery", 0);
+                if (attRec <= 0 || attRec > MaxSensorAttenuation) { em["attenuation_recovery"] = JsonNode.FromLong(attRec <= 0 ? 25L : MaxSensorAttenuation); fixedCount++; }
                 int rec = em.Int("signature_recovery_permille", 75);
-                if (rec <= 0 || rec >= 850) { em["signature_recovery_permille"] = JsonNode.FromLong(Math.Max(25, Math.Min(500, rec == 0 ? 75 : rec))); fixedCount++; }
+                if (rec <= 0 || rec >= 850) { em["signature_recovery_permille"] = JsonNode.FromLong(Math.Max(25, Math.Min(500, rec <= 0 ? 75 : rec))); fixedCount++; }
             }
             else
             {
-                int maxCells = Math.Max(1, def.Int("max_range_cells", 60));
-                if (def.Int("share_range_cells", 0) > maxCells) { def["share_range_cells"] = JsonNode.FromLong(maxCells); fixedCount++; }
-                if (def.Int("max_attenuation", 0) <= 0) { def["max_attenuation"] = JsonNode.FromLong(25L); fixedCount++; }
+                int rawMaxCells = def.Int("max_range_cells", 60);
+                if (rawMaxCells < 1 || rawMaxCells > MaxSensorRangeCells)
+                {
+                    int clampedMax = Math.Max(1, Math.Min(MaxSensorRangeCells, rawMaxCells <= 0 ? 60 : rawMaxCells));
+                    def["max_range_cells"] = JsonNode.FromLong(clampedMax);
+                    fixedCount++;
+                }
+                int maxCells = def.Int("max_range_cells", 60);
+                int shareLimit = Math.Min(MaxSensorShareCells, maxCells);
+                int rawShare = def.Int("share_range_cells", 0);
+                if (rawShare < 0 || rawShare > shareLimit) { def["share_range_cells"] = JsonNode.FromLong(Math.Max(0, shareLimit)); fixedCount++; }
+                int rawAtten = def.Int("max_attenuation", 0);
+                if (rawAtten <= 0) { def["max_attenuation"] = JsonNode.FromLong(25L); fixedCount++; }
+                else if (rawAtten > MaxSensorAttenuation) { def["max_attenuation"] = JsonNode.FromLong(MaxSensorAttenuation); fixedCount++; }
+                if (def.ContainsKey("classify_after_ms"))
+                {
+                    int clsMs = def.Int("classify_after_ms", 0);
+                    if (clsMs < 0 || clsMs > MaxSensorClassifyMs) { def["classify_after_ms"] = JsonNode.FromLong(Math.Max(0, Math.Min(MaxSensorClassifyMs, clsMs))); fixedCount++; }
+                }
                 var sig = def["signature"].AsArray();
                 if (sig != null)
                 {
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var rebuilt = JsonNode.NewArray();
                     for (int i = 0; i < sig.Count; i++)
                     {
                         if (!sig[i].IsObject) continue;
+                        string cls = sig[i].Str("class", string.Empty);
+                        if (!string.IsNullOrEmpty(cls) && !seen.Add(cls)) { fixedCount++; continue; }
                         int mov = sig[i].Int("moving_permille", 1000);
                         int stp = sig[i].Int("stopped_permille", 1000);
+                        if (mov < 0 || mov > MaxSensorSignaturePermille) { mov = Math.Max(0, Math.Min(MaxSensorSignaturePermille, mov)); sig[i]["moving_permille"] = JsonNode.FromLong(mov); fixedCount++; }
+                        if (stp < 0 || stp > MaxSensorSignaturePermille) { stp = Math.Max(0, Math.Min(MaxSensorSignaturePermille, stp)); sig[i]["stopped_permille"] = JsonNode.FromLong(stp); fixedCount++; }
                         if (stp > mov) { sig[i]["stopped_permille"] = JsonNode.FromLong(mov); fixedCount++; }
+                        rebuilt.Add(sig[i].Clone());
                     }
+                    def["signature"] = rebuilt;
                 }
             }
             return next;

@@ -32,6 +32,8 @@ namespace TacSim.UI
         public int SurfaceSiteCount;
         public int TotalNpcs;
         public int TotalUnits;
+        public int GroundUnitCount;
+        public int ShipCount;
         public int TotalLooks;
         public int TotalPorts;
         public int TotalGoods;
@@ -86,7 +88,7 @@ namespace TacSim.UI
             // Partition findings by pillar
             var stF = FilterFindings(audit.Findings, "station");
             var castF = FilterFindings(audit.Findings, "npc", "quest", "cast");
-            var unitF = FilterFindings(audit.Findings, "unit", "look");
+            var unitF = FilterFindings(audit.Findings, "unit", "look", "arena", "encounter", "doctrine", "mind");
             var econF = FilterFindings(audit.Findings, "industry", "component", "goods", "economy");
             var corrF = FilterFindings(audit.Findings, "corridor", "port", "relay");
             var wsF = FilterFindings(audit.Findings, "workspace");
@@ -156,7 +158,7 @@ namespace TacSim.UI
                 TopIssue = castF.Count > 0 ? castF[0].Message : string.Empty
             });
 
-            // 3. Fleet Units & Looks
+            // 3. Fleet Units & Looks (ships use space_fit.pixel_model, not ground unit looks — matches Rust audit_unit_looks)
             var coveredUnits = new HashSet<string>(StringComparer.Ordinal);
             if (looks != null)
             {
@@ -165,32 +167,55 @@ namespace TacSim.UI
                     for (int j = 0; j < looks[i].Units.Count; j++) coveredUnits.Add(looks[i].Units[j]);
                 }
             }
+            var serverReportedLookUnits = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < unitF.Count; i++)
+            {
+                if (string.Equals(unitF[i].Category, "look", StringComparison.Ordinal) &&
+                    !string.Equals(unitF[i].Severity, "error", StringComparison.OrdinalIgnoreCase))
+                {
+                    serverReportedLookUnits.Add(unitF[i].EntryId);
+                }
+            }
             string firstUncoveredPack = string.Empty;
-            if (looks != null && looks.Count > 0 && units != null)
+            if (units != null)
             {
                 for (int i = 0; i < units.Count; i++)
                 {
-                    if (!coveredUnits.Contains(units[i].UnitId))
+                    if (units[i].IsShip)
+                    {
+                        rep.ShipCount++;
+                        continue;
+                    }
+                    rep.GroundUnitCount++;
+                    if (looks != null && looks.Count > 0 && !coveredUnits.Contains(units[i].UnitId))
                     {
                         rep.UncoveredLookUnits.Add(units[i].UnitId);
                         if (string.IsNullOrEmpty(firstUncoveredPack)) firstUncoveredPack = units[i].PackId;
                     }
                 }
             }
+            int extraUncovered = 0;
+            for (int i = 0; i < rep.UncoveredLookUnits.Count; i++)
+            {
+                if (!serverReportedLookUnits.Contains(rep.UncoveredLookUnits[i])) extraUncovered++;
+            }
             int unitErr = CountErrors(unitF);
-            int unitWarn = (unitF.Count - unitErr) + rep.UncoveredLookUnits.Count;
+            int unitWarn = (unitF.Count - unitErr) + extraUncovered;
             int unitScore = ClampScore(100 - unitErr * 18 - unitWarn * 5);
+            string unitHeadline = rep.ShipCount > 0
+                ? $"{rep.GroundUnitCount} ground · {rep.ShipCount} ships · {rep.TotalLooks} looks"
+                : $"{rep.TotalUnits} units · {rep.TotalLooks} looks";
             rep.Pillars.Add(new StudioHealthPillarCard
             {
                 Id = "units",
                 Label = "Fleet Units & Looks",
                 Score = unitScore,
                 Grade = Grade(unitScore),
-                HeadlineMetric = $"{rep.TotalUnits} units · {rep.TotalLooks} looks",
+                HeadlineMetric = unitHeadline,
                 ErrorCount = unitErr,
                 WarningCount = unitWarn,
                 FocusPackId = unitF.Count > 0 ? unitF[0].PackId : (!string.IsNullOrEmpty(firstUncoveredPack) ? firstUncoveredPack : (units != null && units.Count > 0 ? units[0].PackId : string.Empty)),
-                TopIssue = unitF.Count > 0 ? unitF[0].Message : (rep.UncoveredLookUnits.Count > 0 ? $"{rep.UncoveredLookUnits.Count} unit(s) missing look binding." : string.Empty)
+                TopIssue = unitF.Count > 0 ? unitF[0].Message : (rep.UncoveredLookUnits.Count > 0 ? $"{rep.UncoveredLookUnits.Count} ground unit(s) missing look binding." : string.Empty)
             });
 
             // 4. Components & Economy

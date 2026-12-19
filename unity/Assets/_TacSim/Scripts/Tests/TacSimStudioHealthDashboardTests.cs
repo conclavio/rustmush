@@ -60,5 +60,25 @@ namespace TacSim.Tests
             Assert.That(dash.Pillars[0].HeadlineMetric, Does.Contain("1 relays"));
             Assert.That(dash.Pillars[0].HeadlineMetric, Does.Contain("1 sites"));
         }
+
+        [Test]
+        public void ExecutiveDashboard_ExcludesShipsFromGroundLookWarnings()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Units.Add(new StudioUnitCatalogEntry { PackId = "tacsim.pack.line_tank", UnitId = "tacsim.unit.line_tank", IsShip = false });
+            catalog.Units.Add(new StudioUnitCatalogEntry { PackId = "tacsim.pack.dray", UnitId = "tacsim.unit.dray", IsShip = true });
+            var look = new StudioLookCatalogEntry { Id = "line_tank" };
+            look.Units.Add("tacsim.unit.line_tank");
+            catalog.Looks.Add(look);
+
+            var dash = TacSimStudioHealthDashboardModel.Build(catalog, new ContentWorkspaceChangeSet());
+            Assert.AreEqual(1, dash.GroundUnitCount);
+            Assert.AreEqual(1, dash.ShipCount);
+            Assert.AreEqual(0, dash.UncoveredLookUnits.Count);
+            var unitPillar = dash.Pillars.Find(p => p.Id == "units");
+            Assert.AreEqual(100, unitPillar.Score);
+            Assert.That(unitPillar.HeadlineMetric, Does.Contain("1 ground"));
+            Assert.That(unitPillar.HeadlineMetric, Does.Contain("1 ships"));
+        }
     }
 }
