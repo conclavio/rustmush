@@ -6,6 +6,8 @@ export type CorridorNetworkFindingCode =
   | "ISOLATED_PORT"
   | "ONE_WAY_PORT"
   | "DANGLING_ROUTE_ENDPOINT"
+  | "SELF_LOOP_ROUTE"
+  | "NON_POSITIVE_ROUTE_DURATION"
   | "MISSING_PORT_ROUTE_REF"
   | "ASYMMETRIC_ROUTE_PAIR"
   | "MISSING_ESSENTIAL_SUPPLY"
@@ -185,6 +187,22 @@ export function auditCorridorNetwork(
         severity: "error",
         entryId: r.routeId,
         message: `Route "${r.routeId}" destination "${r.to || "(empty)"}" does not match any location or port.`,
+      });
+    }
+    if (r.from && r.to && r.from === r.to) {
+      findings.push({
+        code: "SELF_LOOP_ROUTE",
+        severity: "error",
+        entryId: r.routeId,
+        message: `Route "${r.routeId}" starts and ends at the same location "${r.from}".`,
+      });
+    }
+    if (r.durationSeconds <= 0) {
+      findings.push({
+        code: "NON_POSITIVE_ROUTE_DURATION",
+        severity: "error",
+        entryId: r.routeId,
+        message: `Route "${r.routeId}" has non-positive total duration (${r.durationSeconds}s).`,
       });
     }
     if (r.from && r.to) {
@@ -499,13 +517,35 @@ export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
       const def = asRecord(entry.def);
       const legs = Array.isArray(def.legs) ? def.legs : [];
       if (legs.length > 0) {
+        const targetTotal = Math.max(legs.length, avgSec);
         let prefixSum = 0;
         for (let i = 0; i < legs.length - 1; i++) {
           const s = Number(asRecord(legs[i]).base_s ?? 0);
           if (Number.isFinite(s) && s > 0) prefixSum += s;
         }
-        const lastLeg = asRecord(legs[legs.length - 1]);
-        lastLeg.base_s = Math.max(1, avgSec - prefixSum);
+        if (targetTotal - prefixSum >= 1) {
+          const lastLeg = asRecord(legs[legs.length - 1]);
+          lastLeg.base_s = targetTotal - prefixSum;
+        } else {
+          // Proportionally scale all legs so their exact integer sum equals targetTotal
+          const weights = legs.map((l) => {
+            const s = Number(asRecord(l).base_s ?? 0);
+            return Number.isFinite(s) && s > 0 ? s : 1;
+          });
+          const weightSum = weights.reduce((acc, w) => acc + w, 0);
+          let allocated = 0;
+          for (let i = 0; i < legs.length - 1; i++) {
+            const remainingLegs = legs.length - 1 - i;
+            const maxAllowed = targetTotal - allocated - remainingLegs;
+            const share = Math.max(
+              1,
+              Math.min(maxAllowed, Math.round((weights[i]! / weightSum) * targetTotal)),
+            );
+            asRecord(legs[i]).base_s = share;
+            allocated += share;
+          }
+          asRecord(legs[legs.length - 1]).base_s = Math.max(1, targetTotal - allocated);
+        }
       }
       if (def.duration_seconds !== undefined) {
         def.duration_seconds = avgSec;

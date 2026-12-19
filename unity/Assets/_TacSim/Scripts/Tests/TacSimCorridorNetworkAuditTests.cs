@@ -77,5 +77,37 @@ namespace TacSim.Tests
             Assert.That(fixedDoc["entries"]["ceres_stickney"]["def"]["legs"][0].Double("base_s", 0.0), Is.EqualTo(130000.0));
             Assert.That(fixedDoc["entries"]["stickney_ceres"]["def"]["legs"][0].Double("base_s", 0.0), Is.EqualTo(130000.0));
         }
+
+        [Test]
+        public void SymmetrizeMultiLegRoute_ProportionallyScalesAndFlagsSelfLoopAndZeroDuration()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.lane.multileg"", ""version"": 1 },
+                ""entries"": {
+                    ""a"": { ""kind"": ""location"", ""def"": { ""label"": ""A"" } },
+                    ""b"": { ""kind"": ""location"", ""def"": { ""label"": ""B"" } },
+                    ""p_a"": { ""kind"": ""port"", ""def"": { ""location"": ""a"", ""venue"": ""A"", ""workshop"": { ""multiplier_permille"": 1100 }, ""orgs"": [{ ""id"": ""o"", ""capital_major"": 200000 }], ""vendors"": [{ ""org"": ""o"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 40 }, { ""good"": ""provisions"", ""price_major"": 10 }], ""bids"": [] }] } },
+                    ""p_b"": { ""kind"": ""port"", ""def"": { ""location"": ""b"", ""venue"": ""B"", ""orgs"": [{ ""id"": ""o"", ""capital_major"": 300000 }], ""vendors"": [{ ""org"": ""o"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 40 }, { ""good"": ""provisions"", ""price_major"": 10 }], ""bids"": [] }] } },
+                    ""a_to_b"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""b"", ""legs"": [{ ""to"": ""m1"", ""base_s"": 50000 }, { ""to"": ""m2"", ""base_s"": 50000 }, { ""to"": ""b"", ""base_s"": 50000 }], ""propellant"": 4 } },
+                    ""b_to_a"": { ""kind"": ""route"", ""def"": { ""from"": ""b"", ""to"": ""a"", ""legs"": [{ ""to"": ""a"", ""base_s"": 30000 }], ""propellant"": 4 } },
+                    ""loop_zero"": { ""kind"": ""route"", ""def"": { ""from"": ""a"", ""to"": ""a"", ""legs"": [{ ""to"": ""a"", ""base_s"": 0 }] } }
+                }
+            }");
+
+            var before = TacSimCorridorNetworkAuditModel.Audit(doc);
+            Assert.That(before.Findings.Exists(f => f.Code == "SELF_LOOP_ROUTE"), Is.True);
+            Assert.That(before.Findings.Exists(f => f.Code == "NON_POSITIVE_ROUTE_DURATION"), Is.True);
+            Assert.That(before.Ports[0].PortId, Is.EqualTo("p_b")); // sorted descending by capital
+            Assert.That(before.Ports[1].WorkshopMultiplierPermille, Is.EqualTo(1100));
+
+            var sym = TacSimCorridorNetworkAuditModel.SymmetrizeAsymmetricRoutes(doc, out int fixedCount);
+            Assert.That(fixedCount, Is.EqualTo(1));
+            var after = TacSimCorridorNetworkAuditModel.Audit(sym);
+            Assert.That(after.AsymmetricPairs.Count, Is.EqualTo(0));
+            var legs = sym["entries"]["a_to_b"]["def"]["legs"].AsArray();
+            long sum = 0;
+            for (int i = 0; i < legs.Count; i++) sum += legs[i].Long("base_s", 0);
+            Assert.That(sum, Is.EqualTo(90000L));
+        }
     }
 }

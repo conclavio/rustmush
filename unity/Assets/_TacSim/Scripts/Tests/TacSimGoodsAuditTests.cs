@@ -32,5 +32,29 @@ namespace TacSim.Tests
             var after = TacSimGoodsAuditModel.Audit(fixedDoc);
             Assert.AreEqual(0, after.ErrorCount);
         }
+
+        [Test]
+        public void GoodsAuditFlagsAndRepairsEmptyIdDuplicateIdAndUnknownStowage()
+        {
+            var broken = JsonNode.Parse(@"{
+                ""version"": 10,
+                ""goods"": [
+                    { ""id"": """", ""label"": ""Nameless"", ""class"": ""trade"", ""stowage"": ""crate"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1000 }, ""reference_major"": 50 },
+                    { ""id"": ""metals"", ""label"": ""Metals A"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 },
+                    { ""id"": ""metals"", ""label"": ""Metals B"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 }
+                ]
+            }");
+
+            var rep = TacSimGoodsAuditModel.Audit(broken);
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EMPTY_GOOD_ID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_GOOD_ID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "UNKNOWN_STOWAGE_CLASS"));
+
+            var fixedDoc = TacSimGoodsAuditModel.RepairInvalidMeasures(broken, out int fixedCount);
+            Assert.AreEqual(3, fixedCount);
+            var after = TacSimGoodsAuditModel.Audit(fixedDoc);
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual(0, after.WarningCount);
+        }
     }
 }

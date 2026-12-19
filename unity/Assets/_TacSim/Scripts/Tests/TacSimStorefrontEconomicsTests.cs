@@ -117,5 +117,40 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.TotalUnpricedQuotes);
             Assert.AreEqual(0, after.TotalUnstockedAsks);
         }
+
+        [Test]
+        public void RepairPortInvertedSpreads_LiftsOneCreditAskFloorAndFlagsInvalidMills()
+        {
+            var doc = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.lane.edge"", ""version"": 1 },
+              ""entries"": {
+                ""edge_port"": {
+                  ""kind"": ""port"",
+                  ""def"": {
+                    ""venue"": ""Edge Depot"",
+                    ""orgs"": [{ ""id"": ""o"", ""capital_major"": 100000 }],
+                    ""vendors"": [{
+                      ""org"": ""o"",
+                      ""stock"": [{ ""good"": ""cheap_scrap"", ""qty"": 500 }],
+                      ""asks"": [{ ""good"": ""cheap_scrap"", ""price_major"": 1 }],
+                      ""bids"": [{ ""good"": ""cheap_scrap"", ""price_major"": 1, ""intake"": 100 }],
+                      ""mill"": [{ ""kind"": ""smelt"", ""ore"": ""metals"", ""into"": ""metals"", ""ratio"": { ""ore"": 0, ""product"": 1 }, ""per_ic_day_t"": 0 }]
+                    }]
+                  }
+                }
+              }
+            }");
+
+            var rep = TacSimStorefrontEconomicsModel.AnalyzePort(doc["entries"]["edge_port"]["def"]);
+            CollectionAssert.AreEqual(new[] { "cheap_scrap" }, rep.SamePortArbitrageGoods);
+            Assert.IsTrue(rep.Vendors[0].Warnings.Exists(w => w.Contains("identical input and output")));
+            Assert.IsTrue(rep.Vendors[0].Warnings.Exists(w => w.Contains("positive ratio")));
+
+            var fixedDoc = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(doc, "edge_port", 10.0, out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 1);
+            var after = TacSimStorefrontEconomicsModel.AnalyzePort(fixedDoc["entries"]["edge_port"]["def"]);
+            Assert.AreEqual(0, after.SamePortArbitrageGoods.Count);
+            Assert.AreEqual(0, after.Vendors[0].InvertedSpreadCount);
+        }
     }
 }

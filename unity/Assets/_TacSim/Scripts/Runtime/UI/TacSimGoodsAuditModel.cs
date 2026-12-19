@@ -42,9 +42,10 @@ namespace TacSim.UI
             {
                 var g = goods[i];
                 if (!g.IsObject) continue;
-                string id = g.Str("id", string.Empty);
+                string id = g.Str("id", string.Empty).Trim();
                 string label = g.Str("label", id);
-                string stow = g.Str("stowage", "stow.bulk");
+                string rawStow = g.Str("stowage", string.Empty).Trim();
+                string stow = string.IsNullOrEmpty(rawStow) ? "stow.bulk" : rawStow;
                 string gClass = g.Str("class", "trade");
                 var measures = g["measures"];
                 double massKg = measures.IsObject ? measures.Double("si.mass_kg", 0.0) : 0.0;
@@ -52,8 +53,12 @@ namespace TacSim.UI
                 double price = g.Double("reference_major", 0.0);
                 stowSet.Add(stow);
 
-                if (!string.IsNullOrEmpty(id) && !seenIds.Add(id))
+                if (string.IsNullOrEmpty(id))
+                    AddFinding(rep, "error", "EMPTY_GOOD_ID", "(empty)", $"Good entry '{label}' requires a non-empty id.");
+                else if (!seenIds.Add(id))
                     AddFinding(rep, "error", "DUPLICATE_GOOD_ID", id, $"Duplicate good id '{id}'.");
+                if (!string.IsNullOrEmpty(rawStow) && !rawStow.StartsWith("stow.", StringComparison.Ordinal))
+                    AddFinding(rep, "warning", "UNKNOWN_STOWAGE_CLASS", id, $"{label} uses non-canonical stowage '{rawStow}'.");
                 if (price <= 0.0)
                     AddFinding(rep, "error", "INVALID_PRICE", id, $"{label} has non-positive price.");
                 if (massKg <= 0.0 || volL <= 0.0)
@@ -88,10 +93,27 @@ namespace TacSim.UI
             var next = doc.Clone();
             var goods = next["goods"].AsArray();
             if (goods == null) return next;
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < goods.Count; i++)
             {
                 var g = goods[i];
                 if (!g.IsObject) continue;
+                string rawId = g.Str("id", string.Empty);
+                string baseId = string.IsNullOrWhiteSpace(rawId) ? $"good_{i + 1}" : rawId.Trim();
+                string uniqueId = baseId;
+                int suffix = 2;
+                while (!seenIds.Add(uniqueId)) uniqueId = $"{baseId}_{suffix++}";
+                if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal))
+                {
+                    g["id"] = JsonNode.FromString(uniqueId);
+                    fixedCount++;
+                }
+                string rawStow = g.Str("stowage", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(rawStow) && !rawStow.StartsWith("stow.", StringComparison.Ordinal))
+                {
+                    g["stowage"] = JsonNode.FromString("stow.bulk");
+                    fixedCount++;
+                }
                 if (g.Double("reference_major", 0.0) <= 0.0)
                 {
                     g["reference_major"] = JsonNode.FromLong(10L);
