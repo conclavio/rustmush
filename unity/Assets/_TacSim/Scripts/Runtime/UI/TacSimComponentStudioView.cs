@@ -56,6 +56,9 @@ namespace TacSim.UI
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
+        public TacSimSpaceFitAuditModel.StudioSalvoInterceptionReport LastSalvoInterception { get; private set; }
+        public int SalvoSimIncomingCount { get; private set; } = 2;
+        public bool SalvoSimUseDecoy { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
@@ -329,6 +332,12 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(preset)) TriggerApplySensorEwPreset(preset);
                     return;
                 }
+                if (kind == "space_mount")
+                {
+                    string preset = slot == 1 ? "twin_tubes" : slot == 2 ? "turret_laser" : slot == 3 ? "spinal_gun" : slot == 4 ? "rotary_pd" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplySpaceMountPreset(preset);
+                    return;
+                }
             }
             else if (_shape == ComponentDocShape.GoodsTable && !string.IsNullOrEmpty(_entryId))
             {
@@ -479,7 +488,7 @@ namespace TacSim.UI
                 if (bars.Count == 0)
                     bars.Add((ms.FamilyKind, 0.85f, ms.Headline, new Color(0.56f, 0.44f, 0.92f)));
                 _detailText.text = mb.Findings.Count > 0 ? $"{mb.Findings[0].Code}: {mb.Findings[0].Message}" : def.Str("note", string.Empty);
-                SetActionLabels("Mount", "Mount", "Mount", "Mount");
+                SetActionLabels("Twin Tubes", "Turret Laser", "Spinal Gun", "Rotary PD");
             }
             else if (kind == "space_fit")
             {
@@ -487,9 +496,11 @@ namespace TacSim.UI
                 int mCount = mounts != null ? mounts.Count : 0;
                 var fitAudit = TacSimSpaceFitAuditModel.Analyze(def);
                 LastSpaceFitAudit = fitAudit;
+                var salvoSim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(def, SalvoSimIncomingCount, SalvoSimUseDecoy);
+                LastSalvoInterception = salvoSim;
                 _telemetryText.text =
                     $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}\n" +
-                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%";
+                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})";
                 _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
                 if (mounts != null)
                 {
@@ -976,6 +987,31 @@ namespace TacSim.UI
             if (ReferenceEquals(next, _doc)) return false;
             _onCommitDoc?.Invoke(next, $"Applied sensor/EW preset '{presetId}' to {_entryId}.");
             return true;
+        }
+
+        public bool TriggerApplySpaceMountPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimSpaceMountBallisticsModel.ApplySpaceMountPreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied space mount preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public bool TriggerApplySpaceFitPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimSpaceFitAuditModel.ApplySpaceFitPreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied space fit loadout preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public void SetSalvoSimParams(int incomingTorpedoes, bool useDecoy)
+        {
+            SalvoSimIncomingCount = Math.Max(1, Math.Min(16, incomingTorpedoes));
+            SalvoSimUseDecoy = useDecoy;
+            if (_doc != null) Refresh(_doc, _entryId, _catalog);
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)

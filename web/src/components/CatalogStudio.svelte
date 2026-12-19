@@ -54,10 +54,13 @@
     repairHullLayupPack,
   } from "$lib/content/hull-layup-audit";
   import {
+    SPACE_FIT_PRESETS,
     analyzeSpaceFit,
+    applySpaceFitPreset,
     balanceSpaceFitRcsDamping,
     flipDualModeLaserPosture,
     repairSpaceFit,
+    simulateSalvoInterception,
   } from "$lib/content/space-fit-audit";
   import {
     auditGoodsCatalog,
@@ -80,7 +83,9 @@
     normalizeToolSortieParams,
   } from "$lib/content/resource-tool-audit";
   import {
+    SPACE_MOUNT_PRESETS,
     analyzeSpaceMountBallistics,
+    applySpaceMountPreset,
     normalizeSpaceMountBounds,
   } from "$lib/content/space-mount-ballistics";
   import {
@@ -139,6 +144,8 @@
   let refitReplacedParts = $state<number>(1);
   let sensorEnvJamPods = $state<number>(1);
   let sensorEnvHasFilter = $state<boolean>(false);
+  let salvoSimIncoming = $state<number>(2);
+  let salvoSimUseDecoy = $state<boolean>(false);
 
   function commitBoundedInt(
     raw: string,
@@ -1290,6 +1297,20 @@
                   </button>
                 {/if}
               </div>
+              <div class="mind-chip-row" aria-label="Space mount archetype presets">
+                {#each SPACE_MOUNT_PRESETS as preset (preset.id)}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      onChange(applySpaceMountPreset(documentJson, activeRuleEntry.id, preset.id));
+                    }}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                {/each}
+              </div>
               <div class="band-list">
                 {#each mountBallistics.envelope as pt, idx (`${pt.label}-${idx}`)}
                   <span class="band-pill"><strong>{pt.label}:</strong> {pt.metricValue}</span>
@@ -1815,6 +1836,11 @@
 
             {#if documentJson}
               {@const fitAudit = analyzeSpaceFit(def as JsonValue)}
+              {@const salvoSim = simulateSalvoInterception(
+                def as JsonValue,
+                salvoSimIncoming,
+                salvoSimUseDecoy,
+              )}
               <div class="calc-box" aria-label="Space fit salvo screen and RCS damping audit">
                 <div class="calc-head">
                   <strong>
@@ -1861,6 +1887,42 @@
                       </button>
                     {/if}
                   </div>
+                </div>
+                <div class="mind-chip-row" aria-label="Space fit loadout presets">
+                  {#each SPACE_FIT_PRESETS as preset (preset.id)}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        onChange(applySpaceFitPreset(documentJson, activeRuleEntry.id, preset.id));
+                      }}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  {/each}
+                </div>
+                <div class="mind-chip-row" aria-label="Torpedo salvo intercept simulator">
+                  <span>Incoming Salvo:</span>
+                  {#each [2, 4, 6] as cnt (cnt)}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => (salvoSimIncoming = cnt)}
+                    >
+                      {cnt} Torps{salvoSimIncoming === cnt ? " ✓" : ""}
+                    </button>
+                  {/each}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => (salvoSimUseDecoy = !salvoSimUseDecoy)}
+                  >
+                    Decoy: {salvoSimUseDecoy ? "On" : "Off"}
+                  </button>
+                  <span class="band-pill" data-testid="salvo-intercept-summary">
+                    {salvoSim.interceptPct}% stopped ({salvoSim.decoyDiverted} decoy + {salvoSim.laserIntercepted} laser + {salvoSim.pdcIntercepted} rotary) · {salvoSim.leakers} leaker(s) ({salvoSim.leakerDamage} dmg)
+                  </span>
                 </div>
                 <div class="card-sub">
                   6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s

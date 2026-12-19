@@ -416,5 +416,79 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioSpaceMountFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        // =========================================================================
+        // Space Mount Archetype Presets (PR 154)
+        // =========================================================================
+
+        public static JsonNode ApplySpaceMountPreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "space_mount") return doc;
+
+            var next = doc.Clone();
+            var oldDef = next["entries"][entryId]["def"];
+            string note = oldDef.IsObject ? oldDef.Str("note", string.Empty) : string.Empty;
+            var def = JsonNode.NewObject();
+            var family = JsonNode.NewObject();
+
+            if (string.Equals(presetId, "turret_laser", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Dual-mode turret laser");
+                var l = JsonNode.NewObject();
+                l["base_damage"] = JsonNode.FromLong(30L);
+                l["falloff_half_m"] = JsonNode.FromLong(25000L);
+                l["max_range_m"] = JsonNode.FromLong(150000L);
+                l["defence_range_m"] = JsonNode.FromLong(45000L);
+                l["heat_per_shot_permille"] = JsonNode.FromLong(140L);
+                var modes = JsonNode.NewObject();
+                var off = JsonNode.NewObject();
+                off["cycle_ms"] = JsonNode.FromLong(5000L);
+                var df = JsonNode.NewObject();
+                df["cycle_ms"] = JsonNode.FromLong(4000L);
+                modes["offence"] = off;
+                modes["defence"] = df;
+                l["modes"] = modes;
+                family["laser"] = l;
+            }
+            else if (string.Equals(presetId, "spinal_gun", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Spinal gun");
+                var s = JsonNode.NewObject();
+                s["muzzle_mps"] = JsonNode.FromLong(20000L);
+                s["max_range_m"] = JsonNode.FromLong(250000L);
+                s["round_damage"] = JsonNode.FromLong(145L);
+                s["heat_per_shot_permille"] = JsonNode.FromLong(220L);
+                s["cycle_ms"] = JsonNode.FromLong(6000L);
+                family["spinal"] = s;
+            }
+            else if (string.Equals(presetId, "rotary_pd", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Point-defense rotary");
+                var pd = JsonNode.NewObject();
+                pd["envelope_m"] = JsonNode.FromLong(4000L);
+                pd["burst_rounds"] = JsonNode.FromLong(50L);
+                pd["cycle_ms"] = JsonNode.FromLong(500L);
+                pd["damage_per_burst"] = JsonNode.FromLong(50L);
+                family["point_defence"] = pd;
+            }
+            else
+            {
+                def["label"] = JsonNode.FromString("Twin torpedo tubes");
+                var t = JsonNode.NewObject();
+                t["salvo"] = JsonNode.FromLong(2L);
+                t["reload_ms"] = JsonNode.FromLong(8000L);
+                t["accel_mps2"] = JsonNode.FromLong(250L);
+                t["dv_mps"] = JsonNode.FromLong(12000L);
+                t["warhead_damage"] = JsonNode.FromLong(180L);
+                family["tubes"] = t;
+            }
+
+            def["family"] = family;
+            if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
+            next["entries"][entryId]["def"] = def;
+            return next;
+        }
     }
 }

@@ -88,7 +88,17 @@ import {
   simulateSensorDetectionEnvelope,
   type SensorEwPresetId,
 } from "./sensor-ew-matrix";
-import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
+import {
+  analyzeSpaceMountBallistics,
+  applySpaceMountPreset,
+  type SpaceMountPresetId,
+} from "./space-mount-ballistics";
+import {
+  analyzeSpaceFit,
+  applySpaceFitPreset,
+  simulateSalvoInterception,
+  type SpaceFitPresetId,
+} from "./space-fit-audit";
 import {
   analyzeSpriteContrast,
   buildStarterSpriteSheet,
@@ -1471,5 +1481,68 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(eccm1F.attenuationBudget).toBe(ewSec.eccmJam1Filter.attenuationBudget);
     expect(eccm1F.piercedCoverCount).toBe(ewSec.eccmJam1Filter.piercedCoverCount);
     expect(eccm1F.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.eccmJam1Filter.groundStoppedM);
+
+    // Space Mount & Space Fit Presets + Salvo Interception Simulator (engine #36)
+    const spmSec = FIXTURE.spaceMountFitPresetsAndSalvoSim;
+    const mountSeed: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1, kind: "rules_definition" },
+      entries: { m: { kind: "space_mount", def: {} } },
+    };
+    for (const mp of spmSec.mountPresets as Array<{
+      id: SpaceMountPresetId;
+      familyKind: string;
+      sustainedDpm: number;
+      maxRangeKm: number;
+    }>) {
+      const applied = applySpaceMountPreset(mountSeed, "m", mp.id) as {
+        entries: { m: { def: JsonValue } };
+      };
+      const rep = analyzeSpaceMountBallistics(applied.entries.m.def);
+      expect(rep.errorCount, `mount=${mp.id} errs`).toBe(0);
+      expect(rep.warnCount, `mount=${mp.id} warns`).toBe(0);
+      expect(rep.familyKind).toBe(mp.familyKind);
+      expect(rep.sustainedDpm).toBe(mp.sustainedDpm);
+      expect(rep.maxRangeKm).toBe(mp.maxRangeKm);
+    }
+
+    const fitSeed: JsonValue = {
+      manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition" },
+      entries: { f: { kind: "space_fit", def: {} } },
+    };
+    const fitDefs: Record<string, JsonValue> = {};
+    for (const fp of spmSec.fitPresets as Array<{
+      id: SpaceFitPresetId;
+      mountCount: number;
+      screenRating: string;
+      screenCapacity: number;
+      readinessScore: number;
+    }>) {
+      const applied = applySpaceFitPreset(fitSeed, "f", fp.id) as {
+        entries: { f: { def: JsonValue } };
+      };
+      fitDefs[fp.id] = applied.entries.f.def;
+      const aud = analyzeSpaceFit(applied.entries.f.def);
+      expect(aud.findings, `fit=${fp.id} findings`).toHaveLength(0);
+      expect(aud.mountCount).toBe(fp.mountCount);
+      expect(aud.screenRating).toBe(fp.screenRating);
+      expect(aud.screenCapacity).toBe(fp.screenCapacity);
+      expect(aud.readinessScore).toBe(fp.readinessScore);
+    }
+
+    for (const sc of spmSec.salvoChecks as Array<{
+      fitId: string;
+      incoming: number;
+      useDecoy: boolean;
+      leakers: number;
+      leakerDamage: number;
+      interceptPct: number;
+      verdict: string;
+    }>) {
+      const sim = simulateSalvoInterception(fitDefs[sc.fitId]!, sc.incoming, sc.useDecoy);
+      expect(sim.leakers, `salvo=${sc.fitId}/${sc.incoming}/${sc.useDecoy}`).toBe(sc.leakers);
+      expect(sim.leakerDamage).toBe(sc.leakerDamage);
+      expect(sim.interceptPct).toBe(sc.interceptPct);
+      expect(sim.verdict).toBe(sc.verdict);
+    }
   });
 });

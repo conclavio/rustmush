@@ -1265,6 +1265,55 @@ namespace TacSim.Tests
             Assert.AreEqual(expEccm.Int("attenuationBudget", -1), eccm1F.AttenuationBudget);
             Assert.AreEqual(expEccm.Int("piercedCoverCount", -1), eccm1F.PiercedCoverCount);
             Assert.AreEqual(expEccm.Int("groundStoppedM", -1), eccm1F.Rows.Find(r => r.Terrain == "ground").StoppedRangeM);
+
+            // Space Mount & Space Fit Presets + Salvo Interception Simulator (engine #36)
+            var spmSec = fx["spaceMountFitPresetsAndSalvoSim"];
+            var mountSeed = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": { ""m"": { ""kind"": ""space_mount"", ""def"": {} } } }");
+            var mpArr = spmSec["mountPresets"].AsArray();
+            for (int i = 0; i < mpArr.Count; i++)
+            {
+                var mp = mpArr[i];
+                string mpid = mp.Str("id", "");
+                var applied = TacSimSpaceMountBallisticsModel.ApplySpaceMountPreset(mountSeed, "m", mpid);
+                var rep = TacSimSpaceMountBallisticsModel.Analyze(applied["entries"]["m"]["def"]);
+                Assert.AreEqual(0, rep.ErrorCount, $"mount={mpid} errs");
+                Assert.AreEqual(0, rep.WarningCount, $"mount={mpid} warns");
+                Assert.AreEqual(mp.Str("familyKind", ""), rep.FamilyKind);
+                Assert.AreEqual(mp.Int("sustainedDpm", -1), rep.SustainedDpm);
+                Assert.AreEqual(mp.Double("maxRangeKm", -1), rep.MaxRangeKm, 0.01);
+            }
+
+            var fitSeed = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": { ""f"": { ""kind"": ""space_fit"", ""def"": {} } } }");
+            var fitDefs = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            var fpArr = spmSec["fitPresets"].AsArray();
+            for (int i = 0; i < fpArr.Count; i++)
+            {
+                var fp = fpArr[i];
+                string fpid = fp.Str("id", "");
+                var applied = TacSimSpaceFitAuditModel.ApplySpaceFitPreset(fitSeed, "f", fpid);
+                var defNode = applied["entries"]["f"]["def"];
+                fitDefs[fpid] = defNode;
+                var aud = TacSimSpaceFitAuditModel.Analyze(defNode);
+                Assert.AreEqual(0, aud.Findings.Count, $"fit={fpid} findings");
+                Assert.AreEqual(fp.Int("mountCount", -1), aud.MountCount);
+                Assert.AreEqual(fp.Str("screenRating", ""), aud.ScreenRating);
+                Assert.AreEqual(fp.Double("screenCapacity", -1), aud.ScreenCapacity, 0.01);
+                Assert.AreEqual(fp.Int("readinessScore", -1), aud.ReadinessScore);
+            }
+
+            var scArr = spmSec["salvoChecks"].AsArray();
+            for (int i = 0; i < scArr.Count; i++)
+            {
+                var sc = scArr[i];
+                var sim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(
+                    fitDefs[sc.Str("fitId", "")],
+                    sc.Int("incoming", 2),
+                    sc.Bool("useDecoy", false));
+                Assert.AreEqual(sc.Int("leakers", -1), sim.Leakers);
+                Assert.AreEqual(sc.Int("leakerDamage", -1), sim.LeakerDamage);
+                Assert.AreEqual(sc.Int("interceptPct", -1), sim.InterceptPct);
+                Assert.AreEqual(sc.Str("verdict", ""), sim.Verdict);
+            }
         }
     }
 }
