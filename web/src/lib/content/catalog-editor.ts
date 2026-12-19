@@ -15,6 +15,7 @@ export type ComponentDocShape =
   | "cab_templates"
   | "mind_script"
   | "mind_manifest"
+  | "mind_envelope"
   | "raiders_table"
   | "proving_scenarios"
   | "picket_cast"
@@ -179,7 +180,19 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
   if (root.kind === "mind_script" && typeof root.source === "string") {
     return "mind_script";
   }
-  if (typeof root.name === "string" && typeof root.ops_ceiling === "number") {
+  if (
+    root.schema &&
+    typeof root.schema === "object" &&
+    !Array.isArray(root.schema) &&
+    Array.isArray((root.schema as Record<string, unknown>).sections)
+  ) {
+    return "mind_envelope";
+  }
+  if (
+    typeof root.name === "string" &&
+    (typeof root.ops_ceiling === "number" ||
+      (typeof root.source_sha256 === "string" && Array.isArray(root.functions)))
+  ) {
     return "mind_manifest";
   }
   if (Array.isArray(root.raiders)) {

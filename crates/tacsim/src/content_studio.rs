@@ -650,6 +650,79 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "component",
             bytes: crate::minds::STANDARD_MANIFEST_JSON,
         },
+        // House & Acceptance Combat Doctrines (Rhai, Envelope UI Schemas, Manifests — PR 38)
+        DocSpec {
+            id: "minds/house/coprates_drill.rhai",
+            repo_path: "minds/house/coprates_drill.rhai",
+            family: "component",
+            bytes: include_str!("../content/minds/house/coprates_drill.rhai"),
+        },
+        DocSpec {
+            id: "minds/house/coprates_drill.envelope.json",
+            repo_path: "minds/house/coprates_drill.envelope.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/coprates_drill.envelope.json"),
+        },
+        DocSpec {
+            id: "minds/house/coprates_drill.manifest.json",
+            repo_path: "minds/house/coprates_drill.manifest.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/coprates_drill.manifest.json"),
+        },
+        DocSpec {
+            id: "minds/house/meridiani_field.rhai",
+            repo_path: "minds/house/meridiani_field.rhai",
+            family: "component",
+            bytes: include_str!("../content/minds/house/meridiani_field.rhai"),
+        },
+        DocSpec {
+            id: "minds/house/meridiani_field.envelope.json",
+            repo_path: "minds/house/meridiani_field.envelope.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/meridiani_field.envelope.json"),
+        },
+        DocSpec {
+            id: "minds/house/meridiani_field.manifest.json",
+            repo_path: "minds/house/meridiani_field.manifest.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/meridiani_field.manifest.json"),
+        },
+        DocSpec {
+            id: "minds/house/safe_conduct.rhai",
+            repo_path: "minds/house/safe_conduct.rhai",
+            family: "component",
+            bytes: include_str!("../content/minds/house/safe_conduct.rhai"),
+        },
+        DocSpec {
+            id: "minds/house/safe_conduct.envelope.json",
+            repo_path: "minds/house/safe_conduct.envelope.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/safe_conduct.envelope.json"),
+        },
+        DocSpec {
+            id: "minds/house/safe_conduct.manifest.json",
+            repo_path: "minds/house/safe_conduct.manifest.json",
+            family: "component",
+            bytes: include_str!("../content/minds/house/safe_conduct.manifest.json"),
+        },
+        DocSpec {
+            id: "minds/acceptance/field_pilot.rhai",
+            repo_path: "minds/acceptance/field_pilot.rhai",
+            family: "component",
+            bytes: include_str!("../content/minds/acceptance/field_pilot.rhai"),
+        },
+        DocSpec {
+            id: "minds/acceptance/field_pilot.envelope.json",
+            repo_path: "minds/acceptance/field_pilot.envelope.json",
+            family: "component",
+            bytes: include_str!("../content/minds/acceptance/field_pilot.envelope.json"),
+        },
+        DocSpec {
+            id: "minds/acceptance/field_pilot.manifest.json",
+            repo_path: "minds/acceptance/field_pilot.manifest.json",
+            family: "component",
+            bytes: include_str!("../content/minds/acceptance/field_pilot.manifest.json"),
+        },
         // Frontier Raiders, Proving Ground Scenarios, Conduct Matrix, Relay Service & Space Picket Cast
         DocSpec {
             id: "field/raiders.json",
@@ -2256,6 +2329,232 @@ fn validate_arena_entry(
     Ok(())
 }
 
+fn validate_mind_envelope(id: &str, content: &Value) -> Result<(), String> {
+    let Some(obj) = content.as_object() else {
+        return Err(format!("{id}: envelope must be a JSON object"));
+    };
+    let Some(sections) = obj
+        .get("schema")
+        .and_then(|s| s.get("sections"))
+        .and_then(Value::as_array)
+    else {
+        return Err(format!("{id}: `schema.sections` must be an array"));
+    };
+    if sections.is_empty() {
+        return Err(format!("{id}: `schema.sections` must not be empty"));
+    }
+
+    enum FieldSpec {
+        Slider { min: f64, max: f64 },
+        Choice { choices: BTreeSet<String> },
+        Toggle,
+    }
+    let mut specs: BTreeMap<String, FieldSpec> = BTreeMap::new();
+
+    for (s_idx, sec) in sections.iter().enumerate() {
+        let Some(sec_obj) = sec.as_object() else {
+            return Err(format!("{id}: section #{s_idx} must be an object"));
+        };
+        if sec_obj
+            .get("id")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!("{id}: section #{s_idx} requires non-empty `id`"));
+        }
+        let Some(fields) = sec_obj.get("fields").and_then(Value::as_array) else {
+            return Err(format!("{id}: section #{s_idx} requires `fields` array"));
+        };
+        for field in fields {
+            let Some(f_obj) = field.as_object() else {
+                return Err(format!("{id}: field entry must be an object"));
+            };
+            let Some(fid) = f_obj
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                return Err(format!("{id}: every field requires a non-empty `id`"));
+            };
+            let Some(widget) = f_obj.get("widget").and_then(Value::as_object) else {
+                return Err(format!("{id}: field `{fid}` requires a `widget` object"));
+            };
+            let kind = widget.get("kind").and_then(Value::as_str).unwrap_or("");
+            let spec = match kind {
+                "slider" => {
+                    let Some(min) = widget.get("min").and_then(Value::as_f64) else {
+                        return Err(format!("{id}: slider `{fid}` requires numeric `min`"));
+                    };
+                    let Some(max) = widget.get("max").and_then(Value::as_f64) else {
+                        return Err(format!("{id}: slider `{fid}` requires numeric `max`"));
+                    };
+                    if min > max {
+                        return Err(format!(
+                            "{id}: slider `{fid}` has `min` ({min}) > `max` ({max})"
+                        ));
+                    }
+                    let step = widget.get("step").and_then(Value::as_f64).unwrap_or(1.0);
+                    if step <= 0.0 {
+                        return Err(format!("{id}: slider `{fid}` `step` must be > 0"));
+                    }
+                    let Some(def_v) = widget.get("default").and_then(Value::as_f64) else {
+                        return Err(format!("{id}: slider `{fid}` requires numeric `default`"));
+                    };
+                    if def_v < min || def_v > max {
+                        return Err(format!(
+                            "{id}: slider `{fid}` default {def_v} outside [{min}, {max}]"
+                        ));
+                    }
+                    FieldSpec::Slider { min, max }
+                }
+                "choice" => {
+                    let Some(arr) = widget.get("choices").and_then(Value::as_array) else {
+                        return Err(format!("{id}: choice `{fid}` requires `choices` array"));
+                    };
+                    let choices: BTreeSet<String> = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    if choices.is_empty() {
+                        return Err(format!("{id}: choice `{fid}` `choices` must not be empty"));
+                    }
+                    let Some(def_s) = widget.get("default").and_then(Value::as_str) else {
+                        return Err(format!("{id}: choice `{fid}` requires string `default`"));
+                    };
+                    if !choices.contains(def_s) {
+                        return Err(format!(
+                            "{id}: choice `{fid}` default `{def_s}` not in `choices`"
+                        ));
+                    }
+                    FieldSpec::Choice { choices }
+                }
+                "toggle" => {
+                    if !widget.get("default").is_some_and(Value::is_boolean) {
+                        return Err(format!("{id}: toggle `{fid}` requires boolean `default`"));
+                    }
+                    FieldSpec::Toggle
+                }
+                other => {
+                    return Err(format!(
+                        "{id}: field `{fid}` has unsupported widget kind `{other}`"
+                    ));
+                }
+            };
+            if specs.insert(fid.to_owned(), spec).is_some() {
+                return Err(format!("{id}: duplicate schema field `{fid}`"));
+            }
+        }
+    }
+
+    for bucket in ["presets", "profiles"] {
+        let Some(map) = obj.get(bucket).and_then(Value::as_object) else {
+            continue;
+        };
+        for (preset_name, preset_val) in map {
+            let Some(p_obj) = preset_val.as_object() else {
+                return Err(format!(
+                    "{id}: `{bucket}.{preset_name}` must be a JSON object"
+                ));
+            };
+            for (key, val) in p_obj {
+                let Some(spec) = specs.get(key) else {
+                    return Err(format!(
+                        "{id}: `{bucket}.{preset_name}` sets unknown field `{key}`"
+                    ));
+                };
+                match spec {
+                    FieldSpec::Slider { min, max } => {
+                        let Some(num) = val.as_f64() else {
+                            return Err(format!(
+                                "{id}: `{bucket}.{preset_name}.{key}` must be numeric"
+                            ));
+                        };
+                        if num < *min || num > *max {
+                            return Err(format!(
+                                "{id}: `{bucket}.{preset_name}.{key}` value {num} outside [{min}, {max}]"
+                            ));
+                        }
+                    }
+                    FieldSpec::Choice { choices } => {
+                        let Some(s) = val.as_str() else {
+                            return Err(format!(
+                                "{id}: `{bucket}.{preset_name}.{key}` must be a string"
+                            ));
+                        };
+                        if !choices.contains(s) {
+                            return Err(format!(
+                                "{id}: `{bucket}.{preset_name}.{key}` value `{s}` not in allowed choices"
+                            ));
+                        }
+                    }
+                    FieldSpec::Toggle => {
+                        if !val.is_boolean() {
+                            return Err(format!(
+                                "{id}: `{bucket}.{preset_name}.{key}` must be boolean"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_doctrine_manifest(id: &str, content: &Value) -> Result<(), String> {
+    let Some(obj) = content.as_object() else {
+        return Err(format!("{id}: doctrine manifest must be a JSON object"));
+    };
+    if obj
+        .get("name")
+        .and_then(Value::as_str)
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(format!("{id}: `name` must be a non-empty string"));
+    }
+    let class_str = obj
+        .get("declared_class")
+        .or_else(|| obj.get("core"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !matches!(class_str, "I" | "II" | "III") {
+        return Err(format!(
+            "{id}: `declared_class` or `core` must be `I`, `II`, or `III`"
+        ));
+    }
+    let ops = obj
+        .get("ops_ceiling")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            obj.get("limits")
+                .and_then(|l| l.get("ops"))
+                .and_then(Value::as_u64)
+        })
+        .unwrap_or(0);
+    if ops == 0 {
+        return Err(format!("{id}: `ops_ceiling` or `limits.ops` must be > 0"));
+    }
+    let sha = obj
+        .get("source_sha256")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if sha.len() != 64 || !sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(format!(
+            "{id}: `source_sha256` must be 64 lowercase hex characters"
+        ));
+    }
+    if obj
+        .get("functions")
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty)
+    {
+        return Err(format!("{id}: `functions` must be a non-empty array"));
+    }
+    Ok(())
+}
+
 fn validate_proving_conduct(content: &Value) -> Result<(), String> {
     let Some(obj) = content.as_object() else {
         return Err("proving/conduct.json must be a JSON object".to_owned());
@@ -2589,6 +2888,28 @@ fn validate_and_sign(
                 return Ok(CheckedDocument {
                     pack: None,
                     signed_doc,
+                    digest: Some(sha256),
+                    cascade: Vec::new(),
+                });
+            }
+            if repo_path.ends_with(".envelope.json") {
+                validate_mind_envelope(id, &content).map_err(|e| vec![e])?;
+                let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
+                let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                return Ok(CheckedDocument {
+                    pack: None,
+                    signed_doc: content,
+                    digest: Some(sha256),
+                    cascade: Vec::new(),
+                });
+            }
+            if repo_path.ends_with(".manifest.json") {
+                validate_doctrine_manifest(id, &content).map_err(|e| vec![e])?;
+                let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
+                let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                return Ok(CheckedDocument {
+                    pack: None,
+                    signed_doc: content,
                     digest: Some(sha256),
                     cascade: Vec::new(),
                 });
@@ -5241,6 +5562,68 @@ mod tests {
                     }) = check_document(ctx, doc_id, broken, false)
                     else {
                         return Err("expected Checked refusal for inverted relay tariff".into());
+                    };
+                    check!(!bad_refusals.is_empty());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn house_doctrine_envelopes_manifests_and_scripts_load_and_validate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let docs = [
+                "minds/house/coprates_drill.rhai",
+                "minds/house/coprates_drill.envelope.json",
+                "minds/house/coprates_drill.manifest.json",
+                "minds/house/meridiani_field.rhai",
+                "minds/house/meridiani_field.envelope.json",
+                "minds/house/meridiani_field.manifest.json",
+                "minds/house/safe_conduct.rhai",
+                "minds/house/safe_conduct.envelope.json",
+                "minds/house/safe_conduct.manifest.json",
+                "minds/acceptance/field_pilot.rhai",
+                "minds/acceptance/field_pilot.envelope.json",
+                "minds/acceptance/field_pilot.manifest.json",
+            ];
+            for doc_id in docs {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, doc_id)
+                else {
+                    return Err(format!("expected Document for {doc_id}").into());
+                };
+                check_eq!(repo_path, doc_id);
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    digest,
+                    ..
+                }) = check_document(ctx, doc_id, content.clone(), false)
+                else {
+                    return Err(format!("expected Checked for {doc_id}").into());
+                };
+                check!(refusals.is_empty(), "{doc_id} refusals: {refusals:?}");
+                check!(digest.is_some());
+
+                // Out-of-range preset slider value must be refused on envelope validation
+                if doc_id == "minds/house/coprates_drill.envelope.json" {
+                    let mut broken = content;
+                    if let Some(drill) = broken
+                        .pointer_mut("/presets/Drill")
+                        .and_then(Value::as_object_mut)
+                    {
+                        drill.insert("band_permille".into(), json!(9999));
+                    }
+                    let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                        refusals: bad_refusals,
+                        ..
+                    }) = check_document(ctx, doc_id, broken, false)
+                    else {
+                        return Err("expected Checked refusal for out-of-range preset".into());
                     };
                     check!(!bad_refusals.is_empty());
                 }
