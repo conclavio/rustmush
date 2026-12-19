@@ -44,6 +44,7 @@ namespace TacSim.UI
     {
         public string UnitId = string.Empty;
         public string Label = string.Empty;
+        public string UnitClass = string.Empty;
         public bool IsShip;
         public string CoveredByLookId = string.Empty;
     }
@@ -165,12 +166,16 @@ namespace TacSim.UI
             if (look.Weapons.Count > 0)
             {
                 var wObj = JsonNode.NewObject();
+                int written = 0;
                 foreach (var kv in look.Weapons)
                 {
                     if (!string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                    {
                         wObj[kv.Key.Trim()] = JsonNode.FromString(kv.Value.Trim());
+                        written++;
+                    }
                 }
-                outObj["weapons"] = wObj;
+                if (written > 0) outObj["weapons"] = wObj;
             }
 
             if (look.Doll != null)
@@ -206,8 +211,9 @@ namespace TacSim.UI
         public static void PaintCell(StudioDollModel doll, int x, int y, char glyph, bool mirrorHorizontal)
         {
             if (doll == null || y < 0 || y >= doll.Rows.Count || x < 0 || x >= doll.Width) return;
-            char[] chars = doll.Rows[y].ToCharArray();
-            if (x >= chars.Length) return;
+            string row = doll.Rows[y] ?? string.Empty;
+            if (row.Length < doll.Width) row = row + new string('.', doll.Width - row.Length);
+            char[] chars = row.ToCharArray();
             chars[x] = glyph;
             if (mirrorHorizontal)
             {
@@ -324,7 +330,21 @@ namespace TacSim.UI
                 return issues;
             }
             if (look.Units.Count == 0)
+            {
                 issues.Add(new StudioLookValidationIssue { IsError = true, Message = "Look must target at least one unit id." });
+            }
+            else
+            {
+                var seenUnits = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < look.Units.Count; i++)
+                {
+                    string uid = (look.Units[i] ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(uid))
+                        issues.Add(new StudioLookValidationIssue { IsError = true, Message = "Look contains a blank unit id." });
+                    else if (!seenUnits.Add(uid))
+                        issues.Add(new StudioLookValidationIssue { IsError = false, Message = $"Duplicate unit binding '{uid}'." });
+                }
+            }
             if (string.IsNullOrWhiteSpace(look.Label))
                 issues.Add(new StudioLookValidationIssue { IsError = true, Message = "Label cannot be empty." });
             if (string.IsNullOrWhiteSpace(look.Short))
@@ -359,6 +379,10 @@ namespace TacSim.UI
                         issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Look width {lw} cm is outside 0.5x-2x of model '{matched.Id}' width ({mw} cm)." });
                 }
             }
+            else if (string.IsNullOrWhiteSpace(look.Model) && !look.HasSprites)
+            {
+                issues.Add(new StudioLookValidationIssue { IsError = false, Message = "Look has neither a baked model nor hand-drawn sprites." });
+            }
 
             if (look.Doll != null)
             {
@@ -375,7 +399,8 @@ namespace TacSim.UI
                         issues.Add(new StudioLookValidationIssue { IsError = true, Message = "Legend glyph cannot be '.' or whitespace." });
                     if (string.IsNullOrWhiteSpace(e.Section))
                         issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Legend '{e.Glyph}' requires a section name." });
-                    legSet.Add(e.Glyph);
+                    if (!legSet.Add(e.Glyph))
+                        issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Legend glyph '{e.Glyph}' is declared more than once." });
                 }
                 for (int y = 0; y < d.Rows.Count; y++)
                 {
@@ -423,6 +448,7 @@ namespace TacSim.UI
                 {
                     UnitId = u.UnitId,
                     Label = u.Label,
+                    UnitClass = u.UnitClass,
                     IsShip = u.IsShip,
                     CoveredByLookId = map.TryGetValue(u.UnitId, out string lkId) ? lkId : string.Empty,
                 });
@@ -715,10 +741,11 @@ namespace TacSim.UI
 
             int fixedCount = 0;
             var validUnits = new List<string>();
+            var seenValidUnits = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < look.Units.Count; i++)
             {
                 string uid = (look.Units[i] ?? string.Empty).Trim();
-                if (byId.ContainsKey(uid)) validUnits.Add(uid);
+                if (byId.ContainsKey(uid) && seenValidUnits.Add(uid)) validUnits.Add(uid);
             }
             if (validUnits.Count > 0 && validUnits.Count < look.Units.Count)
             {

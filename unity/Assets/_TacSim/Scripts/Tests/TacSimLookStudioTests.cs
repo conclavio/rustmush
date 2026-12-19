@@ -194,7 +194,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, view.LastUnitBindingAudit.BindingScore);
                 Assert.AreEqual(0, view.LastUnitBindingAudit.Findings.Count);
                 Assert.AreEqual("LSR", lastMutated["weapons"].Str("pd_laser", string.Empty));
-                Assert.AreEqual(0, TacSimLookStudioModel.Validate(view.CurrentLook).Count);
+                Assert.AreEqual(0, TacSimLookStudioModel.Validate(view.CurrentLook).FindAll(i => i.IsError).Count);
             }
             finally
             {
@@ -225,6 +225,40 @@ namespace TacSim.Tests
             Assert.IsFalse(look.Weapons.ContainsKey("cannon"));
             Assert.AreEqual("LSR", look.Weapons["laser"]);
             Assert.AreEqual(0, TacSimLookStudioModel.AuditUnitBinding(look, catalogUnits).Findings.Count);
+        }
+
+        [Test]
+        public void LookStudioModel_PadsRaggedDollRowsFlagsDuplicateLegendAndOmitsBlankWeaponsObj()
+        {
+            var look = new StudioUnitLookModel
+            {
+                Label = "Tank",
+                Short = "TK",
+                SizeWidthCm = 400,
+                SizeHeightCm = 200,
+                Doll = new StudioDollModel { View = "top", Width = 6, Height = 2 },
+            };
+            look.Units.Add("tacsim.unit.line_tank");
+            look.Units.Add("tacsim.unit.line_tank");
+            look.Units.Add("  ");
+            look.Weapons["  "] = "BAD";
+            look.Doll.Rows.Add("..FF..");
+            look.Doll.Rows.Add("H");
+            look.Doll.Legend.Add(new StudioDollLegendEntry { Glyph = 'F', Section = "hull", Facet = "front" });
+            look.Doll.Legend.Add(new StudioDollLegendEntry { Glyph = 'H', Section = "hull" });
+            look.Doll.Legend.Add(new StudioDollLegendEntry { Glyph = 'H', Section = "turret" });
+
+            TacSimLookStudioModel.PaintCell(look.Doll, 5, 1, 'F', mirrorHorizontal: false);
+            Assert.AreEqual("H....F", look.Doll.Rows[1]);
+
+            var issues = TacSimLookStudioModel.Validate(look);
+            Assert.IsTrue(issues.Exists(i => i.IsError && i.Message.Contains("blank unit id")));
+            Assert.IsTrue(issues.Exists(i => !i.IsError && i.Message.Contains("Duplicate unit binding")));
+            Assert.IsTrue(issues.Exists(i => i.IsError && i.Message.Contains("declared more than once")));
+            Assert.IsTrue(issues.Exists(i => !i.IsError && i.Message.Contains("neither a baked model nor hand-drawn sprites")));
+
+            var doc = TacSimLookStudioModel.ApplyToDoc(null, look);
+            Assert.IsFalse(doc.ContainsKey("weapons"));
         }
     }
 }

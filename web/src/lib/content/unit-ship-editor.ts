@@ -463,7 +463,7 @@ export function computeShipPerformance(model: UnitShipModel): ShipPerformanceMet
 
 export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationIssue[] {
   const issues: UnitShipValidationIssue[] = [];
-  const secIds = new Set<string>(model.sections.map((s) => s.id));
+  const secIds = new Set<string>();
 
   if (model.sections.length === 0) {
     issues.push({
@@ -471,6 +471,18 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
       code: "no_sections",
       message: "Unit must declare at least one structural section.",
     });
+  }
+
+  for (const sec of model.sections) {
+    if (sec.id && secIds.has(sec.id)) {
+      issues.push({
+        severity: "error",
+        code: "duplicate_section_id",
+        message: `Section id "${sec.id}" is declared more than once.`,
+      });
+    } else if (sec.id) {
+      secIds.add(sec.id);
+    }
   }
 
   for (const band of model.facetBands) {
@@ -493,7 +505,19 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
   }
 
   let hasHeatWeapon = false;
+  const seenCompIds = new Set<string>();
   for (const comp of model.components) {
+    if (comp.id) {
+      if (seenCompIds.has(comp.id)) {
+        issues.push({
+          severity: "error",
+          code: "duplicate_component_id",
+          message: `Component id "${comp.id}" is declared more than once.`,
+        });
+      } else {
+        seenCompIds.add(comp.id);
+      }
+    }
     if (!secIds.has(comp.section)) {
       issues.push({
         severity: "error",
@@ -506,7 +530,13 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
     }
   }
 
-  if (hasHeatWeapon && (!model.heatMax || !model.heatDissipationPerS)) {
+  if (
+    hasHeatWeapon &&
+    (model.heatMax === null ||
+      model.heatMax <= 0 ||
+      model.heatDissipationPerS === null ||
+      model.heatDissipationPerS <= 0)
+  ) {
     issues.push({
       severity: "error",
       code: "missing_heat_sink",
@@ -687,8 +717,13 @@ export function addUnitComponent(
 
   // Auto-ensure thermal sink if mounting a laser weapon
   if (params.roleKind === "weapon" && params.refId === "tacsim.weapon.laser_mk1") {
-    if (typeof found.def.heat_max !== "number") found.def.heat_max = 100;
-    if (typeof found.def.heat_dissipation_per_s !== "number") found.def.heat_dissipation_per_s = 10;
+    if (typeof found.def.heat_max !== "number" || found.def.heat_max <= 0) found.def.heat_max = 100;
+    if (
+      typeof found.def.heat_dissipation_per_s !== "number" ||
+      found.def.heat_dissipation_per_s <= 0
+    ) {
+      found.def.heat_dissipation_per_s = 10;
+    }
   }
 
   return next as JsonValue;
@@ -851,6 +886,14 @@ export function removeShipInteriorRoom(doc: JsonValue, roomId: string): JsonValu
     intObj.exits = (intObj.exits as Array<Record<string, unknown>>).filter(
       (ex) => asStr(ex.from) !== roomId && asStr(ex.to) !== roomId,
     );
+  }
+  const gauges = asObj(intObj.gauges);
+  if (gauges) {
+    for (const [gKey, rawList] of Object.entries(gauges)) {
+      if (Array.isArray(rawList)) {
+        gauges[gKey] = rawList.filter((r) => asStr(r) !== roomId);
+      }
+    }
   }
   return next as JsonValue;
 }

@@ -322,7 +322,8 @@ export function paintSpritePixel(
   if (!srcRows) return sheet;
   const brush = glyph.length === 1 ? glyph : ".";
   const rows = [...srcRows];
-  const chars = [...(rows[y] ?? ".".repeat(sheet.width))];
+  const chars = [...(rows[y] ?? "")];
+  while (chars.length < sheet.width) chars.push(".");
   chars[x] = brush;
   if (mirrorX) {
     const mx = sheet.width - 1 - x;
@@ -445,7 +446,9 @@ export function upgradeToEightFacings(sheet: SpriteSheetModel): SpriteSheetModel
     const tx = (rows: string[]) => (mirror ? mirrorRowsHorizontally(rows) : [...rows]);
     const muzzles: Record<string, [number, number]> = {};
     for (const [k, [mx, my]] of Object.entries(src.muzzles)) {
-      muzzles[k] = mirror ? [Math.max(0, sheet.width - 1 - mx), my] : [mx, my];
+      muzzles[k] = mirror
+        ? [Math.max(0, Math.min(sheet.width - 1, sheet.width - 1 - mx)), my]
+        : [mx, my];
     }
     return {
       still: tx(src.still),
@@ -518,13 +521,17 @@ export function resolvePlaybackFrame(
   }
   if (!resolved) return null;
 
+  const normStep = (len: number) => {
+    const n = Math.floor(step);
+    return ((n % len) + len) % len;
+  };
   let baseRows: string[] | null = null;
   if (mode === "wreck") {
     baseRows =
       resolved.wreck ??
-      (sheet.wreck.length > 0 ? sheet.wreck[step % sheet.wreck.length]! : resolved.still);
+      (sheet.wreck.length > 0 ? sheet.wreck[normStep(sheet.wreck.length)]! : resolved.still);
   } else if (mode === "moving" && resolved.moving.length > 0) {
-    baseRows = resolved.moving[step % resolved.moving.length]!;
+    baseRows = resolved.moving[normStep(resolved.moving.length)]!;
   } else {
     baseRows = resolved.still;
   }
@@ -1144,10 +1151,15 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
     const wreck = f.wreck ? sanitizeFrame(f.wreck) : null;
     const muzzles: Record<string, [number, number]> = {};
     for (const [wKey, [mx, my]] of Object.entries(f.muzzles)) {
+      const cleanKey = wKey.trim();
+      if (!cleanKey) {
+        fixedCount++;
+        continue;
+      }
       const cx = Math.max(0, Math.min(width - 1, Math.floor(mx)));
       const cy = Math.max(0, Math.min(height - 1, Math.floor(my)));
-      if (cx !== mx || cy !== my) fixedCount++;
-      muzzles[wKey] = [cx, cy];
+      if (cleanKey !== wKey || cx !== mx || cy !== my) fixedCount++;
+      muzzles[cleanKey] = [cx, cy];
     }
     facings[fName] = { still, moving, wreck, muzzles };
   }

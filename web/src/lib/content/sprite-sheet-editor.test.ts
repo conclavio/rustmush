@@ -143,4 +143,27 @@ describe("sprite-sheet-editor", () => {
     expect(muzzleAfter.findings).toEqual([]);
     expect(syncedMuzzles.facings.front!.muzzles.cannon_105).toEqual([8, 3]);
   });
+
+  it("handles negative playback steps safely, pads ragged rows on paint, and strips blank muzzle keys on repair", () => {
+    const sheet = buildStarterSpriteSheet("vehicle", "cannon");
+    const negMove = resolvePlaybackFrame(sheet, "front", "moving", -1);
+    expect(negMove?.rows).toHaveLength(14);
+    const negWreck = resolvePlaybackFrame(sheet, "front", "wreck", -3);
+    expect(negWreck?.rows).toHaveLength(14);
+
+    // Painting beyond a ragged short row pads instead of leaving sparse slots
+    sheet.facings.front!.still[0] = "kk";
+    const painted = paintSpritePixel(sheet, { kind: "still", facing: "front" }, 14, 0, "g", false);
+    expect(painted.facings.front!.still[0]).toHaveLength(16);
+    expect(painted.facings.front!.still[0]![14]).toBe("g");
+
+    // Repair strips blank muzzle keys and trims padded keys
+    painted.facings.front!.muzzles["   "] = [4, 4];
+    painted.facings.front!.muzzles[" coax "] = [99, 99];
+    const { sheet: repaired, fixedCount } = repairSpriteSheet(painted);
+    expect(fixedCount).toBeGreaterThanOrEqual(2);
+    expect("   " in repaired.facings.front!.muzzles).toBe(false);
+    expect(repaired.facings.front!.muzzles.coax).toEqual([15, 13]);
+    expect(validateSpriteSheet(repaired)).toEqual([]);
+  });
 });
