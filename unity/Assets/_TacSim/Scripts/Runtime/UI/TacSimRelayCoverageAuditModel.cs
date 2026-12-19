@@ -178,10 +178,11 @@ namespace TacSim.UI
                     }
                 }
                 row.CoveredCount = allRooms.Count - row.UncoveredRoomIds.Count;
-                row.CoveragePct = allRooms.Count > 0 ? (int)Math.Round(row.CoveredCount * 100.0 / allRooms.Count) : 100;
+                row.CoveragePct = allRooms.Count > 0 ? (int)Math.Round(row.CoveredCount * 100.0 / allRooms.Count, MidpointRounding.AwayFromZero) : 100;
                 rep.Stations.Add(row);
             }
 
+            rep.Stations.Sort((a, b) => string.CompareOrdinal(a.StationPackId, b.StationPackId));
             rep.AuditedStationCount = rep.Stations.Count;
             rep.CoverageScore = Math.Max(0, 100 - rep.ErrorCount * 16 - rep.WarningCount * 6);
             return rep;

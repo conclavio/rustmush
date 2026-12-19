@@ -488,7 +488,7 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     fixedCount++;
   }
   if (durS <= 0 || startS + durS > periodS) {
-    durS = Math.max(60, Math.min(3600, periodS - startS));
+    durS = Math.max(1, Math.min(3600, periodS - startS));
     policy.window_duration_s = durS;
     fixedCount++;
   }
@@ -557,7 +557,7 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     billing.governments = deduped;
   }
 
-  return { doc: next, fixedCount };
+  return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
 
 export type ProvingConductAuditCode =
@@ -874,5 +874,5 @@ export function repairProvingConduct(
     }
   }
 
-  return { doc: next, fixedCount };
+  return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }

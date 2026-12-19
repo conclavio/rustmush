@@ -50,11 +50,13 @@ namespace TacSim.Tests
             Assert.AreEqual(2, dag.MaxRank);
             Assert.AreEqual(0, dag.Warnings.Count);
 
-            // Cycle detection
+            // Cycle detection marks all cycle members
             var qa = new StudioQuestModel { EntryId = "quest.a", PrerequisiteKind = "completed", PrerequisiteQuest = "quest.b" };
             var qb = new StudioQuestModel { EntryId = "quest.b", PrerequisiteKind = "completed", PrerequisiteQuest = "quest.a" };
             var loop = TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.loop", new[] { qa, qb });
-            Assert.Greater(loop.Cycles.Count, 0);
+            CollectionAssert.AreEqual(new[] { "quest.a", "quest.b" }, loop.Cycles);
+            Assert.IsTrue(loop.Nodes.Find(n => n.Id == "quest.a").Warnings.Contains("Cycle in prerequisite chain"));
+            Assert.IsTrue(loop.Nodes.Find(n => n.Id == "quest.b").Warnings.Contains("Cycle in prerequisite chain"));
         }
 
         [Test]

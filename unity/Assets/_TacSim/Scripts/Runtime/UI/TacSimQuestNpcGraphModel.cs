@@ -109,7 +109,7 @@ namespace TacSim.UI
                 {
                     string p = raw.Substring(0, slash);
                     string e = raw.Substring(slash + 1);
-                    if (string.Equals(p, packId, StringComparison.Ordinal))
+                    if (string.Equals(p, packId, StringComparison.Ordinal) && !string.IsNullOrEmpty(e))
                         target = e;
                     else
                         crossPack = true;
@@ -139,15 +139,20 @@ namespace TacSim.UI
             for (int i = 0; i < externalIds.Count; i++)
                 rankMap[externalIds[i]] = 0;
 
-            int ComputeRank(string id, HashSet<string> stack)
+            int ComputeRank(string id, List<string> stack)
             {
                 if (rankMap.TryGetValue(id, out int cached)) return cached;
-                if (stack.Contains(id))
+                int hitIdx = stack.IndexOf(id);
+                if (hitIdx >= 0)
                 {
-                    if (cycleSet.Add(id))
+                    for (int k = hitIdx; k < stack.Count; k++)
                     {
-                        result.Cycles.Add(id);
-                        result.Warnings.Add("Prerequisite cycle detected at " + id);
+                        string member = stack[k];
+                        if (cycleSet.Add(member))
+                        {
+                            result.Cycles.Add(member);
+                            result.Warnings.Add("Prerequisite cycle detected at " + member);
+                        }
                     }
                     return 1;
                 }
@@ -159,14 +164,14 @@ namespace TacSim.UI
                 }
                 stack.Add(id);
                 int pr = ComputeRank(parent, stack);
-                stack.Remove(id);
+                stack.RemoveAt(stack.Count - 1);
                 int r = pr + 1;
                 rankMap[id] = r;
                 return r;
             }
 
             for (int i = 0; i < quests.Count; i++)
-                ComputeRank(quests[i].EntryId, new HashSet<string>(StringComparer.Ordinal));
+                ComputeRank(quests[i].EntryId, new List<string>());
 
             var rowCounts = new Dictionary<int, int>();
             int NextRow(int r)
@@ -263,7 +268,7 @@ namespace TacSim.UI
             NpcByteBudgetItem Make(string label, string text, int maxBytes)
             {
                 int bytes = Encoding.UTF8.GetByteCount(text ?? string.Empty);
-                int pct = Math.Min(100, (int)Math.Round((bytes / (double)Math.Max(1, maxBytes)) * 100.0));
+                int pct = Math.Min(100, (int)Math.Round((bytes / (double)Math.Max(1, maxBytes)) * 100.0, MidpointRounding.AwayFromZero));
                 return new NpcByteBudgetItem
                 {
                     Label = label,

@@ -139,10 +139,10 @@ namespace TacSim.UI
                     MonthlyDies = (int)monthlyDies[i],
                 };
                 tier.CorePctOfTank = report.TankPriceCr > 0.0
-                    ? Math.Round((tier.CorePriceCr / report.TankPriceCr) * 100.0, 1)
+                    ? Math.Round((tier.CorePriceCr / report.TankPriceCr) * 100.0, 1, MidpointRounding.AwayFromZero)
                     : 0.0;
-                tier.IntegrationFeeCr = Math.Round((tier.CorePriceCr * report.IntegrationPermille) / 1000.0, 2);
-                tier.MonthlyCapValueCr = Math.Round(tier.MonthlyDies * tier.CorePriceCr, 0);
+                tier.IntegrationFeeCr = Math.Round((tier.CorePriceCr * report.IntegrationPermille) / 1000.0, 2, MidpointRounding.AwayFromZero);
+                tier.MonthlyCapValueCr = Math.Round(tier.MonthlyDies * tier.CorePriceCr, 0, MidpointRounding.AwayFromZero);
 
                 double matCost = 0.0;
                 bool hasInvalidLine = false;
@@ -186,10 +186,10 @@ namespace TacSim.UI
                 if (hasInvalidLine)
                     report.Warnings.Add($"{ClassLabels[i]} die chain contains a line with missing commodity or non-positive units.");
 
-                tier.MaterialCostCr = Math.Round(matCost, 2);
-                tier.GrossMarginCr = Math.Round(tier.CorePriceCr - matCost, 2);
+                tier.MaterialCostCr = Math.Round(matCost, 2, MidpointRounding.AwayFromZero);
+                tier.GrossMarginCr = Math.Round(tier.CorePriceCr - matCost, 2, MidpointRounding.AwayFromZero);
                 tier.MarginPct = tier.CorePriceCr > 0.0
-                    ? Math.Round((tier.GrossMarginCr / tier.CorePriceCr) * 100.0, 1)
+                    ? Math.Round((tier.GrossMarginCr / tier.CorePriceCr) * 100.0, 1, MidpointRounding.AwayFromZero)
                     : 0.0;
 
                 if (tier.MonthlyDies <= 0)
@@ -227,8 +227,8 @@ namespace TacSim.UI
             long[] wu = ReadThreeLongs(def["work_units"], 1L, 2L, 4L);
             for (int i = 0; i < 3; i++) res.WorkUnits[i] = (int)wu[i];
             double baseU = Math.Max(1.0, res.WorkUnits[0]);
-            res.ScaleClass2 = Math.Round(res.WorkUnits[1] / baseU, 2);
-            res.ScaleClass3 = Math.Round(res.WorkUnits[2] / baseU, 2);
+            res.ScaleClass2 = Math.Round(res.WorkUnits[1] / baseU, 2, MidpointRounding.AwayFromZero);
+            res.ScaleClass3 = Math.Round(res.WorkUnits[2] / baseU, 2, MidpointRounding.AwayFromZero);
             if (res.WorkUnits[0] <= 0 || res.WorkUnits[1] <= 0 || res.WorkUnits[2] <= 0)
                 res.Warnings.Add("Every hardware class should require at least 1 work unit.");
             if (res.WorkUnits[1] < res.WorkUnits[0] || res.WorkUnits[2] < res.WorkUnits[1])
@@ -458,8 +458,8 @@ namespace TacSim.UI
                 long minForMargin = (long)Math.Ceiling(matCostsCr[i] * 1.2 * divisor);
                 if (nextCores[i] < minForMargin) nextCores[i] = minForMargin;
             }
-            if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5));
-            if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5));
+            if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5, MidpointRounding.AwayFromZero));
+            if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5, MidpointRounding.AwayFromZero));
             if (nextCores[0] != rawCores[0] || nextCores[1] != rawCores[1] || nextCores[2] != rawCores[2])
             {
                 var arr = JsonNode.NewArray();
@@ -523,13 +523,18 @@ namespace TacSim.UI
                     {
                         string pairKey = string.CompareOrdinal(nodeA, nodeB) < 0 ? (nodeA + "::" + nodeB) : (nodeB + "::" + nodeA);
                         if (!seenPairKeys.Add(pairKey))
+                        {
                             report.Warnings.Add($"Relay pair \"{kv.Key}\" duplicates existing link between \"{nodeA}\" and \"{nodeB}\".");
-                        degree[nodeA]++;
-                        degree[nodeB]++;
+                        }
+                        else
+                        {
+                            degree[nodeA]++;
+                            degree[nodeB]++;
+                            adj[nodeA].Add(nodeB);
+                            adj[nodeB].Add(nodeA);
+                        }
                         bw[nodeA] += cap;
                         bw[nodeB] += cap;
-                        adj[nodeA].Add(nodeB);
-                        adj[nodeB].Add(nodeA);
                     }
                     if (cap <= 0.0) report.Warnings.Add($"Relay pair \"{kv.Key}\" has zero bandwidth.");
                     if (!broken) report.TotalBandwidth += cap;
