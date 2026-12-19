@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import type { JsonValue } from "$lib/proto";
@@ -154,5 +156,18 @@ describe("ShipUnitStudio component", () => {
       "weapon_2",
       "weapon_1",
     ]);
+  });
+
+  it("hides Drive & Stowage and Ship Interior tabs on shipped ground unit line_tank (B-76)", () => {
+    const tankPath = path.resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json");
+    const lineTankDoc = JSON.parse(fs.readFileSync(tankPath, "utf-8")) as JsonValue;
+    const { queryByRole } = render(ShipUnitStudio, {
+      props: {
+        documentJson: lineTankDoc,
+        onChange: vi.fn(),
+      },
+    });
+    expect(queryByRole("button", { name: /Drive & Stowage/ })).toBeNull();
+    expect(queryByRole("button", { name: /Ship Interior/ })).toBeNull();
   });
 });

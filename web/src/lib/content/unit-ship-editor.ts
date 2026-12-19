@@ -36,10 +36,10 @@ export const KNOWN_PLANTS = [
 export const UNIT_CLASSES = [
   "armour",
   "walker",
-  "wheeled",
   "drone",
-  "vehicle",
   "hauler",
+  "vehicle",
+  "station",
   "capital",
 ] as const;
 
@@ -802,13 +802,14 @@ export function updateShipLogistics(
   const next = cloneDoc(doc);
   const found = findPrimaryUnitEntry(next);
   if (!found) return doc;
-  const logObj = (asObj(found.def.logistics) ?? {}) as Record<string, unknown>;
-  found.def.logistics = logObj;
+  const logObj = asObj(found.def.logistics);
+  // Refuse creating an incomplete logistics block on ground combat units lacking logistics (B-76).
+  if (!logObj) return doc;
   if (patch.dryMassT !== undefined && Number.isFinite(patch.dryMassT)) {
     logObj.dry_mass_t = Math.max(1, Math.round(patch.dryMassT));
   }
   if (patch.berths !== undefined && Number.isFinite(patch.berths)) {
-    logObj.berths = Math.max(0, Math.round(patch.berths));
+    logObj.berths = Math.max(1, Math.round(patch.berths));
   }
   if (patch.payloadCeilingKg !== undefined && Number.isFinite(patch.payloadCeilingKg)) {
     logObj.payload_ceiling_kg = Math.max(0, Math.round(patch.payloadCeilingKg));
@@ -819,24 +820,29 @@ export function updateShipLogistics(
     (patch.exhaustKms !== undefined && Number.isFinite(patch.exhaustKms)) ||
     (patch.landingAccelMg !== undefined && Number.isFinite(patch.landingAccelMg))
   ) {
-    const drive = (asObj(logObj.drive) ?? { class: "custom_drive", law: { flip: {} } }) as Record<
-      string,
-      unknown
-    >;
-    const law = (asObj(drive.law) ?? {}) as Record<string, unknown>;
+    const existingDrive = asObj(logObj.drive);
+    if (!existingDrive) {
+      // Do not attach a partial drive to stowage-only ground vehicles unless drive already exists
+      return next as JsonValue;
+    }
+    const law = (asObj(existingDrive.law) ?? {}) as Record<string, unknown>;
     const flip = (asObj(law.flip) ?? {}) as Record<string, unknown>;
     if (patch.accelMg !== undefined && Number.isFinite(patch.accelMg)) {
       flip.accel_mg = Math.max(1, Math.round(patch.accelMg));
+    } else if (typeof flip.accel_mg !== "number" || flip.accel_mg < 1) {
+      flip.accel_mg = 1000;
     }
     if (patch.exhaustKms !== undefined && Number.isFinite(patch.exhaustKms)) {
       flip.exhaust_kms = Math.max(100, Math.round(patch.exhaustKms));
+    } else if (typeof flip.exhaust_kms !== "number" || flip.exhaust_kms < 1) {
+      flip.exhaust_kms = 26833;
     }
     if (patch.landingAccelMg !== undefined && Number.isFinite(patch.landingAccelMg)) {
       flip.landing_accel_mg = Math.max(1, Math.round(patch.landingAccelMg));
     }
     law.flip = flip;
-    drive.law = law;
-    logObj.drive = drive;
+    existingDrive.law = law;
+    logObj.drive = existingDrive;
   }
   return next as JsonValue;
 }
@@ -868,13 +874,9 @@ export function addShipInteriorRoom(
   const next = cloneDoc(doc);
   const found = findPrimaryUnitEntry(next);
   if (!found) return { doc, roomId: "" };
-  const intObj = (asObj(found.def.interior) ?? {
-    space: "airlock",
-    store: "stowage",
-    rooms: [],
-    exits: [],
-  }) as Record<string, unknown>;
-  found.def.interior = intObj;
+  const intObj = asObj(found.def.interior);
+  // Refuse scaffolding a partial interior on ground units that lack logistics/interior (B-76).
+  if (!intObj || !asObj(found.def.logistics)) return { doc, roomId: "" };
 
   const rooms = Array.isArray(intObj.rooms)
     ? [...(intObj.rooms as Array<Record<string, unknown>>)]

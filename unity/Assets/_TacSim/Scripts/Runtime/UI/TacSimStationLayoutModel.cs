@@ -28,6 +28,7 @@ namespace TacSim.UI
         public string Site = string.Empty;
         public string StructureId = string.Empty;
         public int FloorIndex;
+        public bool HasSurface;
         public bool HasRect;
         public float X0, Y0, X1, Y1;
         public readonly List<string> Markers = new List<string>();
@@ -42,6 +43,8 @@ namespace TacSim.UI
         public string Lock = string.Empty;
         public string PortalMode = "door";
         public float? DzM;
+        public bool HasPortalAt;
+        public int? DistanceM;
         public string Visibility = string.Empty;
         public readonly List<string> Names = new List<string>();
     }
@@ -230,6 +233,11 @@ namespace TacSim.UI
                     };
 
                     var floorArr = def["surface"]["floor"].AsArray();
+                    bool isGroundSurface = def["surface"].Kind == JsonKind.String &&
+                        string.Equals(def["surface"].AsString(string.Empty), "ground", StringComparison.Ordinal);
+                    room.HasSurface = isGroundSurface || (floorArr != null && floorArr.Count >= 2);
+                    if (!def.ContainsKey("kind") && isGroundSurface)
+                        room.Kind = "outdoor";
                     if (floorArr != null && floorArr.Count >= 2)
                     {
                         room.StructureId = floorArr[0].AsString(string.Empty);
@@ -277,6 +285,12 @@ namespace TacSim.UI
                               portal.ContainsKey("dz_m") &&
                               (portal["dz_m"].Kind == JsonKind.Int || portal["dz_m"].Kind == JsonKind.Float)
                             ? (float?)portal.Float("dz_m", 0f)
+                            : null,
+                        HasPortalAt = portal.IsObject && portal.ContainsKey("at") && !portal["at"].IsNull,
+                        DistanceM = portal.IsObject &&
+                                    portal.ContainsKey("distance_m") &&
+                                    (portal["distance_m"].Kind == JsonKind.Int || portal["distance_m"].Kind == JsonKind.Float)
+                            ? (int?)portal.Int("distance_m", 0)
                             : null,
                         Visibility = portal.IsObject ? portal.Str("visibility", string.Empty) : string.Empty,
                     };
@@ -410,6 +424,35 @@ namespace TacSim.UI
         public const int MaxAtlasShortDescBytes = 256;
         public const int MaxAtlasTextBytes = 8192;
 
+        private static bool IsValidAtlasRoomKind(string kind) =>
+            string.Equals(kind, "indoor", StringComparison.Ordinal) ||
+            string.Equals(kind, "outdoor", StringComparison.Ordinal) ||
+            string.Equals(kind, "circulation", StringComparison.Ordinal);
+
+        private static bool IsValidAtlasRoomAccess(string access) =>
+            string.IsNullOrEmpty(access) ||
+            string.Equals(access, "public", StringComparison.Ordinal) ||
+            string.Equals(access, "restricted", StringComparison.Ordinal);
+
+        public static bool RectsShareEdge(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1)
+        {
+            const float eps = 0.01f;
+            bool verticalTouch =
+                (Math.Abs(ax1 - bx0) <= eps || Math.Abs(bx1 - ax0) <= eps) &&
+                Math.Min(ay1, by1) - Math.Max(ay0, by0) > eps;
+            bool horizontalTouch =
+                (Math.Abs(ay1 - by0) <= eps || Math.Abs(by1 - ay0) <= eps) &&
+                Math.Min(ax1, bx1) - Math.Max(ax0, bx0) > eps;
+            return verticalTouch || horizontalTouch;
+        }
+
+        public static double RectEdgeDistanceM(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1)
+        {
+            double dx = Math.Max(0.0, Math.Max(ax0 - bx1, bx0 - ax1));
+            double dy = Math.Max(0.0, Math.Max(ay0 - by1, by0 - ay1));
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
         private static int Utf8ByteCount(string s) =>
             string.IsNullOrEmpty(s) ? 0 : System.Text.Encoding.UTF8.GetByteCount(s);
 
@@ -430,6 +473,36 @@ namespace TacSim.UI
                         IsError = true,
                         Code = "degenerate_rect",
                         Message = $"Room {r.Id} has non-positive footprint dimensions.",
+                        FocusId = r.Id,
+                    });
+                }
+                if (!IsValidAtlasRoomKind(r.Kind))
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_room_kind",
+                        Message = $"Room {r.Id} has invalid kind \"{r.Kind}\" (allowed: indoor, outdoor, circulation).",
+                        FocusId = r.Id,
+                    });
+                }
+                if (!IsValidAtlasRoomAccess(r.Access))
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_room_access",
+                        Message = $"Room {r.Id} has invalid access \"{r.Access}\" (allowed: public, restricted).",
+                        FocusId = r.Id,
+                    });
+                }
+                if (!r.HasSurface)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "missing_room_surface",
+                        Message = $"Room {r.Id} is missing required surface (\"ground\" or floor).",
                         FocusId = r.Id,
                     });
                 }
@@ -528,13 +601,13 @@ namespace TacSim.UI
                 {
                     if (!string.IsNullOrWhiteSpace(ex.Names[ni])) { hasName = true; break; }
                 }
-                if (!hasName)
+                if (!hasName || ex.Names.Count > 2)
                 {
                     issues.Add(new StationValidationIssue
                     {
                         IsError = true,
                         Code = "empty_exit_names",
-                        Message = $"Exit {ex.Id} has no exit names.",
+                        Message = $"Exit {ex.Id} must declare 1 or 2 exit names (found {ex.Names.Count}).",
                         FocusId = ex.Id,
                     });
                 }
@@ -591,6 +664,35 @@ namespace TacSim.UI
                         FocusId = ex.Id,
                     });
                     continue;
+                }
+                var rA = roomById[ex.From];
+                var rB = roomById[ex.To];
+                bool sameSurface = string.Equals(rA.StructureId, rB.StructureId, StringComparison.Ordinal) &&
+                    rA.FloorIndex == rB.FloorIndex;
+                if (!ex.HasPortalAt)
+                {
+                    if (!sameSurface)
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = true,
+                            Code = "cross_deck_missing_portal_at",
+                            Message = $"Cross-surface exit {ex.Id} ({ex.From} -> {ex.To}) must specify portal.at.",
+                            FocusId = ex.Id,
+                        });
+                    }
+                    else if (rA.HasRect && rB.HasRect &&
+                        !RectsShareEdge(rA.X0, rA.Y0, rA.X1, rA.Y1, rB.X0, rB.Y0, rB.X1, rB.Y1) &&
+                        !ex.DistanceM.HasValue)
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = true,
+                            Code = "non_touching_missing_portal_distance",
+                            Message = $"Exit {ex.Id} joins non-touching rooms {ex.From} and {ex.To} without portal.distance_m or portal.at.",
+                            FocusId = ex.Id,
+                        });
+                    }
                 }
                 adj[ex.From].Add(ex.To);
                 adj[ex.To].Add(ex.From);
@@ -675,9 +777,35 @@ namespace TacSim.UI
             if (structEntry == null)
             {
                 string slug = SlugifyToken(next["manifest"].Str("id", "station"), "station");
+                var bp = ParseBlueprint(doc);
+                JsonNode defaultFp = entries["neighborhood"].IsObject && entries["neighborhood"]["def"]["footprint"].IsArray && entries["neighborhood"]["def"]["footprint"].Count >= 3
+                    ? entries["neighborhood"]["def"]["footprint"].Clone()
+                    : BuildDefaultPolygonNode(100.0, 100.0, 210.0, 190.0);
+
+                string siteId = bp != null ? bp.PrimarySiteId : string.Empty;
+                JsonNode siteFp = defaultFp;
+                if (!string.IsNullOrEmpty(siteId) && entries[siteId].IsObject && entries[siteId]["def"]["footprint"].IsArray && entries[siteId]["def"]["footprint"].Count >= 3)
+                {
+                    siteFp = entries[siteId]["def"]["footprint"].Clone();
+                }
+                else if (string.IsNullOrEmpty(siteId))
+                {
+                    siteId = "site." + slug;
+                    var siteEntry = JsonNode.NewObject();
+                    siteEntry["kind"] = JsonNode.FromString("site");
+                    var siteDef = JsonNode.NewObject();
+                    siteDef["name"] = JsonNode.FromString(bp != null && !string.IsNullOrEmpty(bp.Name) ? bp.Name : slug);
+                    siteDef["site_kind"] = JsonNode.FromString("site.transit");
+                    siteDef["footprint"] = siteFp.Clone();
+                    siteEntry["def"] = siteDef;
+                    entries[siteId] = siteEntry;
+                }
+
                 structEntry = JsonNode.NewObject();
                 structEntry["kind"] = JsonNode.FromString("structure");
                 var sDef = JsonNode.NewObject();
+                sDef["site"] = JsonNode.FromString(siteId);
+                sDef["footprint"] = siteFp.Clone();
                 var initFloors = JsonNode.NewArray();
                 var fl0 = JsonNode.NewObject();
                 fl0["index"] = JsonNode.FromLong(0);
@@ -928,16 +1056,24 @@ namespace TacSim.UI
             }
             createdRoomId = roomId;
 
+            bool hasStructure = bp != null && !string.IsNullOrEmpty(bp.PrimaryStructureId);
+            string rawKind = string.IsNullOrWhiteSpace(kind) ? (hasStructure ? "indoor" : "outdoor") : kind.Trim();
+            string resolvedKind = IsValidAtlasRoomKind(rawKind) ? rawKind : (hasStructure ? "indoor" : "outdoor");
+            string rawAccess = string.IsNullOrWhiteSpace(access) ? string.Empty : access.Trim();
+            string resolvedAccess = string.Equals(rawAccess, "staff", StringComparison.Ordinal)
+                ? "restricted"
+                : (IsValidAtlasRoomAccess(rawAccess) ? rawAccess : string.Empty);
+
             var def = JsonNode.NewObject();
             def["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "New Compartment" : name.Trim());
             def["short_desc"] = JsonNode.FromString("A newly commissioned station compartment.");
             def["desc"] = JsonNode.FromString("Clean deck plates run between service panels and bright wayfinding strips.");
-            def["kind"] = JsonNode.FromString(string.IsNullOrWhiteSpace(kind) ? "indoor" : kind);
-            if (!string.IsNullOrWhiteSpace(access))
-                def["access"] = JsonNode.FromString(access.Trim());
+            def["kind"] = JsonNode.FromString(resolvedKind);
+            if (!string.IsNullOrEmpty(resolvedAccess))
+                def["access"] = JsonNode.FromString(resolvedAccess);
             if (bp != null && !string.IsNullOrEmpty(bp.PrimarySiteId))
                 def["site"] = JsonNode.FromString(bp.PrimarySiteId);
-            if (bp != null && !string.IsNullOrEmpty(bp.PrimaryStructureId))
+            if (hasStructure)
             {
                 var surface = JsonNode.NewObject();
                 var fl = JsonNode.NewArray();
@@ -945,6 +1081,10 @@ namespace TacSim.UI
                 fl.Add(JsonNode.FromLong(floorIndex));
                 surface["floor"] = fl;
                 def["surface"] = surface;
+            }
+            else
+            {
+                def["surface"] = JsonNode.FromString("ground");
             }
             float rx0 = Math.Min(x0, x1);
             float ry0 = Math.Min(y0, y1);
@@ -1086,9 +1226,11 @@ namespace TacSim.UI
             createdExitId = exitId;
 
             float? dzM = null;
-            if (rFrom != null && rTo != null && rFrom.FloorIndex != rTo.FloorIndex && bp != null)
+            float zFrom = 0f, zTo = 0f;
+            bool sameSurface = rFrom == null || rTo == null ||
+                (string.Equals(rFrom.StructureId, rTo.StructureId, StringComparison.Ordinal) && rFrom.FloorIndex == rTo.FloorIndex);
+            if (rFrom != null && rTo != null && !sameSurface && bp != null)
             {
-                float zFrom = 0f, zTo = 0f;
                 for (int i = 0; i < bp.Decks.Count; i++)
                 {
                     if (bp.Decks[i].Index == rFrom.FloorIndex) zFrom = bp.Decks[i].ZOffsetM;
@@ -1104,6 +1246,33 @@ namespace TacSim.UI
             var portal = JsonNode.NewObject();
             portal["mode"] = JsonNode.FromString(resolvedMode);
             if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
+            if (rFrom != null && rTo != null && !sameSurface)
+            {
+                double ox0 = Math.Max(rFrom.X0, rTo.X0);
+                double ox1 = Math.Min(rFrom.X1, rTo.X1);
+                double oy0 = Math.Max(rFrom.Y0, rTo.Y0);
+                double oy1 = Math.Min(rFrom.Y1, rTo.Y1);
+                double px = ox1 > ox0 ? (ox0 + ox1) * 0.5 : (rFrom.X0 + rFrom.X1 + rTo.X0 + rTo.X1) * 0.25;
+                double py = oy1 > oy0 ? (oy0 + oy1) * 0.5 : (rFrom.Y0 + rFrom.Y1 + rTo.Y0 + rTo.Y1) * 0.25;
+                var seg = JsonNode.NewArray();
+                var aPt = JsonNode.NewArray();
+                aPt.Add(JsonNode.FromDouble(Math.Round(px, 1, MidpointRounding.AwayFromZero)));
+                aPt.Add(JsonNode.FromDouble(Math.Round(py, 1, MidpointRounding.AwayFromZero)));
+                aPt.Add(JsonNode.FromDouble(Math.Round(zFrom, 1, MidpointRounding.AwayFromZero)));
+                var bPt = JsonNode.NewArray();
+                bPt.Add(JsonNode.FromDouble(Math.Round(px, 1, MidpointRounding.AwayFromZero)));
+                bPt.Add(JsonNode.FromDouble(Math.Round(py, 1, MidpointRounding.AwayFromZero)));
+                bPt.Add(JsonNode.FromDouble(Math.Round(zTo, 1, MidpointRounding.AwayFromZero)));
+                seg.Add(aPt);
+                seg.Add(bPt);
+                portal["at"] = seg;
+            }
+            else if (rFrom != null && rTo != null && sameSurface && rFrom.HasRect && rTo.HasRect &&
+                !RectsShareEdge(rFrom.X0, rFrom.Y0, rFrom.X1, rFrom.Y1, rTo.X0, rTo.Y0, rTo.X1, rTo.Y1))
+            {
+                long distM = Math.Max(1L, (long)Math.Round(RectEdgeDistanceM(rFrom.X0, rFrom.Y0, rFrom.X1, rFrom.Y1, rTo.X0, rTo.Y0, rTo.X1, rTo.Y1), MidpointRounding.AwayFromZero));
+                portal["distance_m"] = JsonNode.FromLong(distM);
+            }
 
             var names = JsonNode.NewArray();
             string fwdLbl = !string.IsNullOrWhiteSpace(forwardName)
@@ -1216,6 +1385,10 @@ namespace TacSim.UI
                 surface["floor"] = fl;
                 def["surface"] = surface;
             }
+            else
+            {
+                def["surface"] = JsonNode.FromString("ground");
+            }
 
             var entry = JsonNode.NewObject();
             entry["kind"] = JsonNode.FromString("feature");
@@ -1298,6 +1471,16 @@ namespace TacSim.UI
             rect.Add(p1);
             fp["rect"] = rect;
             return fp;
+        }
+
+        private static JsonNode BuildDefaultPolygonNode(double x0, double y0, double x1, double y1)
+        {
+            var poly = JsonNode.NewArray();
+            var c0 = JsonNode.NewArray(); c0.Add(JsonNode.FromDouble(x0)); c0.Add(JsonNode.FromDouble(y0)); poly.Add(c0);
+            var c1 = JsonNode.NewArray(); c1.Add(JsonNode.FromDouble(x1)); c1.Add(JsonNode.FromDouble(y0)); poly.Add(c1);
+            var c2 = JsonNode.NewArray(); c2.Add(JsonNode.FromDouble(x1)); c2.Add(JsonNode.FromDouble(y1)); poly.Add(c2);
+            var c3 = JsonNode.NewArray(); c3.Add(JsonNode.FromDouble(x0)); c3.Add(JsonNode.FromDouble(y1)); poly.Add(c3);
+            return poly;
         }
     }
 }

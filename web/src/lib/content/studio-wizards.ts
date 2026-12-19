@@ -69,9 +69,10 @@ export function buildNewStationDraft(opts: {
   const deckCount = Math.max(1, Math.min(3, Math.round(opts.decks || 1)));
   const packId = `neighborhood.${slug}`;
   const repoPath = `atlas/neighborhood.${slug}.json`;
-  const regionId = `region.${slug}`;
+  const includeRegion = opts.includeRegionPack === true;
+  const regionId = includeRegion ? `region.${slug}` : "region.ceres_freeport";
   const structureId = `structure.${slug}_hub`;
-  const localityId = "locality.main";
+  const localityId = includeRegion ? `locality.${slug}` : "locality.ceres_freeport";
   const siteId = "site.main";
 
   const isSurface = opts.archetype === "mining_outpost";
@@ -120,7 +121,7 @@ export function buildNewStationDraft(opts: {
         kind: "circulation",
         rect: [
           [100, 100],
-          [130, 125],
+          [135, 125],
         ],
         detailKey: "berth manifest",
         detailProse: `Stamped cargo chits, seal indicators, and berth clearance slips posted beside the ${stationName} lock.`,
@@ -142,7 +143,7 @@ export function buildNewStationDraft(opts: {
         name: `${stationName} Storefront`,
         kind: "indoor",
         rect: [
-          [175, 100],
+          [170, 100],
           [205, 125],
         ],
         detailKey: "trade counter",
@@ -166,7 +167,7 @@ export function buildNewStationDraft(opts: {
         name: "Registry & Dispatch",
         kind: "indoor",
         rect: [
-          [175, 100],
+          [170, 100],
           [205, 125],
         ],
         detailKey: "registry terminal",
@@ -180,7 +181,7 @@ export function buildNewStationDraft(opts: {
         kind: "indoor",
         rect: [
           [135, 100],
-          [175, 125],
+          [170, 125],
         ],
         detailKey: "watch console",
         detailProse: `Traffic telemetry screens and transponder logs tracking inbound hulls approaching ${stationName}.`,
@@ -208,15 +209,6 @@ export function buildNewStationDraft(opts: {
         room_budget: { target: totalRooms, maximum: totalRooms + 4 },
       },
     },
-    [localityId]: {
-      kind: "locality",
-      def: {
-        region: regionId,
-        name: stationName,
-        kind: localityKind,
-        footprint: footprintPoly,
-      },
-    },
     [siteId]: {
       kind: "site",
       def: {
@@ -228,9 +220,7 @@ export function buildNewStationDraft(opts: {
     [structureId]: {
       kind: "structure",
       def: {
-        name: stationName,
         site: siteId,
-        setting,
         footprint: footprintPoly,
         floors,
       },
@@ -238,6 +228,7 @@ export function buildNewStationDraft(opts: {
   };
 
   const firstRoomPerDeck: string[] = [];
+  const liftRoomPerDeck: string[] = [];
 
   for (let d = 0; d < deckCount; d++) {
     const specs = roomSpecs[d] ?? [
@@ -254,9 +245,13 @@ export function buildNewStationDraft(opts: {
       },
     ];
     let prevRoomId: string | null = null;
-    for (const sp of specs) {
+    for (let idx = 0; idx < specs.length; idx++) {
+      const sp = specs[idx]!;
       const rid = `room.${slug}_${sp.suffix}`;
       if (!firstRoomPerDeck[d]) firstRoomPerDeck[d] = rid;
+      // Align the lift shaft through the central [135,100]-[170,125] column across decks
+      if (d === 0 && idx === 1) liftRoomPerDeck[d] = rid;
+      else if (d > 0 && idx === 0) liftRoomPerDeck[d] = rid;
       const roomDef: Record<string, unknown> = {
         name: sp.name,
         kind: sp.kind,
@@ -278,48 +273,39 @@ export function buildNewStationDraft(opts: {
         def: roomDef,
       };
       if (prevRoomId) {
-        const fwd = `exit.${prevRoomId.replace("room.", "")}_to_${sp.suffix}`;
-        const rev = `exit.${sp.suffix}_to_${prevRoomId.replace("room.", "")}`;
-        entries[fwd] = {
+        const edgeId = `exit.${prevRoomId.replace("room.", "")}_to_${sp.suffix}`;
+        entries[edgeId] = {
           kind: "exit",
           def: {
             from: prevRoomId,
             to: rid,
-            names: ["east", "e"],
-            portal: { mode: "door" },
-          },
-        };
-        entries[rev] = {
-          kind: "exit",
-          def: {
-            from: rid,
-            to: prevRoomId,
-            names: ["west", "w"],
+            names: ["East <E>;e;east", "West <W>;w;west"],
             portal: { mode: "door" },
           },
         };
       }
       prevRoomId = rid;
     }
+    if (!liftRoomPerDeck[d]) liftRoomPerDeck[d] = firstRoomPerDeck[d]!;
     if (d > 0) {
-      const lower = firstRoomPerDeck[d - 1]!;
-      const upper = firstRoomPerDeck[d]!;
+      const lower = liftRoomPerDeck[d - 1]!;
+      const upper = liftRoomPerDeck[d]!;
+      const zLo = (d - 1) * 5;
+      const zHi = d * 5;
       entries[`exit.lift_${d - 1}_to_${d}`] = {
         kind: "exit",
         def: {
           from: lower,
           to: upper,
-          names: ["up", "u", "lift"],
-          portal: { mode: "lift", dz_m: 5 },
-        },
-      };
-      entries[`exit.lift_${d}_to_${d - 1}`] = {
-        kind: "exit",
-        def: {
-          from: upper,
-          to: lower,
-          names: ["down", "d", "lift"],
-          portal: { mode: "lift", dz_m: -5 },
+          names: ["Upper Deck <U>;u;up;lift", "Lower Deck <D>;d;down;lift"],
+          portal: {
+            mode: "lift",
+            dz_m: 5,
+            at: [
+              [152.5, 112.5, zLo],
+              [152.5, 112.5, zHi],
+            ],
+          },
         },
       };
     }
@@ -336,16 +322,16 @@ export function buildNewStationDraft(opts: {
     },
   };
 
-  const stationRequires: Array<{ id: string; version: number }> = [];
-  if (opts.includeRegionPack === true) {
-    stationRequires.push({ id: regionId, version: 1 });
-  }
+  const stationRequires: Array<{ id: string; version: number }> = [
+    { id: regionId, version: 1 },
+  ];
 
   const stationDoc: JsonValue = {
     manifest: {
       id: packId,
       version: 1,
       kind: "neighborhood",
+      digest: "0".repeat(64),
       requires: stationRequires,
     },
     entries: entries as JsonValue,
@@ -360,6 +346,7 @@ export function buildNewStationDraft(opts: {
         id: castPackId,
         version: 1,
         kind: "campaign_seed",
+        digest: "0".repeat(64),
         requires: [{ id: packId, version: 1 }],
       },
       entries: {
@@ -423,6 +410,7 @@ export function buildNewStationDraft(opts: {
         id: regionId,
         version: 1,
         kind: "region",
+        digest: "0".repeat(64),
         requires: [],
       },
       entries: {
@@ -526,11 +514,9 @@ export function buildNewUnitDraft(opts: {
         ? "capital"
         : opts.archetype === "assault_biped"
           ? "walker"
-          : opts.archetype === "scout_recon"
-            ? "wheeled"
-            : isDrone
-              ? "drone"
-              : "armour";
+          : isDrone
+            ? "drone"
+            : "armour";
 
   const sections = isShip
     ? [
@@ -984,6 +970,7 @@ export function buildNewUnitDraft(opts: {
       id: packId,
       version: 1,
       kind: "rules_definition",
+      digest: "0".repeat(64),
       requires: [
         { id: weaponPackId, version: 1 },
         { id: sensorPackId, version: 1 },
@@ -1105,6 +1092,7 @@ export function buildNewComponentDraft(opts: {
       id: packId,
       version: 1,
       kind: "rules_definition",
+      digest: "0".repeat(64),
       requires,
     },
     entries: {

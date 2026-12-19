@@ -64,7 +64,16 @@ describe("studio-wizards", () => {
       expect(bp!.rooms.every((r) => r.structureId.startsWith("structure."))).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 1)).toBe(true);
       expect(bp!.rooms.some((r) => r.floorIndex === 2)).toBe(true);
-      expect(bp!.exits.some((e) => e.portalMode === "lift" && e.dzM === 5)).toBe(true);
+      expect(bp!.exits.some((e) => e.portalMode === "lift" && e.dzM === 5 && e.hasPortalAt)).toBe(true);
+      // B-74: every generated exit uses one canonical 2-name entry (no 3-name lifts, no duplicate opposing entries)
+      expect(bp!.exits.every((e) => e.names.length === 2)).toBe(true);
+      // B-74: StructureDef strictly omits unknown name/setting fields
+      const stationEntries = (res.primary.doc as { entries: Record<string, { kind: string; def: Record<string, unknown> }> }).entries;
+      const structEntry = Object.values(stationEntries).find((e) => e.kind === "structure")!;
+      expect("name" in structEntry.def).toBe(false);
+      expect("setting" in structEntry.def).toBe(false);
+      expect(typeof structEntry.def.site).toBe("string");
+      expect(Object.values(stationEntries).some((e) => e.kind === "locality")).toBe(false);
       if (archetype === "relay_platform") expect(bp!.category).toBe("relay_compound");
       if (archetype === "mining_outpost") expect(bp!.category).toBe("surface_site");
 
@@ -153,7 +162,12 @@ describe("studio-wizards", () => {
       } else {
         expect(parsed!.isShip).toBe(false);
         expect(parsed!.maxSpeedCms).toBeGreaterThan(0);
-        if (archetype === "scout_recon") expect(parsed!.mobilityKind).toBe("wheeled");
+        // B-74: scout_recon uses valid UnitClass "armour" (wheeled is a mobility mode, not a UnitClass)
+        expect(["armour", "walker", "drone", "hauler", "vehicle", "station", "capital"]).toContain(parsed!.unitClass);
+        if (archetype === "scout_recon") {
+          expect(parsed!.unitClass).toBe("armour");
+          expect(parsed!.mobilityKind).toBe("wheeled");
+        }
         if (archetype === "assault_biped") expect(parsed!.mobilityKind).toBe("legged");
         if (archetype === "line_tank") {
           expect(parsed!.mobilityKind).toBe("tracked");

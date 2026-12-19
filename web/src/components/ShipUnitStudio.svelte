@@ -139,6 +139,11 @@
 
   $effect(() => {
     if (!model) return;
+    if (activeSectionTab === "logistics" && !model.hasLogistics) {
+      activeSectionTab = "armor";
+    } else if (activeSectionTab === "interior" && !model.hasInterior) {
+      activeSectionTab = "armor";
+    }
     if (!model.sections.some((s) => s.id === selectedSectionId)) {
       selectedSectionId = model.sections[0]?.id ?? "";
     }
@@ -405,20 +410,24 @@
           >
             Hardpoints &amp; Mobility ({model.components.length})
           </button>
-          <button
-            type="button"
-            class:active={activeSectionTab === "logistics"}
-            onclick={() => (activeSectionTab = "logistics")}
-          >
-            Drive &amp; Stowage
-          </button>
-          <button
-            type="button"
-            class:active={activeSectionTab === "interior"}
-            onclick={() => (activeSectionTab = "interior")}
-          >
-            Ship Interior ({model.interiorRooms.length})
-          </button>
+          {#if model.hasLogistics}
+            <button
+              type="button"
+              class:active={activeSectionTab === "logistics"}
+              onclick={() => (activeSectionTab = "logistics")}
+            >
+              Drive &amp; Stowage
+            </button>
+          {/if}
+          {#if model.hasInterior}
+            <button
+              type="button"
+              class:active={activeSectionTab === "interior"}
+              onclick={() => (activeSectionTab = "interior")}
+            >
+              Ship Interior ({model.interiorRooms.length})
+            </button>
+          {/if}
           <button
             type="button"
             class:active={activeSectionTab === "duel"}
@@ -682,7 +691,7 @@
               </div>
             {/if}
           </div>
-        {:else if activeSectionTab === "logistics"}
+        {:else if activeSectionTab === "logistics" && model.hasLogistics}
           <div class="sub-card">
             <h4>Ship Mass, Berths &amp; Flip-Burn Drive</h4>
             <div class="field-row">
@@ -980,7 +989,7 @@
               </div>
             {/if}
           </div>
-        {:else if activeSectionTab === "interior"}
+        {:else if activeSectionTab === "interior" && model.hasInterior}
           <div class="sub-card">
             <h4>Ship Interior Compartment Graph</h4>
             {#if interiorAudit}

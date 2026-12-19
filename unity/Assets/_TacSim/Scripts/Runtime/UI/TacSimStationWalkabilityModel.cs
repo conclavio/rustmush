@@ -106,16 +106,21 @@ namespace TacSim.UI
                 string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
                 if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
                 bool bidirectional = ex.Names.Count >= 2;
-                forward[f].Add((t, ex.Id, ex.Names));
-                reverse[t].Add(f);
-                edgePairs.Add(f + "->" + t);
-                if (bidirectional)
+                bool locked = !string.IsNullOrWhiteSpace(ex.Lock);
+                // Locked exits are not public ways (mush-atlas/src/validate.rs: `let public = def.lock.is_none();`).
+                if (!locked)
                 {
-                    // Canonical mush-atlas 2-name exit defines both directions on one entry.
-                    forward[t].Add((f, ex.Id, new List<string> { ex.Names[1] }));
-                    reverse[f].Add(t);
-                    edgePairs.Add(t + "->" + f);
+                    forward[f].Add((t, ex.Id, ex.Names));
+                    reverse[t].Add(f);
+                    if (bidirectional)
+                    {
+                        // Canonical mush-atlas 2-name exit defines both directions on one entry.
+                        forward[t].Add((f, ex.Id, new List<string> { ex.Names[1] }));
+                        reverse[f].Add(t);
+                    }
                 }
+                edgePairs.Add(f + "->" + t);
+                if (bidirectional) edgePairs.Add(t + "->" + f);
                 normExits.Add((ex.Id, f, t, ex.Names));
             }
 
@@ -162,7 +167,9 @@ namespace TacSim.UI
 
             for (int i = 0; i < blueprint.Rooms.Count; i++)
             {
-                string rid = blueprint.Rooms[i].Id;
+                var rm = blueprint.Rooms[i];
+                if (string.Equals(rm.Access, "restricted", StringComparison.Ordinal)) continue;
+                string rid = rm.Id;
                 if (!report.HopDistance.ContainsKey(rid))
                     report.UnreachableRoomIds.Add(rid);
                 else if (!canReturn.Contains(rid))
@@ -215,7 +222,7 @@ namespace TacSim.UI
                 }
             }
 
-            report.ReachableCount = report.TotalRooms - report.UnreachableRoomIds.Count;
+            report.ReachableCount = report.HopDistance.Count;
             int penalty =
                 report.UnreachableRoomIds.Count * 18 +
                 report.OneWayTrapRoomIds.Count * 12 +
@@ -225,7 +232,7 @@ namespace TacSim.UI
             return report;
         }
 
-        public static StudioShortestPathResult FindShortestPath(StationBlueprint blueprint, string fromRoomId, string toRoomId)
+        public static StudioShortestPathResult FindShortestPath(StationBlueprint blueprint, string fromRoomId, string toRoomId, bool includeLocked = false)
         {
             var result = new StudioShortestPathResult { FromRoomId = fromRoomId ?? string.Empty, ToRoomId = toRoomId ?? string.Empty };
             if (blueprint == null) return result;
@@ -250,6 +257,7 @@ namespace TacSim.UI
             for (int i = 0; i < blueprint.Exits.Count; i++)
             {
                 var ex = blueprint.Exits[i];
+                if (!includeLocked && !string.IsNullOrWhiteSpace(ex.Lock)) continue;
                 string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
                 string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
                 if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
@@ -308,7 +316,77 @@ namespace TacSim.UI
 
         public static JsonNode RepairMissingReturnExit(JsonNode doc, string fromRoomId, string toRoomId, out string createdExitId, string returnName = "back")
         {
-            return TacSimStationLayoutModel.AddExit(doc, toRoomId, fromRoomId, out createdExitId, forwardName: returnName);
+            createdExitId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(fromRoomId) || string.IsNullOrEmpty(toRoomId))
+                return doc;
+
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            var roomSet = new HashSet<string>(StringComparer.Ordinal);
+            if (bp != null)
+            {
+                for (int i = 0; i < bp.Rooms.Count; i++) roomSet.Add(bp.Rooms[i].Id);
+            }
+            string packId = bp != null ? bp.PackId : string.Empty;
+
+            var clone = doc.Clone();
+            var entries = clone["entries"].AsObject();
+            if (entries != null)
+            {
+                string targetExitId = null;
+                JsonNode targetDef = null;
+                foreach (var kv in entries)
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "exit" || !kv.Value["def"].IsObject)
+                        continue;
+                    var def = kv.Value["def"];
+                    string rawFrom = def.Str("from", string.Empty);
+                    string rawTo = def.Str("to", string.Empty);
+                    string normFrom = NormalizeRoomRef(rawFrom, roomSet, packId);
+                    if (string.IsNullOrEmpty(normFrom)) normFrom = rawFrom;
+                    string normTo = NormalizeRoomRef(rawTo, roomSet, packId);
+                    if (string.IsNullOrEmpty(normTo)) normTo = rawTo;
+
+                    bool samePair =
+                        (string.Equals(normFrom, fromRoomId, StringComparison.Ordinal) && string.Equals(normTo, toRoomId, StringComparison.Ordinal)) ||
+                        (string.Equals(normFrom, toRoomId, StringComparison.Ordinal) && string.Equals(normTo, fromRoomId, StringComparison.Ordinal));
+                    if (!samePair) continue;
+
+                    var namesList = new List<string>();
+                    ContentStudioCatalog.ReadStringList(def["names"], namesList);
+                    namesList.RemoveAll(string.IsNullOrWhiteSpace);
+                    if (namesList.Count >= 2)
+                    {
+                        createdExitId = kv.Key;
+                        return doc;
+                    }
+                    if (string.Equals(normFrom, toRoomId, StringComparison.Ordinal) && string.Equals(normTo, fromRoomId, StringComparison.Ordinal))
+                    {
+                        createdExitId = kv.Key;
+                        return doc;
+                    }
+                    if (targetDef == null)
+                    {
+                        targetExitId = kv.Key;
+                        targetDef = def;
+                    }
+                }
+                if (targetDef != null)
+                {
+                    var existing = new List<string>();
+                    ContentStudioCatalog.ReadStringList(targetDef["names"], existing);
+                    existing.RemoveAll(string.IsNullOrWhiteSpace);
+                    string fwd = existing.Count > 0 ? existing[0] : toRoomId;
+                    string rev = string.IsNullOrWhiteSpace(returnName) ? "back" : returnName.Trim();
+                    var pair = JsonNode.NewArray();
+                    pair.Add(JsonNode.FromString(fwd));
+                    pair.Add(JsonNode.FromString(rev));
+                    targetDef["names"] = pair;
+                    createdExitId = targetExitId;
+                    return clone;
+                }
+            }
+
+            return TacSimStationLayoutModel.AddExit(doc, fromRoomId, toRoomId, out createdExitId, reverseName: returnName);
         }
 
         public static JsonNode RepairAllWalkabilityIssues(JsonNode doc, out int fixedCount, string preferredStartRoomId = "")
@@ -344,6 +422,7 @@ namespace TacSim.UI
                 for (int e = 0; e < bp.Exits.Count; e++)
                 {
                     var ex = bp.Exits[e];
+                    if (!string.IsNullOrWhiteSpace(ex.Lock)) continue;
                     string f = NormalizeRoomRef(ex.From, roomSet, bp.PackId);
                     string t = NormalizeRoomRef(ex.To, roomSet, bp.PackId);
                     if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
@@ -417,7 +496,7 @@ namespace TacSim.UI
                     overlapDecks.Add(rep.OverlappingPairs[i].FloorIndex);
                 foreach (int deckIdx in overlapDecks)
                 {
-                    curDoc = TacSimStationAutoLayoutModel.AutoArrangeDeck(curDoc, deckIdx, out int moved, 5f, 5f);
+                    curDoc = TacSimStationAutoLayoutModel.AutoArrangeDeck(curDoc, deckIdx, out int moved, 0f, 5f);
                     fixedCount += moved;
                 }
             }

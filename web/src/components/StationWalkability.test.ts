@@ -40,10 +40,15 @@ describe("StationLayoutStudio Walkability & Pathfinder", () => {
     const fixBtn = getByRole("button", { name: /Fix 1-Way Exit/ });
     await fireEvent.click(fixBtn);
     expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]![0] as { entries: Record<string, { kind: string; def: { from: string; to: string } }> };
-    const hasReturn = Object.values(updated.entries).some(
-      (e) => e.kind === "exit" && e.def.from === "room.vault" && e.def.to === "room.berth",
-    );
-    expect(hasReturn).toBe(true);
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { kind: string; def: { from: string; to: string; names: string[] } }>;
+    };
+    const exitEntries = Object.values(updated.entries).filter((e) => e.kind === "exit");
+    // B-73: Repair upgrades the existing 1-way exit in-place into a canonical 2-name pair without duplicating it
+    expect(exitEntries).toHaveLength(1);
+    expect(exitEntries[0]!.def.from).toBe("room.berth");
+    expect(exitEntries[0]!.def.to).toBe("room.vault");
+    expect(exitEntries[0]!.def.names).toHaveLength(2);
+    expect(exitEntries[0]!.def.names[1]).toBe("west");
   });
 });

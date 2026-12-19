@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
@@ -230,5 +232,21 @@ describe("ship-interior-audit", () => {
     expect(after.airlockRoomId).toBe("airlock");
     expect(after.errorCount).toBe(0);
     expect(after.readinessScore).toBe(100);
+  });
+
+  it("audits shipped corvette.json at 100% with zero traps or asymmetric hatches (B-73)", () => {
+    const corvettePath = path.resolve(
+      process.cwd(),
+      "../crates/tacsim/content/units/corvette.json",
+    );
+    const corvetteDoc = JSON.parse(fs.readFileSync(corvettePath, "utf-8")) as JsonValue;
+    const rep = analyzeShipInterior(corvetteDoc);
+    expect(rep.hasInterior).toBe(true);
+    expect(rep.unreachableRoomIds).toEqual([]);
+    expect(rep.asymmetricHatches).toEqual([]);
+    expect(rep.errorCount).toBe(0);
+    expect(rep.warningCount).toBe(0);
+    expect(rep.readinessScore).toBe(100);
+    expect(healShipInterior(corvetteDoc).fixedCount).toBe(0);
   });
 });

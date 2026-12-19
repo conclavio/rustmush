@@ -132,22 +132,28 @@ export function analyzeStationWalkability(
     reverse.set(r.id, []);
   }
 
-  const normalizedExits: Array<{ id: string; from: string; to: string; names: string[]; bidirectional: boolean }> = [];
+  const normalizedExits: Array<{ id: string; from: string; to: string; names: string[]; bidirectional: boolean; locked: boolean }> = [];
   for (const ex of blueprint.exits) {
     const from = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
     const to = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
     if (!from || !to || from === to) continue;
     const bidirectional = ex.names.length >= 2;
-    forward.get(from)!.push({ to, exitId: ex.id, names: ex.names });
-    reverse.get(to)!.push(from);
+    const locked = Boolean(ex.lock && ex.lock.trim().length > 0);
+    // Locked exits are not public ways (mush-atlas/src/validate.rs: `let public = def.lock.is_none();`).
+    if (!locked) {
+      forward.get(from)!.push({ to, exitId: ex.id, names: ex.names });
+      reverse.get(to)!.push(from);
+      if (bidirectional) {
+        // Canonical mush-atlas 2-name exit (`names.length >= 2`) defines both directions on one entry.
+        forward.get(to)!.push({ to: from, exitId: ex.id, names: [ex.names[1]!] });
+        reverse.get(from)!.push(to);
+      }
+    }
     edgePairs.add(`${from}->${to}`);
     if (bidirectional) {
-      // Canonical mush-atlas 2-name exit (`names.length >= 2`) defines both directions on one entry.
-      forward.get(to)!.push({ to: from, exitId: ex.id, names: [ex.names[1]!] });
-      reverse.get(from)!.push(to);
       edgePairs.add(`${to}->${from}`);
     }
-    normalizedExits.push({ id: ex.id, from, to, names: ex.names, bidirectional });
+    normalizedExits.push({ id: ex.id, from, to, names: ex.names, bidirectional, locked });
   }
 
   // Forward BFS from start room
@@ -188,6 +194,8 @@ export function analyzeStationWalkability(
   const unreachableRoomIds: string[] = [];
   const oneWayTrapRoomIds: string[] = [];
   for (const r of blueprint.rooms) {
+    // Restricted rooms are staff-only and exempt from public reachability (mush-atlas `own_public`).
+    if (r.access === "restricted") continue;
     if (hopDistance[r.id] === undefined) {
       unreachableRoomIds.push(r.id);
     } else if (!canReturn.has(r.id)) {
@@ -233,7 +241,7 @@ export function analyzeStationWalkability(
   }
 
   const totalRooms = blueprint.rooms.length;
-  const reachableCount = totalRooms - unreachableRoomIds.length;
+  const reachableCount = Object.keys(hopDistance).length;
   const penalty =
     unreachableRoomIds.length * 18 +
     oneWayTrapRoomIds.length * 12 +
@@ -254,11 +262,12 @@ export function analyzeStationWalkability(
   };
 }
 
-/** Compute the shortest walkable path between two rooms (including cross-deck stairs/lifts). */
+/** Compute the shortest walkable public path between two rooms (including cross-deck stairs/lifts). */
 export function findShortestRoomPath(
   blueprint: StationBlueprint,
   fromRoomId: string,
   toRoomId: string,
+  includeLocked = false,
 ): ShortestPathResult {
   const empty: ShortestPathResult = {
     found: false,
@@ -281,6 +290,7 @@ export function findShortestRoomPath(
   const adj = new Map<string, Array<{ to: string; exitId: string; exitName: string }>>();
   for (const r of blueprint.rooms) adj.set(r.id, []);
   for (const ex of blueprint.exits) {
+    if (!includeLocked && ex.lock && ex.lock.trim().length > 0) continue;
     const f = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
     const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
     if (!f || !t || f === t) continue;
@@ -333,17 +343,67 @@ export function findShortestRoomPath(
   return { found: true, fromRoomId, toRoomId, roomIds, steps };
 }
 
-/** One-click repair adding the missing reverse exit from `toRoomId` back to `fromRoomId`. */
+/**
+ * One-click repair making a 1-way exit bidirectional in-place (upgrading `names` to a canonical
+ * mush-atlas 2-name pair without creating duplicate exit entries). Does nothing if the pair
+ * already has a bidirectional or reverse exit.
+ */
 export function repairMissingReturnExit(
   doc: JsonValue,
   fromRoomId: string,
   toRoomId: string,
   returnName = "back",
 ): JsonValue {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return doc;
+  const bp = extractStationBlueprint(doc);
+  const roomSet = new Set<string>(bp?.rooms.map((r) => r.id) ?? []);
+  const packId = bp?.packId ?? "";
+  const root = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries =
+    root.entries && typeof root.entries === "object" && !Array.isArray(root.entries)
+      ? (root.entries as Record<string, unknown>)
+      : null;
+
+  if (entries) {
+    let targetDef: Record<string, unknown> | null = null;
+    for (const raw of Object.values(entries)) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const entry = raw as Record<string, unknown>;
+      if (entry.kind !== "exit" || !entry.def || typeof entry.def !== "object" || Array.isArray(entry.def)) {
+        continue;
+      }
+      const def = entry.def as Record<string, unknown>;
+      const rawFrom = typeof def.from === "string" ? def.from : "";
+      const rawTo = typeof def.to === "string" ? def.to : "";
+      const normFrom = normalizeRoomRef(rawFrom, roomSet, packId) ?? rawFrom;
+      const normTo = normalizeRoomRef(rawTo, roomSet, packId) ?? rawTo;
+      const names = Array.isArray(def.names)
+        ? def.names.filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+        : [];
+      // Already bidirectional or reverse exit already exists -> do not write a duplicate
+      if ((normFrom === fromRoomId && normTo === toRoomId) || (normFrom === toRoomId && normTo === fromRoomId)) {
+        if (names.length >= 2) return doc;
+        if (normFrom === toRoomId && normTo === fromRoomId) return doc;
+        if (normFrom === fromRoomId && normTo === toRoomId && !targetDef) {
+          targetDef = def;
+        }
+      }
+    }
+    if (targetDef) {
+      const existing = Array.isArray(targetDef.names)
+        ? targetDef.names.filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+        : [];
+      const fwd = existing[0] ?? toRoomId;
+      const rev = returnName.trim() || "back";
+      targetDef.names = [fwd, rev];
+      return root as JsonValue;
+    }
+  }
+
   const res = addStationExit(doc, {
-    from: toRoomId,
-    to: fromRoomId,
-    forwardName: returnName,
+    from: fromRoomId,
+    to: toRoomId,
+    reverseName: returnName,
   });
   return res.doc;
 }
@@ -384,6 +444,7 @@ export function repairAllWalkabilityIssues(
     const adj = new Map<string, string[]>();
     for (const r of bp.rooms) adj.set(r.id, []);
     for (const ex of bp.exits) {
+      if (ex.lock && ex.lock.trim().length > 0) continue;
       const f = normalizeRoomRef(ex.from, roomSet, bp.packId);
       const t = normalizeRoomRef(ex.to, roomSet, bp.packId);
       if (!f || !t || f === t) continue;
@@ -449,7 +510,7 @@ export function repairAllWalkabilityIssues(
     report = analyzeStationWalkability(bp, preferredStartRoomId);
     const overlappingDecks = new Set(report.overlappingPairs.map((p) => p.floorIndex));
     for (const deckIdx of overlappingDecks) {
-      const arranged = autoArrangeStationDeck(curDoc, deckIdx, 5, 5);
+      const arranged = autoArrangeStationDeck(curDoc, deckIdx, 0, 5);
       if (arranged.movedCount > 0) {
         curDoc = arranged.doc;
         fixedCount += arranged.movedCount;

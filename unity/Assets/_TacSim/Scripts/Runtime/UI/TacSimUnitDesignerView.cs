@@ -25,6 +25,8 @@ namespace TacSim.UI
         private readonly List<Image> _sectionImages = new List<Image>();
         private readonly List<Text> _sectionLabels = new List<Text>();
         private readonly List<string> _sectionIds = new List<string>();
+        private Button _driveBoostBtn;
+        private Button _addShipRoomBtn;
 
         private JsonNode _doc;
         private UnitShipModel _model;
@@ -39,6 +41,8 @@ namespace TacSim.UI
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
+        public bool IsDriveBoostEnabled => _driveBoostBtn != null && _driveBoostBtn.interactable;
+        public bool IsAddShipRoomEnabled => _addShipRoomBtn != null && _addShipRoomBtn.interactable;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -64,8 +68,13 @@ namespace TacSim.UI
                 if (_headerText != null) _headerText.text = "Select a ship or combat unit pack (units/*.json) to visualize.";
                 if (_telemetryText != null) _telemetryText.text = string.Empty;
                 for (int i = 0; i < _sectionTiles.Count; i++) _sectionTiles[i].gameObject.SetActive(false);
+                if (_driveBoostBtn != null) _driveBoostBtn.interactable = false;
+                if (_addShipRoomBtn != null) _addShipRoomBtn.interactable = false;
                 return;
             }
+
+            if (_driveBoostBtn != null) _driveBoostBtn.interactable = _model.HasDrive;
+            if (_addShipRoomBtn != null) _addShipRoomBtn.interactable = _model.HasInterior;
 
             bool foundSel = false;
             for (int i = 0; i < _model.Sections.Count; i++)
@@ -268,18 +277,20 @@ namespace TacSim.UI
 
         public void BoostShipDrive(double accelDeltaMg)
         {
-            if (_doc == null || _model == null) return;
+            if (_doc == null || _model == null || !_model.HasDrive) return;
             double nextAccel = Math.Max(50.0, _model.AccelMg + accelDeltaMg);
             var updated = TacSimUnitDesignerModel.UpdateShipDrive(_doc, null, nextAccel, null);
-            _onCommitDoc?.Invoke(updated, $"Adjusted flip-burn drive acceleration to {nextAccel:0} mg.");
+            if (!ReferenceEquals(updated, _doc))
+                _onCommitDoc?.Invoke(updated, $"Adjusted flip-burn drive acceleration to {nextAccel:0} mg.");
         }
 
         public void TriggerAddInteriorCompartment()
         {
-            if (_doc == null || _model == null) return;
+            if (_doc == null || _model == null || !_model.HasInterior) return;
             string connectFrom = _model.InteriorRooms.Count > 0 ? _model.InteriorRooms[0].Id : string.Empty;
             var updated = TacSimUnitDesignerModel.AddInteriorRoom(_doc, "Compartment " + (_model.InteriorRooms.Count + 1), connectFrom, out string roomId);
-            _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
+            if (!ReferenceEquals(updated, _doc) && !string.IsNullOrEmpty(roomId))
+                _onCommitDoc?.Invoke(updated, $"Added ship interior compartment {roomId}.");
         }
 
         public void TriggerNormalizeBandWeights(string band)
@@ -341,8 +352,8 @@ namespace TacSim.UI
             AddChip(ctrlBg.transform, "Armor -20", 0.145f, 0.275f, () => AdjustSelectedSectionArmor(-20));
             AddChip(ctrlBg.transform, "Add Laser", 0.285f, 0.425f, () => MountWeaponOnSelected("tacsim.weapon.laser_mk1"));
             AddChip(ctrlBg.transform, "Add ECM", 0.43f, 0.56f, () => MountSensorOnSelected("tacsim.sensor.ecm_mk1"));
-            AddChip(ctrlBg.transform, "Drive +250mg", 0.57f, 0.74f, () => BoostShipDrive(250.0));
-            AddChip(ctrlBg.transform, "Add Ship Room", 0.75f, 0.99f, TriggerAddInteriorCompartment, new Color(0.14f, 0.32f, 0.26f));
+            _driveBoostBtn = AddChip(ctrlBg.transform, "Drive +250mg", 0.57f, 0.74f, () => BoostShipDrive(250.0));
+            _addShipRoomBtn = AddChip(ctrlBg.transform, "Add Ship Room", 0.75f, 0.99f, TriggerAddInteriorCompartment, new Color(0.14f, 0.32f, 0.26f));
         }
 
         private void RenderPaperDoll()
@@ -476,10 +487,11 @@ namespace TacSim.UI
             RenderTelemetry();
         }
 
-        private void AddChip(Transform parent, string label, float x0, float x1, Action onClick, Color? bg = null)
+        private Button AddChip(Transform parent, string label, float x0, float x1, Action onClick, Color? bg = null)
         {
             var btn = CreateButton(parent, label, bg ?? new Color(0.14f, 0.24f, 0.36f), onClick);
             SetRect(btn.GetComponent<RectTransform>(), new Vector2(x0, 0.06f), new Vector2(x1, 0.32f), Vector2.zero, Vector2.zero);
+            return btn;
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color color, TacSimUiTheme.ChromeKind chrome = TacSimUiTheme.ChromeKind.Panel)

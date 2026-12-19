@@ -313,6 +313,17 @@ namespace TacSim.Tests
                 view.Refresh(latest);
                 Assert.AreEqual("Command Tank", view.CurrentModel.Label);
                 Assert.AreEqual(320, latest["entries"]["tacsim.unit.tank"]["def"]["sections"][0]["facets"][0].Int("armor"));
+
+                // B-76: Ground unit without logistics/interior disables ship drive & room actions and refuses partial blocks
+                Assert.IsFalse(view.IsDriveBoostEnabled);
+                Assert.IsFalse(view.IsAddShipRoomEnabled);
+                JsonNode beforeGroundShipActions = latest;
+                view.BoostShipDrive(250.0);
+                view.TriggerAddInteriorCompartment();
+                Assert.AreSame(beforeGroundShipActions, latest);
+                Assert.AreSame(beforeGroundShipActions, TacSimUnitDesignerModel.UpdateShipDrive(beforeGroundShipActions, null, 250.0, null));
+                Assert.AreSame(beforeGroundShipActions, TacSimUnitDesignerModel.AddInteriorRoom(beforeGroundShipActions, "Bogus Deck", string.Empty, out string bogusRoomId));
+                Assert.AreEqual(string.Empty, bogusRoomId);
             }
             finally
             {

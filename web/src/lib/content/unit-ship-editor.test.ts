@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
@@ -206,5 +208,14 @@ describe("Ship & Combat Unit Designer model", () => {
     const parsedId = extractUnitShipModel(patchedId)!;
     expect(parsedId.sensorHeightCm).toBe(1500);
     expect(parsedId.heatMax).toBe(1000);
+  });
+
+  it("refuses creating partial logistics or interior blocks on ground unit line_tank (B-76)", () => {
+    const tankPath = path.resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json");
+    const lineTankDoc = JSON.parse(fs.readFileSync(tankPath, "utf-8")) as JsonValue;
+    expect(updateShipLogistics(lineTankDoc, { accelMg: 250 })).toBe(lineTankDoc);
+    const addRes = addShipInteriorRoom(lineTankDoc, { name: "Bogus Deck" });
+    expect(addRes.doc).toBe(lineTankDoc);
+    expect(addRes.roomId).toBe("");
   });
 });

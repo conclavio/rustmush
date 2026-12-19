@@ -36,7 +36,7 @@ function stripPackRoomRef(raw: string, packId: string): string {
 export function autoArrangeStationDeck(
   doc: JsonValue,
   deckIndex: number,
-  gapM = 5,
+  gapM = 0,
   gridSize = 5,
   maxRowWidthM = 110,
 ): { doc: JsonValue; movedCount: number } {
@@ -154,7 +154,7 @@ export function stampStationWingTemplate(
         name: "Pressure Lock",
         shortDesc: "Dual-bulkhead airlock vestibule.",
         desc: "Green pressure gauges and steel deck grates separate the gantry from the concourse.",
-        dx: 30,
+        dx: 25,
         dy: 0,
         w: 20,
         h: 15,
@@ -167,11 +167,11 @@ export function stampStationWingTemplate(
         name: "Dockmaster Office",
         shortDesc: "Berth clearance and manifest desk.",
         desc: "Glass-fronted dispatch consoles track inbound clearances and tug assignments.",
-        dx: 30,
-        dy: 20,
+        dx: 25,
+        dy: 15,
         w: 20,
         h: 15,
-        access: "staff",
+        access: "restricted",
         details: {
           consoles: "Backlit berth schedules and radio log terminals.",
           window: "Reinforced sight glass overlooking the umbilical bay.",
@@ -201,7 +201,7 @@ export function stampStationWingTemplate(
         name: "Drydock Fitting Bay",
         shortDesc: "Armor plate and thruster workbay.",
         desc: "Welding gantries surround a recessed chassis cradle with overhead crane tracks.",
-        dx: 30,
+        dx: 25,
         dy: 0,
         w: 30,
         h: 20,
@@ -215,7 +215,7 @@ export function stampStationWingTemplate(
         shortDesc: "Spares and actuator storeroom.",
         desc: "Labeled steel bins hold spare servo linkages, seals, and diagnostic harnesses.",
         dx: 0,
-        dy: 20,
+        dy: 15,
         w: 25,
         h: 15,
         details: {
@@ -247,7 +247,7 @@ export function stampStationWingTemplate(
         name: "Crew Cabins",
         shortDesc: "Compact shift-berth sleeping bay.",
         desc: "Stacked bunk alcoves and bolted kit lockers serve off-watch crews between runs.",
-        dx: 30,
+        dx: 25,
         dy: 0,
         w: 25,
         h: 15,
@@ -261,7 +261,7 @@ export function stampStationWingTemplate(
         shortDesc: "Communal dining and hot-brew hall.",
         desc: "Bolted alloy tables and a steam-vented serving counter anchor the off-duty lounge.",
         dx: 0,
-        dy: 20,
+        dy: 15,
         w: 25,
         h: 15,
         details: {
@@ -294,7 +294,7 @@ export function stampStationWingTemplate(
         name: "Exchange Floor",
         shortDesc: "Commodity clearing and quote hall.",
         desc: "Illuminated quote boards display spot lots for water, ore, and manufactured stock.",
-        dx: 35,
+        dx: 30,
         dy: 0,
         w: 25,
         h: 20,
@@ -308,7 +308,7 @@ export function stampStationWingTemplate(
         shortDesc: "Provisions and ship stores counter.",
         desc: "Reinforced glass counters showcase vacuum seals, rations, and deck consumables.",
         dx: 0,
-        dy: 20,
+        dy: 15,
         w: 25,
         h: 15,
         details: {
@@ -347,9 +347,13 @@ export function stampStationWingTemplate(
     const fromId = createdRoomIds[aIdx];
     const toId = createdRoomIds[bIdx];
     if (fromId && toId) {
-      curDoc = addStationExit(curDoc, { from: fromId, to: toId, forwardName: fwd }).doc;
-      curDoc = addStationExit(curDoc, { from: toId, to: fromId, forwardName: rev }).doc;
-      createdExitCount += 2;
+      curDoc = addStationExit(curDoc, {
+        from: fromId,
+        to: toId,
+        forwardName: fwd,
+        reverseName: rev,
+      }).doc;
+      createdExitCount += 1;
     }
   }
 
@@ -367,13 +371,9 @@ export function stampStationWingTemplate(
       from: anchorRoomId,
       to: createdRoomIds[0],
       forwardName: wingLabel,
+      reverseName: "main",
     }).doc;
-    curDoc = addStationExit(curDoc, {
-      from: createdRoomIds[0],
-      to: anchorRoomId,
-      forwardName: "main",
-    }).doc;
-    createdExitCount += 2;
+    createdExitCount += 1;
   }
 
   let createdManifoldId: string | null = null;

@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   analyzeStationWalkability,
   findShortestRoomPath,
@@ -213,5 +216,42 @@ describe("station-walkability", () => {
     const after = analyzeStationWalkability(extractStationBlueprint(healed.doc)!);
     expect(after.walkabilityScore).toBe(100);
     expect(after.unreachableRoomIds).toEqual([]);
+  });
+
+  it("audits shipped ceres_freeport at 100% with zero traps, excludes locked exits from public BFS, and repairs without duplicating exits (B-73)", () => {
+    const ceresPath = path.resolve(
+      process.cwd(),
+      "../crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+    );
+    const ceresDoc = JSON.parse(fs.readFileSync(ceresPath, "utf-8")) as JsonValue;
+    const bp = extractStationBlueprint(ceresDoc)!;
+    const rep = analyzeStationWalkability(bp);
+
+    expect(rep.startRoomId).toBe("room.c01_berth_gallery");
+    expect(rep.unreachableRoomIds).toEqual([]);
+    expect(rep.oneWayTrapRoomIds).toEqual([]);
+    expect(rep.asymmetricExits).toEqual([]);
+    expect(rep.overlappingPairs).toEqual([]);
+    expect(rep.walkabilityScore).toBe(100);
+
+    // Locked staff exits are excluded from public pathfinding unless includeLocked=true
+    expect(findShortestRoomPath(bp, "room.c01_berth_gallery", "room.c16_authority").found).toBe(false);
+    expect(findShortestRoomPath(bp, "room.c01_berth_gallery", "room.c16_authority", true).found).toBe(true);
+    expect(findShortestRoomPath(bp, "room.c08_chandlery", "room.c01_berth_gallery").found).toBe(true);
+
+    // Repair on an already-bidirectional pair is a strict no-op (no duplicate exit added)
+    const unchanged = repairMissingReturnExit(ceresDoc, "room.c01_berth_gallery", "room.c02_pressure", "south");
+    expect(unchanged).toBe(ceresDoc);
+
+    // Repair on a 1-name exit upgrades it in-place to 2 names instead of adding a duplicate entry
+    const beforeExits = Object.values((SAMPLE_STATION as { entries: Record<string, { kind: string }> }).entries).filter(
+      (e) => e.kind === "exit",
+    ).length;
+    const repaired = repairMissingReturnExit(SAMPLE_STATION, "room.concourse", "room.trap", "down") as {
+      entries: Record<string, { kind: string; def: { names: string[] } }>;
+    };
+    const afterExits = Object.values(repaired.entries).filter((e) => e.kind === "exit").length;
+    expect(afterExits).toBe(beforeExits);
+    expect(repaired.entries["exit.concourse_to_trap"]!.def.names).toEqual(["up", "down"]);
   });
 });

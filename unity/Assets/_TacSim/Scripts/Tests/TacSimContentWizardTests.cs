@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
 
@@ -30,6 +31,19 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, TacSimStationLayoutModel.Validate(bp).Count, $"Expected 0 issues for {arch}");
                 Assert.AreEqual(100, TacSimStationProseLinterModel.LintStationProse(bp).ProseScore);
                 Assert.AreEqual(100, TacSimStationDetailAuditModel.Audit(bp).DetailScore);
+                // B-74: StructureDef strictly omits unknown name/setting; exits are canonical 2-name pairs with portal.at on lifts
+                var stEntries = station.Primary.Doc["entries"].AsObject();
+                JsonNode structDef = null;
+                foreach (var kv in stEntries)
+                {
+                    if (kv.Value.Str("kind", string.Empty) == "structure") structDef = kv.Value["def"];
+                    Assert.AreNotEqual("locality", kv.Value.Str("kind", string.Empty));
+                }
+                Assert.IsNotNull(structDef);
+                Assert.IsFalse(structDef.ContainsKey("name"));
+                Assert.IsFalse(structDef.ContainsKey("setting"));
+                Assert.IsTrue(bp.Exits.TrueForAll(e => e.Names.Count == 2));
+                Assert.IsTrue(bp.Exits.Exists(e => e.PortalMode == "lift" && e.HasPortalAt));
 
                 if (arch == "relay_platform") Assert.AreEqual("relay_compound", bp.Category);
                 if (arch == "mining_outpost") Assert.AreEqual("surface_site", bp.Category);
@@ -87,7 +101,11 @@ namespace TacSim.Tests
                 {
                     Assert.IsFalse(parsed.IsShip);
                     Assert.Greater(parsed.MaxSpeedCms, 0);
-                    if (arch == "scout_recon") Assert.AreEqual("wheeled", parsed.MobilityKind);
+                    if (arch == "scout_recon")
+                    {
+                        Assert.AreEqual("armour", parsed.UnitClass);
+                        Assert.AreEqual("wheeled", parsed.MobilityKind);
+                    }
                     if (arch == "assault_biped") Assert.AreEqual("legged", parsed.MobilityKind);
                     if (arch == "line_tank") Assert.AreEqual("tracked", parsed.MobilityKind);
                 }

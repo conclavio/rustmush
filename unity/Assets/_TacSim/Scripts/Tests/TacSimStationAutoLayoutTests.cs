@@ -34,8 +34,10 @@ namespace TacSim.Tests
             var stamp = view.TriggerStampWing("market_wing");
             Assert.IsNotNull(stamp);
             Assert.AreEqual(3, stamp.CreatedRoomIds.Count);
-            Assert.AreEqual(6, stamp.CreatedExitCount);
+            Assert.AreEqual(3, stamp.CreatedExitCount);
             Assert.IsNotEmpty(stamp.CreatedManifoldId);
+            var stampIssues = TacSimStationLayoutModel.Validate(TacSimStationLayoutModel.ParseBlueprint(stamp.Doc));
+            Assert.IsFalse(stampIssues.Exists(i => i.IsError), "Stamped wing must have zero schema/portal errors");
 
             view.Refresh(latest, ContentStudioCatalog.Empty());
             string svg = view.ExportActiveDeckSvg();
@@ -44,17 +46,19 @@ namespace TacSim.Tests
             StringAssert.Contains("Exchange Floor", svg);
             StringAssert.Contains("25x20m", svg);
 
-            // Hab quarters & dock airlock parity (markers, staff access, examine details)
+            // Hab quarters & dock airlock parity (markers, restricted access, examine details, 1 exit per edge)
             var hab = TacSimStationAutoLayoutModel.StampWingTemplate(doc, 0, "hab_quarters", "room.a");
             Assert.AreEqual(3, hab.CreatedRoomIds.Count);
-            Assert.AreEqual(6, hab.CreatedExitCount);
+            Assert.AreEqual(3, hab.CreatedExitCount);
             var habBp = TacSimStationLayoutModel.ParseBlueprint(hab.Doc);
             Assert.IsTrue(habBp.Rooms.Exists(r => r.Name == "Crew Cabins" && r.Details.Count >= 2));
 
             var dock = TacSimStationAutoLayoutModel.StampWingTemplate(doc, 0, "dock_airlock", "room.a");
             var dockBp = TacSimStationLayoutModel.ParseBlueprint(dock.Doc);
             Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Berth Gantry" && r.Markers.Contains("port.dock") && r.Details.Count >= 2));
-            Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Dockmaster Office" && r.Access == "staff"));
+            Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Dockmaster Office" && r.Access == "restricted"));
+            var dockIssues = TacSimStationLayoutModel.Validate(dockBp);
+            Assert.IsFalse(dockIssues.Exists(i => i.IsError), "Stamped dock_airlock wing must have zero schema/portal errors");
 
             // Pack-prefixed exit room refs render SVG exit lines cleanly
             var qualifiedDoc = JsonNode.Parse(@"{

@@ -6,7 +6,7 @@ import {
   type StationWingKind,
 } from "./station-autolayout";
 import { auditStationDetails } from "./station-detail-audit";
-import { extractStationBlueprint } from "./station-layout-editor";
+import { extractStationBlueprint, rectsShareEdge, validateStationBlueprint } from "./station-layout-editor";
 import { lintStationProse } from "./station-prose-linter";
 import { analyzeStationWalkability } from "./station-walkability";
 
@@ -47,10 +47,12 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     const beforeBp = extractStationBlueprint(overlappingDoc)!;
     expect(analyzeStationWalkability(beforeBp).overlappingPairs.length).toBe(1);
 
-    const arranged = autoArrangeStationDeck(overlappingDoc, 0, 5, 5);
+    const arranged = autoArrangeStationDeck(overlappingDoc, 0);
     expect(arranged.movedCount).toBeGreaterThan(0);
     const afterBp = extractStationBlueprint(arranged.doc)!;
     expect(analyzeStationWalkability(afterBp).overlappingPairs.length).toBe(0);
+    // B-75: default gapM=0 lays rooms edge-to-edge so shared-edge doors remain valid
+    expect(rectsShareEdge(afterBp.rooms[0]!.rect, afterBp.rooms[1]!.rect)).toBe(true);
   });
 
   it("stamps connected market wing with manifold and exports valid standalone SVG floorplan", () => {
@@ -77,10 +79,11 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
 
     const stamped = stampStationWingTemplate(baseDoc, 0, "market_wing", "room.entry");
     expect(stamped.createdRoomIds.length).toBe(3);
-    expect(stamped.createdExitCount).toBe(6);
+    expect(stamped.createdExitCount).toBe(3);
     expect(stamped.createdManifoldId).toBeTruthy();
 
     const bp = extractStationBlueprint(stamped.doc)!;
+    expect(validateStationBlueprint(bp)).toEqual([]);
     const walk = analyzeStationWalkability(bp, "room.entry");
     expect(walk.reachableCount).toBe(4);
     expect(walk.overlappingPairs.length).toBe(0);
@@ -120,9 +123,10 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     for (const kind of ["market_wing", "dock_airlock", "repair_bay", "hab_quarters"] as StationWingKind[]) {
       const stamped = stampStationWingTemplate(baseDoc, 0, kind, "room.entry");
       expect(stamped.createdRoomIds.length).toBe(3);
-      expect(stamped.createdExitCount).toBe(6);
+      expect(stamped.createdExitCount).toBe(3);
 
       const bp = extractStationBlueprint(stamped.doc)!;
+      expect(validateStationBlueprint(bp)).toEqual([]);
       const details = auditStationDetails(bp);
       expect(details.emptyRoomCount).toBe(0);
       expect(details.coveragePct).toBe(100);
@@ -135,6 +139,8 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
       if (kind === "dock_airlock") {
         const gantry = bp.rooms.find((r) => r.name === "Berth Gantry");
         expect(gantry?.markers).toContain("port.dock");
+        const office = bp.rooms.find((r) => r.name === "Dockmaster Office");
+        expect(office?.access).toBe("restricted");
       }
     }
   });

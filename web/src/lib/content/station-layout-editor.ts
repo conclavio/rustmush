@@ -23,6 +23,7 @@ export interface StationRoomNode {
   site: string;
   structureId: string;
   floorIndex: number;
+  hasSurface?: boolean;
   rect: Rect2D;
   hasRect: boolean;
   markers: string[];
@@ -38,6 +39,8 @@ export interface StationExitEdge {
   lock: string;
   portalMode: string;
   dzM: number | null;
+  hasPortalAt?: boolean;
+  distanceM?: number | null;
   visibility: string;
 }
 
@@ -245,6 +248,8 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
       const floorArr = Array.isArray(surface?.floor) ? surface.floor : null;
       const structureId = floorArr && typeof floorArr[0] === "string" ? floorArr[0] : "";
       const floorIndex = floorArr ? Math.round(asNum(floorArr[1], 0)) : 0;
+      const hasSurface =
+        def.surface === "ground" || Boolean(floorArr && floorArr.length >= 2 && typeof floorArr[0] === "string");
 
       const fp = asObj(def.footprint);
       const rectRaw = Array.isArray(fp?.rect) ? fp.rect : null;
@@ -278,11 +283,12 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
         name: asStr(def.name, entryId),
         shortDesc: asStr(def.short_desc),
         desc: asStr(def.desc),
-        kind: asStr(def.kind, "indoor"),
+        kind: asStr(def.kind, def.surface === "ground" ? "outdoor" : "indoor"),
         access: asStr(def.access),
         site: asStr(def.site),
         structureId,
         floorIndex,
+        hasSurface,
         rect,
         hasRect,
         markers: asStrArray(def.markers),
@@ -299,6 +305,11 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
         lock: asStr(def.lock),
         portalMode: asStr(portal?.mode, "door"),
         dzM: typeof portal?.dz_m === "number" && Number.isFinite(portal.dz_m) ? portal.dz_m : null,
+        hasPortalAt: portal?.at !== undefined && portal?.at !== null,
+        distanceM:
+          typeof portal?.distance_m === "number" && Number.isFinite(portal.distance_m)
+            ? portal.distance_m
+            : null,
         visibility: asStr(portal?.visibility),
       });
     } else if (kind === "feature") {
@@ -640,9 +651,34 @@ export function buildStationOverlays(
 }
 
 export const VALID_ATLAS_ROOM_MARKERS: readonly string[] = ["port.dock"];
+export const VALID_ATLAS_ROOM_KINDS: readonly string[] = ["indoor", "outdoor", "circulation"];
+export const VALID_ATLAS_ROOM_ACCESS: readonly string[] = ["public", "restricted"];
 export const MAX_ATLAS_NAME_BYTES = 128;
 export const MAX_ATLAS_SHORT_DESC_BYTES = 256;
 export const MAX_ATLAS_TEXT_BYTES = 8192;
+
+/** True when two axis-aligned room footprints share a wall segment of positive length (mush-atlas `shared_threshold`). */
+export function rectsShareEdge(a: Rect2D, b: Rect2D): boolean {
+  const eps = 0.01;
+  const verticalTouch =
+    (Math.abs(a[2] - b[0]) <= eps || Math.abs(b[2] - a[0]) <= eps) &&
+    Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > eps;
+  const horizontalTouch =
+    (Math.abs(a[3] - b[1]) <= eps || Math.abs(b[3] - a[1]) <= eps) &&
+    Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > eps;
+  return verticalTouch || horizontalTouch;
+}
+
+/** Shortest Euclidean distance between two axis-aligned room rectangles in metres (0 when touching/overlapping). */
+export function rectEdgeDistanceM(a: Rect2D, b: Rect2D): number {
+  const dx = Math.max(0, Math.max(a[0] - b[2], b[0] - a[2]));
+  const dy = Math.max(0, Math.max(a[1] - b[3], b[1] - a[3]));
+  return Math.hypot(dx, dy);
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
 
 function utf8ByteLength(s: string): number {
   return new TextEncoder().encode(s).length;
@@ -663,6 +699,30 @@ export function validateStationBlueprint(
         severity: "error",
         code: "degenerate_rect",
         message: `Room ${r.id} has non-positive dimensions (${x0},${y0} to ${x1},${y1}).`,
+        focusId: r.id,
+      });
+    }
+    if (!VALID_ATLAS_ROOM_KINDS.includes(r.kind)) {
+      issues.push({
+        severity: "error",
+        code: "invalid_room_kind",
+        message: `Room ${r.id} has invalid kind "${r.kind}" (allowed: ${VALID_ATLAS_ROOM_KINDS.join(", ")}).`,
+        focusId: r.id,
+      });
+    }
+    if (r.access && !VALID_ATLAS_ROOM_ACCESS.includes(r.access)) {
+      issues.push({
+        severity: "error",
+        code: "invalid_room_access",
+        message: `Room ${r.id} has invalid access "${r.access}" (allowed: ${VALID_ATLAS_ROOM_ACCESS.join(", ")}).`,
+        focusId: r.id,
+      });
+    }
+    if (r.hasSurface === false) {
+      issues.push({
+        severity: "error",
+        code: "missing_room_surface",
+        message: `Room ${r.id} is missing required surface ("ground" or {"floor":[structure,index]}).`,
         focusId: r.id,
       });
     }
@@ -739,11 +799,11 @@ export function validateStationBlueprint(
 
   let limboEntry: string | null = null;
   for (const ex of blueprint.exits) {
-    if (ex.names.length === 0 || ex.names.every((n) => !n.trim())) {
+    if (ex.names.length === 0 || ex.names.length > 2 || ex.names.every((n) => !n.trim())) {
       issues.push({
         severity: "error",
         code: "empty_exit_names",
-        message: `Exit ${ex.id} has no exit names (must declare 1 one-way or 2 bidirectional names).`,
+        message: `Exit ${ex.id} must declare 1 one-way or 2 bidirectional exit names (found ${ex.names.length}).`,
         focusId: ex.id,
       });
     }
@@ -789,6 +849,32 @@ export function validateStationBlueprint(
         focusId: ex.id,
       });
       continue;
+    }
+    const fromRoom = roomById.get(ex.from)!;
+    const toRoom = roomById.get(ex.to)!;
+    const sameSurface =
+      fromRoom.structureId === toRoom.structureId && fromRoom.floorIndex === toRoom.floorIndex;
+    if (!ex.hasPortalAt) {
+      if (!sameSurface) {
+        issues.push({
+          severity: "error",
+          code: "cross_deck_missing_portal_at",
+          message: `Cross-surface exit ${ex.id} (${ex.from} -> ${ex.to}) must specify portal.at coordinates.`,
+          focusId: ex.id,
+        });
+      } else if (
+        fromRoom.hasRect &&
+        toRoom.hasRect &&
+        !rectsShareEdge(fromRoom.rect, toRoom.rect) &&
+        (ex.distanceM === null || ex.distanceM === undefined)
+      ) {
+        issues.push({
+          severity: "error",
+          code: "non_touching_missing_portal_distance",
+          message: `Exit ${ex.id} joins non-touching rooms ${ex.from} and ${ex.to} without portal.distance_m or portal.at.`,
+          focusId: ex.id,
+        });
+      }
     }
     adj.get(ex.from)?.add(ex.to);
     adj.get(ex.to)?.add(ex.from);
@@ -897,16 +983,42 @@ export function addStationDeck(
   if (!structEntry) {
     const slug = slugifyStationToken(asStr(asObj(next.manifest)?.id, "station"), "station");
     const structId = `structure.${slug}`;
+    const bp = extractStationBlueprint(doc);
+    const nbDef = asObj(asObj(entries.neighborhood)?.def);
+    const nbPoly = Array.isArray(nbDef?.footprint) ? nbDef.footprint : null;
+    const defaultFootprint =
+      nbPoly && nbPoly.length >= 3
+        ? JSON.parse(JSON.stringify(nbPoly))
+        : [
+            [100, 100],
+            [210, 100],
+            [210, 190],
+            [100, 190],
+          ];
+    let siteId = bp?.primarySiteId || "";
+    let siteFootprint = defaultFootprint;
+    if (siteId) {
+      const existingSiteFp = asObj(asObj(entries[siteId])?.def)?.footprint;
+      if (Array.isArray(existingSiteFp) && existingSiteFp.length >= 3) {
+        siteFootprint = JSON.parse(JSON.stringify(existingSiteFp));
+      }
+    } else {
+      siteId = `site.${slug}`;
+      entries[siteId] = {
+        kind: "site",
+        def: {
+          name: bp?.name || slug,
+          site_kind: "site.transit",
+          footprint: JSON.parse(JSON.stringify(siteFootprint)),
+        },
+      };
+    }
     structEntry = {
       kind: "structure",
       def: {
+        site: siteId,
         floors: [{ index: 0, name: "Deck 0", height_m: 4.5, z_offset_m: 0 }],
-        footprint: [
-          [100, 100],
-          [210, 100],
-          [210, 190],
-          [100, 190],
-        ],
+        footprint: siteFootprint,
       },
     };
     entries[structId] = structEntry;
@@ -1117,6 +1229,20 @@ export function addStationRoom(
   const rx1 = Math.max(rx0 + 2, Math.max(x0, x1));
   const ry1 = Math.max(ry0 + 2, Math.max(y0, y1));
 
+  const rawKind = params.kind?.trim() || (bp?.primaryStructureId ? "indoor" : "outdoor");
+  const normalizedKind = VALID_ATLAS_ROOM_KINDS.includes(rawKind)
+    ? rawKind
+    : bp?.primaryStructureId
+      ? "indoor"
+      : "outdoor";
+  const rawAccess = params.access?.trim() ?? "";
+  const normalizedAccess =
+    rawAccess === "staff"
+      ? "restricted"
+      : VALID_ATLAS_ROOM_ACCESS.includes(rawAccess)
+        ? rawAccess
+        : "";
+
   const def: Record<string, unknown> = {
     name: params.name.trim() || "New Compartment",
     short_desc:
@@ -1124,7 +1250,10 @@ export function addStationRoom(
     desc:
       params.desc?.trim() ||
       "Clean deck plates run between bolted service panels and bright wayfinding strips. The air smells faintly of fresh sealant and recycled coolant.",
-    kind: params.kind || "indoor",
+    kind: normalizedKind,
+    surface: bp?.primaryStructureId
+      ? { floor: [bp.primaryStructureId, params.floorIndex] }
+      : "ground",
     footprint: {
       rect: [
         [rx0, ry0],
@@ -1133,12 +1262,9 @@ export function addStationRoom(
     },
     details: params.details ? { ...params.details } : {},
   };
-  if (params.access?.trim()) def.access = params.access.trim();
+  if (normalizedAccess) def.access = normalizedAccess;
   if (params.markers && params.markers.length > 0) def.markers = [...params.markers];
   if (bp?.primarySiteId) def.site = bp.primarySiteId;
-  if (bp?.primaryStructureId) {
-    def.surface = { floor: [bp.primaryStructureId, params.floorIndex] };
-  }
 
   entries[roomId] = { kind: "room", def };
   return { doc: next as JsonValue, roomId };
@@ -1206,9 +1332,12 @@ export function updateStationRoomMeta(
   if (patch.name !== undefined) def.name = patch.name;
   if (patch.shortDesc !== undefined) def.short_desc = patch.shortDesc;
   if (patch.desc !== undefined) def.desc = patch.desc;
-  if (patch.kind !== undefined) def.kind = patch.kind;
+  if (patch.kind !== undefined && VALID_ATLAS_ROOM_KINDS.includes(patch.kind.trim())) {
+    def.kind = patch.kind.trim();
+  }
   if (patch.access !== undefined) {
-    if (patch.access.trim()) def.access = patch.access.trim();
+    const cleanAccess = patch.access.trim() === "staff" ? "restricted" : patch.access.trim();
+    if (cleanAccess && VALID_ATLAS_ROOM_ACCESS.includes(cleanAccess)) def.access = cleanAccess;
     else delete def.access;
   }
   if (patch.markers !== undefined) {
@@ -1269,11 +1398,19 @@ export function addStationExit(
   }
 
   let dzM: number | null = null;
-  if (fromRoom && toRoom && fromRoom.floorIndex !== toRoom.floorIndex && bp) {
+  let zFrom = 0;
+  let zTo = 0;
+  const sameSurface =
+    !fromRoom ||
+    !toRoom ||
+    (fromRoom.structureId === toRoom.structureId && fromRoom.floorIndex === toRoom.floorIndex);
+  if (fromRoom && toRoom && !sameSurface && bp) {
     const fromDeck = bp.decks.find((d) => d.index === fromRoom.floorIndex);
     const toDeck = bp.decks.find((d) => d.index === toRoom.floorIndex);
+    zFrom = fromDeck?.zOffsetM ?? 0;
+    zTo = toDeck?.zOffsetM ?? 0;
     if (fromDeck && toDeck) {
-      dzM = Math.round((toDeck.zOffsetM - fromDeck.zOffsetM) * 10) / 10;
+      dzM = round1(toDeck.zOffsetM - fromDeck.zOffsetM);
     }
   }
 
@@ -1288,6 +1425,33 @@ export function addStationExit(
 
   const portal: Record<string, unknown> = { mode };
   if (dzM !== null) portal.dz_m = dzM;
+  if (fromRoom && toRoom && !sameSurface) {
+    const ox0 = Math.max(fromRoom.rect[0], toRoom.rect[0]);
+    const ox1 = Math.min(fromRoom.rect[2], toRoom.rect[2]);
+    const oy0 = Math.max(fromRoom.rect[1], toRoom.rect[1]);
+    const oy1 = Math.min(fromRoom.rect[3], toRoom.rect[3]);
+    const px =
+      ox1 > ox0
+        ? (ox0 + ox1) / 2
+        : (fromRoom.rect[0] + fromRoom.rect[2] + toRoom.rect[0] + toRoom.rect[2]) / 4;
+    const py =
+      oy1 > oy0
+        ? (oy0 + oy1) / 2
+        : (fromRoom.rect[1] + fromRoom.rect[3] + toRoom.rect[1] + toRoom.rect[3]) / 4;
+    portal.at = [
+      [round1(px), round1(py), round1(zFrom)],
+      [round1(px), round1(py), round1(zTo)],
+    ];
+  } else if (
+    fromRoom &&
+    toRoom &&
+    sameSurface &&
+    fromRoom.hasRect &&
+    toRoom.hasRect &&
+    !rectsShareEdge(fromRoom.rect, toRoom.rect)
+  ) {
+    portal.distance_m = Math.max(1, Math.round(rectEdgeDistanceM(fromRoom.rect, toRoom.rect)));
+  }
   if (params.visibility?.trim()) portal.visibility = params.visibility.trim();
 
   const def: Record<string, unknown> = {
@@ -1379,9 +1543,9 @@ export function addStationFeature(
     z_range: isWall ? [0, 4.5] : [0, 1.1],
   };
   if (params.room) def.room = params.room;
-  if (bp?.primaryStructureId) {
-    def.surface = { floor: [bp.primaryStructureId, params.floorIndex] };
-  }
+  def.surface = bp?.primaryStructureId
+    ? { floor: [bp.primaryStructureId, params.floorIndex] }
+    : "ground";
   entries[featureId] = { kind: "feature", def };
   return { doc: next as JsonValue, featureId };
 }
