@@ -472,4 +472,41 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
     expect(wrecks.length).toBeGreaterThan(0);
     expect(wrecks[0]!.rosterIndex).toBeGreaterThanOrEqual(0);
   });
+
+  it("Review B-56: sorts replay timeline pins chronologically before capping to 24", () => {
+    // 25 late hits at t=30..54s plus one early hit at t=2s and one early wreck at t=5s
+    const lateShots = Array.from({ length: 25 }, (_, i) => ({
+      t_ms: 30_000 + i * 1_000,
+      shooter: 0,
+      target: 1,
+      outcome: "hit" as const,
+    }));
+    const doc: Replay = {
+      match: 101,
+      arena: "proving_ground",
+      cell_cm: 100,
+      width: 32,
+      height: 32,
+      summary_ms: 5000,
+      end_ms: 60_000,
+      outcome: "red",
+      reason: "elimination",
+      mode: "skirmish",
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [],
+      shots: [...lateShots, { t_ms: 2_000, shooter: 0, target: 1, outcome: "hit" }],
+      destroyed: [[5_000, 1]],
+      truncated: false,
+      cut: [],
+    };
+    const sc = computeReplayScorecard(doc, 60_000);
+    expect(sc.pins).toHaveLength(24);
+    expect(sc.pins[0]!.tMs).toBe(2_000);
+    expect(sc.pins[1]!.tMs).toBe(5_000);
+    expect(sc.pins[1]!.kind).toBe("wreck");
+    expect(sc.pins[23]!.tMs).toBe(51_000);
+  });
 });

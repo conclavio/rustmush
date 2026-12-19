@@ -192,7 +192,8 @@ namespace TacSim.Arena
                 int nextHeat = currentHeat + weapon.HeatPerShot;
                 int proj = (int)Math.Round((nextHeat * 100.0) / maxHeat);
                 result.ProjectedHeatPercent = Math.Max(0, Math.Min(150, proj));
-                result.WouldOverheat = !result.IsColdGun && (overheated || nextHeat >= maxHeat);
+                // Review B-40: Server refuses heat strictly above ceiling (`now + per_shot > max`, `tacsim/src/arena/heat.rs:143`).
+                result.WouldOverheat = !result.IsColdGun && (overheated || nextHeat > maxHeat);
             }
 
             return result;
@@ -230,7 +231,7 @@ namespace TacSim.Arena
             res.ReadyVolleyHeat = readyHeat;
             int proj = (int)Math.Round(((res.Current + readyHeat) * 100.0) / res.Max);
             res.VolleyProjectedPercent = Math.Max(res.Percent, Math.Min(100, proj));
-            res.VolleyWouldOverheat = readyHeat > 0 && (overheated || (res.Current + readyHeat) >= res.Max);
+            res.VolleyWouldOverheat = readyHeat > 0 && (overheated || (res.Current + readyHeat) > res.Max);
             return res;
         }
 

@@ -5379,6 +5379,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 42, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.line_tank"",
                     ""x_cm"": 12000, ""y_cm"": 12000, ""lock_designator"": ""B1"", ""lock_range_m"": 260, ""lock_percent"": 78,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 260 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
@@ -8484,6 +8485,7 @@ namespace TacSim.Tests
                         ""name"": ""Standard Doctrine"", ""profiles"": [""Sniper"", ""Line""],
                         ""active"": 0, ""class"": ""I"", ""core"": ""II"", ""channels"": [""helm"", ""sensors"", ""fire""], ""off"": false
                     },
+                    ""weapons"": [{ ""id"": ""main_gun"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [116, 100], ""range_m"": 160, ""bearing_deg"": 90, ""facing"": ""rear"", ""aspect"": ""rear"", ""band"": ""close"", ""health"": ""scarred"", ""odds"": [{ ""weapon"": ""main_gun"", ""percent"": 84 }] }
                     ]
@@ -9609,7 +9611,7 @@ namespace TacSim.Tests
                     ""mind"": {
                         ""name"": ""Aegis Doctrine"", ""profiles"": [""Line"", ""Sniper""], ""active"": 0,
                         ""class"": ""I"", ""core"": ""II"", ""channels"": [""helm"", ""sensors"", ""fire""],
-                        ""next_switch_ms"": 3500, ""off"": false
+                        ""next_switch_ms"": 168500, ""off"": false
                     },
                     ""weapons"": [
                         { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 4000, ""rounds"": 18, ""rounds_max"": 24, ""percent"": 76 },
@@ -9637,13 +9639,13 @@ namespace TacSim.Tests
 
                 // 2. Halfway through cannon reload (2000ms of 4000ms) -> 50% fill; Mind switch CD clears (0ms) -> Sniper button re-enables
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""match"": 225, ""seated"": true, ""t_ms"": 167000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""match"": 225, ""seated"": true, ""t_ms"": 168500, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.heavy_mk1"", ""mode"": ""skirmish"", ""power"": ""online"",
                     ""x_cm"": 10000, ""y_cm"": 10000, ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 84,
                     ""mind"": {
                         ""name"": ""Aegis Doctrine"", ""profiles"": [""Line"", ""Sniper""], ""active"": 0,
                         ""class"": ""I"", ""core"": ""II"", ""channels"": [""helm"", ""sensors"", ""fire""],
-                        ""next_switch_ms"": 0, ""off"": false
+                        ""next_switch_ms"": 168500, ""off"": false
                     },
                     ""weapons"": [
                         { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 2000, ""rounds"": 18, ""rounds_max"": 24, ""percent"": 76 }
@@ -9693,6 +9695,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 230, ""seated"": true, ""t_ms"": 60000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""hold"", ""power"": ""online"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 45, ""sight_m"": 240,
                     ""hold_score"": 25, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_percent"": 82,
                     ""contacts"": [
@@ -9948,6 +9951,7 @@ namespace TacSim.Tests
                         ""active"": 1,
                         ""channels"": [""sight"", ""radar""]
                     },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""R2"", ""class"": ""line_tank"", ""party"": ""R"", ""friendly"": true, ""relation"": ""friendly"", ""cell"": [12, 12], ""range_m"": 90, ""bearing_deg"": 180, ""aspect"": ""front"", ""health"": ""intact"" },
                         { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""cell"": [22, 20], ""range_m"": 310, ""bearing_deg"": 65, ""aspect"": ""flank"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 52 }], ""health"": ""scarred"", ""moving"": true },
@@ -10021,6 +10025,7 @@ namespace TacSim.Tests
                     ""unit_type"": ""tacsim.unit.line_tank"", ""power"": ""online"",
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 90,
                     ""lock_designator"": ""B1"", ""lock_range_m"": 140, ""lock_percent"": 76,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""cell"": [12, 26], ""range_m"": 140, ""bearing_deg"": 0, ""health"": ""crippled"" }
                     ]
@@ -10099,6 +10104,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 412, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""power"": ""online"",
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 90,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""sections"": [
                         { ""id"": ""hull"", ""condition"": ""intact"", ""internals"": 100, ""internals_max"": 100, ""facets"": [{ ""id"": ""front"", ""armor"": 400, ""armor_max"": 400 }] },
                         { ""id"": ""turret"", ""condition"": ""scarred"", ""internals"": 74, ""internals_max"": 100, ""facets"": [] },
@@ -28687,6 +28693,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""lock_designator"": ""B1"",
                     ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 260, ""bearing_deg"": 15 },
                         { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [14, 18], ""range_m"": 195, ""bearing_deg"": 60, ""condition"": { ""table"": 0, ""bands"": ""grd"", ""age_ms"": 300 } }
@@ -29172,6 +29179,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""lock_designator"": ""B1"",
                     ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""grg"", ""age_ms"": 1000 } }
                     ]
@@ -29187,6 +29195,7 @@ namespace TacSim.Tests
                         ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                         ""lock_designator"": ""B1"",
                         ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                        ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                         ""contacts"": [
                             { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30, ""health"": ""crippled"", ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""grg"", ""age_ms"": 1000 } },
                             { ""designator"": ""?2"", ""class"": ""unknown"", ""party"": ""?"", ""relation"": ""unknown"", ""cell"": [20, 24], ""range_m"": 240, ""bearing_deg"": 60 }
@@ -29822,6 +29831,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
                     ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
                     ""scan_tables"": [ [ ""hull"", ""reactor"" ] ],
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0, ""health"": ""crippled"", ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 500 }, ""fatal"": [ ""reactor"" ] }
                     ]
@@ -30597,13 +30607,15 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""weapons_free"": false, ""speed_kph"": 0, ""ecm"": ""off""
+                    ""weapons_free"": false, ""speed_kph"": 0, ""ecm"": ""off"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("AMBUSH", hud.Overlays.ActiveArenaStancePresetSnapshot);
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""weapons_free"": true, ""speed_kph"": 24, ""ecm"": ""on""
+                    ""weapons_free"": true, ""speed_kph"": 24, ""ecm"": ""on"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("ASSAULT", hud.Overlays.ActiveArenaStancePresetSnapshot);
@@ -31075,7 +31087,8 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""off"",
-                    ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""off""
+                    ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""off"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsArenaStartupInteractable, "Offline power must enable STARTUP button");
@@ -31085,7 +31098,8 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""speed_kph"": 28, ""weapons_free"": true, ""ecm"": ""on"", ""immobile"": true
+                    ""speed_kph"": 28, ""weapons_free"": true, ""ecm"": ""on"", ""immobile"": true,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaStartupInteractable, "Online power must disable STARTUP button");
@@ -31311,7 +31325,8 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""wreck"": false, ""ecm"": null
+                    ""wreck"": false, ""ecm"": null,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaEmconInteractable, "Hull without ECM pod must disable EMCON button");
@@ -31427,6 +31442,7 @@ namespace TacSim.Tests
                     ""wreck"": false, ""heat"": { ""value"": 95, ""max"": 100, ""overheated"": true }, ""weapons_free"": false,
                     ""receiver"": { ""budget"": 45, ""budget_max"": 100, ""reach_percent"": 45 },
                     ""lock_designator"": ""B1"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 }
                     ],
@@ -31554,7 +31570,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsSpacePicketStopInteractable, "Picket 0% STOP should enable when thrusting");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 82, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false
+                    ""seated"": true, ""match"": 82, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsArenaAutoRulesInteractableForTests);
@@ -31724,6 +31741,7 @@ namespace TacSim.Tests
                     ""seated"": true, ""match"": 86, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 64,
                     ""receiver"": { ""budget"": 40, ""budget_max"": 100, ""reach_percent"": 40 },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45, ""age_ms"": 14000 }
                     ]
@@ -31906,6 +31924,7 @@ namespace TacSim.Tests
                 fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 89, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
                     ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 },
                         { ""designator"": ""B2"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 60 }
@@ -33874,7 +33893,7 @@ namespace TacSim.Tests
                 // 5. Arena overview header surfaces [IMMOB] and [WRECK] badges
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 109, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
-                    ""immobile"": true, ""wreck"": false, ""contacts"": []
+                    ""immobile"": true, ""wreck"": false, ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }], ""contacts"": []
                 }"));
                 overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[IMMOB]", overview.HeaderTextSnapshot);
@@ -36899,6 +36918,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
                     ""lock_designator"": ""R2"", ""lock_range_m"": 110, ""lock_percent"": 91,
                     ""contacts"": [
@@ -36925,6 +36945,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 213, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
                     ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 76,
                     ""contacts"": [
@@ -37824,7 +37845,7 @@ namespace TacSim.Tests
                     ""match"": 223, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
                     ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""ecm"": null,
-                    ""weapons_free"": true, ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
+                    ""weapons_free"": true, ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }], ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
                 }"));
                 overlays.RefreshArenaHud();
                 Assert.IsTrue(overlays.IsArenaAllStopInteractable);
@@ -37843,7 +37864,7 @@ namespace TacSim.Tests
                     ""match"": 223, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"",
                     ""power"": ""offline"", ""wreck"": false, ""immobile"": false, ""ecm"": null,
-                    ""weapons_free"": true, ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
+                    ""weapons_free"": true, ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }], ""heat"": { ""heat"": 95, ""max"": 100, ""overheated"": true }
                 }"));
                 overlays.RefreshArenaHud();
                 Assert.IsFalse(overlays.IsArenaAllStopInteractable, "Offline reactor must disable All Stop");
@@ -41792,6 +41813,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 171, ""seated"": true, ""t_ms"": 36000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""heading_mdeg"": 0,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [16, 10], ""relation"": ""hostile"", ""party"": ""B"", ""range_m"": 420, ""bearing_deg"": 90, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 74 }] }
                     ]
@@ -41962,6 +41984,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 255, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [16, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 260, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
                     ]
@@ -42035,6 +42058,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 256, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 240, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
                     ]
@@ -42191,6 +42215,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 258, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""lock_designator"": ""B1"", ""lock_range_m"": 210, ""lock_percent"": 84,
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
@@ -42540,6 +42565,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 270, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
                     ""power"": ""online"", ""wreck"": false, ""has_ecm"": true, ""ecm"": ""on"",
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 12, ""rounds_max"": 20 }],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 210, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 86 }] }
                     ]
@@ -43342,15 +43368,14 @@ namespace TacSim.Tests
                 var verbs = new System.Collections.Generic.List<string>();
                 arena.OnLiveCockpitVerbRequested += verbs.Add;
 
-                // 1. Unarmed Arena hull ("armed": false): blocks Space/G/F/Shift+F hotkeys & omits weapons/odds from palette
+                // 1. Unarmed Arena hull (server omits `weapons` array): blocks Space/G/F/Shift+F hotkeys & omits weapons/odds from palette
                 arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R3"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": false, ""weapons_free"": true,
-                    ""weapons"": [],
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""weapons_free"": true,
                     ""contacts"": [{ ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [22, 10], ""class"": ""tank"", ""range_m"": 210, ""bearing_deg"": 90, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 68 }]
                 }"));
-                Assert.IsTrue(arena.IsUnarmedHull, "armed:false must mark arena hull unarmed");
+                Assert.IsTrue(arena.IsUnarmedHull, "Omitted weapons array must mark arena hull unarmed");
                 verbs.Clear();
                 Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space));
                 Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G));
@@ -43552,13 +43577,12 @@ namespace TacSim.Tests
 
                 arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
 
-                // 1. Unarmed Arena hull ("armed": false): guards Overview, Overlays, Brackets, Optics & Minimap
+                // 1. Unarmed Arena hull (server omits `weapons` array): guards Overview, Overlays, Brackets, Optics & Minimap
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 88, ""mode"": ""skirmish"", ""callsign"": ""R5"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""armed"": false, ""weapons_free"": true,
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false, ""weapons_free"": true,
                     ""x_cm"": 12000, ""y_cm"": 12000, ""heading_deg"": 0, ""speed_kph"": 25, ""max_speed_kph"": 60,
                     ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 74,
-                    ""weapons"": [],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""cell"": [12, 22], ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 0, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 74 },
                         { ""designator"": ""B2"", ""callsign"": ""B2"", ""party"": ""B"", ""cell"": [14, 24], ""class"": ""scout"", ""range_m"": 240, ""bearing_deg"": 15, ""friendly"": false, ""relation"": ""hostile"", ""odds"": 61 }
@@ -43805,8 +43829,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 210, ""seated"": true, ""t_ms"": 12000, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""armed"": false, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
-                    ""weapons"": []
+                    ""wreck"": false, ""lock"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74
                 }"));
                 sheet.SelectTab(TacSim.UI.CharacterSheetTab.GroundArena);
                 StringAssert.Contains("[UNARMED]", sheet.ArenaRigDossierSnapshot);
@@ -43883,9 +43906,8 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 295, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""armed"": false, ""weapons_free"": false,
+                    ""wreck"": false, ""weapons_free"": false,
                     ""lock_designator"": ""B1"", ""lock_percent"": 78, ""lock_range_m"": 160,
-                    ""weapons"": [],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 78 }] }
                     ]
@@ -44062,10 +44084,9 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 312, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                    ""wreck"": false, ""armed"": false, ""has_ecm"": false, ""weapons_free"": true,
+                    ""wreck"": false, ""has_ecm"": false, ""weapons_free"": true,
                     ""lock_designator"": ""B1"", ""lock_percent"": 84, ""lock_range_m"": 180,
                     ""scan_tables"": [[""hull"", ""turret""]],
-                    ""weapons"": [],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 180, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 84 }] }
                     ]
@@ -44172,11 +44193,10 @@ namespace TacSim.Tests
                     arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                         ""match"": 315, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                         ""unit_type"": ""tacsim.unit.scout_unarmed"", ""mode"": ""skirmish"", ""power"": ""online"",
-                        ""wreck"": false, ""armed"": false, ""weapons_free"": false,
+                        ""wreck"": false, ""weapons_free"": false,
                         ""lock_designator"": ""B1"", ""lock_percent"": 80, ""lock_range_m"": 160,
                         ""scan_tables"": [[""hull"", ""turret""]],
                         ""rules"": [{ ""slot"": 1, ""rule"": { ""action"": ""lock"" } }],
-                        ""weapons"": [],
                         ""contacts"": [
                             { ""designator"": ""B1"", ""cell"": [18, 10], ""class"": ""line_tank"", ""party"": ""B"", ""friendly"": false, ""relation"": ""hostile"", ""range_m"": 160, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 1000 }, ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 80 }] }
                         ]
@@ -44278,10 +44298,9 @@ namespace TacSim.Tests
                 // Unarmed online hull: weapon deck shows UNARMED HULL, fire button shows UNARMED HULL, scoreboard hides REAR OPEN / FINISH
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 77, ""callsign"": ""R1"", ""party"": ""R"",
-                    ""power"": ""online"", ""wreck"": false, ""armed"": false,
+                    ""power"": ""online"", ""wreck"": false,
                     ""heat"": { ""heat"": 40, ""max"": 100, ""overheated"": false },
                     ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_percent"": 80,
-                    ""weapons"": [],
                     ""contacts"": [
                         { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 10, ""aspect"": ""front"" },
                         { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 140, ""bearing_deg"": 45, ""aspect"": ""rear"", ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 200 } }
@@ -44502,10 +44521,9 @@ namespace TacSim.Tests
                 // 2. Unarmed hull hides 3D turret aim line, weapon envelope ring, and lock beam
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 91, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
-                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""immobile"": false,
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": false,
                     ""x_cm"": 12000, ""y_cm"": 12000, ""sight_m"": 260, ""scope"": ""hostile"",
                     ""lock_designator"": ""B1"", ""lock_range_m"": 180,
-                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12, ""bands_cm"": [15000, 30000, 45000], ""percent"": 74 }],
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180 }]
                 }"));
                 arena.SyncArenaTacticalVisuals();
@@ -44604,14 +44622,14 @@ namespace TacSim.Tests
                 // 1. Unarmed hull with Hold Fire or Weapons Free shows UNARMED HULL in Gunner Optics (never HOLD FIRE or WEAPONS READY)
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 92, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
-                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""weapons_free"": false, ""weapons"": []
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": false
                 }"));
                 brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 Assert.AreEqual("UNARMED HULL", brackets.GunnerOpticsWeaponStatusSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 92, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
-                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""weapons_free"": true, ""weapons"": []
+                    ""power"": ""online"", ""wreck"": false, ""weapons_free"": true
                 }"));
                 brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 Assert.AreEqual("UNARMED HULL", brackets.GunnerOpticsWeaponStatusSnapshot);
@@ -44743,10 +44761,9 @@ namespace TacSim.Tests
                 // Unarmed online hull suppresses HOLD FIRE in armor header and VITAL! on contact bracket
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 93, ""callsign"": ""R1"", ""party"": ""R"", ""unit_type"": ""tacsim.unit.scout_car"",
-                    ""power"": ""online"", ""armed"": false, ""wreck"": false, ""immobile"": true, ""weapons_free"": false,
+                    ""power"": ""online"", ""wreck"": false, ""immobile"": true, ""weapons_free"": false,
                     ""x_cm"": 12000, ""y_cm"": 12000,
                     ""scan_tables"": [[""hull"", ""turret""]],
-                    ""weapons"": [],
                     ""contacts"": [{ ""designator"": ""B1"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 18], ""range_m"": 180, ""condition_table"": 0, ""condition"": ""dr"", ""fatal"": ""ff"" }]
                 }"));
                 brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null);
@@ -45114,9 +45131,8 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 779, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": false,
-                    ""armed"": false, ""speed_kph"": 24, ""weapons_free"": true,
-                    ""heat"": { ""heat"": 96, ""max"": 100, ""overheated"": true },
-                    ""weapons"": []
+                    ""speed_kph"": 24, ""weapons_free"": true,
+                    ""heat"": { ""heat"": 96, ""max"": 100, ""overheated"": true }
                 }"));
                 overlays.RefreshArenaHud();
                 Assert.IsTrue(overlays.IsArenaVentInteractable, "Moving unarmed overheating hull can still vent via speed 0");
@@ -45400,6 +45416,57 @@ namespace TacSim.Tests
                 overlays.RefreshArenaHud();
                 Assert.IsTrue(overlays.IsArenaVolleyOverheatRisk, "Online hostile lock at high heat must flag volley overheat risk");
                 StringAssert.Contains("HOT", overlays.ArenaVolleyButtonLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR3_GroundCombatUnarmedMindCooldownAndHeatGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR3Root");
+            try
+            {
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                var verbs = new System.Collections.Generic.List<string>();
+                arena.OnLiveCockpitVerbRequested += verbs.Add;
+
+                // B-11: Unarmed hull is derived from omitted `weapons` array (server never sends `armed`)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 801, ""seated"": true, ""t_ms"": 12000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": false,
+                    ""mind"": { ""name"": ""Standard Doctrine"", ""class"": ""II"", ""core"": ""II"", ""off"": false, ""profiles"": [""Line"", ""Hunter""], ""active"": 0, ""next_switch_ms"": 30000 }
+                }"));
+                Assert.IsTrue(arena.IsUnarmedHull, "Omitted weapons key must mark hull unarmed without needing top-level armed field");
+
+                // B-10: `next_switch_ms` (30000) > `t_ms` (12000) blocks switch with 18000ms remaining
+                Assert.IsTrue(arena.State.IsMindSwitchCoolingDown);
+                Assert.AreEqual(18000L, arena.State.MindSwitchCooldownRemainingMs);
+                Assert.IsFalse(arena.SwitchMindProfile("Hunter"));
+                Assert.AreEqual(0, verbs.Count);
+
+                // B-10: Once `t_ms` reaches `next_switch_ms` (30000), cooldown expires even though `next_switch_ms` remains 30000
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 801, ""seated"": true, ""t_ms"": 30000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""mode"": ""skirmish"", ""power"": ""online"", ""wreck"": false, ""immobile"": false,
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""heat_per_shot"": 20, ""rounds"": 10, ""rounds_max"": 10 }],
+                    ""mind"": { ""name"": ""Standard Doctrine"", ""class"": ""II"", ""core"": ""II"", ""off"": false, ""profiles"": [""Line"", ""Hunter""], ""active"": 0, ""next_switch_ms"": 30000 }
+                }"));
+                Assert.IsFalse(arena.IsUnarmedHull, "Present weapons array must mark hull armed");
+                Assert.IsFalse(arena.State.IsMindSwitchCoolingDown);
+                Assert.AreEqual(0L, arena.State.MindSwitchCooldownRemainingMs);
+                Assert.IsTrue(arena.SwitchMindProfile("Hunter"));
+                CollectionAssert.Contains(verbs, "MIND PROFILE Hunter");
+
+                // B-40: Heat guard refuses strictly above ceiling (`now + per_shot > max`), allowing exact ceiling (`80 + 20 == 100`)
+                var w = new TacSim.Arena.ArenaWeaponSlotState { Id = "laser", Ready = true, HeatPerShot = 20, Rounds = 10, RoundsMax = 10 };
+                Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateWeaponFit(w, 200f, 80, 100, false).WouldOverheat);
+                Assert.IsTrue(TacSim.Arena.TacSimGroundCombatTactics.EvaluateWeaponFit(w, 200f, 81, 100, false).WouldOverheat);
+                Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateThermalTelemetry(80, 100, false, new[] { w }).VolleyWouldOverheat);
+                Assert.IsTrue(TacSim.Arena.TacSimGroundCombatTactics.EvaluateThermalTelemetry(81, 100, false, new[] { w }).VolleyWouldOverheat);
             }
             finally
             {
