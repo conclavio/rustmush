@@ -32,6 +32,9 @@ function makeBlueprint(): StationBlueprint {
     primarySiteId: "site.main",
     region: "region.ceres",
     setting: "ceres",
+    siteKind: "site.transit",
+    category: "station",
+    crossPackExits: [],
     bounds: { minX: 0, minY: 0, maxX: 60, maxY: 40 },
     decks: [{ structureId: "struct.main", index: 1, name: "Concourse", zOffsetM: 0, heightM: 4 }],
     rooms: [

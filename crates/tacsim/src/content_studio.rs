@@ -792,11 +792,12 @@ fn shipped_docs() -> Vec<DocSpec> {
             bytes,
         });
     }
-    // Station & surface-site neighborhood packs (`atlas/neighborhood.*.json`).
+    // Station, relay compound, and surface-site neighborhood packs (`atlas/neighborhood.*.json`).
     for (pack_id, bytes) in STATION_SOURCES
         .iter()
         .chain(SITE_SOURCES.iter())
         .chain(WIDE_SITE_SOURCES.iter())
+        .chain(crate::relay_content::RELAY_STATION_SOURCES.iter())
     {
         if !pack_id.starts_with("neighborhood.") {
             continue;
@@ -815,6 +816,10 @@ fn shipped_docs() -> Vec<DocSpec> {
             "neighborhood.occator_rim" => "atlas/neighborhood.occator_rim.json",
             "neighborhood.rheasilvia_commons" => "atlas/neighborhood.rheasilvia_commons.json",
             "neighborhood.urvara_reach" => "atlas/neighborhood.urvara_reach.json",
+            "neighborhood.malapert_exchange" => "atlas/neighborhood.malapert_exchange.json",
+            "neighborhood.phobos_exchange" => "atlas/neighborhood.phobos_exchange.json",
+            "neighborhood.kirkwood_depot" => "atlas/neighborhood.kirkwood_depot.json",
+            "neighborhood.mercury_relay" => "atlas/neighborhood.mercury_relay.json",
             _ => "atlas/neighborhood.json",
         };
         docs.push(DocSpec {
@@ -1031,12 +1036,13 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         }
     }
 
-    // 2. Stations & Sites (rooms + authored details + live details)
+    // 2. Stations, Relay Compounds & Surface Sites (rooms + authored details + live details)
     let mut stations = Vec::new();
     for (pack_id, bytes) in STATION_SOURCES
         .iter()
         .chain(SITE_SOURCES.iter())
         .chain(WIDE_SITE_SOURCES.iter())
+        .chain(crate::relay_content::RELAY_STATION_SOURCES.iter())
     {
         if !pack_id.starts_with("neighborhood.") {
             continue;
@@ -1061,6 +1067,19 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         let latched_latch = CanonicalId::new(pack_id)
             .ok()
             .and_then(|cid| content_state.and_then(|cs| cs.latches.applied(&cid)));
+        let nb_def = doc
+            .get("entries")
+            .and_then(|e| e.get("neighborhood"))
+            .and_then(|n| n.get("def"));
+        let station_name = nb_def
+            .and_then(|d| d.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or(pack_id);
+        let setting = nb_def
+            .and_then(|d| d.get("setting"))
+            .and_then(Value::as_str)
+            .unwrap_or("station");
+        let mut is_relay_compound = false;
         let mut rooms = Vec::new();
         let mut floors = Vec::new();
         let mut items = Vec::new();
@@ -1069,6 +1088,16 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         if let Some(entries) = doc.get("entries").and_then(Value::as_object) {
             for (entry_id, entry) in entries {
                 match entry.get("kind").and_then(Value::as_str) {
+                    Some("site") => {
+                        if entry
+                            .get("def")
+                            .and_then(|d| d.get("site_kind"))
+                            .and_then(Value::as_str)
+                            == Some("relay_compound")
+                        {
+                            is_relay_compound = true;
+                        }
+                    }
                     Some("structure") => {
                         if let Some(floor_arr) = entry
                             .get("def")
@@ -1183,8 +1212,17 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                 }
             }
         }
+        let category = if is_relay_compound {
+            "relay_compound"
+        } else if setting == "surface" {
+            "surface_site"
+        } else {
+            "station"
+        };
         stations.push(json!({
             "pack_id": pack_id,
+            "name": station_name,
+            "category": category,
             "repo_path": format!("atlas/{pack_id}.json"),
             "version": version,
             "latched_version": latched_latch.map(mush_content::Applied::version),
@@ -5131,12 +5169,12 @@ mod tests {
             );
             check_eq!(dray.get("dry_mass_t").and_then(Value::as_f64), Some(240.0));
 
-            // Enriched station geometry, floors, and storefront items
+            // Enriched station geometry, floors, relay compounds, and storefront items
             let stations = catalog
                 .get("stations")
                 .and_then(Value::as_array)
                 .ok_or("missing stations array")?;
-            check_eq!(stations.len(), 13);
+            check_eq!(stations.len(), 17);
             let ceres = stations
                 .iter()
                 .find(|s| {
@@ -5667,6 +5705,79 @@ mod tests {
                 vendors.contains(&"occator"),
                 "expected occator in vendors: {vendors:?}"
             );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn relay_compound_stations_expose_in_catalog_read_and_check()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let catalog = build_catalog_from_world(ctx.w);
+            let stations = catalog
+                .get("stations")
+                .and_then(Value::as_array)
+                .ok_or("catalog missing stations array")?;
+            check_eq!(stations.len(), 17);
+
+            let mut hub_count = 0_usize;
+            let mut relay_count = 0_usize;
+            let mut surface_count = 0_usize;
+            for st in stations {
+                match st.get("category").and_then(Value::as_str) {
+                    Some("station") => hub_count += 1,
+                    Some("relay_compound") => relay_count += 1,
+                    Some("surface_site") => surface_count += 1,
+                    other => {
+                        return Err(format!("unexpected station category {other:?}").into());
+                    }
+                }
+            }
+            check_eq!(hub_count, 6);
+            check_eq!(relay_count, 4);
+            check_eq!(surface_count, 7);
+
+            for (pack_id, expected_rooms) in [
+                ("neighborhood.malapert_exchange", 3_usize),
+                ("neighborhood.phobos_exchange", 2_usize),
+                ("neighborhood.kirkwood_depot", 2_usize),
+                ("neighborhood.mercury_relay", 2_usize),
+            ] {
+                let entry = stations
+                    .iter()
+                    .find(|s| s.get("pack_id").and_then(Value::as_str) == Some(pack_id))
+                    .ok_or_else(|| format!("missing relay compound {pack_id} in catalog"))?;
+                check_eq!(
+                    entry.get("category").and_then(Value::as_str),
+                    Some("relay_compound")
+                );
+                check_eq!(
+                    entry.get("rooms").and_then(Value::as_array).map(Vec::len),
+                    Some(expected_rooms)
+                );
+
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, pack_id)
+                else {
+                    return Err(format!("expected Document for {pack_id}").into());
+                };
+                check_eq!(repo_path, format!("atlas/{pack_id}.json"));
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    pack,
+                    digest,
+                    ..
+                }) = check_document(ctx, pack_id, content, false)
+                else {
+                    return Err(format!("expected Checked for {pack_id}").into());
+                };
+                check!(refusals.is_empty(), "{pack_id} refusals: {refusals:?}");
+                check!(pack.is_some(), "{pack_id} signed pack missing");
+                check!(digest.is_some(), "{pack_id} digest missing");
+            }
             Ok(())
         })
     }

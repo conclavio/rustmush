@@ -172,5 +172,33 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void RelayCompound_CrossPackExitValidatesWithoutFalseDanglingError()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.phobos_exchange"", ""kind"": ""neighborhood"", ""version"": 1 },
+                ""entries"": {
+                    ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Phobos Exchange Compound"", ""region"": ""region.stickney_yards"", ""setting"": ""station"" } },
+                    ""site.compound"": { ""kind"": ""site"", ""def"": { ""name"": ""Phobos Exchange Compound"", ""site_kind"": ""relay_compound"" } },
+                    ""structure.compound"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Exchange Deck"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.counter"": { ""kind"": ""room"", ""def"": { ""name"": ""Extraterritorial Exchange Counter"", ""access"": ""public"", ""surface"": { ""floor"": [""structure.compound"", 0] }, ""footprint"": { ""rect"": [[200, 155], [220, 180]] } } },
+                    ""room.relay"": { ""kind"": ""room"", ""def"": { ""name"": ""Phobos Relay Hall"", ""access"": ""restricted"", ""surface"": { ""floor"": [""structure.compound"", 0] }, ""footprint"": { ""rect"": [[220, 155], [240, 180]] } } },
+                    ""exit.yard"": { ""kind"": ""exit"", ""def"": { ""from"": ""neighborhood.stickney_yards.room.p12_observation"", ""to"": ""room.counter"", ""names"": [""Exchange Compound"", ""Yard Observation""] } },
+                    ""exit.relay"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.counter"", ""to"": ""room.relay"", ""lock"": ""staff"", ""names"": [""Relay Hall"", ""Counter""] } }
+                }
+            }");
+
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            Assert.IsNotNull(bp);
+            Assert.AreEqual("relay_compound", bp.Category);
+            Assert.AreEqual("relay_compound", bp.SiteKind);
+            Assert.AreEqual(1, bp.CrossPackExitCount);
+            Assert.IsTrue(TacSimStationLayoutModel.IsCrossPackRoomRef("neighborhood.stickney_yards.room.p12_observation", bp.PackId));
+            Assert.IsFalse(TacSimStationLayoutModel.IsCrossPackRoomRef("room.counter", bp.PackId));
+
+            var issues = TacSimStationLayoutModel.Validate(bp);
+            Assert.AreEqual(0, issues.Count, "Valid cross-pack exit must not produce dangling_exit or unreachable errors");
+        }
     }
 }

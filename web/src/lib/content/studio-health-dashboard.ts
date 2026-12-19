@@ -32,6 +32,9 @@ export interface StudioExecutiveDashboardReport {
   overallGrade: HealthGrade;
   totalPacks: number;
   totalStations: number;
+  stationHubCount: number;
+  relayCompoundCount: number;
+  surfaceSiteCount: number;
   totalNpcs: number;
   totalUnits: number;
   totalLooks: number;
@@ -94,9 +97,15 @@ export function buildStudioExecutiveDashboard(
   // 1. Stations & Decks
   let totalRooms = 0;
   let emptyDetailRoomCount = 0;
+  let stationHubCount = 0;
+  let relayCompoundCount = 0;
+  let surfaceSiteCount = 0;
   let worstStationPack: string | null = stationFindings[0]?.pack_id ?? null;
   let worstStationEmpty = 0;
   for (const st of stations) {
+    if (st.category === "relay_compound") relayCompoundCount++;
+    else if (st.category === "surface_site") surfaceSiteCount++;
+    else stationHubCount++;
     let stEmpty = 0;
     for (const r of st.rooms) {
       totalRooms++;
@@ -115,12 +124,16 @@ export function buildStudioExecutiveDashboard(
     stationFindings.filter((f) => f.severity !== "error").length +
     (emptyDetailRoomCount > 0 ? 1 : 0);
   const stScore = clampScore(100 - stErrors * 18 - stWarns * 6);
+  const stationHeadline =
+    relayCompoundCount > 0 || surfaceSiteCount > 0
+      ? `${stationHubCount} hubs · ${relayCompoundCount} relays · ${surfaceSiteCount} sites · ${totalRooms} rooms`
+      : `${stations.length} stations · ${totalRooms} rooms`;
   const stationPillar: StudioHealthPillarCard = {
     id: "stations",
     label: "Stations & Decks",
     score: stScore,
     grade: gradeForScore(stScore),
-    headlineMetric: `${stations.length} stations · ${totalRooms} rooms`,
+    headlineMetric: stationHeadline,
     errorCount: stErrors,
     warningCount: stWarns,
     focusPackId: worstStationPack ?? stations[0]?.pack_id ?? null,
@@ -289,6 +302,9 @@ export function buildStudioExecutiveDashboard(
     overallGrade: gradeForScore(overallScore),
     totalPacks: packs.length,
     totalStations: stations.length,
+    stationHubCount,
+    relayCompoundCount,
+    surfaceSiteCount,
     totalNpcs: npcs.length,
     totalUnits: units.length,
     totalLooks: looks.length,

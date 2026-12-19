@@ -79,8 +79,11 @@ namespace TacSim.UI
         public string Name = string.Empty;
         public string Region = string.Empty;
         public string Setting = "station";
+        public string SiteKind = string.Empty;
+        public string Category = "station";
         public string PrimaryStructureId = string.Empty;
         public string PrimarySiteId = string.Empty;
+        public int CrossPackExitCount;
         public float MinX, MinY, MaxX, MaxY;
         public readonly List<StationDeckInfo> Decks = new List<StationDeckInfo>();
         public readonly List<StationRoomInfo> Rooms = new List<StationRoomInfo>();
@@ -91,6 +94,17 @@ namespace TacSim.UI
 
     public static class TacSimStationLayoutModel
     {
+        public static bool IsCrossPackRoomRef(string roomRef, string currentPackId)
+        {
+            string trimmed = (roomRef ?? string.Empty).Trim();
+            if (!trimmed.StartsWith("neighborhood.", StringComparison.Ordinal)) return false;
+            if (!string.IsNullOrEmpty(currentPackId) &&
+                trimmed.StartsWith(currentPackId + ".", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            return trimmed.Contains(".room.");
+        }
         public static float SnapToGrid(float value, float gridSize)
         {
             if (gridSize <= 0f) return (float)Math.Round(value, 1);
@@ -160,9 +174,16 @@ namespace TacSim.UI
                 var def = kv.Value["def"];
                 if (!def.IsObject) continue;
 
-                if (kind == "site" && string.IsNullOrEmpty(bp.PrimarySiteId))
+                if (kind == "site")
                 {
-                    bp.PrimarySiteId = kv.Key;
+                    if (string.IsNullOrEmpty(bp.PrimarySiteId))
+                        bp.PrimarySiteId = kv.Key;
+                    string sk = def.Str("site_kind", string.Empty);
+                    if (!string.IsNullOrEmpty(sk) &&
+                        (string.IsNullOrEmpty(bp.SiteKind) || sk == "relay_compound"))
+                    {
+                        bp.SiteKind = sk;
+                    }
                 }
                 else if (kind == "structure")
                 {
@@ -343,6 +364,20 @@ namespace TacSim.UI
             {
                 minX = 90f; minY = 90f; maxX = 220f; maxY = 200f;
             }
+            bp.Category = string.Equals(bp.SiteKind, "relay_compound", StringComparison.Ordinal)
+                ? "relay_compound"
+                : (string.Equals(bp.Setting, "surface", StringComparison.Ordinal) ? "surface_site" : "station");
+            int crossPackCount = 0;
+            for (int i = 0; i < bp.Exits.Count; i++)
+            {
+                if (IsCrossPackRoomRef(bp.Exits[i].From, bp.PackId) ||
+                    IsCrossPackRoomRef(bp.Exits[i].To, bp.PackId))
+                {
+                    crossPackCount++;
+                }
+            }
+            bp.CrossPackExitCount = crossPackCount;
+
             bp.MinX = minX - 10f;
             bp.MinY = minY - 10f;
             bp.MaxX = maxX + 10f;
@@ -423,7 +458,21 @@ namespace TacSim.UI
                     }
                     continue;
                 }
-                if (!roomById.ContainsKey(ex.From) || !roomById.ContainsKey(ex.To))
+                bool hasFrom = roomById.ContainsKey(ex.From);
+                bool hasTo = roomById.ContainsKey(ex.To);
+                bool fromCross = !hasFrom && IsCrossPackRoomRef(ex.From, bp.PackId);
+                bool toCross = !hasTo && IsCrossPackRoomRef(ex.To, bp.PackId);
+                if (fromCross && hasTo)
+                {
+                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.To;
+                    continue;
+                }
+                if (toCross && hasFrom)
+                {
+                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.From;
+                    continue;
+                }
+                if (!hasFrom || !hasTo)
                 {
                     issues.Add(new StationValidationIssue
                     {
