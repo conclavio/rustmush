@@ -46,6 +46,9 @@
     type SailingOrderShortPolicy,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
+    MAX_AWAIT_RIG_IC_HOURS,
+    MAX_BAY_RIG_SLOTS,
+    MAX_SAILING_PLAN_ORDERS,
     parseAccountStandingLines,
     parseActiveContractsLines,
     parseActiveRosterLines,
@@ -185,6 +188,9 @@
   let legQtyDraft = $state<number>(10);
   let legPriceLimitDraft = $state<string>("");
   let legShortPolicyDraft = $state<SailingOrderShortPolicy>("partial");
+  let legAwaitRigSlotDraft = $state<number>(0);
+  let legAwaitUntilHoursDraft = $state<string | number>("");
+  let confirmClearPlanArmed = $state<boolean>(false);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -405,7 +411,8 @@
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
   );
   const legBuilderPreviewCmd = $derived.by(() => {
-    const parsedLimit = Number.parseInt(legPriceLimitDraft.trim(), 10);
+    const parsedLimit = Number.parseInt(String(legPriceLimitDraft ?? "").trim(), 10);
+    const parsedAwaitHours = Number.parseInt(String(legAwaitUntilHoursDraft ?? "").trim(), 10);
     return formatSailingOrderLegCommand({
       action: legActionDraft,
       goodSlug: legGoodDraft,
@@ -415,6 +422,9 @@
       shortPolicy: legShortPolicyDraft,
       destPortId: app.tacsim.selectedDestination,
       viaKirkwood: effectiveSailViaKirkwood,
+      awaitRigSlot: legAwaitRigSlotDraft,
+      awaitUntilIcHours:
+        Number.isFinite(parsedAwaitHours) && parsedAwaitHours > 0 ? parsedAwaitHours : null,
     });
   });
   const escortHullRef = $derived(app.tacsim.activeHullRef);
@@ -1024,6 +1034,11 @@
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const parsedSailingPlan = $derived(parseSailingPlanLines(app.tacsim.sailingOrderLines ?? []));
+  $effect(() => {
+    if (modal !== "sailing" || parsedSailingPlan.orders.length === 0) {
+      confirmClearPlanArmed = false;
+    }
+  });
   const sailingPlanPnl = $derived(
     evaluateSailingPlanPnl(
       parsedSailingPlan.orders,
@@ -5474,8 +5489,11 @@
                       <span class="muted">Rev {parsedSailingPlan.revision}</span>
                     {/if}
                     <span class="muted">
-                      ({parsedSailingPlan.orders.length} {parsedSailingPlan.orders.length === 1 ? "leg" : "legs"})
+                      ({parsedSailingPlan.orders.length}/{MAX_SAILING_PLAN_ORDERS} {parsedSailingPlan.orders.length === 1 ? "leg" : "legs"})
                     </span>
+                    {#if parsedSailingPlan.isQueueFull}
+                      <span class="plan-state-pill held">Queue Full</span>
+                    {/if}
                   {/if}
                 </div>
                 <div class="act-row">
@@ -5499,10 +5517,18 @@
                     {/if}
                     <button
                       type="button"
-                      class="ghost sm"
-                      onclick={() => onCmd("+ship/order clear")}
+                      class={confirmClearPlanArmed ? "sellbtn sm" : "ghost sm"}
+                      onclick={() => {
+                        if (!confirmClearPlanArmed) {
+                          confirmClearPlanArmed = true;
+                          return;
+                        }
+                        confirmClearPlanArmed = false;
+                        onCmd("+ship/order clear");
+                        runQuery("+ship/orders");
+                      }}
                     >
-                      Clear Plan
+                      {confirmClearPlanArmed ? "Confirm Clear?" : "Clear Plan"}
                     </button>
                   {/if}
                   <button
@@ -5553,8 +5579,36 @@
                           {ord.status}
                         </span>
                       </div>
-                      {#if !ord.isTerminal}
+                      {#if !ord.isTerminal && !ord.isInflight}
                         <div class="act-row">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            aria-label={`Move order #${ord.orderId} up`}
+                            disabled={!ord.canMoveUp}
+                            title={ord.moveUpCommand ?? "Cannot move earlier in queue"}
+                            onclick={() => {
+                              if (!ord.moveUpCommand) return;
+                              onCmd(ord.moveUpCommand);
+                              runQuery("+ship/orders");
+                            }}
+                          >
+                            Up
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            aria-label={`Move order #${ord.orderId} down`}
+                            disabled={!ord.canMoveDown}
+                            title={ord.moveDownCommand ?? "Already at end of queue"}
+                            onclick={() => {
+                              if (!ord.moveDownCommand) return;
+                              onCmd(ord.moveDownCommand);
+                              runQuery("+ship/orders");
+                            }}
+                          >
+                            Down
+                          </button>
                           <button
                             type="button"
                             class="ghost sm"
@@ -5587,10 +5641,13 @@
                       <button
                         type="button"
                         class="buybtn sm"
-                        disabled={sailingPlanBlock !== null}
-                        title={sailingPlanBlock?.reason ?? `Queue full buy -> depart -> sell loop for ${topSailingBulletinLoop.goodLabel}`}
+                        disabled={sailingPlanBlock !== null || parsedSailingPlan.remainingSlots < 3}
+                        title={sailingPlanBlock?.reason ??
+                          (parsedSailingPlan.remainingSlots < 3
+                            ? `Need 3 free queue slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} used)`
+                            : `Queue full buy -> depart -> sell loop for ${topSailingBulletinLoop.goodLabel}`)}
                         onclick={() => {
-                          if (!sailingPlanBlock && topSailingBulletinLoop) {
+                          if (!sailingPlanBlock && parsedSailingPlan.remainingSlots >= 3 && topSailingBulletinLoop) {
                             const cmds = buildArbitrageLoopCommands({
                               goodSlug: topSailingBulletinLoop.goodSlug,
                               quantity: topSailingBulletinLoop.holdLoadQty,
@@ -5605,13 +5662,16 @@
                       >
                         {sailingPlanBlock
                           ? sailingPlanBlock.label
-                          : `Queue Top Loop: ${topSailingBulletinLoop.holdLoadQty}t ${topSailingBulletinLoop.goodLabel} → ${topSailingBulletinLoop.sellPortName} (+${Math.round(topSailingBulletinLoop.estLoadProfitMinor / 100)}cr)`}
+                          : parsedSailingPlan.remainingSlots < 3
+                            ? `Need 3 Slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS})`
+                            : `Queue Top Loop: ${topSailingBulletinLoop.holdLoadQty}t ${topSailingBulletinLoop.goodLabel} → ${topSailingBulletinLoop.sellPortName} (+${Math.round(topSailingBulletinLoop.estLoadProfitMinor / 100)}cr)`}
                       </button>
                     {/if}
                     {#each [
                       { id: "buy", label: "Buy" },
                       { id: "sell", label: "Sell" },
                       { id: "depart", label: "Depart" },
+                      { id: "await", label: "Await Rigs" },
                       { id: "stop", label: "Stop" },
                     ] as const as act (act.id)}
                       <button
@@ -5630,7 +5690,12 @@
                     <button
                       type="button"
                       class="ghost sm"
+                      disabled={parsedSailingPlan.remainingSlots < 2}
+                      title={parsedSailingPlan.remainingSlots < 2
+                        ? `Need 2 free queue slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} used)`
+                        : "Queue propellant + provisions fill orders"}
                       onclick={() => {
+                        if (parsedSailingPlan.remainingSlots < 2) return;
                         onCmd("+ship/order buy propellant fill short=partial");
                         onCmd("+ship/order buy provisions fill short=partial");
                         runQuery("+ship/orders");
@@ -5721,21 +5786,51 @@
                     <span class="muted">
                       Destination: <strong>{app.tacsim.selectedDestination}</strong>{#if effectiveSailViaKirkwood}{" "}(via Kirkwood){/if}
                     </span>
+                  {:else if legActionDraft === "await"}
+                    <select
+                      class="mini-select"
+                      aria-label="await rig target"
+                      bind:value={legAwaitRigSlotDraft}
+                    >
+                      <option value={0}>All Surface Rigs</option>
+                      {#each Array.from({ length: MAX_BAY_RIG_SLOTS }, (_, i) => i + 1) as slotNo (slotNo)}
+                        <option value={slotNo}>Rig #{slotNo}</option>
+                      {/each}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      max={MAX_AWAIT_RIG_IC_HOURS}
+                      step="1"
+                      class="mini-input num"
+                      aria-label="await rig max IC hours"
+                      bind:value={legAwaitUntilHoursDraft}
+                      placeholder={`Cap h (${MAX_AWAIT_RIG_IC_HOURS})`}
+                    />
+                    <span class="muted">
+                      Wait for {legAwaitRigSlotDraft > 0 ? `Rig #${legAwaitRigSlotDraft}` : "all rigs"} to park in bay before departing.
+                    </span>
                   {:else}
                     <span class="muted">Halt execution at this stop point in the itinerary.</span>
                   {/if}
                   <button
                     type="button"
                     class="buybtn sm"
-                    disabled={legBuilderPreviewCmd === null || departLegBlocked}
-                    title={departLegBlocked ? sailingUndockBlock?.reason : legBuilderPreviewCmd ?? undefined}
+                    disabled={parsedSailingPlan.isQueueFull || legBuilderPreviewCmd === null || departLegBlocked}
+                    title={parsedSailingPlan.isQueueFull
+                      ? `Queue full (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} orders max)`
+                      : departLegBlocked
+                        ? sailingUndockBlock?.reason
+                        : legBuilderPreviewCmd ?? undefined}
                     onclick={() => {
-                      if (departLegBlocked || !legBuilderPreviewCmd) return;
+                      if (parsedSailingPlan.isQueueFull || departLegBlocked || !legBuilderPreviewCmd) return;
                       onCmd(legBuilderPreviewCmd);
                       runQuery("+ship/orders");
                     }}
                   >
-                    Queue Leg
+                    {parsedSailingPlan.isQueueFull
+                      ? `Queue Full (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS})`
+                      : "Queue Leg"}
                   </button>
                 </div>
                 {#if sailingLegPreview}

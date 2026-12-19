@@ -4059,6 +4059,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Pause Plan" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order pause");
     await fireEvent.click(screen.getByRole("button", { name: "Clear Plan" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+ship/order clear");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Clear?" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order clear");
     r2.unmount();
   });
@@ -7208,5 +7210,78 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(filteredCards.length).toBe(1);
     expect(filteredCards[0]?.textContent).toContain("15 t alloys to Stickney Yards");
     r.unmount();
+  });
+
+  it("Wave NT: Sailing Plan preserves queue order, guards inflight reorder (+ship/order move), builds Await Rigs legs, enforces 16/16 cap & 2-click Clear Plan", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "sailing");
+    app.tacsim.sailingOrderLines = [
+      "The Slack Water's sailing plan (DR-02), revision 7: running.",
+      "  5. buy 10t metals — at the counter, at Ceres Freeport",
+      "  3. await every rig, at most 24 IC h — pending",
+      "  4. depart stickney — pending",
+      "Next due: order 5 at Ceres Freeport",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const itinerary = screen.getByLabelText("filed sailing plan orders");
+
+    // 1. Shows 3/16 capacity and preserves server execution order (#5, #3, #4)
+    expect(itinerary.textContent).toContain("(3/16 legs)");
+    const seqs = [...itinerary.querySelectorAll(".order-seq")].map((el) => el.textContent?.trim());
+    expect(seqs).toEqual(["#5", "#3", "#4"]);
+
+    // Inflight order #5 has NO move/skip/strike buttons; #3 cannot move up past inflight #5, CAN move down to pos 3
+    expect(within(itinerary).queryByLabelText("Move order #5 up")).toBeNull();
+    const up3 = within(itinerary).getByLabelText("Move order #3 up") as HTMLButtonElement;
+    const down3 = within(itinerary).getByLabelText("Move order #3 down") as HTMLButtonElement;
+    expect(up3.disabled).toBe(true);
+    expect(down3.disabled).toBe(false);
+
+    const up4 = within(itinerary).getByLabelText("Move order #4 up") as HTMLButtonElement;
+    const down4 = within(itinerary).getByLabelText("Move order #4 down") as HTMLButtonElement;
+    expect(up4.disabled).toBe(false);
+    expect(down4.disabled).toBe(true);
+
+    await fireEvent.click(up4);
+    expect(onCmd).toHaveBeenCalledWith("+ship/order move 4=2");
+    onCmd.mockClear();
+
+    // 2. Await Rigs leg builder formats canonical +ship/order await tv <slot|all> [until=<N>h]
+    const builder = screen.getByLabelText("sailing order leg builder");
+    await fireEvent.click(within(builder).getByRole("button", { name: "Await Rigs" }));
+    const rigSelect = within(builder).getByLabelText("await rig target") as HTMLSelectElement;
+    await fireEvent.change(rigSelect, { target: { value: "2" } });
+    const hoursInput = within(builder).getByLabelText("await rig max IC hours") as HTMLInputElement;
+    await fireEvent.input(hoursInput, { target: { value: "24" } });
+    await fireEvent.click(within(builder).getByRole("button", { name: "Queue Leg" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order await tv 2 until=24h");
+    onCmd.mockClear();
+
+    // 3. 2-click Clear Plan safety guard
+    await fireEvent.click(within(itinerary).getByRole("button", { name: "Clear Plan" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+ship/order clear");
+    await fireEvent.click(within(itinerary).getByRole("button", { name: "Confirm Clear?" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order clear");
+    r.unmount();
+
+    // 4. Full 16/16 queue disables Queue Leg and Auto-Refuel & Stores
+    onCmd.mockClear();
+    const fullApp = makeApp(quests, "sailing");
+    fullApp.tacsim.sailingOrderLines = [
+      "The Slack Water's sailing plan (DR-02), revision 9: running.",
+      ...Array.from({ length: 16 }, (_, i) => `  ${i + 1}. stop — ${i === 0 ? "next" : "pending"}`),
+    ];
+    const r2 = render(TacsimPortModals, { props: { app: fullApp, onCmd, onSilentCmd } });
+    const fullItin = screen.getByLabelText("filed sailing plan orders");
+    expect(fullItin.textContent).toContain("(16/16 legs)");
+    expect(fullItin.textContent).toContain("Queue Full");
+    const fullQueueBtn = within(fullItin).getByRole("button", { name: "Queue Full (16/16)" }) as HTMLButtonElement;
+    expect(fullQueueBtn.disabled).toBe(true);
+    const refuelBtn = within(fullItin).getByRole("button", { name: "+ Auto-Refuel & Stores" }) as HTMLButtonElement;
+    expect(refuelBtn.disabled).toBe(true);
+    r2.unmount();
   });
 });

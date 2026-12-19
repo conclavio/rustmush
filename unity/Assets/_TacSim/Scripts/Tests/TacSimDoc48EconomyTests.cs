@@ -6208,5 +6208,103 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNT_SailingPlanReorderAwaitRigsCapAndClearGuard()
+        {
+            var rootGo = new GameObject("WaveNT_SailingPlanTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+
+                var cmds = new List<string>();
+                hud.OnCommandSubmitted += c => cmds.Add(c);
+
+                // 1. Parser preserves server queue order & enforces inflight boundary for +ship/order move <id>=<pos>
+                var lines = new List<string>
+                {
+                    "The Slack Water's sailing plan (DR-02), revision 7: running.",
+                    "  5. buy 10t metals — at the counter, at Ceres Freeport",
+                    "  3. await every rig, at most 24 IC h — pending",
+                    "  4. depart stickney — pending",
+                    "Next due: order 5 at Ceres Freeport"
+                };
+                foreach (var l in lines)
+                    trade.IngestServerLine(l, 1f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+
+                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
+                Assert.AreEqual(13, hud.SailingPlanRemainingSlots);
+                Assert.IsFalse(hud.IsSailingPlanQueueFull);
+                StringAssert.Contains("(3/16 legs)", hud.SailingPlanHeaderSnapshot);
+
+                // Order #5 is inflight (pos 1): cannot move up or down
+                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: true));
+                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: false));
+                // Order #3 is at pos 2 right after inflight pos 1: cannot move up ahead of inflight, CAN move down to pos 3
+                Assert.IsFalse(hud.CanMoveSailingOrderForTests(3, moveUp: true));
+                Assert.IsTrue(hud.CanMoveSailingOrderForTests(3, moveUp: false));
+                // Order #4 is at pos 3: CAN move up to pos 2 (still after inflight pos 1), cannot move down past end
+                Assert.IsTrue(hud.CanMoveSailingOrderForTests(4, moveUp: true));
+                Assert.IsFalse(hud.CanMoveSailingOrderForTests(4, moveUp: false));
+
+                Assert.IsTrue(hud.TriggerMoveSailingOrderForTests(4, moveUp: true));
+                Assert.IsTrue(cmds.Contains("+ship/order move 4=2"));
+                Assert.IsTrue(cmds.Contains("+ship/orders"));
+                cmds.Clear();
+
+                // 2. Mining-to-Trade Bridge: Await Rigs leg builder formats canonical +ship/order await tv ...
+                Assert.AreEqual("+ship/order await tv all", TacSimEconomyParsers.FormatSailingOrderLegCommand("await"));
+                Assert.AreEqual("+ship/order await tv 2 until=24h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 2, awaitUntilIcHours: 24));
+                Assert.AreEqual("+ship/order await tv 1 until=288h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 1, awaitUntilIcHours: 999));
+
+                hud.SetSailingAwaitLegForTests(rigSlot: 2, untilIcHours: 24);
+                Assert.AreEqual("+ship/order await tv 2 until=24h", hud.SailingLegPreviewCommandSnapshot);
+                StringAssert.Contains("Await Rig #2 parked in bay (cap 24 IC h)", hud.SailingLegPreviewSummarySnapshot);
+                Assert.IsTrue(hud.IsSailingLegQueueInteractable);
+                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.IsTrue(cmds.Contains("+ship/order await tv 2 until=24h"));
+                cmds.Clear();
+
+                // 3. 2-click Clear Queue safety guard: first click arms without submitting; second click clears
+                Assert.IsFalse(hud.IsSailingClearArmed);
+                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
+                Assert.IsTrue(hud.IsSailingClearArmed);
+                Assert.AreEqual("Confirm Clear?", hud.SailingClearButtonLabelSnapshot);
+                Assert.AreEqual(0, cmds.Count);
+
+                Assert.IsTrue(hud.TriggerSailingClearQueueForTests());
+                Assert.IsFalse(hud.IsSailingClearArmed);
+                Assert.AreEqual("Clear Queue", hud.SailingClearButtonLabelSnapshot);
+                Assert.IsTrue(cmds.Contains("+ship/order clear"));
+                cmds.Clear();
+
+                // 4. Full 16/16 queue blocks queuing new legs and marks [QUEUE FULL]
+                var fullLines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 9: running." };
+                for (int i = 1; i <= 16; i++)
+                    fullLines.Add($"  {i}. stop — {(i == 1 ? "next" : "pending")}");
+                foreach (var l in fullLines)
+                    trade.IngestServerLine(l, 2f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+
+                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
+                Assert.AreEqual(0, hud.SailingPlanRemainingSlots);
+                Assert.IsTrue(hud.IsSailingPlanQueueFull);
+                StringAssert.Contains("(16/16 legs)", hud.SailingPlanHeaderSnapshot);
+                StringAssert.Contains("[QUEUE FULL]", hud.SailingPlanHeaderSnapshot);
+                Assert.IsFalse(hud.IsSailingLegQueueInteractable);
+                StringAssert.Contains("QUEUE FULL (16/16)", hud.SailingLegQueueButtonLabelSnapshot);
+                Assert.IsFalse(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.AreEqual(0, cmds.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
