@@ -330,7 +330,30 @@ export function updatePortOrg(
   return next;
 }
 
-/** Append a new org desk to `def.orgs[]`. */
+/** Generate a collision-free org ID inside `def.orgs[]` (e.g. `org_1`, `org_2`, or `<base>_copy`). */
+export function nextUniquePortOrgId(
+  def: Record<string, unknown>,
+  base = "org",
+  asCopy = false,
+): string {
+  const rawOrgs = Array.isArray(def.orgs) ? def.orgs : [];
+  const existing = new Set(
+    rawOrgs.map((o) => String(asRecord(o).id ?? "")).filter(Boolean),
+  );
+  const cleanBase = base.trim() || "org";
+  if (asCopy) {
+    const first = `${cleanBase}_copy`;
+    if (!existing.has(first)) return first;
+    let n = 2;
+    while (existing.has(`${first}_${n}`)) n += 1;
+    return `${first}_${n}`;
+  }
+  let n = 1;
+  while (existing.has(`${cleanBase}_${n}`)) n += 1;
+  return `${cleanBase}_${n}`;
+}
+
+/** Append a new org desk to `def.orgs[]` with a collision-free ID. */
 export function addPortOrg(
   def: Record<string, unknown>,
   org?: Partial<PortOrgDraft>,
@@ -338,11 +361,31 @@ export function addPortOrg(
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const orgs = Array.isArray(next.orgs) ? [...next.orgs] : [];
   orgs.push({
-    id: org?.id ?? `org_${orgs.length + 1}`,
+    id: org?.id ?? nextUniquePortOrgId(def, "org", false),
     name: org?.name ?? "New Port Organization",
     capital_major: org?.capital_major ?? 50000,
     faction: org?.faction ?? "freeport",
   });
+  next.orgs = orgs;
+  return next;
+}
+
+/** Duplicate an org desk in `def.orgs[]` with a collision-free ID. */
+export function duplicatePortOrg(
+  def: Record<string, unknown>,
+  index: number,
+): Record<string, unknown> {
+  const rawOrgs = Array.isArray(def.orgs) ? def.orgs : [];
+  if (index < 0 || index >= rawOrgs.length) return def;
+  const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
+  const orgs = Array.isArray(next.orgs) ? [...next.orgs] : [];
+  const cloned = JSON.parse(JSON.stringify(orgs[index])) as Record<string, unknown>;
+  const baseId = typeof cloned.id === "string" && cloned.id.trim() ? cloned.id.trim() : "org";
+  cloned.id = nextUniquePortOrgId(def, baseId, true);
+  if (typeof cloned.name === "string" && cloned.name.trim()) {
+    cloned.name = `${cloned.name.trim()} (Copy)`;
+  }
+  orgs.splice(index + 1, 0, cloned);
   next.orgs = orgs;
   return next;
 }
@@ -492,7 +535,40 @@ export function updatePortVendor(
   return next;
 }
 
-/** Add a new vendor desk to `def.vendors[]`. */
+/** Generate a collision-free vendor org ID inside `def.vendors[]`. */
+export function nextUniqueVendorOrgId(
+  def: Record<string, unknown>,
+  base = "new_vendor",
+  asCopy = false,
+): string {
+  const rawVendors = Array.isArray(def.vendors) ? def.vendors : [];
+  const existing = new Set(
+    rawVendors
+      .map((v) => {
+        const rec = asRecord(v);
+        return typeof rec.org === "string"
+          ? rec.org
+          : typeof rec.id === "string"
+            ? rec.id
+            : "";
+      })
+      .filter(Boolean),
+  );
+  const cleanBase = base.trim() || "new_vendor";
+  if (asCopy) {
+    const first = `${cleanBase}_copy`;
+    if (!existing.has(first)) return first;
+    let n = 2;
+    while (existing.has(`${first}_${n}`)) n += 1;
+    return `${first}_${n}`;
+  }
+  if (!existing.has(cleanBase)) return cleanBase;
+  let n = 2;
+  while (existing.has(`${cleanBase}_${n}`)) n += 1;
+  return `${cleanBase}_${n}`;
+}
+
+/** Add a new vendor desk to `def.vendors[]` with a collision-free org ID. */
 export function addPortVendor(
   def: Record<string, unknown>,
   portId: string,
@@ -501,7 +577,7 @@ export function addPortVendor(
   const vendors = Array.isArray(next.vendors) ? [...next.vendors] : [];
   const area = typeof next.area === "string" ? next.area : "neighborhood.ceres_freeport";
   vendors.push({
-    org: "new_vendor",
+    org: nextUniqueVendorOrgId(def, "new_vendor", false),
     storefront: `${area}.item.exchange_manifold`,
     agent: `${portId}.clerk`,
     signatory: "",
@@ -509,6 +585,28 @@ export function addPortVendor(
     asks: [],
     bids: [],
   });
+  next.vendors = vendors;
+  return next;
+}
+
+/** Duplicate a vendor desk in `def.vendors[]` with a collision-free org ID. */
+export function duplicatePortVendor(
+  def: Record<string, unknown>,
+  index: number,
+): Record<string, unknown> {
+  const rawVendors = Array.isArray(def.vendors) ? def.vendors : [];
+  if (index < 0 || index >= rawVendors.length) return def;
+  const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
+  const vendors = Array.isArray(next.vendors) ? [...next.vendors] : [];
+  const cloned = JSON.parse(JSON.stringify(vendors[index])) as Record<string, unknown>;
+  const baseOrg =
+    typeof cloned.org === "string" && cloned.org.trim()
+      ? cloned.org.trim()
+      : typeof cloned.id === "string" && cloned.id.trim()
+        ? cloned.id.trim()
+        : "vendor";
+  cloned.org = nextUniqueVendorOrgId(def, baseOrg, true);
+  vendors.splice(index + 1, 0, cloned);
   next.vendors = vendors;
   return next;
 }

@@ -2625,17 +2625,281 @@ namespace TacSim.UI
             return list;
         }
 
+        public static string NextUniquePortOrgId(JsonNode portDef, string baseId = "org", bool asCopy = false)
+        {
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            var arr = portDef != null && portDef.IsObject ? portDef["orgs"].AsArray() : null;
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    if (!arr[i].IsObject) continue;
+                    string id = arr[i].Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(id)) existing.Add(id);
+                }
+            }
+            string cleanBase = string.IsNullOrWhiteSpace(baseId) ? "org" : baseId.Trim();
+            if (asCopy)
+            {
+                string first = cleanBase + "_copy";
+                if (!existing.Contains(first)) return first;
+                int c = 2;
+                while (existing.Contains(first + "_" + c.ToString(CultureInfo.InvariantCulture))) c++;
+                return first + "_" + c.ToString(CultureInfo.InvariantCulture);
+            }
+            int n = 1;
+            while (existing.Contains(cleanBase + "_" + n.ToString(CultureInfo.InvariantCulture))) n++;
+            return cleanBase + "_" + n.ToString(CultureInfo.InvariantCulture);
+        }
+
         public static JsonNode AddPortOrg(JsonNode portDef, PortOrgDraft org = null)
         {
             var next = portDef != null && portDef.IsObject ? portDef.Clone() : JsonNode.NewObject();
             if (!next["orgs"].IsArray) next["orgs"] = JsonNode.NewArray();
-            int idx = next["orgs"].Count + 1;
             var row = JsonNode.NewObject();
-            row["id"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Id) ? org.Id : $"org_{idx}");
+            row["id"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Id) ? org.Id : NextUniquePortOrgId(portDef, "org", false));
             row["name"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Name) ? org.Name : "New Port Organization");
             row["capital_major"] = JsonNode.FromDouble(org != null ? org.CapitalMajor : 50000.0);
             row["faction"] = JsonNode.FromString(org != null && !string.IsNullOrEmpty(org.Faction) ? org.Faction : "freeport");
             next["orgs"].Add(row);
+            return next;
+        }
+
+        public static JsonNode DuplicatePortOrg(JsonNode portDef, int index)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawOrgs = portDef["orgs"].AsArray();
+            if (rawOrgs == null || index < 0 || index >= rawOrgs.Count) return portDef;
+            var next = portDef.Clone();
+            var oldOrgs = next["orgs"].AsArray();
+            var cloned = oldOrgs[index].Clone();
+            string baseId = cloned.Str("id", string.Empty);
+            cloned["id"] = JsonNode.FromString(NextUniquePortOrgId(portDef, string.IsNullOrWhiteSpace(baseId) ? "org" : baseId, true));
+            string name = cloned.Str("name", string.Empty);
+            if (!string.IsNullOrWhiteSpace(name))
+                cloned["name"] = JsonNode.FromString(name.Trim() + " (Copy)");
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldOrgs.Count; i++)
+            {
+                updated.Add(oldOrgs[i]);
+                if (i == index) updated.Add(cloned);
+            }
+            next["orgs"] = updated;
+            return next;
+        }
+
+        public static JsonNode RemovePortOrg(JsonNode portDef, int index)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawOrgs = portDef["orgs"].AsArray();
+            if (rawOrgs == null || index < 0 || index >= rawOrgs.Count) return portDef;
+            var next = portDef.Clone();
+            var oldOrgs = next["orgs"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldOrgs.Count; i++)
+            {
+                if (i == index) continue;
+                updated.Add(oldOrgs[i]);
+            }
+            next["orgs"] = updated;
+            return next;
+        }
+
+        public static string NextUniqueVendorOrgId(JsonNode portDef, string baseOrg = "new_vendor", bool asCopy = false)
+        {
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            var arr = portDef != null && portDef.IsObject ? portDef["vendors"].AsArray() : null;
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    if (!arr[i].IsObject) continue;
+                    string id = arr[i].Str("org", arr[i].Str("id", string.Empty));
+                    if (!string.IsNullOrEmpty(id)) existing.Add(id);
+                }
+            }
+            string cleanBase = string.IsNullOrWhiteSpace(baseOrg) ? "new_vendor" : baseOrg.Trim();
+            if (asCopy)
+            {
+                string first = cleanBase + "_copy";
+                if (!existing.Contains(first)) return first;
+                int c = 2;
+                while (existing.Contains(first + "_" + c.ToString(CultureInfo.InvariantCulture))) c++;
+                return first + "_" + c.ToString(CultureInfo.InvariantCulture);
+            }
+            if (!existing.Contains(cleanBase)) return cleanBase;
+            int n = 2;
+            while (existing.Contains(cleanBase + "_" + n.ToString(CultureInfo.InvariantCulture))) n++;
+            return cleanBase + "_" + n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static JsonNode AddPortVendor(JsonNode portDef, string portId)
+        {
+            var next = portDef != null && portDef.IsObject ? portDef.Clone() : JsonNode.NewObject();
+            if (!next["vendors"].IsArray) next["vendors"] = JsonNode.NewArray();
+            string area = next.Str("area", "neighborhood.ceres_freeport");
+            if (string.IsNullOrWhiteSpace(area)) area = "neighborhood.ceres_freeport";
+            var vendor = JsonNode.NewObject();
+            vendor["org"] = JsonNode.FromString(NextUniqueVendorOrgId(portDef, "new_vendor", false));
+            vendor["storefront"] = JsonNode.FromString(area + ".item.exchange_manifold");
+            vendor["agent"] = JsonNode.FromString((string.IsNullOrWhiteSpace(portId) ? "port" : portId.Trim()) + ".clerk");
+            vendor["signatory"] = JsonNode.FromString(string.Empty);
+            vendor["stock"] = JsonNode.NewArray();
+            vendor["asks"] = JsonNode.NewArray();
+            vendor["bids"] = JsonNode.NewArray();
+            next["vendors"].Add(vendor);
+            return next;
+        }
+
+        public static JsonNode DuplicatePortVendor(JsonNode portDef, int index)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || index < 0 || index >= rawVendors.Count) return portDef;
+            var next = portDef.Clone();
+            var oldVendors = next["vendors"].AsArray();
+            var cloned = oldVendors[index].Clone();
+            string baseOrg = cloned.Str("org", cloned.Str("id", string.Empty));
+            cloned["org"] = JsonNode.FromString(NextUniqueVendorOrgId(portDef, string.IsNullOrWhiteSpace(baseOrg) ? "vendor" : baseOrg, true));
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldVendors.Count; i++)
+            {
+                updated.Add(oldVendors[i]);
+                if (i == index) updated.Add(cloned);
+            }
+            next["vendors"] = updated;
+            return next;
+        }
+
+        public static JsonNode RemovePortVendor(JsonNode portDef, int index)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || index < 0 || index >= rawVendors.Count) return portDef;
+            var next = portDef.Clone();
+            var oldVendors = next["vendors"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldVendors.Count; i++)
+            {
+                if (i == index) continue;
+                updated.Add(oldVendors[i]);
+            }
+            next["vendors"] = updated;
+            return next;
+        }
+
+        public static JsonNode AddVendorAsk(JsonNode portDef, int vendorIndex, string good, double priceMajor)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var next = portDef.Clone();
+            var vendor = next["vendors"][vendorIndex];
+            if (!vendor["asks"].IsArray) vendor["asks"] = JsonNode.NewArray();
+            var row = JsonNode.NewObject();
+            row["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(good) ? "metals" : good.Trim());
+            row["price_major"] = JsonNode.FromDouble(Math.Max(1.0, priceMajor));
+            var boards = JsonNode.NewArray();
+            boards.Add(JsonNode.FromString("exchange"));
+            row["boards"] = boards;
+            vendor["asks"].Add(row);
+            return next;
+        }
+
+        public static JsonNode RemoveVendorAsk(JsonNode portDef, int vendorIndex, int askIndex)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var rawAsks = rawVendors[vendorIndex]["asks"].AsArray();
+            if (rawAsks == null || askIndex < 0 || askIndex >= rawAsks.Count) return portDef;
+            var next = portDef.Clone();
+            var oldAsks = next["vendors"][vendorIndex]["asks"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldAsks.Count; i++)
+            {
+                if (i == askIndex) continue;
+                updated.Add(oldAsks[i]);
+            }
+            next["vendors"][vendorIndex]["asks"] = updated;
+            return next;
+        }
+
+        public static JsonNode AddVendorBid(JsonNode portDef, int vendorIndex, string good, double priceMajor, int intake)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var next = portDef.Clone();
+            var vendor = next["vendors"][vendorIndex];
+            if (!vendor["bids"].IsArray) vendor["bids"] = JsonNode.NewArray();
+            var row = JsonNode.NewObject();
+            row["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(good) ? "metal_ore" : good.Trim());
+            row["price_major"] = JsonNode.FromDouble(Math.Max(1.0, priceMajor));
+            row["intake"] = JsonNode.FromLong(Math.Max(1, intake));
+            var boards = JsonNode.NewArray();
+            boards.Add(JsonNode.FromString("exchange"));
+            row["boards"] = boards;
+            vendor["bids"].Add(row);
+            return next;
+        }
+
+        public static JsonNode RemoveVendorBid(JsonNode portDef, int vendorIndex, int bidIndex)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var rawBids = rawVendors[vendorIndex]["bids"].AsArray();
+            if (rawBids == null || bidIndex < 0 || bidIndex >= rawBids.Count) return portDef;
+            var next = portDef.Clone();
+            var oldBids = next["vendors"][vendorIndex]["bids"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldBids.Count; i++)
+            {
+                if (i == bidIndex) continue;
+                updated.Add(oldBids[i]);
+            }
+            next["vendors"][vendorIndex]["bids"] = updated;
+            return next;
+        }
+
+        public static JsonNode AddVendorMill(JsonNode portDef, int vendorIndex, string ore, string into, int ratioOre = 5, int ratioProduct = 2, int batchT = 20, int perIcDayT = 40)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var next = portDef.Clone();
+            var vendor = next["vendors"][vendorIndex];
+            if (!vendor["mill"].IsArray) vendor["mill"] = JsonNode.NewArray();
+            var row = JsonNode.NewObject();
+            row["ore"] = JsonNode.FromString(string.IsNullOrWhiteSpace(ore) ? "metal_ore" : ore.Trim());
+            row["into"] = JsonNode.FromString(string.IsNullOrWhiteSpace(into) ? "metals" : into.Trim());
+            var ratio = JsonNode.NewObject();
+            ratio["ore"] = JsonNode.FromLong(Math.Max(1, ratioOre));
+            ratio["product"] = JsonNode.FromLong(Math.Max(1, ratioProduct));
+            row["ratio"] = ratio;
+            row["batch_t"] = JsonNode.FromLong(Math.Max(1, batchT));
+            row["per_ic_day_t"] = JsonNode.FromLong(Math.Max(1, perIcDayT));
+            vendor["mill"].Add(row);
+            return next;
+        }
+
+        public static JsonNode RemoveVendorMill(JsonNode portDef, int vendorIndex, int millIndex)
+        {
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var rawVendors = portDef["vendors"].AsArray();
+            if (rawVendors == null || vendorIndex < 0 || vendorIndex >= rawVendors.Count || !rawVendors[vendorIndex].IsObject) return portDef;
+            var rawMill = rawVendors[vendorIndex]["mill"].AsArray();
+            if (rawMill == null || millIndex < 0 || millIndex >= rawMill.Count) return portDef;
+            var next = portDef.Clone();
+            var oldMill = next["vendors"][vendorIndex]["mill"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldMill.Count; i++)
+            {
+                if (i == millIndex) continue;
+                updated.Add(oldMill[i]);
+            }
+            next["vendors"][vendorIndex]["mill"] = updated;
             return next;
         }
 
