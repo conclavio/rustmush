@@ -46245,5 +46245,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void ReviewT1_ServerBlessedSpaceFixtures_DecodeCombatClusterAndDockingFrames()
+        {
+            string FindSpaceFixture(string fileName)
+            {
+                foreach (string start in new[] { UnityEngine.Application.dataPath, System.Environment.CurrentDirectory, System.AppContext.BaseDirectory })
+                {
+                    if (string.IsNullOrEmpty(start)) continue;
+                    var dir = new System.IO.DirectoryInfo(start);
+                    for (int i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+                    {
+                        string cand = System.IO.Path.Combine(dir.FullName, "web", "src", "lib", "fixtures", "space", fileName);
+                        if (System.IO.File.Exists(cand)) return cand;
+                    }
+                }
+                return null;
+            }
+
+            string combatCockpitPath = FindSpaceFixture("space_cockpit.json");
+            string combatHoloPath = FindSpaceFixture("space_holotank.json");
+            string clusterCockpitPath = FindSpaceFixture("space_cluster_cockpit.json");
+            string clusterHoloPath = FindSpaceFixture("space_cluster_holotank.json");
+            string dockingPath = FindSpaceFixture("space_docking.json");
+
+            Assert.IsNotNull(combatCockpitPath, "Expected server-blessed web/src/lib/fixtures/space/space_cockpit.json");
+            Assert.IsNotNull(combatHoloPath, "Expected server-blessed web/src/lib/fixtures/space/space_holotank.json");
+            Assert.IsNotNull(clusterCockpitPath, "Expected server-blessed web/src/lib/fixtures/space/space_cluster_cockpit.json");
+            Assert.IsNotNull(clusterHoloPath, "Expected server-blessed web/src/lib/fixtures/space/space_cluster_holotank.json");
+            Assert.IsNotNull(dockingPath, "Expected server-blessed web/src/lib/fixtures/space/space_docking.json");
+
+            var combatCockpit = JsonNode.Parse(System.IO.File.ReadAllText(combatCockpitPath));
+            var combatHolo = JsonNode.Parse(System.IO.File.ReadAllText(combatHoloPath));
+            var clusterCockpit = JsonNode.Parse(System.IO.File.ReadAllText(clusterCockpitPath));
+            var clusterHolo = JsonNode.Parse(System.IO.File.ReadAllText(clusterHoloPath));
+            var docking = JsonNode.Parse(System.IO.File.ReadAllText(dockingPath));
+
+            var rootGo = new UnityEngine.GameObject("ReviewT1_Root");
+            try
+            {
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+
+                // 1. Live combat bubble (`space_holotank.json` + `space_cockpit.json`)
+                space.ApplyHolotankFeed(combatHolo);
+                space.ApplyCockpitFeed(combatCockpit);
+                Assert.IsFalse(space.IsHullWrecked, "Operational server frame must not flag wreck");
+                Assert.AreEqual(91, space.HullIntegrityPct);
+                Assert.AreEqual("combat", space.EmconPosture);
+                Assert.AreEqual("MAN", space.PdcModeLabel);
+                Assert.AreEqual("picket.14.1", space.LockedContactId);
+                Assert.AreEqual(4, space.FireMounts.Count, "All 4 mounts (2 laser + 2 point_defence) must decode");
+                Assert.AreEqual(2, space.IncomingTorpedoCount, "Both hostile torpedoes must count as inbound");
+                Assert.AreEqual(0, space.OutboundTorpedoCount);
+                Assert.AreEqual(4.0, space.PdcRangeKm, 0.01);
+
+                // 2. Live cluster mining (`space_cluster_holotank.json` + `space_cluster_cockpit.json`)
+                space.ApplyHolotankFeed(clusterHolo);
+                space.ApplyCockpitFeed(clusterCockpit);
+                Assert.AreEqual("standard", space.EmconPosture, "B-24: Server 'STD' must decode to canonical 'standard'");
+                Assert.AreEqual("AUTO", space.PdcModeLabel);
+                Assert.AreEqual(8.0, space.RadarRangeKm, 0.01);
+                int rockCount = 0;
+                foreach (var blip in space.RadarBlips)
+                {
+                    if (blip.IsRock) rockCount++;
+                }
+                Assert.AreEqual(3, rockCount, "B-21: All 3 rocks inside server contacts[] must decode as rock blips");
+
+                // 3. Live 60 Hz 6-DOF docking (`space_docking.json`)
+                space.StartDockingFromFeed(docking);
+                Assert.IsTrue(space.IsDockingActive, "Server space.docking frame must start live 6-DOF docking session");
+                Assert.AreEqual("dock.412.1", space.ActiveDockingSession.SessionId);
+                Assert.AreEqual(30, space.ActiveDockingSession.RcsAuthority.TransDvMmpsPerFrame);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

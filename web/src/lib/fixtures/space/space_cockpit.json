@@ -1,0 +1,130 @@
+{
+  "bodies": [
+    {
+      "bearing_deg": 12,
+      "distance_km": 4500,
+      "id": "ceres",
+      "kind": "ceres",
+      "label": "CERES",
+      "name": "CERES",
+      "pitch_deg": -4,
+      "radius_km": 473,
+      "radius_px": 28
+    },
+    {
+      "bearing_deg": 72,
+      "distance_km": 360000000,
+      "id": "jupiter",
+      "kind": "jupiter",
+      "label": "JUPITER",
+      "name": "JUPITER",
+      "pitch_deg": 3,
+      "radius_km": 69911,
+      "radius_px": 14
+    },
+    {
+      "bearing_deg": 180,
+      "distance_km": 414000000,
+      "id": "sun",
+      "kind": "sun",
+      "label": "SOL",
+      "name": "SOL",
+      "pitch_deg": 2,
+      "radius_km": 696340,
+      "radius_px": 12
+    }
+  ],
+  "callsign": "Salt Moth",
+  "contacts": [
+    {
+      "bearing_deg": 0.0,
+      "burning": true,
+      "id": "picket.14.1",
+      "kind": "ship",
+      "label": "Interdictor Picket",
+      "locked": true,
+      "pitch_deg": 0.0,
+      "pixel_model": "corvette",
+      "relation": "hostile"
+    },
+    {
+      "bearing_deg": 0.0,
+      "burning": true,
+      "id": "torp.1",
+      "kind": "torpedo",
+      "label": "TORP-1",
+      "locked": false,
+      "pitch_deg": 0.0,
+      "pixel_model": "torpedo",
+      "relation": "hostile",
+      "tti_s": 5
+    },
+    {
+      "bearing_deg": 0.0,
+      "burning": true,
+      "id": "torp.2",
+      "kind": "torpedo",
+      "label": "TORP-2",
+      "locked": false,
+      "pitch_deg": 0.0,
+      "pixel_model": "torpedo",
+      "relation": "hostile",
+      "tti_s": 5
+    }
+  ],
+  "delta_v_mps": 235447,
+  "disabled": false,
+  "emcon": "COMBAT",
+  "fire": {
+    "lock": {
+      "facet": "rear",
+      "id": "picket.14.1",
+      "label": "Interdictor Picket",
+      "range_m": 17273
+    },
+    "lock_id": "picket.14.1",
+    "mounts": [
+      {
+        "damage": 20,
+        "family": "laser",
+        "id": "laser_dorsal",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "damage": 20,
+        "family": "laser",
+        "id": "laser_ventral",
+        "mode": "offence",
+        "ready_in_ms": 0,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_dorsal",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      },
+      {
+        "family": "point_defence",
+        "id": "pdc_ventral",
+        "ready_in_ms": 0,
+        "rounds": 2000,
+        "state": "ready"
+      }
+    ]
+  },
+  "heat_permille": 0,
+  "hull_pct": 91,
+  "hull_status": "operational",
+  "pdc_mode": "MAN",
+  "pitch_deg": 0,
+  "prograde_bearing_deg": 0.0,
+  "prograde_pitch_deg": 0.0,
+  "roll_deg": 0,
+  "speed_mps": 25,
+  "thrust_permille": 0,
+  "yaw_deg": 180
+}
