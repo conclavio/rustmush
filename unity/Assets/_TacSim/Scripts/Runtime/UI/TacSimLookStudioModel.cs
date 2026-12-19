@@ -48,6 +48,27 @@ namespace TacSim.UI
         public string CoveredByLookId = string.Empty;
     }
 
+    public sealed class StudioLookBindingFinding
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioLookUnitBindingAuditReport
+    {
+        public int BoundUnitsMatched;
+        public int TotalBoundUnits;
+        public readonly List<string> CoveredSections = new List<string>();
+        public readonly List<string> MissingSections = new List<string>();
+        public readonly List<char> OrphanLegendGlyphs = new List<char>();
+        public readonly List<string> MissingWeaponSlots = new List<string>();
+        public int ErrorCount;
+        public int WarningCount;
+        public int BindingScore = 100;
+        public readonly List<StudioLookBindingFinding> Findings = new List<StudioLookBindingFinding>();
+    }
+
     /// <summary>
     /// Pure C# parity model for Unit Looks, Damage Paper-Doll Grid Painter, Baked 3D Model
     /// assignment, and Unit-to-Look coverage (mirrors `web/src/lib/content/look-editor.ts`
@@ -393,6 +414,337 @@ namespace TacSim.UI
                 });
             }
             return rows;
+        }
+
+        private static string DefaultWeaponBadge(string slotId)
+        {
+            string low = (slotId ?? string.Empty).ToLowerInvariant();
+            if (low.Contains("autocannon")) return "30MM";
+            if (low.Contains("cannon")) return "105";
+            if (low.Contains("laser")) return "LSR";
+            if (low.Contains("machine_gun") || low == "mg") return "MG";
+            if (low.Contains("missile")) return "MSL";
+            var sb = new StringBuilder();
+            for (int i = 0; i < low.Length && sb.Length < 4; i++)
+            {
+                char ch = low[i];
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                    sb.Append(char.ToUpperInvariant(ch));
+            }
+            return sb.Length > 0 ? sb.ToString() : "WPN";
+        }
+
+        public static StudioLookUnitBindingAuditReport AuditUnitBinding(
+            StudioUnitLookModel look,
+            IReadOnlyList<StudioUnitCatalogEntry> catalogUnits)
+        {
+            var rep = new StudioLookUnitBindingAuditReport
+            {
+                TotalBoundUnits = look != null ? look.Units.Count : 0,
+            };
+            if (look == null || catalogUnits == null || catalogUnits.Count == 0) return rep;
+
+            var byId = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            for (int i = 0; i < catalogUnits.Count; i++)
+                byId[catalogUnits[i].UnitId] = catalogUnits[i];
+
+            var matched = new List<StudioUnitCatalogEntry>();
+            for (int i = 0; i < look.Units.Count; i++)
+            {
+                string uid = (look.Units[i] ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(uid) || uid == "*") continue;
+                if (byId.TryGetValue(uid, out StudioUnitCatalogEntry u))
+                {
+                    matched.Add(u);
+                }
+                else
+                {
+                    rep.Findings.Add(new StudioLookBindingFinding
+                    {
+                        IsError = true,
+                        Code = "UNKNOWN_BOUND_UNIT",
+                        Message = $"Look binds unknown unit '{uid}' (not in shipped unit catalog).",
+                    });
+                }
+            }
+            rep.BoundUnitsMatched = matched.Count;
+
+            var unionSections = new List<string>();
+            var unionSectionSet = new HashSet<string>(StringComparer.Ordinal);
+            var unionFacets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var unionWeapons = new List<string>();
+            var unionWeaponSet = new HashSet<string>(StringComparer.Ordinal);
+            bool hasSectionMeta = false;
+
+            for (int i = 0; i < matched.Count; i++)
+            {
+                var u = matched[i];
+                if (u.Sections.Count > 0)
+                {
+                    hasSectionMeta = true;
+                    for (int s = 0; s < u.Sections.Count; s++)
+                    {
+                        if (unionSectionSet.Add(u.Sections[s]))
+                            unionSections.Add(u.Sections[s]);
+                    }
+                }
+                foreach (var kv in u.SectionFacets)
+                {
+                    if (!unionFacets.TryGetValue(kv.Key, out var fSet))
+                    {
+                        fSet = new HashSet<string>(StringComparer.Ordinal);
+                        unionFacets[kv.Key] = fSet;
+                    }
+                    for (int f = 0; f < kv.Value.Count; f++) fSet.Add(kv.Value[f]);
+                }
+                for (int w = 0; w < u.WeaponSlots.Count; w++)
+                {
+                    if (unionWeaponSet.Add(u.WeaponSlots[w]))
+                        unionWeapons.Add(u.WeaponSlots[w]);
+                }
+            }
+
+            var coveredSet = new HashSet<string>(StringComparer.Ordinal);
+            if (look.Doll != null && hasSectionMeta)
+            {
+                for (int i = 0; i < look.Doll.Legend.Count; i++)
+                {
+                    var e = look.Doll.Legend[i];
+                    string sec = (e.Section ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(sec) || !unionSectionSet.Contains(sec))
+                    {
+                        rep.OrphanLegendGlyphs.Add(e.Glyph);
+                        rep.Findings.Add(new StudioLookBindingFinding
+                        {
+                            IsError = true,
+                            Code = "ORPHAN_DOLL_SECTION",
+                            Message = $"Paper-doll glyph '{e.Glyph}' targets section '{sec}', not present on bound unit(s).",
+                        });
+                    }
+                    else
+                    {
+                        if (coveredSet.Add(sec)) rep.CoveredSections.Add(sec);
+                        string facet = (e.Facet ?? string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(facet) &&
+                            unionFacets.TryGetValue(sec, out var validFacets) &&
+                            validFacets.Count > 0 &&
+                            !validFacets.Contains(facet))
+                        {
+                            rep.Findings.Add(new StudioLookBindingFinding
+                            {
+                                IsError = false,
+                                Code = "ORPHAN_DOLL_FACET",
+                                Message = $"Paper-doll glyph '{e.Glyph}' targets facet '{sec}.{facet}', not declared on bound unit(s).",
+                            });
+                        }
+                    }
+                }
+
+                for (int i = 0; i < unionSections.Count; i++)
+                {
+                    string sid = unionSections[i];
+                    if (!coveredSet.Contains(sid))
+                    {
+                        rep.MissingSections.Add(sid);
+                        rep.Findings.Add(new StudioLookBindingFinding
+                        {
+                            IsError = false,
+                            Code = "UNCOVERED_UNIT_SECTION",
+                            Message = $"Bound unit section '{sid}' has no damage paper-doll legend glyph.",
+                        });
+                    }
+                }
+            }
+
+            for (int i = 0; i < unionWeapons.Count; i++)
+            {
+                string slot = unionWeapons[i];
+                if (!look.Weapons.TryGetValue(slot, out string badge) || string.IsNullOrWhiteSpace(badge))
+                {
+                    rep.MissingWeaponSlots.Add(slot);
+                    rep.Findings.Add(new StudioLookBindingFinding
+                    {
+                        IsError = false,
+                        Code = "MISSING_WEAPON_SHORT_LABEL",
+                        Message = $"Weapon slot '{slot}' has no short badge label in look.weapons.",
+                    });
+                }
+            }
+
+            int errs = 0;
+            int warns = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].IsError) errs++;
+                else warns++;
+            }
+            rep.ErrorCount = errs;
+            rep.WarningCount = warns;
+            rep.BindingScore = Math.Max(0, 100 - errs * 20 - warns * 8);
+            return rep;
+        }
+
+        public static StudioDollModel BuildUnitFittedDoll(IReadOnlyList<string> sectionIds, string view = "top")
+        {
+            var unique = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (sectionIds != null)
+            {
+                for (int i = 0; i < sectionIds.Count; i++)
+                {
+                    string s = (sectionIds[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(s) && seen.Add(s)) unique.Add(s);
+                }
+            }
+            if (unique.Count == 0) return BuildStarterDoll(view);
+
+            var used = new HashSet<char> { '.', ' ' };
+            const string pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz123456789";
+            var doll = new StudioDollModel
+            {
+                View = string.Equals(view, "upright", StringComparison.Ordinal) ? "upright" : "top",
+                Width = 14,
+                Height = 8,
+            };
+
+            for (int i = 0; i < unique.Count; i++)
+            {
+                string sec = unique[i];
+                char chosen = '\0';
+                char firstUp = char.ToUpperInvariant(sec[0]);
+                char firstLo = char.ToLowerInvariant(sec[0]);
+                if (char.IsLetterOrDigit(firstUp) && used.Add(firstUp)) chosen = firstUp;
+                else if (char.IsLetterOrDigit(firstLo) && used.Add(firstLo)) chosen = firstLo;
+                else
+                {
+                    for (int k = 0; k < sec.Length && chosen == '\0'; k++)
+                    {
+                        char c = char.ToUpperInvariant(sec[k]);
+                        if (char.IsLetterOrDigit(c) && used.Add(c)) chosen = c;
+                    }
+                    for (int k = 0; k < pool.Length && chosen == '\0'; k++)
+                    {
+                        if (used.Add(pool[k])) chosen = pool[k];
+                    }
+                }
+                doll.Legend.Add(new StudioDollLegendEntry { Glyph = chosen, Section = sec, Facet = string.Empty });
+            }
+
+            char[,] grid = new char[8, 14];
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 14; x++)
+                    grid[y, x] = '.';
+
+            int n = doll.Legend.Count;
+            if (n <= 6)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int y0 = 1 + (i * 6) / n;
+                    int y1 = Math.Max(y0 + 1, 1 + ((i + 1) * 6) / n);
+                    char g = doll.Legend[i].Glyph;
+                    for (int y = y0; y < Math.Min(7, y1); y++)
+                        for (int x = 2; x <= 11; x++)
+                            grid[y, x] = g;
+                }
+            }
+            else
+            {
+                int idx = 0;
+                for (int y = 1; y < 7; y++)
+                {
+                    for (int h = 0; h < 5; h++)
+                    {
+                        char g = doll.Legend[idx % n].Glyph;
+                        grid[y, 2 + h] = g;
+                        grid[y, 11 - h] = g;
+                        idx++;
+                    }
+                }
+            }
+
+            for (int y = 0; y < 8; y++)
+            {
+                var rowChars = new char[14];
+                for (int x = 0; x < 14; x++) rowChars[x] = grid[y, x];
+                doll.Rows.Add(new string(rowChars));
+            }
+            return doll;
+        }
+
+        public static int SyncLookToBoundUnits(
+            StudioUnitLookModel look,
+            IReadOnlyList<StudioUnitCatalogEntry> catalogUnits)
+        {
+            if (look == null || catalogUnits == null || catalogUnits.Count == 0) return 0;
+            var byId = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            for (int i = 0; i < catalogUnits.Count; i++)
+                byId[catalogUnits[i].UnitId] = catalogUnits[i];
+
+            int fixedCount = 0;
+            var validUnits = new List<string>();
+            for (int i = 0; i < look.Units.Count; i++)
+            {
+                string uid = (look.Units[i] ?? string.Empty).Trim();
+                if (byId.ContainsKey(uid)) validUnits.Add(uid);
+            }
+            if (validUnits.Count > 0 && validUnits.Count < look.Units.Count)
+            {
+                fixedCount += look.Units.Count - validUnits.Count;
+                look.Units.Clear();
+                look.Units.AddRange(validUnits);
+            }
+
+            var matched = new List<StudioUnitCatalogEntry>();
+            for (int i = 0; i < look.Units.Count; i++)
+            {
+                if (byId.TryGetValue((look.Units[i] ?? string.Empty).Trim(), out var u))
+                    matched.Add(u);
+            }
+            if (matched.Count == 0) return fixedCount;
+
+            var unionSections = new List<string>();
+            var seenSec = new HashSet<string>(StringComparer.Ordinal);
+            var unionWeapons = new List<string>();
+            var seenWpn = new HashSet<string>(StringComparer.Ordinal);
+            bool anyWalker = false;
+
+            for (int i = 0; i < matched.Count; i++)
+            {
+                var u = matched[i];
+                if (u.UnitClass == "walker") anyWalker = true;
+                for (int s = 0; s < u.Sections.Count; s++)
+                    if (seenSec.Add(u.Sections[s])) unionSections.Add(u.Sections[s]);
+                for (int w = 0; w < u.WeaponSlots.Count; w++)
+                    if (seenWpn.Add(u.WeaponSlots[w])) unionWeapons.Add(u.WeaponSlots[w]);
+            }
+
+            for (int i = 0; i < unionWeapons.Count; i++)
+            {
+                string slot = unionWeapons[i];
+                if (!look.Weapons.TryGetValue(slot, out string badge) || string.IsNullOrWhiteSpace(badge))
+                {
+                    look.Weapons[slot] = DefaultWeaponBadge(slot);
+                    fixedCount++;
+                }
+            }
+
+            var audit = AuditUnitBinding(look, catalogUnits);
+            bool hasOrphanFacet = false;
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                if (audit.Findings[i].Code == "ORPHAN_DOLL_FACET") { hasOrphanFacet = true; break; }
+            }
+            bool needsDollSync = unionSections.Count > 0 &&
+                                 (look.Doll == null || audit.OrphanLegendGlyphs.Count > 0 || audit.MissingSections.Count > 0 || hasOrphanFacet);
+            if (needsDollSync)
+            {
+                string view = look.Doll != null ? look.Doll.View : (anyWalker ? "upright" : "top");
+                look.Doll = BuildUnitFittedDoll(unionSections, view);
+                fixedCount += Math.Max(1, audit.OrphanLegendGlyphs.Count + audit.MissingSections.Count);
+            }
+
+            return fixedCount;
         }
     }
 }

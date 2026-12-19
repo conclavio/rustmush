@@ -138,5 +138,68 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void LookStudioView_AuditsUnitSectionBindingAndSyncsDollAndWeaponsTo100()
+        {
+            var rawCatalog = JsonNode.Parse(@"{
+                ""units"": [{
+                    ""pack_id"": ""tacsim.pack.corvette"",
+                    ""unit_id"": ""tacsim.unit.corvette"",
+                    ""label"": ""Corvette"",
+                    ""class"": ""capital"",
+                    ""is_ship"": true,
+                    ""section_count"": 3,
+                    ""sections"": [""hull"", ""hold"", ""drive""],
+                    ""section_facets"": { ""hull"": [""front"", ""left"", ""right"", ""rear"", ""top""], ""hold"": [""left"", ""right"", ""top""], ""drive"": [] },
+                    ""weapon_count"": 1,
+                    ""weapon_slots"": [""pd_laser""]
+                }]
+            }");
+            var cat = ContentStudioCatalog.Parse(rawCatalog);
+            Assert.AreEqual(3, cat.Units[0].Sections.Count);
+            Assert.AreEqual(1, cat.Units[0].WeaponSlots.Count);
+
+            var mismatched = JsonNode.Parse(@"{
+                ""units"": [""tacsim.unit.corvette""],
+                ""label"": ""Patrol Corvette"",
+                ""short"": ""CV"",
+                ""size_cm"": [6000, 1800],
+                ""weapons"": {},
+                ""doll"": {
+                    ""view"": ""top"",
+                    ""rows"": [""....HHHH...."", ""....TTTT....""],
+                    ""legend"": {
+                        ""H"": { ""section"": ""hull"", ""facet"": ""front"" },
+                        ""T"": { ""section"": ""turret"" }
+                    }
+                }
+            }");
+
+            var rootGo = new GameObject("TestLookSyncRoot");
+            try
+            {
+                JsonNode lastMutated = null;
+                var view = new TacSimLookStudioView(rootGo.transform, null, (doc, _) => lastMutated = doc);
+                view.Refresh(mismatched, cat);
+
+                Assert.IsNotNull(view.LastUnitBindingAudit);
+                Assert.Less(view.LastUnitBindingAudit.BindingScore, 100);
+                Assert.GreaterOrEqual(view.LastUnitBindingAudit.OrphanLegendGlyphs.Count, 1);
+                Assert.GreaterOrEqual(view.LastUnitBindingAudit.MissingSections.Count, 2);
+                Assert.AreEqual(1, view.LastUnitBindingAudit.MissingWeaponSlots.Count);
+
+                view.TriggerSyncLookToBoundUnits();
+                Assert.IsNotNull(lastMutated);
+                Assert.AreEqual(100, view.LastUnitBindingAudit.BindingScore);
+                Assert.AreEqual(0, view.LastUnitBindingAudit.Findings.Count);
+                Assert.AreEqual("LSR", lastMutated["weapons"].Str("pd_laser", string.Empty));
+                Assert.AreEqual(0, TacSimLookStudioModel.Validate(view.CurrentLook).Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
