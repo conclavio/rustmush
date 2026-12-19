@@ -2751,9 +2751,13 @@ namespace TacSim.UI
             if (_spacePingRocksBtn != null) _spacePingRocksBtn.interactable = canMine;
             if (_spaceMineStatusBtn != null) _spaceMineStatusBtn.interactable = canMine;
             RefreshOrbitalLicenseReadiness(out _);
-            if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn;
-            if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn;
-            if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn;
+            // Review B-94: Disable rock approach chip for whichever rock we are already velocity-matched to,
+            // since `+helm/approach <rock>` burns 12 m/s dV and drops `matched_rock` on the server.
+            string activeMatchedRock = _space != null ? _space.AuthoritativeMatchedRockId : string.Empty;
+            string activeApproachRock = _space != null ? _space.AuthoritativeApproachingRockId : string.Empty;
+            if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "A", StringComparison.OrdinalIgnoreCase);
+            if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "B", StringComparison.OrdinalIgnoreCase);
+            if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn && !string.Equals(activeMatchedRock, "C", StringComparison.OrdinalIgnoreCase);
             // Wave MD: Label Rock A/B/C buttons with live spectral class & range + highlight active/M-type rocks
             SpaceRockButtonsSnapshot = string.Empty;
             var rockBtns = new (Button btn, string id)[]
@@ -2763,8 +2767,6 @@ namespace TacSim.UI
                 (_spaceRockCBtn, "C")
             };
             var rockBtnSb = new StringBuilder(128);
-            string activeMatchedRock = _space != null ? _space.AuthoritativeMatchedRockId : string.Empty;
-            string activeApproachRock = _space != null ? _space.AuthoritativeApproachingRockId : string.Empty;
             for (int rbi = 0; rbi < rockBtns.Length; rbi++)
             {
                 var b = rockBtns[rbi].btn;
@@ -3428,7 +3430,7 @@ namespace TacSim.UI
                         assayTxt = $" · Assay: {compactAssay}";
                     if (rockAssay.TotalReserveTonnes <= 0)
                         assayRiskOrDepletedTxt = " · [ROCK DEPLETED — SWITCH ROCK]";
-                    else if (rockAssay.TenureKind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held)
+                    else if (TacSimTradeAndShipState.IsOrbitalRockBloomRisk(_tradeState.OrbitalAssayZone, rockAssay.TenureKind))
                         assayRiskOrDepletedTxt = " · [+18 BLOOM HEAT RISK]";
                 }
                 if (_tradeState.OrbitalMiningStatus.Active && _tradeState.OrbitalMiningStatus.FrontierBloomHeat > 0)
@@ -5950,6 +5952,7 @@ namespace TacSim.UI
                 int lowBatCnt = 0;
                 TacSim.Surface.SurfaceRigSummary lowBatPick = null;
                 TacSim.Surface.SurfaceRigSummary fullPick = null;
+                TacSim.Surface.SurfaceRigSummary bayUnloadPick = null;
                 TacSim.Surface.SurfaceRigSummary bayPick = null;
 
                 for (int fi = 0; fi < fleet.Count; fi++)
@@ -5958,21 +5961,29 @@ namespace TacSim.UI
                     if (fr == null) continue;
                     if (fr.OnGround) onGroundCnt++;
                     else inBayCnt++;
-                    if (fr.HasActiveRun || (fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase)))
+                    bool isLivePlan = fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase);
+                    bool isBusy = fr.HasActiveRun || isLivePlan || !string.IsNullOrEmpty(fr.QueuedText);
+                    if (fr.HasActiveRun || isLivePlan)
                         drillingCnt++;
                     if (fr.OnGround && fr.IsHopperFull)
                     {
                         fullCnt++;
-                        if (fullPick == null) fullPick = fr;
+                        // Review B-95: Skip busy rigs (`RIG_BUSY`); full rigs on the ground must recover first (`UNLOAD_OUT`).
+                        if (!isBusy && fullPick == null) fullPick = fr;
                     }
                     if (fr.OnGround && fr.IsLowBattery)
                     {
                         lowBatCnt++;
-                        if (lowBatPick == null || fr.ChargePct < lowBatPick.ChargePct)
+                        if (!isBusy && (lowBatPick == null || fr.ChargePct < lowBatPick.ChargePct))
                             lowBatPick = fr;
                     }
-                    if (!fr.OnGround && bayPick == null)
-                        bayPick = fr;
+                    if (!fr.OnGround && !isBusy)
+                    {
+                        if (fr.HopperLoadedTonnes > 0 && bayUnloadPick == null)
+                            bayUnloadPick = fr;
+                        else if (fr.HopperLoadedTonnes == 0 && bayPick == null)
+                            bayPick = fr;
+                    }
                 }
 
                 var fParts = new List<string>(5) { $"{onGroundCnt} ON GROUND" };
@@ -5980,7 +5991,7 @@ namespace TacSim.UI
                 if (drillingCnt > 0) fParts.Add($"{drillingCnt} DRILLING");
                 if (fullCnt > 0) fParts.Add($"{fullCnt} FULL");
                 if (lowBatCnt > 0) fParts.Add($"{lowBatCnt} LOW BAT");
-                if (lowBatPick == null && fullPick == null && bayPick == null)
+                if (lowBatPick == null && fullPick == null && bayUnloadPick == null && bayPick == null)
                     fParts.Add("ALL CLEAR");
                 SurfaceFleetTriageSnapshot = $"FLEET ({fleet.Count}): {string.Join(" · ", fParts)}";
 
@@ -5998,9 +6009,19 @@ namespace TacSim.UI
                 {
                     showFleetTriage = true;
                     _surfFleetTriageSlot = fullPick.Slot;
-                    _surfFleetTriageCmd = $"+tv/{fullPick.Slot} unload go";
+                    _surfFleetTriageCmd = $"+tv/{fullPick.Slot} recover go";
                     if (_surfFleetTriageBtnLbl != null)
-                        _surfFleetTriageBtnLbl.text = $"UNLOAD RIG #{fullPick.Slot} ({fullPick.HopperLoadedTonnes}t)";
+                        _surfFleetTriageBtnLbl.text = $"RECOVER RIG #{fullPick.Slot} ({fullPick.HopperLoadedTonnes}t)";
+                    if (_surfFleetTriageBtnImg != null)
+                        _surfFleetTriageBtnImg.color = new Color(0.64f, 0.40f, 0.10f);
+                }
+                else if (bayUnloadPick != null)
+                {
+                    showFleetTriage = true;
+                    _surfFleetTriageSlot = bayUnloadPick.Slot;
+                    _surfFleetTriageCmd = $"+tv/{bayUnloadPick.Slot} unload go";
+                    if (_surfFleetTriageBtnLbl != null)
+                        _surfFleetTriageBtnLbl.text = $"UNLOAD RIG #{bayUnloadPick.Slot} ({bayUnloadPick.HopperLoadedTonnes}t)";
                     if (_surfFleetTriageBtnImg != null)
                         _surfFleetTriageBtnImg.color = new Color(0.64f, 0.40f, 0.10f);
                 }

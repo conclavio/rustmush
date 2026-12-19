@@ -39,6 +39,7 @@ export interface SpaceMiningDroneWingSlot {
 }
 
 export interface SpaceMiningState {
+  clusterId?: string | null;
   matchedRock: string | null;
   approachingRock: string | null;
   activeDrones: number;
@@ -459,6 +460,12 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
   const miningObj = asObj(root["mining"]);
   if (miningObj) {
     const laserObj = asObj(miningObj["laser"]);
+    const clusterId =
+      typeof miningObj["cluster"] === "string" && miningObj["cluster"].trim().length > 0
+        ? miningObj["cluster"].trim()
+        : typeof miningObj["cluster_id"] === "string" && miningObj["cluster_id"].trim().length > 0
+          ? miningObj["cluster_id"].trim()
+          : null;
     const matchedRock =
       typeof miningObj["matched_rock"] === "string" &&
       miningObj["matched_rock"].trim().length > 0
@@ -478,6 +485,9 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
         ? laserObj["rock"].trim().toUpperCase()
         : null;
     mining = { matchedRock, approachingRock, activeDrones, laserRock };
+    if (clusterId !== null) {
+      mining.clusterId = clusterId;
+    }
     if (laserObj) {
       if (typeof laserObj["family"] === "string" && laserObj["family"].trim().length > 0) {
         mining.laserFamily = laserObj["family"].trim();
@@ -2488,17 +2498,40 @@ export function pickNextOrbitalRock(
     : clusterObj && Array.isArray(clusterObj["rocks"])
       ? clusterObj["rocks"]
       : [];
-  for (const item of rocksArr) {
+  const contactsArr = Array.isArray(root?.["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root?.["blips"])
+      ? root["blips"]
+      : [];
+  // Review B-91: Server sends own ship (`you: true`) and rocks (`kind: "rock"`) in `contacts[]`
+  // with bubble-origin coordinates; subtract own `(obsX, obsY, obsZ)` for true ship-relative range.
+  let obsX = 0;
+  let obsY = 0;
+  let obsZ = 0;
+  for (const item of contactsArr) {
+    const rec = asObj(item);
+    if (rec?.["you"] === true) {
+      obsX = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
+      obsY = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
+      obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+      break;
+    }
+  }
+  const addRockItem = (item: unknown, forceRock: boolean): void => {
     const rk = asObj(item);
-    if (!rk) continue;
+    if (!rk || rk["you"] === true || rk["torpedo"] === true) return;
+    const kind = typeof rk["kind"] === "string" ? rk["kind"].trim().toLowerCase() : "";
+    if (!forceRock && kind !== "rock" && kind !== "asteroid") return;
     const rawId =
       typeof rk["id"] === "string"
         ? rk["id"]
         : typeof rk["letter"] === "string"
           ? rk["letter"]
-          : "";
+          : typeof rk["designator"] === "string"
+            ? rk["designator"]
+            : "";
     const id = rawId.trim().toUpperCase();
-    if (!id || byId.has(id)) continue;
+    if (!id || byId.has(id)) return;
     const label =
       typeof rk["label"] === "string" && rk["label"].trim().length > 0
         ? rk["label"].trim()
@@ -2514,11 +2547,13 @@ export function pickNextOrbitalRock(
       Number.isFinite(rk["x_km"]) &&
       Number.isFinite(rk["y_km"])
     ) {
-      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0;
-      rangeM = Math.max(0, Math.round(Math.hypot(rk["x_km"], rk["y_km"], zKm) * 1000));
+      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : obsZ;
+      rangeM = Math.max(0, Math.round(Math.hypot(rk["x_km"] - obsX, rk["y_km"] - obsY, zKm - obsZ) * 1000));
     }
     byId.set(id, { id, label, rangeM });
-  }
+  };
+  for (const item of rocksArr) addRockItem(item, true);
+  for (const item of contactsArr) addRockItem(item, false);
 
   for (const c of spaceFire.cockpitContacts ?? []) {
     if (c.kind !== "rock" || !c.id) continue;
@@ -4795,7 +4830,7 @@ export function extractOrbitalClusterRocks(
     ) {
       const dx = rk["x_km"] - obsX;
       const dy = rk["y_km"] - obsY;
-      const dz = (typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0) - obsZ;
+      const dz = (typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : obsZ) - obsZ;
       rangeM = Math.max(0, Math.round(Math.hypot(dx, dy, dz) * 1000));
     }
 
@@ -4968,6 +5003,22 @@ export interface OrbitalClusterAssayRanking {
   depletedIds: string[];
 }
 
+/**
+ * Review B-93: Server adds +18 Frontier bloom heat on ANY Frontier-zone rock whose tenure is NOT
+ * `commons` and NOT `yours` (including `open`, `held`, and `unknown`), as well as any `held` rock.
+ */
+export function isOrbitalRockBloomRisk(
+  zone: string | null | undefined,
+  tenureKind: OrbitalRockTenureKind,
+): boolean {
+  if (tenureKind === "held") return true;
+  const z = (zone ?? "").trim().toLowerCase();
+  if (z === "frontier") {
+    return tenureKind !== "commons" && tenureKind !== "yours";
+  }
+  return false;
+}
+
 export function rankOrbitalClusterAssays(
   clusterAssay: OrbitalClusterAssayState | null | undefined,
   lookupBestBidMinor: (goodId: string) => number | null,
@@ -4980,7 +5031,7 @@ export function rankOrbitalClusterAssays(
   const ranked: OrbitalRankedAssayRock[] = entries.map((assay) => {
     const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupBestBidMinor);
     const isDepleted = assay.totalReserveTonnes <= 0;
-    const isBloomRisk = assay.tenureKind === "held";
+    const isBloomRisk = isOrbitalRockBloomRisk(clusterAssay?.zone, assay.tenureKind);
     return {
       assay,
       rockId: assay.rockId.trim().toUpperCase(),

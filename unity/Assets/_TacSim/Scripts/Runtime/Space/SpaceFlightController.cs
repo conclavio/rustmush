@@ -711,6 +711,7 @@ namespace TacSim.Space
         public bool IsDroneSortieActive => _droneSortieActive;
         public string OwnShipHolotankId { get; private set; } = string.Empty;
         public bool HasClusterMiningTelemetry { get; private set; }
+        public string AuthoritativeMiningClusterId { get; private set; } = string.Empty;
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
         public string AuthoritativeMiningLaserRockId { get; private set; } = string.Empty;
@@ -944,6 +945,7 @@ namespace TacSim.Space
             _radarBlips.Clear();
             RadarRangeKm = 1000.0;
             HasClusterMiningTelemetry = false;
+            AuthoritativeMiningClusterId = string.Empty;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
             AuthoritativeMiningLaserRockId = string.Empty;
@@ -2128,6 +2130,7 @@ namespace TacSim.Space
             ActiveLock = null;
             _fireMounts.Clear();
             HasClusterMiningTelemetry = false;
+            AuthoritativeMiningClusterId = string.Empty;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
             _lastHolotankBurnPermille = 0f;
@@ -3660,6 +3663,9 @@ namespace TacSim.Space
                 out string activeLaserRock);
 
             HasClusterMiningTelemetry = hasMining;
+            AuthoritativeMiningClusterId = hasMining && cockpit["mining"].IsObject
+                ? cockpit["mining"].Str("cluster", cockpit["mining"].Str("cluster_id", string.Empty)).Trim()
+                : string.Empty;
             AuthoritativeMatchedRockId = matchedRock;
             AuthoritativeApproachingRockId = approachingRock;
             AuthoritativeMiningLaserRockId = hasMining ? activeLaserRock : string.Empty;

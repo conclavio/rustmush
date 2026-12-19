@@ -591,6 +591,18 @@
     };
   });
 
+  function resolveClaimPlotCommand(claim: { site: string; plotCommand: string }): string {
+    const sites = groundBlock?.sites;
+    if (sites && sites.length > 0) {
+      const targetNorm = claim.site.trim().toLowerCase();
+      const matched = sites.find((s) => s.site.trim().toLowerCase() === targetNorm);
+      if (matched && matched.venue.trim().length > 0) {
+        return `+ship/plan ${matched.venue.trim()}`;
+      }
+    }
+    return claim.plotCommand;
+  }
+
   function selectQuestWash(): void {
     if (!questMining) return;
     app.quarry.family = questMining.recommendedFamily;
@@ -913,7 +925,7 @@
                     Dump
                   </button>
                 {/if}
-                {#if status.isHopperFull}
+                {#if r.cell === null && status.hopperLoadedT > 0}
                   <button
                     type="button"
                     class="mini-pin-btn"
@@ -923,7 +935,7 @@
                     Unload
                   </button>
                 {/if}
-                {#if status.needsAttention}
+                {#if r.cell !== null && (status.needsAttention || status.isHopperFull)}
                   <button
                     type="button"
                     class="mini-pin-btn warn"
@@ -1151,7 +1163,7 @@
                   {#if !groundShipPreflight.ready}
                     {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
                   {:else}
-                    burn {groundShipPreflight.needFuelT}t{#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Round-Trip Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t to return)</span>{:else}{" "}· Round-Trip OK ({groundShipPreflight.roundTripFuelT}t){/if}
+                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· 1-Way OK (Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher){/if}
                   {/if}
                 </span>
               {/if}
@@ -1825,14 +1837,15 @@
             </button>
           {/if}
           {#if priorityUnworkedClaim}
+            {@const workPlotCmd = resolveClaimPlotCommand(priorityUnworkedClaim)}
             <button
               type="button"
               class="mini-pin-btn"
               disabled={quarryPlanBlock !== null || quarryUnderWay}
               title={quarryPlanBlock?.reason ??
-                (quarryUnderWay ? "Ship is already under way" : `Prefill ${priorityUnworkedClaim.plotCommand}`)}
+                (quarryUnderWay ? "Ship is already under way" : `Prefill ${workPlotCmd}`)}
               onclick={() => {
-                if (!quarryPlanBlock && !quarryUnderWay) prefill(priorityUnworkedClaim.plotCommand);
+                if (!quarryPlanBlock && !quarryUnderWay) prefill(workPlotCmd);
               }}
             >
               Work Floor (Blk {priorityUnworkedClaim.block} · -{priorityUnworkedClaim.floorT - priorityUnworkedClaim.workedT}t)
@@ -1857,6 +1870,7 @@
           {#each orderedClaims as c (`${c.site}:${c.block}`)}
             {@const releaseKey = `${c.site}:${c.block}`}
             {@const isReleaseArmed = armedReleaseKey === releaseKey}
+            {@const claimPlotCmd = resolveClaimPlotCommand(c)}
             <li class="claim-card" class:renew-ready={c.canRenew}>
               <div class="claim-top">
                 <strong>
@@ -1877,9 +1891,9 @@
                     type="button"
                     class="mini-pin-btn"
                     disabled={quarryPlanBlock !== null}
-                    title={quarryPlanBlock?.reason ?? `Prefill ${c.plotCommand}`}
+                    title={quarryPlanBlock?.reason ?? `Prefill ${claimPlotCmd}`}
                     onclick={() => {
-                      if (!quarryPlanBlock) prefill(c.plotCommand);
+                      if (!quarryPlanBlock) prefill(claimPlotCmd);
                     }}
                   >
                     Plot

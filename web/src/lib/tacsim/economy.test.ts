@@ -698,7 +698,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.claims).toHaveLength(1);
     expect(portfolio.claims[0]?.workedPct).toBe(100);
     expect(portfolio.claims[0]?.canRenew).toBe(true);
-    expect(portfolio.claims[0]?.plotCommand).toBe("+ship/plan ahuna_flank");
+    expect(portfolio.claims[0]?.plotCommand).toBe("+ship/plan ahuna");
     expect(portfolio.claims[0]?.renewCommand).toBe("+claim/renew ahuna_flank C go");
     expect(portfolio.registrySite).toBe("Ahuna Flank");
     expect(portfolio.registryBlocks).toHaveLength(2);
