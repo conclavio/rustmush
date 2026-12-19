@@ -7,12 +7,15 @@ export type SearchEntityKind =
   | "all"
   | "station"
   | "room"
+  | "item"
   | "npc"
+  | "lore"
   | "unit"
   | "look"
   | "model"
   | "port"
   | "good"
+  | "cluster"
   | "pack";
 
 export interface GlobalSearchHit {
@@ -68,6 +71,26 @@ function resolveLanePackId(catalog: CatalogData): string {
   return lanePack?.id ?? "tacsim.lane.ceres_phobos";
 }
 
+function resolveGoodsPackId(catalog: CatalogData): string {
+  const goodsPack = catalog.packs.find(
+    (pk) =>
+      pk.repo_path === "market/goods.json" ||
+      pk.repo_path.endsWith("/market/goods.json") ||
+      pk.id.includes("goods"),
+  );
+  return goodsPack?.id ?? "market/goods.json";
+}
+
+function resolveClustersPackId(catalog: CatalogData): string {
+  const clusterPack = catalog.packs.find(
+    (pk) =>
+      pk.repo_path.includes("clusters") ||
+      pk.id.includes("clusters") ||
+      pk.kind === "space_clusters",
+  );
+  return clusterPack?.id ?? "space/clusters.json";
+}
+
 function tabForPackFamily(family: string, id: string, repoPath: string): StudioSubTab {
   if (
     id.startsWith("neighborhood.") ||
@@ -106,7 +129,7 @@ export function searchCatalog(
   const allow = (k: Exclude<SearchEntityKind, "all">): boolean =>
     kindFilter === "all" || kindFilter === k;
 
-  if (allow("station") || allow("room")) {
+  if (allow("station") || allow("room") || allow("item")) {
     for (const st of catalog.stations) {
       if (allow("station")) {
         const displayTitle = st.name?.trim() || st.pack_id;
@@ -152,6 +175,24 @@ export function searchCatalog(
           }
         }
       }
+      if (allow("item")) {
+        for (const item of st.items ?? []) {
+          const sec = `${item.id} ${item.room} ${st.pack_id}`;
+          const sc = matchScore(q, item.name || item.id, sec);
+          if (sc > 0) {
+            hits.push({
+              kind: "item",
+              entityId: item.id,
+              title: item.name || item.id,
+              subtitle: `${item.id} @ ${item.room} (${st.pack_id})`,
+              packId: st.pack_id,
+              tab: "stations",
+              badge: "Item",
+              score: sc - 1,
+            });
+          }
+        }
+      }
     }
   }
 
@@ -169,6 +210,25 @@ export function searchCatalog(
           tab: "npcs",
           badge: npc.code_bound ? "Code-Bound" : npc.role,
           score: sc + (npc.code_bound ? 3 : 0),
+        });
+      }
+    }
+  }
+
+  if (allow("lore")) {
+    for (const lp of catalog.lore_pools) {
+      const sec = `${lp.entry_id} ${lp.tag} ${lp.pack_id} ${lp.entry_count} lore`;
+      const sc = matchScore(q, lp.entry_id, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "lore",
+          entityId: lp.entry_id,
+          title: `${lp.entry_id} (#${lp.tag})`,
+          subtitle: `${lp.pack_id} · ${lp.entry_count} lore line(s)`,
+          packId: lp.pack_id,
+          tab: "npcs",
+          badge: "Lore",
+          score: sc - 1,
         });
       }
     }
@@ -254,6 +314,7 @@ export function searchCatalog(
   }
 
   if (allow("good")) {
+    const goodsPackId = resolveGoodsPackId(catalog);
     for (const g of catalog.goods) {
       const sec = `${g.id} ${g.family ?? ""} ${g.class} ${g.stowage} ${g.reference_major}cr`;
       const sc = matchScore(q, g.label, sec);
@@ -263,9 +324,29 @@ export function searchCatalog(
           entityId: g.id,
           title: g.label,
           subtitle: `${g.id} · ${g.reference_major} cr/${g.quote_unit} · ${g.stowage}`,
-          packId: "market/goods.json",
+          packId: goodsPackId,
           tab: "components",
           badge: "Good",
+          score: sc,
+        });
+      }
+    }
+  }
+
+  if (allow("cluster")) {
+    const clusterPackId = resolveClustersPackId(catalog);
+    for (const cl of catalog.space_clusters) {
+      const sec = `${cl.id} ${cl.jurisdiction} ${cl.rock_count} rocks asteroid claim`;
+      const sc = matchScore(q, cl.title || cl.id, sec);
+      if (sc > 0) {
+        hits.push({
+          kind: "cluster",
+          entityId: cl.id,
+          title: cl.title || cl.id,
+          subtitle: `${cl.id} · ${cl.jurisdiction} · ${cl.rock_count} rock(s)`,
+          packId: clusterPackId,
+          tab: "corridor",
+          badge: "Cluster",
           score: sc,
         });
       }
@@ -293,6 +374,34 @@ export function searchCatalog(
   hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
   const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : 40;
   return hits.slice(0, safeLimit);
+}
+
+/** Count all matching catalog entities per kind for live filter pill badges. */
+export function countCatalogHitsByKind(
+  catalog: CatalogData,
+  query: string,
+): Record<SearchEntityKind, number> {
+  const counts: Record<SearchEntityKind, number> = {
+    all: 0,
+    station: 0,
+    room: 0,
+    item: 0,
+    npc: 0,
+    lore: 0,
+    unit: 0,
+    look: 0,
+    model: 0,
+    port: 0,
+    good: 0,
+    cluster: 0,
+    pack: 0,
+  };
+  const allHits = searchCatalog(catalog, query, "all", Number.MAX_SAFE_INTEGER);
+  counts.all = allHits.length;
+  for (const h of allHits) {
+    counts[h.kind] = (counts[h.kind] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /**
@@ -418,6 +527,35 @@ export function findEntityReferences(
         sourceTab: "npcs",
         sourceLabel: `${lp.entry_id} (#${lp.tag})`,
         relation: `${lp.entry_count} lore lines`,
+      });
+    }
+  }
+
+  // 6. Check hosting Station Room when inspecting a storefront item ID
+  for (const st of catalog.stations) {
+    for (const item of st.items ?? []) {
+      if (item.id === id || `${st.pack_id}.${item.id}` === id) {
+        refs.push({
+          sourceKind: "Station Room",
+          sourcePackId: st.pack_id,
+          sourceTab: "stations",
+          sourceLabel: `${st.name || st.pack_id} :: ${item.room}`,
+          relation: `Hosts storefront item ${item.name || item.id}`,
+        });
+      }
+    }
+  }
+
+  // 7. Check Asteroid Mining Clusters tied to a jurisdiction or cluster ID
+  const clusterPackId = resolveClustersPackId(catalog);
+  for (const cl of catalog.space_clusters) {
+    if (cl.jurisdiction === id || cl.id === id) {
+      refs.push({
+        sourceKind: "Mining Cluster",
+        sourcePackId: clusterPackId,
+        sourceTab: "corridor",
+        sourceLabel: `${cl.title || cl.id} (${cl.id})`,
+        relation: `Jurisdiction "${cl.jurisdiction}" · ${cl.rock_count} rock(s)`,
       });
     }
   }

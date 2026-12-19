@@ -51,7 +51,7 @@ namespace TacSim.UI
             string filter = string.IsNullOrWhiteSpace(kindFilter) ? "all" : kindFilter.Trim().ToLowerInvariant();
             bool Allow(string k) => filter == "all" || filter == k;
 
-            if (Allow("station") || Allow("room"))
+            if (Allow("station") || Allow("room") || Allow("item"))
             {
                 for (int i = 0; i < catalog.Stations.Count; i++)
                 {
@@ -103,6 +103,29 @@ namespace TacSim.UI
                             }
                         }
                     }
+                    if (Allow("item"))
+                    {
+                        for (int it = 0; it < st.Items.Count; it++)
+                        {
+                            var item = st.Items[it];
+                            string title = string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name;
+                            int sc = MatchScore(q, title, $"{item.Id} {item.Room} {st.PackId}");
+                            if (sc > 0)
+                            {
+                                hits.Add(new StudioGlobalSearchHit
+                                {
+                                    Kind = "item",
+                                    EntityId = item.Id,
+                                    Title = title,
+                                    Subtitle = $"{item.Id} @ {item.Room} ({st.PackId})",
+                                    PackId = st.PackId,
+                                    Tab = ContentStudioTab.Stations,
+                                    Badge = "Item",
+                                    Score = sc - 1,
+                                });
+                            }
+                        }
+                    }
                 }
             }
 
@@ -125,6 +148,29 @@ namespace TacSim.UI
                             Tab = ContentStudioTab.Npcs,
                             Badge = npc.CodeBound ? "Code-Bound" : npc.Role,
                             Score = sc + (npc.CodeBound ? 3 : 0),
+                        });
+                    }
+                }
+            }
+
+            if (Allow("lore"))
+            {
+                for (int i = 0; i < catalog.LorePools.Count; i++)
+                {
+                    var lp = catalog.LorePools[i];
+                    int sc = MatchScore(q, lp.EntryId, $"{lp.EntryId} {lp.Tag} {lp.PackId} {lp.EntryCount} lore");
+                    if (sc > 0)
+                    {
+                        hits.Add(new StudioGlobalSearchHit
+                        {
+                            Kind = "lore",
+                            EntityId = lp.EntryId,
+                            Title = $"{lp.EntryId} (#{lp.Tag})",
+                            Subtitle = $"{lp.PackId} | {lp.EntryCount} lore line(s)",
+                            PackId = lp.PackId,
+                            Tab = ContentStudioTab.Npcs,
+                            Badge = "Lore",
+                            Score = sc - 1,
                         });
                     }
                 }
@@ -238,6 +284,7 @@ namespace TacSim.UI
 
             if (Allow("good"))
             {
+                string goodsPackId = ResolveGoodsPackId(catalog);
                 for (int i = 0; i < catalog.Goods.Count; i++)
                 {
                     var g = catalog.Goods[i];
@@ -250,9 +297,34 @@ namespace TacSim.UI
                             EntityId = g.Id,
                             Title = g.Label,
                             Subtitle = $"{g.Id} | {g.ReferenceMajor} cr",
-                            PackId = "market/goods.json",
+                            PackId = goodsPackId,
                             Tab = ContentStudioTab.Components,
                             Badge = "Good",
+                            Score = sc,
+                        });
+                    }
+                }
+            }
+
+            if (Allow("cluster"))
+            {
+                string clusterPackId = ResolveClustersPackId(catalog);
+                for (int i = 0; i < catalog.SpaceClusters.Count; i++)
+                {
+                    var cl = catalog.SpaceClusters[i];
+                    string title = string.IsNullOrWhiteSpace(cl.Title) ? cl.Id : cl.Title;
+                    int sc = MatchScore(q, title, $"{cl.Id} {cl.Jurisdiction} {cl.RockCount} rocks asteroid claim");
+                    if (sc > 0)
+                    {
+                        hits.Add(new StudioGlobalSearchHit
+                        {
+                            Kind = "cluster",
+                            EntityId = cl.Id,
+                            Title = title,
+                            Subtitle = $"{cl.Id} | {cl.Jurisdiction} | {cl.RockCount} rock(s)",
+                            PackId = clusterPackId,
+                            Tab = ContentStudioTab.Corridor,
+                            Badge = "Cluster",
                             Score = sc,
                         });
                     }
@@ -290,6 +362,34 @@ namespace TacSim.UI
             int cap = Math.Max(1, limit);
             if (hits.Count > cap) hits.RemoveRange(cap, hits.Count - cap);
             return hits;
+        }
+
+        public static Dictionary<string, int> CountCatalogHitsByKind(ContentStudioCatalog catalog, string query)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["all"] = 0,
+                ["station"] = 0,
+                ["room"] = 0,
+                ["item"] = 0,
+                ["npc"] = 0,
+                ["lore"] = 0,
+                ["unit"] = 0,
+                ["look"] = 0,
+                ["model"] = 0,
+                ["port"] = 0,
+                ["good"] = 0,
+                ["cluster"] = 0,
+                ["pack"] = 0,
+            };
+            var allHits = SearchCatalog(catalog, query, "all", int.MaxValue);
+            counts["all"] = allHits.Count;
+            for (int i = 0; i < allHits.Count; i++)
+            {
+                string k = allHits[i].Kind;
+                counts[k] = counts.TryGetValue(k, out int prev) ? prev + 1 : 1;
+            }
+            return counts;
         }
 
         public static StudioEntityReferenceReport FindEntityReferences(string entityId, ContentStudioCatalog catalog)
@@ -432,7 +532,89 @@ namespace TacSim.UI
                 }
             }
 
+            for (int i = 0; i < catalog.Stations.Count; i++)
+            {
+                var st = catalog.Stations[i];
+                for (int j = 0; j < st.Items.Count; j++)
+                {
+                    var item = st.Items[j];
+                    if (string.Equals(item.Id, id, StringComparison.Ordinal) ||
+                        string.Equals($"{st.PackId}.{item.Id}", id, StringComparison.Ordinal))
+                    {
+                        string stName = string.IsNullOrWhiteSpace(st.Name) ? st.PackId : st.Name;
+                        string itemName = string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name;
+                        report.References.Add(new StudioEntityReferenceHit
+                        {
+                            SourceKind = "Station Room",
+                            SourcePackId = st.PackId,
+                            SourceTab = ContentStudioTab.Stations,
+                            SourceLabel = $"{stName} :: {item.Room}",
+                            Relation = $"Hosts storefront item {itemName}",
+                        });
+                    }
+                }
+            }
+
+            string clusterPackId = ResolveClustersPackId(catalog);
+            for (int i = 0; i < catalog.SpaceClusters.Count; i++)
+            {
+                var cl = catalog.SpaceClusters[i];
+                if (string.Equals(cl.Jurisdiction, id, StringComparison.Ordinal) ||
+                    string.Equals(cl.Id, id, StringComparison.Ordinal))
+                {
+                    string clTitle = string.IsNullOrWhiteSpace(cl.Title) ? cl.Id : cl.Title;
+                    report.References.Add(new StudioEntityReferenceHit
+                    {
+                        SourceKind = "Mining Cluster",
+                        SourcePackId = clusterPackId,
+                        SourceTab = ContentStudioTab.Corridor,
+                        SourceLabel = $"{clTitle} ({cl.Id})",
+                        Relation = $"Jurisdiction '{cl.Jurisdiction}' | {cl.RockCount} rock(s)",
+                    });
+                }
+            }
+
             return report;
+        }
+
+        private static string ResolveGoodsPackId(ContentStudioCatalog catalog)
+        {
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    string rp = pk.RepoPath ?? string.Empty;
+                    string id = pk.Id ?? string.Empty;
+                    if (string.Equals(rp, "market/goods.json", StringComparison.Ordinal) ||
+                        rp.EndsWith("/market/goods.json", StringComparison.Ordinal) ||
+                        id.IndexOf("goods", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return id;
+                    }
+                }
+            }
+            return "market/goods.json";
+        }
+
+        private static string ResolveClustersPackId(ContentStudioCatalog catalog)
+        {
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    string rp = pk.RepoPath ?? string.Empty;
+                    string id = pk.Id ?? string.Empty;
+                    if (rp.IndexOf("clusters", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        id.IndexOf("clusters", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        string.Equals(pk.Kind, "space_clusters", StringComparison.Ordinal))
+                    {
+                        return id;
+                    }
+                }
+            }
+            return "space/clusters.json";
         }
 
         private static string ResolveLanePackId(ContentStudioCatalog catalog)

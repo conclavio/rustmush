@@ -63,4 +63,52 @@ describe("GlobalSearchModal", () => {
     await fireEvent.click(getAllByRole("button", { name: "Open" })[0]!);
     expect(onJump).toHaveBeenCalledWith("stations", "neighborhood.ceres_freeport", "Berth Gallery");
   });
+
+  it("supports keyboard navigation (ArrowDown, Shift+Enter usages, Enter open) and live kind filter counts", async () => {
+    const cat = emptyCatalog();
+    cat.stations = [
+      {
+        pack_id: "neighborhood.ceres_freeport",
+        name: "Ceres Freeport",
+        repo_path: "atlas/neighborhood.ceres_freeport.json",
+        version: 2,
+        latched_version: null,
+        items: [{ id: "item.alloy_kiosk", name: "Alloy Kiosk", room: "room.exchange" }],
+        rooms: [
+          {
+            id: "room.exchange",
+            name: "Main Exchange",
+            zone: "public",
+            floor: 0,
+            tags: [],
+            details: [],
+          },
+        ],
+      },
+    ];
+    cat.space_clusters = [
+      { id: "cluster.vesta_ring", title: "Vesta Ring Claims", jurisdiction: "ceres_port", rock_count: 9 },
+    ];
+
+    const onJump = vi.fn();
+    const onClose = vi.fn();
+    const { getByLabelText, getByRole } = render(GlobalSearchModal, {
+      catalog: cat,
+      onJump,
+      onClose,
+    });
+
+    expect(getByRole("button", { name: "Items (1)" })).toBeTruthy();
+    expect(getByRole("button", { name: "Clusters (1)" })).toBeTruthy();
+
+    const input = getByLabelText("Global catalog search query") as HTMLInputElement;
+    // Filter to Items, inspect via Shift+Enter, then open via Enter
+    await fireEvent.click(getByRole("button", { name: "Items (1)" }));
+    await fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(getByLabelText("Reverse-reference impact panel").textContent).toContain("Station Room");
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onJump).toHaveBeenCalledWith("stations", "neighborhood.ceres_freeport", "Alloy Kiosk");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

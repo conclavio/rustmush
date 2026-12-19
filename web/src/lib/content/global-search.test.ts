@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findEntityReferences, searchCatalog } from "./global-search";
+import { countCatalogHitsByKind, findEntityReferences, searchCatalog } from "./global-search";
 import { emptyCatalog } from "./store";
 import { ContentWorkspace } from "./workspace-pr";
 
@@ -194,5 +194,74 @@ describe("global-search & workspace snapshots", () => {
     expect(impact.references.find((r) => r.sourceKind === "Port")?.sourcePackId).toBe(
       "tacsim.lane.vesta_pallas",
     );
+  });
+
+  it("indexes storefront items, lore pools, space clusters, live kind counts, and item/cluster reverse references", () => {
+    const cat = sampleCatalog();
+    cat.lore_pools.push({
+      pack_id: "tacsim.cast.ceres_freeport",
+      entry_id: "lore.ceres_dock_rumors",
+      tag: "ceres_rumors",
+      entry_count: 6,
+    });
+    cat.space_clusters.push({
+      id: "cluster.trojan_l4",
+      title: "Trojan L4 Belt",
+      jurisdiction: "ceres_port",
+      rock_count: 14,
+    });
+    cat.packs.push(
+      {
+        id: "tacsim.market.goods",
+        repo_path: "market/goods.json",
+        family: "components",
+        kind: "goods_table",
+        version: 1,
+        entry_count: 12,
+        latched_version: null,
+        retired: false,
+      },
+      {
+        id: "tacsim.space.clusters",
+        repo_path: "space/clusters.json",
+        family: "corridor",
+        kind: "space_clusters",
+        version: 1,
+        entry_count: 4,
+        latched_version: null,
+        retired: false,
+      },
+    );
+    cat.goods.push({
+      id: "titanium_ore",
+      label: "Titanium Ore",
+      family: "metals",
+      class: "raw",
+      ledger_unit: "t",
+      quote_unit: "t",
+      stowage: "stow.bulk",
+      measures: {},
+      reference_major: 210,
+    });
+
+    expect(searchCatalog(cat, "Exchange Kiosk", "item")[0]?.entityId).toBe("item.exchange_kiosk");
+    expect(searchCatalog(cat, "ceres_rumors", "lore")[0]?.entityId).toBe("lore.ceres_dock_rumors");
+    const clHit = searchCatalog(cat, "Trojan L4", "cluster")[0];
+    expect(clHit?.entityId).toBe("cluster.trojan_l4");
+    expect(clHit?.packId).toBe("tacsim.space.clusters");
+    expect(searchCatalog(cat, "Titanium", "good")[0]?.packId).toBe("tacsim.market.goods");
+
+    const counts = countCatalogHitsByKind(cat, "");
+    expect(counts.item).toBe(1);
+    expect(counts.lore).toBe(1);
+    expect(counts.cluster).toBe(1);
+    expect(counts.all).toBeGreaterThanOrEqual(8);
+
+    const itemImpact = findEntityReferences("item.exchange_kiosk", cat);
+    expect(itemImpact.safeToRename).toBe(false);
+    expect(itemImpact.references.some((r) => r.sourceKind === "Station Room")).toBe(true);
+
+    const clusterImpact = findEntityReferences("ceres_port", cat);
+    expect(clusterImpact.references.some((r) => r.sourceKind === "Mining Cluster")).toBe(true);
   });
 });
