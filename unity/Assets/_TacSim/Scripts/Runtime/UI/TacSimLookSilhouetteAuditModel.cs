@@ -1,0 +1,396 @@
+// Unity Content Studio Unit Look Paper-Doll & Sprite Sheet Silhouette, Palette
+// Contrast & Frame Auto-Center Auditor — parity with
+// web/src/lib/content/look-silhouette-audit.ts (PR 49).
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StudioLookSilhouetteFinding
+    {
+        public string Severity = "warn";
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioLookSilhouetteAuditReport
+    {
+        public bool HasDoll;
+        public int DollFillPct;
+        public int DollSymmetryPct = 100;
+        public int DollOffsetX;
+        public int DollOffsetY;
+        public bool HasSprites;
+        public int DefinedFacingCount;
+        public double LuminanceSpan;
+        public int TeamPixelSharePct;
+        public int FillConsistencySpreadPct;
+        public int ReadabilityScore = 100;
+        public readonly List<StudioLookSilhouetteFinding> Findings = new List<StudioLookSilhouetteFinding>();
+        public int ErrorCount;
+        public int WarningCount;
+    }
+
+    public static class TacSimLookSilhouetteAuditModel
+    {
+        private static readonly string[] AllFacings =
+        {
+            "front", "front_right", "right", "rear_right",
+            "rear", "rear_left", "left", "front_left"
+        };
+
+        private static readonly Dictionary<string, double> MaterialLuminance =
+            new Dictionary<string, double>(StringComparer.Ordinal)
+            {
+                ["team-dark"] = 0.28,
+                ["team"] = 0.48,
+                ["team-light"] = 0.75,
+                ["black"] = 0.06,
+                ["steel-dark"] = 0.24,
+                ["steel"] = 0.44,
+                ["steel-light"] = 0.68,
+                ["pale"] = 0.84,
+                ["rubber"] = 0.14,
+                ["rubber-light"] = 0.30,
+                ["lamp"] = 0.92
+            };
+
+        private struct GridGeom
+        {
+            public int Opaque;
+            public int Total;
+            public int MinX, MaxX, MinY, MaxY;
+            public int OffsetX, OffsetY;
+            public int SymmetryPct;
+        }
+
+        public static StudioLookSilhouetteAuditReport Audit(JsonNode doc, IReadOnlyList<StudioModelCatalogEntry> models = null)
+        {
+            var rep = new StudioLookSilhouetteAuditReport();
+            if (doc == null || !doc.IsObject) return rep;
+
+            // Paper-doll
+            var doll = doc["doll"];
+            if (doll.IsObject && doll["rows"].IsArray)
+            {
+                var rows = ExtractStrings(doll["rows"]);
+                int h = rows.Count;
+                int w = MaxRowWidth(rows);
+                if (w > 0 && h > 0)
+                {
+                    rep.HasDoll = true;
+                    var g = AnalyzeGrid(rows, w, h);
+                    rep.DollFillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total));
+                    rep.DollSymmetryPct = g.SymmetryPct;
+                    rep.DollOffsetX = g.OffsetX;
+                    rep.DollOffsetY = g.OffsetY;
+
+                    if (Math.Abs(g.OffsetX) >= 2 || Math.Abs(g.OffsetY) >= 2)
+                        AddFinding(rep, "warn", "OFF_CENTER_DOLL", $"Paper-doll silhouette is off-center by ({g.OffsetX}, {g.OffsetY}) px.");
+                    if (g.Opaque > 0 && g.SymmetryPct < 75)
+                        AddFinding(rep, "warn", "LOW_DOLL_SYMMETRY", $"Paper-doll horizontal silhouette symmetry is {g.SymmetryPct}%.");
+                }
+            }
+
+            // Baked model check
+            string modelId = doc.Str("model", string.Empty).Trim();
+            if (!string.IsNullOrEmpty(modelId) && models != null && models.Count > 0)
+            {
+                StudioModelCatalogEntry matched = null;
+                for (int i = 0; i < models.Count; i++)
+                {
+                    if (string.Equals(models[i].Id, modelId, StringComparison.Ordinal))
+                    {
+                        matched = models[i];
+                        break;
+                    }
+                }
+                if (matched == null)
+                {
+                    AddFinding(rep, "error", "UNKNOWN_BAKED_MODEL", $"Assigned baked model '{modelId}' is not in catalog.");
+                }
+                else if (matched.SizeWidthCm > 0 && matched.SizeHeightCm > 0 && doc["size_cm"].IsArray && doc["size_cm"].Count >= 2)
+                {
+                    double w = doc["size_cm"][0].AsDouble();
+                    double h = doc["size_cm"][1].AsDouble();
+                    double wDrift = Math.Abs(w - matched.SizeWidthCm) / matched.SizeWidthCm;
+                    double hDrift = Math.Abs(h - matched.SizeHeightCm) / matched.SizeHeightCm;
+                    if (wDrift > 0.25 || hDrift > 0.25)
+                        AddFinding(rep, "warn", "MODEL_SIZE_MISMATCH", $"Look dimensions differ >25% from baked model '{modelId}'.");
+                }
+            }
+
+            // Sprite sheet
+            var sprites = doc["sprites"];
+            if (sprites.IsObject && sprites["size"].IsArray && sprites["size"].Count >= 2)
+            {
+                int sW = sprites["size"][0].AsInt();
+                int sH = sprites["size"][1].AsInt();
+                if (sW > 0 && sH > 0)
+                {
+                    rep.HasSprites = true;
+                    var matByGlyph = new Dictionary<char, string>();
+                    if (sprites["palette"].IsObject)
+                    {
+                        foreach (var pk in sprites["palette"].AsObject())
+                        {
+                            if (!string.IsNullOrEmpty(pk.Key) && pk.Value.Kind == JsonKind.String)
+                                matByGlyph[pk.Key[0]] = pk.Value.AsString();
+                        }
+                    }
+
+                    var usedMats = new HashSet<string>(StringComparer.Ordinal);
+                    int totalOpaque = 0, totalTeam = 0;
+                    int minFill = 100, maxFill = 0, nonEmptyFacings = 0;
+
+                    var facings = sprites["facings"];
+                    if (facings.IsObject)
+                    {
+                        for (int i = 0; i < AllFacings.Length; i++)
+                        {
+                            string fn = AllFacings[i];
+                            var fm = facings[fn];
+                            if (!fm.IsObject) continue;
+                            rep.DefinedFacingCount++;
+
+                            var stillRows = ExtractStrings(fm["still"]);
+                            var g = AnalyzeGrid(stillRows, sW, sH);
+                            int fillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total));
+
+                            for (int y = 0; y < sH; y++)
+                            {
+                                string row = y < stillRows.Count ? stillRows[y] : string.Empty;
+                                for (int x = 0; x < sW; x++)
+                                {
+                                    char ch = x < row.Length ? row[x] : '.';
+                                    if (!IsOpaque(ch)) continue;
+                                    if (matByGlyph.TryGetValue(ch, out string mat))
+                                    {
+                                        usedMats.Add(mat);
+                                        if (mat == "team" || mat == "team-dark" || mat == "team-light") totalTeam++;
+                                    }
+                                }
+                            }
+
+                            totalOpaque += g.Opaque;
+                            if (g.Opaque == 0)
+                            {
+                                AddFinding(rep, "error", "EMPTY_SPRITE_FRAME", $"Sprite facing '{fn}' still frame is empty.");
+                            }
+                            else
+                            {
+                                nonEmptyFacings++;
+                                if (fillPct < minFill) minFill = fillPct;
+                                if (fillPct > maxFill) maxFill = fillPct;
+                                if (Math.Abs(g.OffsetX) >= 2 || Math.Abs(g.OffsetY) >= 2)
+                                    AddFinding(rep, "warn", "OFF_CENTER_SPRITE", $"Sprite facing '{fn}' is off-center by ({g.OffsetX}, {g.OffsetY}) px.");
+                            }
+                        }
+                    }
+
+                    if (usedMats.Count > 0)
+                    {
+                        double minLum = 1.0, maxLum = 0.0;
+                        foreach (var m in usedMats)
+                        {
+                            double lum = MaterialLuminance.TryGetValue(m, out double v) ? v : 0.5;
+                            if (lum < minLum) minLum = lum;
+                            if (lum > maxLum) maxLum = lum;
+                        }
+                        rep.LuminanceSpan = Math.Round(maxLum - minLum, 2);
+                        if (usedMats.Count >= 2 && rep.LuminanceSpan < 0.18)
+                            AddFinding(rep, "warn", "LOW_PALETTE_CONTRAST", $"Used sprite materials have low contrast span ({rep.LuminanceSpan:0.##}).");
+                    }
+
+                    rep.TeamPixelSharePct = totalOpaque > 0 ? (int)Math.Round(totalTeam * 100.0 / totalOpaque) : 0;
+                    if (totalOpaque > 0 && rep.TeamPixelSharePct < 8)
+                        AddFinding(rep, "warn", "LOW_TEAM_LIVERY_SHARE", $"Team-tinted pixels cover only {rep.TeamPixelSharePct}% of sprite.");
+
+                    if (nonEmptyFacings >= 2)
+                    {
+                        rep.FillConsistencySpreadPct = maxFill - minFill;
+                        if (rep.FillConsistencySpreadPct > 35)
+                            AddFinding(rep, "warn", "FACING_SILHOUETTE_DRIFT", $"Sprite fill ratio swings by {rep.FillConsistencySpreadPct}% across facings.");
+                    }
+                }
+            }
+
+            rep.ReadabilityScore = Math.Max(0, 100 - rep.ErrorCount * 20 - rep.WarningCount * 8);
+            return rep;
+        }
+
+        public static JsonNode AutoCenterLookFrames(JsonNode doc, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+
+            var doll = next["doll"];
+            if (doll.IsObject && doll["rows"].IsArray)
+            {
+                var rows = ExtractStrings(doll["rows"]);
+                int h = rows.Count;
+                int w = MaxRowWidth(rows);
+                if (w > 0 && h > 0 && TryCenterGrid(rows, w, h, out var centered))
+                {
+                    doll["rows"] = ToJsonStringArray(centered);
+                    fixedCount++;
+                }
+            }
+
+            var sprites = next["sprites"];
+            if (sprites.IsObject && sprites["size"].IsArray && sprites["size"].Count >= 2 && sprites["facings"].IsObject)
+            {
+                int sW = sprites["size"][0].AsInt();
+                int sH = sprites["size"][1].AsInt();
+                if (sW > 0 && sH > 0)
+                {
+                    foreach (var kv in sprites["facings"].AsObject())
+                    {
+                        var fm = kv.Value;
+                        if (!fm.IsObject) continue;
+                        if (fm["still"].IsArray && TryCenterGrid(ExtractStrings(fm["still"]), sW, sH, out var cStill))
+                        {
+                            fm["still"] = ToJsonStringArray(cStill);
+                            fixedCount++;
+                        }
+                        if (fm["moving"].IsArray)
+                        {
+                            var mov = fm["moving"].AsArray();
+                            for (int i = 0; i < mov.Count; i++)
+                            {
+                                if (mov[i].IsArray && TryCenterGrid(ExtractStrings(mov[i]), sW, sH, out var cMov))
+                                {
+                                    mov[i] = ToJsonStringArray(cMov);
+                                    fixedCount++;
+                                }
+                            }
+                        }
+                        if (fm["wreck"].IsArray && TryCenterGrid(ExtractStrings(fm["wreck"]), sW, sH, out var cWreck))
+                        {
+                            fm["wreck"] = ToJsonStringArray(cWreck);
+                            fixedCount++;
+                        }
+                    }
+                }
+            }
+
+            return next;
+        }
+
+        private static bool IsOpaque(char c) => c != '.' && c != ' ';
+
+        private static List<string> ExtractStrings(JsonNode arrNode)
+        {
+            var list = new List<string>();
+            var arr = arrNode != null ? arrNode.AsArray() : null;
+            if (arr == null) return list;
+            for (int i = 0; i < arr.Count; i++)
+                list.Add(arr[i].Kind == JsonKind.String ? arr[i].AsString() : string.Empty);
+            return list;
+        }
+
+        private static int MaxRowWidth(List<string> rows)
+        {
+            int w = 0;
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].Length > w) w = rows[i].Length;
+            return w;
+        }
+
+        private static JsonNode ToJsonStringArray(List<string> rows)
+        {
+            var arr = JsonNode.NewArray();
+            for (int i = 0; i < rows.Count; i++) arr.Add(JsonNode.FromString(rows[i]));
+            return arr;
+        }
+
+        private static GridGeom AnalyzeGrid(List<string> rows, int w, int h)
+        {
+            int opaque = 0, minX = w, maxX = -1, minY = h, maxY = -1, symAgree = 0, symPairs = 0;
+            for (int y = 0; y < h; y++)
+            {
+                string row = y < rows.Count ? rows[y] : string.Empty;
+                for (int x = 0; x < w; x++)
+                {
+                    char c = x < row.Length ? row[x] : '.';
+                    bool op = IsOpaque(c);
+                    if (op)
+                    {
+                        opaque++;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                    int mx = w - 1 - x;
+                    if (x <= mx)
+                    {
+                        char mc = mx < row.Length ? row[mx] : '.';
+                        symPairs++;
+                        if (op == IsOpaque(mc)) symAgree++;
+                    }
+                }
+            }
+            if (opaque == 0)
+            {
+                return new GridGeom { Total = Math.Max(1, w * h), MaxX = -1, MaxY = -1, SymmetryPct = 100 };
+            }
+            double cx = (minX + maxX) / 2.0;
+            double cy = (minY + maxY) / 2.0;
+            return new GridGeom
+            {
+                Opaque = opaque,
+                Total = Math.Max(1, w * h),
+                MinX = minX,
+                MaxX = maxX,
+                MinY = minY,
+                MaxY = maxY,
+                OffsetX = (int)Math.Round(cx - (w - 1) / 2.0),
+                OffsetY = (int)Math.Round(cy - (h - 1) / 2.0),
+                SymmetryPct = (int)Math.Round(symAgree * 100.0 / Math.Max(1, symPairs))
+            };
+        }
+
+        private static bool TryCenterGrid(List<string> rows, int w, int h, out List<string> centered)
+        {
+            centered = null;
+            var g = AnalyzeGrid(rows, w, h);
+            if (g.Opaque == 0) return false;
+            int dx = -g.OffsetX;
+            int dy = -g.OffsetY;
+            if (dx == 0 && dy == 0) return false;
+            if (g.MinX + dx < 0 || g.MaxX + dx >= w || g.MinY + dy < 0 || g.MaxY + dy >= h) return false;
+
+            var grid = new char[h, w];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) grid[y, x] = '.';
+
+            for (int y = 0; y < h; y++)
+            {
+                string row = y < rows.Count ? rows[y] : string.Empty;
+                for (int x = 0; x < w; x++)
+                {
+                    char c = x < row.Length ? row[x] : '.';
+                    if (!IsOpaque(c)) continue;
+                    grid[y + dy, x + dx] = c;
+                }
+            }
+            centered = new List<string>(h);
+            var buf = new char[w];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++) buf[x] = grid[y, x];
+                centered.Add(new string(buf));
+            }
+            return true;
+        }
+
+        private static void AddFinding(StudioLookSilhouetteAuditReport rep, string sev, string code, string msg)
+        {
+            rep.Findings.Add(new StudioLookSilhouetteFinding { Severity = sev, Code = code, Message = msg });
+            if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
+        }
+    }
+}

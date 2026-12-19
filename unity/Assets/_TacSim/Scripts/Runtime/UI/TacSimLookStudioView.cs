@@ -45,6 +45,7 @@ namespace TacSim.UI
         public int SpriteAnimationStep => _spriteAnimStep;
         public int RenderedCellCount => _cellNodes.Count;
         public string SummaryText => _summaryText != null ? _summaryText.text : string.Empty;
+        public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
         {
@@ -255,6 +256,19 @@ namespace TacSim.UI
             return TacSimSpriteSheetModel.ResolvePlaybackFrame(_sheet, facing, mode, _spriteAnimStep);
         }
 
+        public void TriggerAutoCenterFrames()
+        {
+            if (_activeDoc == null) return;
+            var centered = TacSimLookSilhouetteAuditModel.AutoCenterLookFrames(_activeDoc, out int fixedCount);
+            if (fixedCount <= 0) return;
+            _activeDoc = centered;
+            _look = TacSimLookStudioModel.Parse(centered);
+            _sheet = TacSimSpriteSheetModel.Parse(centered);
+            RebuildGrid();
+            RenderSummary();
+            _onMutateDoc?.Invoke(centered, $"Auto-centered {fixedCount} frame(s).");
+        }
+
         private void Commit(string message)
         {
             if (_look == null) return;
@@ -348,6 +362,8 @@ namespace TacSim.UI
 
             var sb = new StringBuilder();
             sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
+            LastSilhouetteAudit = TacSimLookSilhouetteAuditModel.Audit(_activeDoc, _catalog != null ? _catalog.Models : null);
+            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Sym {LastSilhouetteAudit.DollSymmetryPct}%)  |  Contrast: {LastSilhouetteAudit.LuminanceSpan:0.##}  |  Team Livery: {LastSilhouetteAudit.TeamPixelSharePct}%");
             sb.AppendLine($"Units ({_look.Units.Count}): {string.Join(", ", _look.Units)}");
             if (_look.Doll != null)
             {
