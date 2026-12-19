@@ -152,4 +152,47 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(model.components).toHaveLength(1);
     expect(model.interiorRooms).toHaveLength(2);
   });
+
+  it("flags duplicate sections/components, seeds zero thermal sink on laser mount, and scrubs interior gauges on room removal", () => {
+    const base = JSON.parse(JSON.stringify(sampleDrayDoc())) as {
+      entries: Record<string, { def: Record<string, unknown> }>;
+    };
+    const def = base.entries["tacsim.unit.dray"]!.def;
+    def.heat_max = 0;
+    def.heat_dissipation_per_s = 0;
+    (def.interior as Record<string, unknown>).gauges = { cargo: ["airlock", "bridge"] };
+
+    // Mounting laser_mk1 when heat_max is 0 must auto-seed positive thermal sink
+    const withLaser = addUnitComponent(base as unknown as JsonValue, {
+      id: "power",
+      section: "hull",
+      roleKind: "weapon",
+      refId: "tacsim.weapon.laser_mk1",
+    });
+    const laserModel = extractUnitShipModel(withLaser)!;
+    expect(laserModel.components[1]?.id).toBe("power_2");
+    expect(laserModel.heatMax).toBe(100);
+    expect(laserModel.heatDissipationPerS).toBe(10);
+    expect(validateUnitShipModel(laserModel)).toEqual([]);
+
+    // Removing 'bridge' must scrub it from interior.gauges.cargo
+    const pruned = removeShipInteriorRoom(withLaser, "bridge") as {
+      entries: Record<string, { def: { interior: { gauges: { cargo: string[] } } } }>;
+    };
+    expect(pruned.entries["tacsim.unit.dray"]!.def.interior.gauges.cargo).toEqual(["airlock"]);
+
+    // Duplicate section & component IDs are flagged as errors
+    const dupDef = JSON.parse(JSON.stringify(sampleDrayDoc())) as {
+      entries: Record<string, { def: { sections: Array<Record<string, unknown>>; components: Array<Record<string, unknown>> } }>;
+    };
+    dupDef.entries["tacsim.unit.dray"]!.def.sections.push({ id: "hull", facets: [], internals: 100 });
+    dupDef.entries["tacsim.unit.dray"]!.def.components.push({
+      id: "power",
+      section: "hull",
+      role: { kind: "core", core: "tacsim.core.line" },
+    });
+    const dupIssues = validateUnitShipModel(extractUnitShipModel(dupDef as unknown as JsonValue)!);
+    expect(dupIssues.some((i) => i.code === "duplicate_section_id")).toBe(true);
+    expect(dupIssues.some((i) => i.code === "duplicate_component_id")).toBe(true);
+  });
 });

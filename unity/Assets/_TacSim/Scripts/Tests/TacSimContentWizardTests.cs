@@ -105,6 +105,36 @@ namespace TacSim.Tests
             var rec = TacSimContentWizardModel.BuildNewComponentDraft("alloy_plates", "Alloy Plates", "recipe");
             Assert.AreEqual("industry/alloy_plates.json", rec.Primary.RepoPath);
             Assert.AreEqual("tacsim.works", rec.Primary.Doc["entries"]["alloy_plates"]["def"]["requires"][0].AsString(string.Empty));
+
+            // Unknown component archetype defaults consistently to weapons/
+            var fallbackComp = TacSimContentWizardModel.BuildNewComponentDraft("plasma_test", "Plasma Test", "unknown_kind");
+            Assert.AreEqual("weapons/plasma_test.json", fallbackComp.Primary.RepoPath);
+            Assert.AreEqual("weapon", fallbackComp.Primary.Doc["entries"]["tacsim.weapon.plasma_test"].Str("kind", string.Empty));
+
+            // New Unit Look Wizard parity across vehicle, walker, drone
+            string[] lookKinds = { "vehicle", "walker", "drone" };
+            for (int k = 0; k < lookKinds.Length; k++)
+            {
+                string kind = lookKinds[k];
+                var lookDraft = TacSimContentWizardModel.BuildNewLookDraft(
+                    "vanguard_" + kind,
+                    "Vanguard " + kind,
+                    "tacsim.unit.vanguard_" + kind,
+                    sections: kind == "drone" ? new[] { "body" } : new[] { "hull", "turret" },
+                    weaponSlots: new[] { "cannon_105", "coax_mg" },
+                    spriteKind: kind);
+                Assert.AreEqual($"crates/mush-pixel/looks/vanguard_{kind}.json", lookDraft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Looks, lookDraft.Primary.Tab);
+
+                var parsedLook = TacSimLookStudioModel.Parse(lookDraft.Primary.Doc);
+                Assert.IsNotNull(parsedLook);
+                Assert.AreEqual(0, TacSimLookStudioModel.Validate(parsedLook).Count);
+
+                var parsedSheet = TacSimSpriteSheetModel.Parse(lookDraft.Primary.Doc);
+                Assert.IsNotNull(parsedSheet);
+                Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(parsedSheet).Count);
+                Assert.AreEqual(100, TacSimSpriteSheetModel.AuditMuzzlesAgainstUnits(parsedSheet, new[] { "cannon_105", "coax_mg" }).Score);
+            }
         }
 
         [Test]

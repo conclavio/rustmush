@@ -155,5 +155,44 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void SpriteSheet_AnimatesRightFacingHandlesNegativeStepsReportsAllBadGlyphsAndStripsBlankMuzzles()
+        {
+            // Distinct sideMove animation on vehicle and walker
+            var veh = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            Assert.AreNotEqual(veh.Facings["right"].Moving[0][9], veh.Facings["right"].Moving[1][9]);
+            var walker = TacSimSpriteSheetModel.BuildStarterSheet("walker", "cannon");
+            Assert.AreNotEqual(walker.Facings["right"].Moving[0][13], walker.Facings["right"].Moving[1][13]);
+
+            // Negative playback steps wrap cleanly
+            var neg = TacSimSpriteSheetModel.ResolvePlaybackFrame(veh, "front", "moving", -1);
+            Assert.IsNotNull(neg);
+            Assert.AreEqual(14, neg.Rows.Count);
+
+            // Parse without anchor computes default inside size
+            var parsedNoAnchor = TacSimSpriteSheetModel.Parse(JsonNode.Parse(@"{""sprites"":{""size"":[6,6],""palette"":{},""facings"":{}}}"));
+            Assert.AreEqual(new StudioPixelCoord(3, 5), parsedNoAnchor.Anchor);
+
+            // CheckFrame reports ALL unknown glyphs and row width errors without stopping on row 0
+            veh.Facings["front"].Still[0] = "Z" + veh.Facings["front"].Still[0].Substring(1);
+            veh.Facings["front"].Still[1] = "Q..";
+            var issues = TacSimSpriteSheetModel.Validate(veh);
+            Assert.IsTrue(issues.Exists(i => i.Message.Contains("row 1 is 3 wide")));
+            Assert.IsTrue(issues.Exists(i => i.Message.Contains("Q, Z")));
+
+            // PaintPixel pads short row, RepairSheet trims/strips blank muzzles
+            TacSimSpriteSheetModel.PaintPixel(veh, "front", "still", 0, 14, 1, 'g', false);
+            Assert.AreEqual(16, veh.Facings["front"].Still[1].Length);
+            Assert.AreEqual('g', veh.Facings["front"].Still[1][14]);
+
+            veh.Facings["front"].Muzzles["  "] = new StudioPixelCoord(2, 2);
+            veh.Facings["front"].Muzzles[" coax "] = new StudioPixelCoord(99, 99);
+            int fixes = TacSimSpriteSheetModel.RepairSheet(veh);
+            Assert.GreaterOrEqual(fixes, 2);
+            Assert.IsFalse(veh.Facings["front"].Muzzles.ContainsKey("  "));
+            Assert.AreEqual(new StudioPixelCoord(15, 13), veh.Facings["front"].Muzzles["coax"]);
+            Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(veh).Count);
+        }
     }
 }

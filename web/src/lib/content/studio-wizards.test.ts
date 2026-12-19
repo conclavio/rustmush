@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNewComponentDraft,
+  buildNewLookDraft,
   buildNewStationDraft,
   buildNewUnitDraft,
   sanitizeSlug,
@@ -8,6 +9,8 @@ import {
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
+import { auditLookUnitBinding, parseUnitLook, validateUnitLook } from "./look-editor";
+import { auditSpriteMuzzlesAgainstUnits, parseSpriteSheet, validateSpriteSheet } from "./sprite-sheet-editor";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { auditStationDetails } from "./station-detail-audit";
 import { auditRegionBiome, lintStationProse } from "./station-prose-linter";
@@ -195,5 +198,53 @@ describe("studio-wizards", () => {
     const recAudit = auditIndustryPack(rec.primary.doc, []);
     expect(recAudit.balanceScore).toBe(100);
     expect(recAudit.findings).toHaveLength(0);
+  });
+
+  it("generates engine-valid Unit Look packs with fitted paper-doll and synced starter sprite sheets", () => {
+    for (const spriteKind of ["vehicle", "walker", "drone"] as const) {
+      const draft = buildNewLookDraft({
+        slug: `vanguard_${spriteKind}`,
+        label: `Vanguard ${spriteKind}`,
+        unitId: `tacsim.unit.vanguard_${spriteKind}`,
+        sections: spriteKind === "drone" ? ["body"] : ["hull", "turret"],
+        weaponSlots: ["cannon_105", "coax_mg"],
+        spriteKind,
+      });
+      expect(draft.primary.repoPath).toBe(`crates/mush-pixel/looks/vanguard_${spriteKind}.json`);
+      expect(draft.primary.tab).toBe("looks");
+
+      const look = parseUnitLook(draft.primary.doc)!;
+      expect(look).not.toBeNull();
+      expect(validateUnitLook(look)).toEqual([]);
+
+      const sheet = parseSpriteSheet(draft.primary.doc)!;
+      expect(sheet).not.toBeNull();
+      expect(validateSpriteSheet(sheet)).toEqual([]);
+
+      const muzzleRep = auditSpriteMuzzlesAgainstUnits(sheet, ["cannon_105", "coax_mg"]);
+      expect(muzzleRep.score).toBe(100);
+      expect(muzzleRep.findings).toEqual([]);
+
+      const bindRep = auditLookUnitBinding(look, [
+        {
+          pack_id: `tacsim.pack.vanguard_${spriteKind}`,
+          repo_path: `units/vanguard_${spriteKind}.json`,
+          unit_id: `tacsim.unit.vanguard_${spriteKind}`,
+          label: `Vanguard ${spriteKind}`,
+          class: spriteKind === "walker" ? "walker" : spriteKind === "drone" ? "drone" : "armour",
+          is_ship: false,
+          total_armor: 400,
+          total_internals: 200,
+          section_count: spriteKind === "drone" ? 1 : 2,
+          sections: spriteKind === "drone" ? ["body"] : ["hull", "turret"],
+          weapon_count: 2,
+          weapon_slots: ["cannon_105", "coax_mg"],
+          interior_room_count: 0,
+          dry_mass_t: 40,
+        },
+      ]);
+      expect(bindRep.bindingScore).toBe(100);
+      expect(bindRep.findings).toEqual([]);
+    }
   });
 });

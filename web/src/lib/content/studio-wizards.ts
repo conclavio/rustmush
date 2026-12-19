@@ -4,6 +4,17 @@
 // at 100%, and stage into a source-tree PR.
 import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type StudioSubTab } from "./store";
+import {
+  applyUnitLookToDoc,
+  buildUnitFittedDoll,
+  type DollViewKind,
+  type UnitLookModel,
+} from "./look-editor";
+import {
+  applySpriteSheetToDoc,
+  buildStarterSpriteSheet,
+  syncSpriteMuzzlesToUnits,
+} from "./sprite-sheet-editor";
 
 export type StationArchetype =
   | "orbital_hub"
@@ -1111,5 +1122,94 @@ export function buildNewComponentDraft(opts: {
     },
     companions: [],
     summary: `Generated ${opts.archetype} pack ${label} (${repoPath}).`,
+  };
+}
+
+/** Generate an engine-valid Unit Look (`crates/mush-pixel/looks/<slug>.json`) with fitted paper-doll and optional starter sprite sheet. */
+export function buildNewLookDraft(opts: {
+  slug: string;
+  label: string;
+  unitId?: string;
+  shortCode?: string;
+  sections?: readonly string[];
+  weaponSlots?: readonly string[];
+  spriteKind?: "vehicle" | "walker" | "drone";
+  includeStarterSprites?: boolean;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "custom_look");
+  const label = opts.label.trim() || slug;
+  const unitId = opts.unitId?.trim() || `tacsim.unit.${slug}`;
+  const spriteKind = opts.spriteKind ?? "vehicle";
+  const view: DollViewKind = spriteKind === "walker" ? "upright" : "top";
+  const shortCode =
+    opts.shortCode?.trim().toUpperCase().slice(0, 4) ||
+    slug.replace(/[^a-z0-9]/g, "").slice(0, 3).toUpperCase() ||
+    "UNT";
+
+  const sectionIds =
+    opts.sections && opts.sections.length > 0
+      ? [...opts.sections]
+      : spriteKind === "walker"
+        ? ["head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"]
+        : spriteKind === "drone"
+          ? ["body"]
+          : ["hull", "turret"];
+
+  const weaponSlots =
+    opts.weaponSlots && opts.weaponSlots.length > 0
+      ? [...opts.weaponSlots]
+      : ["primary_weapon"];
+
+  const weapons: Record<string, string> = {};
+  for (const slot of weaponSlots) {
+    const clean = slot.trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    weapons[clean] = low.includes("autocannon")
+      ? "30MM"
+      : low.includes("cannon")
+        ? "105"
+        : low.includes("laser")
+          ? "LSR"
+          : low.includes("missile")
+            ? "MSL"
+            : clean.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "WPN";
+  }
+
+  const sizeWidthCm = spriteKind === "walker" ? 520 : spriteKind === "drone" ? 150 : 350;
+  const sizeHeightCm = spriteKind === "walker" ? 1100 : spriteKind === "drone" ? 100 : 250;
+  const doll = buildUnitFittedDoll(sectionIds, view);
+
+  const lookModel: UnitLookModel = {
+    units: [unitId],
+    label,
+    short: shortCode,
+    model: "",
+    sizeWidthCm,
+    sizeHeightCm,
+    weapons,
+    doll,
+    hasSprites: opts.includeStarterSprites !== false,
+  };
+
+  let doc = applyUnitLookToDoc(null, lookModel);
+  if (opts.includeStarterSprites !== false) {
+    const primarySlot = weaponSlots[0]?.trim() || "primary_weapon";
+    const starterSheet = buildStarterSpriteSheet(spriteKind, primarySlot);
+    const synced = syncSpriteMuzzlesToUnits(starterSheet, weaponSlots);
+    doc = applySpriteSheetToDoc(doc, synced.sheet);
+  }
+
+  const repoPath = `crates/mush-pixel/looks/${slug}.json`;
+  return {
+    primary: {
+      id: repoPath,
+      repoPath,
+      tab: "looks",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(repoPath, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${spriteKind} unit look ${label} (${repoPath}).`,
   };
 }

@@ -182,6 +182,7 @@ export function paintDollCell(
   const brush = glyph.length === 1 ? glyph : ".";
   const rows = [...doll.rows];
   const rowChars = [...(rows[y] ?? "")];
+  while (rowChars.length < doll.width) rowChars.push(".");
   rowChars[x] = brush;
   if (mirrorHorizontal) {
     const mx = doll.width - 1 - x;
@@ -319,6 +320,18 @@ export function validateUnitLook(
   const issues: LookValidationIssue[] = [];
   if (look.units.length === 0) {
     issues.push({ severity: "error", message: "Look must target at least one unit id." });
+  } else {
+    const seenUnits = new Set<string>();
+    for (const rawUnit of look.units) {
+      const uid = rawUnit.trim();
+      if (!uid) {
+        issues.push({ severity: "error", message: "Look contains a blank unit id." });
+      } else if (seenUnits.has(uid)) {
+        issues.push({ severity: "warning", message: `Duplicate unit binding "${uid}".` });
+      } else {
+        seenUnits.add(uid);
+      }
+    }
   }
   if (look.label.trim().length === 0) {
     issues.push({ severity: "error", message: "Label cannot be empty." });
@@ -396,7 +409,14 @@ export function validateUnitLook(
           message: `Legend "${item.glyph}" must specify a section name.`,
         });
       }
-      legendGlyphs.add(item.glyph);
+      if (legendGlyphs.has(item.glyph)) {
+        issues.push({
+          severity: "error",
+          message: `Legend glyph "${item.glyph}" is declared more than once.`,
+        });
+      } else {
+        legendGlyphs.add(item.glyph);
+      }
     }
     const counts = countDollGlyphs(look.doll);
     rows.forEach((row, y) => {
@@ -722,7 +742,15 @@ export function syncLookToBoundUnits(
 
   let fixedCount = 0;
   let nextUnits = [...look.units];
-  const validUnits = nextUnits.filter((u) => byId.has(u.trim()));
+  const seenValidUnits = new Set<string>();
+  const validUnits: string[] = [];
+  for (const u of nextUnits) {
+    const clean = u.trim();
+    if (byId.has(clean) && !seenValidUnits.has(clean)) {
+      seenValidUnits.add(clean);
+      validUnits.push(clean);
+    }
+  }
   if (validUnits.length > 0 && validUnits.length < nextUnits.length) {
     fixedCount += nextUnits.length - validUnits.length;
     nextUnits = validUnits;
