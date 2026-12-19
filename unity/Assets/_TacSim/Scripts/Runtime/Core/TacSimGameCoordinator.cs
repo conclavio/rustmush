@@ -4937,6 +4937,14 @@ namespace TacSim.Core
                 else LogDisconnectedCommandNotice();
                 return;
             }
+            if (cmd == "space:license_check" || cmd == "space:license_buy")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                string licCmd = cmd == "space:license_buy" ? "+license/buy go" : "+license";
+                if (_ws != null && _ws.IsConnected) _ws.SendLine(licCmd);
+                else LogDisconnectedCommandNotice();
+                return;
+            }
             if (cmd.StartsWith("space:rock:", StringComparison.OrdinalIgnoreCase))
             {
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;

@@ -16478,4 +16478,54 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave NA: Orbital mining collar displays live Prospecting License pill and 1-click Check / Buy / Renew License actions", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.996", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.5, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+
+    // 1. Unchecked -> Check License sends +license
+    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("License: Unchecked");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Check License" }));
+    expect(onCmd).toHaveBeenCalledWith("+license");
+
+    // 2. No license -> Buy License sends +license/buy go
+    app.tacsim.observeSys("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
+    await tick();
+    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("2,500cr");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Buy License" }));
+    expect(onCmd).toHaveBeenCalledWith("+license/buy go");
+
+    // 3. Active license -> Active pill with days left and action button hidden
+    app.tacsim.observeSys("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).");
+    await tick();
+    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("License: Active (140d)");
+    expect(within(collar).queryByRole("button", { name: /License/i })).toBeNull();
+
+    deck.unmount();
+  });
 });

@@ -1315,4 +1315,80 @@ describe("ChartScreen quest destination guidance", () => {
     expect(wreckedBtn.disabled).toBe(true);
     r3.unmount();
   });
+
+  it("Wave NA: Orbital Mining Clusters panel displays live Prospecting License readiness and 1-click +license / +license/buy go actions", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    const stowage = {
+      cargoKg: 20_000,
+      cargoMaxKg: 100_000,
+      cargoL: 20_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    const makeLicApp = (standingLines: string[]) => {
+      const submit = vi.fn();
+      const app = {
+        chart,
+        quests,
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: true,
+          selectedDestination: "stickney",
+          goodsById: new Map(),
+          accountStandingLines: standingLines,
+          spaceFire: { hullPct: 100 },
+          ambient: { port: "", docked: false, settledPad: false, ownStowage: stowage },
+          trade: {
+            hullId: "#996",
+            hullPort: "",
+            creditsMinor: 500_000,
+            stowage,
+            marketBulletins: null,
+            voyage: null,
+            asks: [],
+          },
+        },
+        submit,
+        focusComposer: vi.fn(),
+      } as unknown as GameApp;
+      return { app, submit };
+    };
+
+    // 1. Unchecked standing -> Check License submits +license
+    const unchecked = makeLicApp([]);
+    const r1 = render(ChartScreen, { props: { app: unchecked.app } });
+    const licBar1 = screen.getByRole("status", { name: "prospecting license readiness" });
+    expect(licBar1.textContent).toContain("License: Unchecked");
+    await fireEvent.click(screen.getByRole("button", { name: "Check License" }));
+    expect(unchecked.submit).toHaveBeenCalledWith("+license");
+    r1.unmount();
+
+    // 2. No license -> Buy License (2,500cr) submits +license/buy go
+    const noneLic = makeLicApp(["You hold no prospecting license. +license/buy takes one from the Freeport Registry."]);
+    const r2 = render(ChartScreen, { props: { app: noneLic.app } });
+    await fireEvent.click(screen.getByRole("button", { name: /Buy License \(2,500cr\)/i }));
+    expect(noneLic.submit).toHaveBeenCalledWith("+license/buy go");
+    r2.unmount();
+
+    // 3. Suspended license -> disabled button
+    const susp = makeLicApp(["The Freeport Registry has suspended your prospecting license, account #42."]);
+    const r3 = render(ChartScreen, { props: { app: susp.app } });
+    const suspBtn = screen.getByRole("button", { name: "License Suspended" }) as HTMLButtonElement;
+    expect(suspBtn.disabled).toBe(true);
+    r3.unmount();
+
+    // 4. Active license -> green Active badge with days left and no action button
+    const active = makeLicApp(["Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left)."]);
+    const r4 = render(ChartScreen, { props: { app: active.app } });
+    const licBar4 = screen.getByRole("status", { name: "prospecting license readiness" });
+    expect(licBar4.textContent).toContain("License: Active (140d left)");
+    expect(screen.queryByRole("button", { name: /License/i })).toBeNull();
+    r4.unmount();
+  });
 });
