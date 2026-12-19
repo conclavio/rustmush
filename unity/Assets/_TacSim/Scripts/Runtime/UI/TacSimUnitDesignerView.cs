@@ -137,11 +137,34 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Normalized {band} hit-attribution weights to 100%.");
         }
 
+        public int TriggerNormalizeAllBandWeights()
+        {
+            if (_doc == null) return 0;
+            var updated = TacSimUnitVulnerabilityModel.NormalizeAllFacetBands(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(updated, $"Normalized {fixedCount} facet band(s) to 100%.");
+            return fixedCount;
+        }
+
         public void TriggerSyncShipBerths()
         {
             if (_doc == null) return;
             var updated = TacSimShipInteriorAuditModel.SyncBerthSlotCapacity(_doc);
             _onCommitDoc?.Invoke(updated, "Synchronized ship interior berths_slot with logistics.berths.");
+        }
+
+        public void TriggerConnectShipCompartments(string roomA, string roomB)
+        {
+            if (_doc == null || string.IsNullOrEmpty(roomA) || string.IsNullOrEmpty(roomB)) return;
+            var updated = TacSimShipInteriorAuditModel.ConnectCompartments(_doc, roomA, roomB);
+            _onCommitDoc?.Invoke(updated, $"Connected bidirectional ship hatch {roomA} <-> {roomB}.");
+        }
+
+        public int TriggerHealShipInterior()
+        {
+            if (_doc == null) return 0;
+            var updated = TacSimShipInteriorAuditModel.HealShipInterior(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(updated, $"Healed {fixedCount} ship interior issue(s).");
+            return fixedCount;
         }
 
         private void BuildUi()

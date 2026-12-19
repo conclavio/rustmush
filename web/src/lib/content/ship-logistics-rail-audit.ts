@@ -108,6 +108,15 @@ function findUnitDef(doc: JsonValue | null): Record<string, unknown> | null {
   return null;
 }
 
+function bayAcceptsAny(bay: Record<string, unknown> | null, tags: ReadonlyArray<string>): boolean {
+  if (!bay) return false;
+  if (typeof bay.accepts === "string") return tags.includes(bay.accepts);
+  if (Array.isArray(bay.accepts)) {
+    return bay.accepts.some((a) => typeof a === "string" && tags.includes(a));
+  }
+  return false;
+}
+
 export function auditShipLogisticsRail(doc: JsonValue | null): ShipLogisticsRailReport {
   const empty: ShipLogisticsRailReport = {
     hasLogistics: false,
@@ -149,9 +158,13 @@ export function auditShipLogisticsRail(doc: JsonValue | null): ShipLogisticsRail
     const limits = asRecord(bay?.limits);
     const massKg = Math.max(0, Number(limits?.["si.mass_kg"] ?? 0));
     stowageMassTotalKg += massKg;
-    if (bayId === "cargo") cargoKg += massKg;
-    else if (bayId === "propellant") propKg += massKg;
-    else if (bayId === "provisions") provisionsKg += massKg;
+    if (bayId === "propellant" || bayAcceptsAny(bay, ["stow.propellant"])) {
+      propKg += massKg;
+    } else if (bayId === "provisions" || bayAcceptsAny(bay, ["stow.provisions"])) {
+      provisionsKg += massKg;
+    } else if (bayId === "cargo" || bayAcceptsAny(bay, ["stow.bulk", "stow.ore"])) {
+      cargoKg += massKg;
+    }
   }
 
   const safeBerths = Math.max(0, Math.round(Number.isFinite(berths) ? berths : 0));

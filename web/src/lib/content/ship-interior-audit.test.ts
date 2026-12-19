@@ -3,6 +3,7 @@ import type { JsonValue } from "../proto";
 import {
   analyzeShipInterior,
   connectShipCompartments,
+  healShipInterior,
   repairShipReturnHatch,
   syncShipBerthSlotCapacity,
 } from "./ship-interior-audit";
@@ -69,5 +70,128 @@ describe("ship-interior-audit", () => {
     expect(clean.asymmetricHatches).toEqual([]);
     expect(clean.berthsInSync).toBe(true);
     expect(clean.readinessScore).toBe(100);
+  });
+
+  it("passes canonical bidirectional 2-name exits, gauges, bays, and stow.provisions locker with 100% readiness", () => {
+    const drayP: JsonValue = {
+      manifest: { id: "tacsim.pack.dray_p", version: 5, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.dray_p": {
+          kind: "unit",
+          def: {
+            label: "Dray-P prospector",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 240,
+              berths: 2,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 181000,
+              stowage: {
+                cargo: { accepts: ["stow.bulk", "stow.ore"], limits: { "si.mass_kg": 86000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 80000 } },
+                locker: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 480 } },
+              },
+            },
+            interior: {
+              space: "airlock",
+              store: "stowage",
+              berths_slot: { id: "berths", maximum_items: 2 },
+              rooms: [
+                { id: "airlock", name: "Airlock", kind: "walkable" },
+                { id: "passage", name: "Central Passage", kind: "walkable" },
+                { id: "bridge", name: "Bridge", kind: "walkable" },
+                { id: "stowage", name: "Hold Stowage", kind: "store" },
+                { id: "bay", name: "Vehicle Bay", kind: "bay" },
+              ],
+              exits: [
+                { from: "airlock", to: "passage", names: ["Inner Hatch <IN>;in;inner", "Airlock <AL>;al;airlock"] },
+                { from: "passage", to: "bridge", names: ["Bridge <U>;bridge;up", "Passage <D>;passage;down"] },
+              ],
+              gauges: {
+                cargo: ["passage", "bridge"],
+                locker: ["passage"],
+              },
+              bays: [
+                {
+                  room: "bay",
+                  slot: { id: "rigs", maximum_items: 2 },
+                  egress: { label: "stern ramp", x_cm: 0, y_cm: -3500, heading_mdeg: 180000 },
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+
+    const rep = analyzeShipInterior(drayP);
+    expect(rep.asymmetricHatches).toEqual([]);
+    expect(rep.unreachableRoomIds).toEqual([]);
+    expect(rep.bayRoomCount).toBe(1);
+    expect(rep.provisionsMassKg).toBe(480);
+    expect(rep.crewEnduranceDays).toBe(120);
+    expect(rep.errorCount).toBe(0);
+    expect(rep.warningCount).toBe(0);
+    expect(rep.readinessScore).toBe(100);
+    expect(healShipInterior(drayP).fixedCount).toBe(0);
+  });
+
+  it("flags duplicate exit pairs, non-walkable exits, alias collisions, bad gauges/bays, and heals interior cleanly", () => {
+    const broken: JsonValue = {
+      manifest: { id: "tacsim.pack.broken_ship", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.broken": {
+          kind: "unit",
+          def: {
+            label: "Broken Hull",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 150,
+              berths: 4,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 100000,
+              stowage: {
+                cargo: { limits: { "si.mass_kg": 50000 } },
+              },
+            },
+            interior: {
+              space: "airlock",
+              store: "stowage",
+              berths_slot: { id: "berths", maximum_items: 2 },
+              rooms: [
+                { id: "airlock", name: "Airlock", kind: "walkable" },
+                { id: "bridge", name: "Bridge", kind: "walkable" },
+                { id: "crew", name: "Crew", kind: "walkable" },
+                { id: "stowage", name: "Stowage", kind: "store" },
+              ],
+              exits: [
+                { from: "airlock", to: "bridge", names: ["Bridge;up"] },
+                { from: "bridge", to: "airlock", names: ["Airlock;down"] },
+                { from: "bridge", to: "stowage", names: ["Stow;st", "Back;bk"] },
+              ],
+              gauges: {
+                cargo: ["bridge", "stowage"],
+                ghost_tank: ["bridge"],
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const rep = analyzeShipInterior(broken);
+    const codes = new Set(rep.findings.map((f) => f.code));
+    expect(codes.has("DUPLICATE_EXIT_PAIR")).toBe(true);
+    expect(codes.has("EXIT_TOUCHES_NON_WALKABLE")).toBe(true);
+    expect(codes.has("GAUGE_UNKNOWN_STOWAGE")).toBe(true);
+    expect(codes.has("GAUGE_NON_WALKABLE_ROOM")).toBe(true);
+    expect(codes.has("UNREACHABLE_COMPARTMENT")).toBe(true);
+
+    const healed = healShipInterior(broken);
+    expect(healed.fixedCount).toBeGreaterThanOrEqual(5);
+    const after = analyzeShipInterior(healed.doc);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+    expect(after.readinessScore).toBe(100);
   });
 });
