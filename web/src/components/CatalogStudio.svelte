@@ -57,6 +57,10 @@
     normalizeToolSortieParams,
   } from "$lib/content/resource-tool-audit";
   import {
+    analyzeSpaceMountBallistics,
+    normalizeSpaceMountBounds,
+  } from "$lib/content/space-mount-ballistics";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -752,10 +756,42 @@
             />
           {:else if activeRuleEntry.kind === "space_mount"}
             {@const mountSummary = parseSpaceMountSummary(def as JsonValue)}
+            {@const mountBallistics = analyzeSpaceMountBallistics(def as JsonValue)}
             {@const p = mountSummary.params}
             <div class="calc-box">
               <strong>{mountSummary.headline}</strong>
               <span class="band-pill">{mountSummary.secondary}</span>
+            </div>
+            <div class="calc-box" data-testid="space-mount-ballistics">
+              <div class="calc-head">
+                <strong>
+                  Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
+                </strong>
+                {#if documentJson && mountBallistics.errorCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { doc: fixed, fixedCount } = normalizeSpaceMountBounds(
+                        documentJson,
+                        activeRuleEntry.id,
+                      );
+                      if (fixedCount > 0) onChange(fixed);
+                    }}
+                  >
+                    Normalize Mount Bounds
+                  </button>
+                {/if}
+              </div>
+              <div class="band-list">
+                {#each mountBallistics.envelope as pt, idx (`${pt.label}-${idx}`)}
+                  <span class="band-pill"><strong>{pt.label}:</strong> {pt.metricValue}</span>
+                {/each}
+              </div>
+              {#each mountBallistics.findings as f, idx (`${f.code}-${idx}`)}
+                <div class="warn-line">[{f.code}] {f.message}</div>
+              {/each}
             </div>
             <div class="field-grid">
               <label class="field-label">

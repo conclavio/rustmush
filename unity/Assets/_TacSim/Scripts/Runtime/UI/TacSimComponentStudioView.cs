@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
+        public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
@@ -331,10 +332,18 @@ namespace TacSim.UI
             else if (kind == "space_mount")
             {
                 var ms = TacSimComponentStudioModel.ParseSpaceMountSummary(def);
-                _telemetryText.text = $"{ms.Headline}\n{ms.Secondary}";
-                _chartTitleText.text = $"SPACE MOUNT FAMILY: {ms.FamilyKind}";
-                bars.Add((ms.FamilyKind, 0.85f, ms.Headline, new Color(0.56f, 0.44f, 0.92f)));
-                _detailText.text = def.Str("note", string.Empty);
+                var mb = TacSimSpaceMountBallisticsModel.Analyze(def);
+                LastSpaceMountBallistics = mb;
+                _telemetryText.text = $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km\n{ms.Secondary}";
+                _chartTitleText.text = $"SPACE MOUNT ENVELOPE: {ms.FamilyKind}";
+                for (int i = 0; i < mb.Envelope.Count && bars.Count < MaxBars; i++)
+                {
+                    var pt = mb.Envelope[i];
+                    bars.Add((pt.Label, 0.78f, pt.MetricValue, new Color(0.56f, 0.44f, 0.92f)));
+                }
+                if (bars.Count == 0)
+                    bars.Add((ms.FamilyKind, 0.85f, ms.Headline, new Color(0.56f, 0.44f, 0.92f)));
+                _detailText.text = mb.Findings.Count > 0 ? $"{mb.Findings[0].Code}: {mb.Findings[0].Message}" : def.Str("note", string.Empty);
                 SetActionLabels("Mount", "Mount", "Mount", "Mount");
             }
             else if (kind == "space_fit")
@@ -781,6 +790,13 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.ToolDef) return;
             var next = TacSimResourceToolAuditModel.NormalizeToolSortieParams(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} mining tool parameter bound(s).");
+        }
+
+        public void TriggerNormalizeSpaceMountBounds()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimSpaceMountBallisticsModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} space mount bound(s) on {_entryId}.");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
