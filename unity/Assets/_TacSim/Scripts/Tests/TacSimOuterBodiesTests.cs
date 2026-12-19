@@ -198,6 +198,28 @@ namespace TacSim.Tests
             var ringPos = TacSimOuterBodiesModel.BodyPositionAuAtDay(customById["nine_ring"], 0.0, customById);
             Assert.IsTrue(ringPos.ParentXAu.HasValue && ringPos.ParentYAu.HasValue);
             Assert.AreEqual(6.5, ringPos.ParentXAu.Value, 0.01);
+
+            // Add, duplicate, update orbital parameters, and enforce parent-dependency & minimum-body guards on remove
+            var addedDoc = TacSimOuterBodiesModel.AddOuterBody(customRepaired, out string newClusterId, "trojan_l4", "asteroid_cluster", "", 5.2);
+            Assert.AreEqual("trojan_l4", newClusterId);
+            Assert.AreEqual(100, TacSimOuterBodiesModel.AuditOuterBodies(addedDoc).HealthScore);
+
+            var dupDoc = TacSimOuterBodiesModel.DuplicateOuterBody(addedDoc, newClusterId, out string dupId);
+            Assert.AreEqual("trojan_l4_copy", dupId);
+            Assert.AreEqual(60.0, dupDoc["entries"][dupId]["def"].Double("phase_deg_at_epoch", 0.0), 0.01);
+
+            var updatedDoc = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(dupDoc, dupId, orbitAu: 4.0, recalcKeplerPeriod: true, radiusKm: 800, surfaceMg: 5);
+            Assert.AreEqual(2922.048, updatedDoc["entries"][dupId]["def"].Double("period_days", 0.0), 0.05);
+            Assert.AreEqual(800, updatedDoc["entries"][dupId]["def"].Int("radius_km", 0));
+
+            // Cannot delete planet_nine while nine_ring orbits it
+            TacSimOuterBodiesModel.RemoveOuterBody(updatedDoc, "planet_nine", out string parentErr);
+            Assert.IsFalse(string.IsNullOrEmpty(parentErr));
+
+            // Can remove duplicate cleanly
+            var prunedDoc = TacSimOuterBodiesModel.RemoveOuterBody(updatedDoc, dupId, out string removeErr);
+            Assert.IsTrue(string.IsNullOrEmpty(removeErr));
+            Assert.IsFalse(prunedDoc["entries"].ContainsKey(dupId));
         }
     }
 }
