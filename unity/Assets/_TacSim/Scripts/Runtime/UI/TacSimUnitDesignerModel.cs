@@ -897,6 +897,138 @@ namespace TacSim.UI
             return next;
         }
 
+        public static string NextUniqueComponentId(JsonNode doc, string basePrefix)
+        {
+            string clean = string.IsNullOrWhiteSpace(basePrefix) ? "mount" : basePrefix.Trim().ToLowerInvariant();
+            JsonNode compsArr = null;
+            if (doc != null && doc.IsObject && TryFindUnitDef(doc, out _, out JsonNode def) && def["components"].IsArray)
+                compsArr = def["components"];
+            int idx = 1;
+            while (true)
+            {
+                string candidate = clean + "_" + idx;
+                if (compsArr == null || !HasComponentId(compsArr, candidate))
+                    return candidate;
+                idx++;
+            }
+        }
+
+        public static JsonNode ScaleUnitArmor(JsonNode doc, double factor)
+        {
+            if (doc == null || !doc.IsObject || double.IsNaN(factor) || double.IsInfinity(factor) || factor <= 0.0)
+                return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            var secArr = def["sections"].AsArray();
+            if (secArr == null) return doc;
+            bool changed = false;
+            for (int i = 0; i < secArr.Count; i++)
+            {
+                var facets = secArr[i]["facets"].AsArray();
+                if (facets == null) continue;
+                for (int f = 0; f < facets.Count; f++)
+                {
+                    if (!facets[f].IsObject) continue;
+                    int cur = Math.Max(0, facets[f].Int("armor", 0));
+                    int scaled = Math.Max(0, (int)Math.Round(cur * factor, MidpointRounding.AwayFromZero));
+                    if (scaled != cur)
+                    {
+                        facets[f]["armor"] = JsonNode.FromLong(scaled);
+                        changed = true;
+                    }
+                }
+            }
+            return changed ? next : doc;
+        }
+
+        public static JsonNode MirrorSymmetricArmor(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            var secArr = def["sections"].AsArray();
+            if (secArr == null) return doc;
+            bool changed = false;
+
+            var byId = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            for (int i = 0; i < secArr.Count; i++)
+            {
+                if (!secArr[i].IsObject) continue;
+                string sid = secArr[i].Str("id", string.Empty);
+                if (!string.IsNullOrEmpty(sid)) byId[sid] = secArr[i];
+                var facets = secArr[i]["facets"].AsArray();
+                if (facets == null) continue;
+                JsonNode leftF = null;
+                JsonNode rightF = null;
+                for (int f = 0; f < facets.Count; f++)
+                {
+                    string fid = facets[f].Str("id", string.Empty);
+                    if (fid == "left") leftF = facets[f];
+                    else if (fid == "right") rightF = facets[f];
+                }
+                if (leftF != null && rightF != null)
+                {
+                    int la = Math.Max(0, leftF.Int("armor", 0));
+                    int ra = Math.Max(0, rightF.Int("armor", 0));
+                    int mean = (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero);
+                    if (la != mean || ra != mean)
+                    {
+                        leftF["armor"] = JsonNode.FromLong(mean);
+                        rightF["armor"] = JsonNode.FromLong(mean);
+                        changed = true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < secArr.Count; i++)
+            {
+                if (!secArr[i].IsObject) continue;
+                string sid = secArr[i].Str("id", string.Empty);
+                if (!sid.StartsWith("left_", StringComparison.Ordinal)) continue;
+                if (!byId.TryGetValue("right_" + sid.Substring(5), out JsonNode twin)) continue;
+
+                int li = Math.Max(1, secArr[i].Int("internals", 1));
+                int ri = Math.Max(1, twin.Int("internals", 1));
+                int meanInt = Math.Max(1, (int)Math.Round((li + ri) / 2.0, MidpointRounding.AwayFromZero));
+                if (li != meanInt || ri != meanInt)
+                {
+                    secArr[i]["internals"] = JsonNode.FromLong(meanInt);
+                    twin["internals"] = JsonNode.FromLong(meanInt);
+                    changed = true;
+                }
+
+                var lFacets = secArr[i]["facets"].AsArray();
+                var rFacets = twin["facets"].AsArray();
+                if (lFacets == null || rFacets == null) continue;
+                for (int lf = 0; lf < lFacets.Count; lf++)
+                {
+                    string fid = lFacets[lf].Str("id", string.Empty);
+                    string targetId = fid == "left" ? "right" : (fid == "right" ? "left" : fid);
+                    JsonNode rf = null;
+                    for (int k = 0; k < rFacets.Count; k++)
+                    {
+                        if (rFacets[k].Str("id", string.Empty) == targetId)
+                        {
+                            rf = rFacets[k];
+                            break;
+                        }
+                    }
+                    if (rf == null) continue;
+                    int la = Math.Max(0, lFacets[lf].Int("armor", 0));
+                    int ra = Math.Max(0, rf.Int("armor", 0));
+                    int mean = (int)Math.Round((la + ra) / 2.0, MidpointRounding.AwayFromZero);
+                    if (la != mean || ra != mean)
+                    {
+                        lFacets[lf]["armor"] = JsonNode.FromLong(mean);
+                        rf["armor"] = JsonNode.FromLong(mean);
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed ? next : doc;
+        }
+
         private static bool HasComponentId(JsonNode compsArr, string id)
         {
             for (int i = 0; i < compsArr.Count; i++)

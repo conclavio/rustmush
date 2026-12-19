@@ -230,5 +230,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void UnitDesignerViewAndModel_ScaleMirrorArmorUniqueIdsAndHardpointRepairsMatchWebParity()
+        {
+            var go = new GameObject("UnitArmorMacrosTest");
+            try
+            {
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.tank"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.unit.tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Line Tank"",
+                                ""class"": ""armour"",
+                                ""sections"": [
+                                    { ""id"": ""hull"", ""internals"": 200, ""facets"": [{ ""id"": ""front"", ""armor"": 100 }, { ""id"": ""left"", ""armor"": 80 }, { ""id"": ""right"", ""armor"": 60 }] },
+                                    { ""id"": ""left_track"", ""internals"": 90, ""facets"": [{ ""id"": ""left"", ""armor"": 50 }] },
+                                    { ""id"": ""right_track"", ""internals"": 70, ""facets"": [{ ""id"": ""right"", ""armor"": 30 }] }
+                                ],
+                                ""components"": [
+                                    { ""id"": ""mount_2"", ""section"": ""hull"", ""role"": { ""weapon"": ""tacsim.weapon.laser_mk1"" } }
+                                ],
+                                ""facets"": [{ ""band"": ""front"", ""sections"": [{ ""section"": ""hull"", ""weight"": 100 }] }]
+                            }
+                        }
+                    }
+                }");
+
+                JsonNode latest = doc;
+                var view = new TacSimUnitDesignerView(go.transform, null, (next, _) => latest = next);
+                view.Refresh(latest);
+
+                // Scale armor +10%
+                Assert.IsTrue(view.TriggerScaleAllArmor(1.1));
+                Assert.AreEqual(110, latest["entries"]["tacsim.unit.tank"]["def"]["sections"][0]["facets"][0].Int("armor"));
+                view.Refresh(latest);
+
+                // Mirror left/right facets & twin tracks
+                Assert.IsTrue(view.TriggerMirrorSymmetricArmor());
+                var secs = latest["entries"]["tacsim.unit.tank"]["def"]["sections"];
+                Assert.AreEqual(77, secs[0]["facets"][1].Int("armor"));
+                Assert.AreEqual(77, secs[0]["facets"][2].Int("armor"));
+                Assert.AreEqual(80, secs[1].Int("internals"));
+                Assert.AreEqual(80, secs[2].Int("internals"));
+                Assert.AreEqual(44, secs[1]["facets"][0].Int("armor"));
+                Assert.AreEqual(44, secs[2]["facets"][0].Int("armor"));
+                view.Refresh(latest);
+
+                // Collision-free MountWeaponOnSelected allocates mount_1 (when mount_2 already exists), then mount_3
+                view.MountWeaponOnSelected("tacsim.weapon.laser_mk1");
+                Assert.AreEqual("mount_1", latest["entries"]["tacsim.unit.tank"]["def"]["components"][1].Str("id"));
+                view.Refresh(latest);
+
+                // Auto-tune thermal sink & sync manifest.requires directly from Unity view
+                Assert.IsTrue(view.TriggerAutoTuneThermalSink());
+                Assert.Greater(latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_max", 0), 0);
+                view.Refresh(latest);
+
+                int synced = view.TriggerSyncUnitRequires();
+                Assert.Greater(synced, 0);
+                view.Refresh(latest);
+
+                // Remove component #2 cleanly
+                Assert.IsTrue(view.TriggerRemoveComponent(1));
+                Assert.AreEqual(1, latest["entries"]["tacsim.unit.tank"]["def"]["components"].Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

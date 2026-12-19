@@ -71,4 +71,88 @@ describe("ShipUnitStudio component", () => {
     await fireEvent.click(getByText("Add Compartment"));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("scales hull armor, mirrors asymmetric left/right facets and twin sections, and allocates unique component IDs", async () => {
+    const tankDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.tank", version: 1, kind: "rules_definition", requires: [] },
+      entries: {
+        "tacsim.unit.tank": {
+          kind: "unit",
+          def: {
+            label: "Line Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                facets: [
+                  { id: "front", armor: 100 },
+                  { id: "left", armor: 80 },
+                  { id: "right", armor: 60 },
+                ],
+                internals: 200,
+              },
+              {
+                id: "left_track",
+                facets: [{ id: "left", armor: 50 }],
+                internals: 90,
+              },
+              {
+                id: "right_track",
+                facets: [{ id: "right", armor: 30 }],
+                internals: 70,
+              },
+            ],
+            components: [
+              { id: "weapon_2", section: "hull", role: { weapon: "tacsim.weapon.cannon_105" } },
+            ],
+            facets: [{ band: "front", sections: [{ section: "hull", weight: 100 }] }],
+            silhouettes: [],
+          },
+        },
+      },
+    };
+
+    const onChange = vi.fn();
+    const { getByRole, getByText } = render(ShipUnitStudio, {
+      props: {
+        documentJson: tankDoc,
+        onChange,
+      },
+    });
+
+    // +10% armor scaling
+    await fireEvent.click(getByRole("button", { name: "Armor +10%" }));
+    const scaled = onChange.mock.calls[0]![0] as {
+      entries: { "tacsim.unit.tank": { def: { sections: Array<{ facets: Array<{ armor: number }> }> } } };
+    };
+    expect(scaled.entries["tacsim.unit.tank"].def.sections[0]!.facets[0]!.armor).toBe(110);
+
+    // Mirror L/R armor balances both hull left/right (80 & 60 -> 70) and twin tracks (50/30 -> 40, 90/70 -> 80)
+    await fireEvent.click(getByRole("button", { name: "Mirror L/R Armor" }));
+    const mirrored = onChange.mock.calls[1]![0] as {
+      entries: {
+        "tacsim.unit.tank": {
+          def: { sections: Array<{ id: string; internals: number; facets: Array<{ id: string; armor: number }> }> };
+        };
+      };
+    };
+    const secs = mirrored.entries["tacsim.unit.tank"].def.sections;
+    expect(secs[0]!.facets.find((f) => f.id === "left")!.armor).toBe(70);
+    expect(secs[0]!.facets.find((f) => f.id === "right")!.armor).toBe(70);
+    expect(secs[1]!.internals).toBe(80);
+    expect(secs[2]!.internals).toBe(80);
+    expect(secs[1]!.facets[0]!.armor).toBe(40);
+    expect(secs[2]!.facets[0]!.armor).toBe(40);
+
+    // Mounting when weapon_2 already exists (count = 1) must allocate weapon_1 without colliding!
+    await fireEvent.click(getByText("Hardpoints & Mobility (1)"));
+    await fireEvent.click(getByText("Mount Component"));
+    const mounted = onChange.mock.calls[2]![0] as {
+      entries: { "tacsim.unit.tank": { def: { components: Array<{ id: string }> } } };
+    };
+    expect(mounted.entries["tacsim.unit.tank"].def.components.map((c) => c.id)).toEqual([
+      "weapon_2",
+      "weapon_1",
+    ]);
+  });
 });
