@@ -18,8 +18,11 @@
     addUnitComponent,
     computeShipPerformance,
     extractUnitShipModel,
+    mirrorSymmetricArmor,
+    nextUniqueComponentId,
     removeShipInteriorRoom,
     removeUnitComponent,
+    scaleUnitArmor,
     updateSectionArmor,
     updateSectionInternals,
     updateShipLogistics,
@@ -178,16 +181,37 @@
 
   function handleAddComponent(): void {
     if (!documentJson || !model) return;
+    const compId = newCompId.trim() || nextUniqueComponentId(documentJson, newCompRole);
     const next = addUnitComponent(documentJson, {
-      id: newCompId || `${newCompRole}_${model.components.length + 1}`,
+      id: compId,
       section: newCompSection || model.sections[0]?.id || "hull",
       roleKind: newCompRole,
       refId: newCompRef,
       coaxial: newCompCoaxial,
     });
     onChange(next);
-    onStatus?.(`Mounted ${newCompRef} on ${newCompSection}.`);
+    onStatus?.(`Mounted ${newCompRef} (${compId}) on ${newCompSection}.`);
     newCompId = "";
+  }
+
+  function handleScaleHullArmor(factor: number, label: string): void {
+    if (!documentJson) return;
+    const next = scaleUnitArmor(documentJson, factor);
+    if (next !== documentJson) {
+      onChange(next);
+      onStatus?.(`Scaled hull armor by ${label}.`);
+    }
+  }
+
+  function handleMirrorSymmetricArmor(): void {
+    if (!documentJson) return;
+    const next = mirrorSymmetricArmor(documentJson);
+    if (next !== documentJson) {
+      onChange(next);
+      onStatus?.("Balanced left/right facet & twin-section armor symmetrically.");
+    } else {
+      onStatus?.("Left/right armor is already symmetric.");
+    }
   }
 
   function handleAddInteriorRoom(): void {
@@ -423,8 +447,13 @@
             <div class="sub-card">
               <div class="card-head">
                 <strong>Section: {selectedSection.id}</strong>
-                <span class="muted">Consequences: {selectedSection.consequences.join(", ") || "none"}</span>
+                <div class="macro-btns" aria-label="Hull armor balance macros">
+                  <button type="button" onclick={() => handleScaleHullArmor(0.9, "-10%")}>Armor -10%</button>
+                  <button type="button" onclick={() => handleScaleHullArmor(1.1, "+10%")}>Armor +10%</button>
+                  <button type="button" onclick={handleMirrorSymmetricArmor}>Mirror L/R Armor</button>
+                </div>
               </div>
+              <span class="muted">Consequences: {selectedSection.consequences.join(", ") || "none"}</span>
               <label class="field">
                 <span>Internal Structure Points</span>
                 <input
@@ -1593,5 +1622,10 @@
   }
   .hp-finding-row.err {
     color: #fca5a5;
+  }
+  .macro-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
   }
 </style>
