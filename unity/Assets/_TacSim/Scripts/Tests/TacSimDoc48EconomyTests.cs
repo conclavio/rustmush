@@ -5161,5 +5161,62 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNF_ActiveWorksOrderHoldDeliveryAndCollectAllReadyOrders()
+        {
+            var rootGo = new GameObject("WaveNFWorksDeliverCollectTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 400000, ""credits_text"": ""4,000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "The works here: 3 slots, 1 free.",
+                    "  Order 14: metals x5, booked, short 50 metal_ore.",
+                    "  Order 15: carbon_feedstock x2, delivered, ready to collect.",
+                    "  Order 16: volatiles x1, delivered, ready to collect."
+                });
+
+                // 1. Order 14 needs 50 metal_ore and hold carries 30t -> offers partial Deliver 30/50 METAL_ORE (+works/deliver 14=metal_ore 30)
+                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
+                Assert.AreEqual("DELIVER 30/50 METAL_ORE", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
+                Assert.AreEqual("+works/deliver 14=metal_ore 30", hud.EconomyPanels.FirstOrderDeliverCommandSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverForTests());
+                Assert.AreEqual("+works/deliver 14=metal_ore 30", emitted[emitted.Count - 1]);
+
+                // 2. Two ready orders (15 & 16) expose Collect All Ready (2) dispatching both +works/collect commands
+                emitted.Clear();
+                Assert.AreEqual(2, hud.EconomyPanels.ReadyOrderCollectAllCountSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.TriggerCollectAllReadyOrdersForTests());
+                CollectionAssert.Contains(emitted, "+works/collect 15");
+                CollectionAssert.Contains(emitted, "+works/collect 16");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

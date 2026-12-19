@@ -211,6 +211,9 @@ namespace TacSim.UI
         private string _bestBatchLabel = string.Empty;
         private int _bestBatchMaxCount;
         private bool _orderMaxArmed;
+        private string _firstOrderDeliverCmd = string.Empty;
+        private string _firstOrderDeliverLabel = string.Empty;
+        private readonly List<string> _readyOrderCollectCmds = new List<string>();
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -257,6 +260,22 @@ namespace TacSim.UI
         public bool IsOrderMaxBatchVisible => _industryOrderMaxBtn != null && _industryOrderMaxBtn.gameObject.activeSelf;
         public bool IsOrderMaxBatchArmed => _orderMaxArmed;
         public string OrderMaxBatchLabelSnapshot => _industryOrderMaxBtnLabel != null ? _industryOrderMaxBtnLabel.text : string.Empty;
+        public string FirstOrderDeliverCommandSnapshot => _firstOrderDeliverCmd;
+        public string FirstOrderDeliverLabelSnapshot => _firstOrderDeliverLabel;
+        public int ReadyOrderCollectAllCountSnapshot => _readyOrderCollectCmds.Count;
+        public bool TriggerFirstOrderDeliverForTests()
+        {
+            if (string.IsNullOrEmpty(_firstOrderDeliverCmd)) return false;
+            _emitCommand?.Invoke(_firstOrderDeliverCmd);
+            return true;
+        }
+        public bool TriggerCollectAllReadyOrdersForTests()
+        {
+            if (_readyOrderCollectCmds.Count < 2) return false;
+            for (int i = 0; i < _readyOrderCollectCmds.Count; i++)
+                _emitCommand?.Invoke(_readyOrderCollectCmds[i]);
+            return true;
+        }
         public bool TriggerQuoteMaxBatchForTests()
         {
             if (string.IsNullOrEmpty(_bestBatchRecipeId) || _bestBatchMaxCount < 2) return false;
@@ -2281,6 +2300,25 @@ namespace TacSim.UI
                 }
             }
 
+            _firstOrderDeliverCmd = string.Empty;
+            _firstOrderDeliverLabel = string.Empty;
+            _readyOrderCollectCmds.Clear();
+            var tradeForDeliver = _resolveTradeState != null ? _resolveTradeState() : null;
+
+            for (int i = 0; i < orders.Count; i++)
+            {
+                if (orders[i].Phase == IndustryOrderPhase.Ready && !string.IsNullOrEmpty(orders[i].CollectCommand))
+                    _readyOrderCollectCmds.Add(orders[i].CollectCommand);
+            }
+            if (_readyOrderCollectCmds.Count >= 2)
+            {
+                var bulkCard = CreateCardRow(_industryOrderCardsRoot, "CollectAllReadyOrdersRow", new Color(0.10f, 0.30f, 0.22f, 0.96f), 34f);
+                var bulkLbl = CreateText(bulkCard.transform, $"[READY] {_readyOrderCollectCmds.Count} completed orders ready for collection", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 1f, 0.80f));
+                SetRect(bulkLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-190f, 0f));
+                var bulkBtn = CreateButton(bulkCard.transform, $"COLLECT ALL ({_readyOrderCollectCmds.Count})", new Color(0.56f, 0.38f, 0.12f), () => TriggerCollectAllReadyOrdersForTests());
+                SetRect(bulkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 4f), new Vector2(-8f, -4f));
+            }
+
             for (int i = 0; i < orders.Count; i++)
             {
                 var ord = orders[i];
@@ -2289,13 +2327,49 @@ namespace TacSim.UI
                     : new Color(0.08f, 0.16f, 0.25f, 0.94f);
                 var card = CreateCardRow(_industryOrderCardsRoot, $"OrderCard_{ord.OrderId}", bg, 46f);
                 string tag = ord.IsYard ? "YARD" : "WORKS";
+
+                string deliverCmd = string.Empty;
+                string deliverLbl = string.Empty;
+                if (ord.Phase == IndustryOrderPhase.NeedsBill && tradeForDeliver != null && ord.Shortfalls != null && ord.Shortfalls.Count > 0)
+                {
+                    for (int s = 0; s < ord.Shortfalls.Count; s++)
+                    {
+                        var sf = ord.Shortfalls[s];
+                        int held = tradeForDeliver.GetHoldCommodityQuantity(sf.GoodSlug);
+                        if (held > 0)
+                        {
+                            int sendQty = Math.Min(sf.RequiredQty, held);
+                            string pfx = ord.IsYard ? "+yard" : "+works";
+                            deliverCmd = $"{pfx}/deliver {ord.OrderId}={sf.GoodSlug} {sendQty}";
+                            deliverLbl = sendQty >= sf.RequiredQty
+                                ? $"DELIVER {sendQty} {sf.GoodSlug.ToUpperInvariant()}"
+                                : $"DELIVER {sendQty}/{sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}";
+                            if (string.IsNullOrEmpty(_firstOrderDeliverCmd))
+                            {
+                                _firstOrderDeliverCmd = deliverCmd;
+                                _firstOrderDeliverLabel = deliverLbl;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                float textRight = !string.IsNullOrEmpty(deliverCmd) ? -378f : -216f;
                 var lbl = CreateText(card.transform,
                     $"[{tag} #{ord.OrderId}] {ord.Recipe} x{ord.Quantity}\n{ord.StateText}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(textRight, -2f));
 
                 if (ord.Phase == IndustryOrderPhase.NeedsBill)
                 {
+                    if (!string.IsNullOrEmpty(deliverCmd))
+                    {
+                        string capDeliverCmd = deliverCmd;
+                        var delBtn = CreateButton(card.transform, deliverLbl, new Color(0.14f, 0.56f, 0.42f), () => _emitCommand?.Invoke(capDeliverCmd));
+                        var delTxt = delBtn.GetComponentInChildren<Text>();
+                        if (delTxt != null) delTxt.fontSize = 9;
+                        SetRect(delBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-372f, 5f), new Vector2(-214f, -5f));
+                    }
                     string buyCmd = ord.BuyCommand;
                     var buyBtn = CreateButton(card.transform, "PAY BILL", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(buyCmd));
                     SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-102f, -5f));
