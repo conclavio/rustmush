@@ -2107,6 +2107,161 @@ namespace TacSim.World
             public int BidQty;
         }
 
+        public struct CargoRefiningOpportunity
+        {
+            public string InputSlug;
+            public string OutputSlug;
+            public string OutputLabel;
+            public int RatioIn;
+            public int RatioOut;
+            public int ConvertibleInputQty;
+            public int RefinedOutputQty;
+            public int NeedsMoreForLot;
+            public long RawSaleMinor;
+            public string RawBestPortName;
+            public long RefinedSaleMinor;
+            public string RefinedBestPortName;
+            public long ValueAddMinor;
+            public bool HasMarketComparison;
+            public string SummaryText;
+        }
+
+        /// <summary>
+        /// Wave MX: Evaluates canonical single-input Works milling/refining ratios from the lane pack
+        /// (5:2 metal_ore->metals, 5:2 ice_ore->volatiles, 5:2 carbon_ore->carbon_feedstock, 5:4 volatiles->propellant)
+        /// against Daily Port Bulletin bids to advise whether refining beats selling raw ore.
+        /// </summary>
+        public bool TryEvaluateCargoRefiningOpportunity(string goodId, int quantity, out CargoRefiningOpportunity opp)
+        {
+            opp = default;
+            if (string.IsNullOrWhiteSpace(goodId) || quantity <= 0) return false;
+            string slug = CanonicalCargoGoodSlug(goodId);
+            string outSlug;
+            string outLabel;
+            int ratioIn;
+            int ratioOut;
+            switch (slug)
+            {
+                case "metal_ore":
+                    outSlug = "metals";
+                    outLabel = "Metals";
+                    ratioIn = 5;
+                    ratioOut = 2;
+                    break;
+                case "ice_ore":
+                    outSlug = "volatiles";
+                    outLabel = "Volatiles";
+                    ratioIn = 5;
+                    ratioOut = 2;
+                    break;
+                case "carbon_ore":
+                    outSlug = "carbon_feedstock";
+                    outLabel = "Carbon Feedstock";
+                    ratioIn = 5;
+                    ratioOut = 2;
+                    break;
+                case "volatiles":
+                    outSlug = "propellant";
+                    outLabel = "Propellant";
+                    ratioIn = 5;
+                    ratioOut = 4;
+                    break;
+                default:
+                    return false;
+            }
+
+            int lots = quantity / ratioIn;
+            int convIn = lots * ratioIn;
+            int outQty = lots * ratioOut;
+            int needsMore = convIn <= 0 ? (ratioIn - quantity) : 0;
+
+            long rawBidMinor = 0;
+            string rawPort = string.Empty;
+            if (TryGetBestBulletinBid(slug, out var rawQ) && rawQ.BestBidMinor.HasValue && rawQ.BestBidMinor.Value > 0)
+            {
+                rawBidMinor = rawQ.BestBidMinor.Value;
+                rawPort = rawQ.PortName ?? string.Empty;
+            }
+            long refBidMinor = 0;
+            string refPort = string.Empty;
+            if (TryGetBestBulletinBid(outSlug, out var refQ) && refQ.BestBidMinor.HasValue && refQ.BestBidMinor.Value > 0)
+            {
+                refBidMinor = refQ.BestBidMinor.Value;
+                refPort = refQ.PortName ?? string.Empty;
+            }
+
+            long rawSale = convIn * rawBidMinor;
+            long refSale = outQty * refBidMinor;
+            bool hasCmp = convIn > 0 && rawBidMinor > 0 && refBidMinor > 0;
+            long valueAdd = hasCmp ? (refSale - rawSale) : 0;
+
+            string summary;
+            if (needsMore > 0)
+            {
+                summary = $"REFINING ({ratioIn}:{ratioOut}): Need +{needsMore}t more for {outLabel} mill lot";
+            }
+            else if (hasCmp)
+            {
+                long rawCr = (long)Math.Round(rawSale / 100.0);
+                long refCr = (long)Math.Round(refSale / 100.0);
+                long deltaCr = (long)Math.Round(Math.Abs(valueAdd) / 100.0);
+                string verdict = valueAdd > 0
+                    ? $"+{deltaCr}cr VALUE-ADD"
+                    : (valueAdd < 0 ? $"-{deltaCr}cr (SELL RAW)" : "BREAK-EVEN");
+                summary = $"REFINING ({ratioIn}:{ratioOut}): {convIn}t -> {outQty}t {outLabel} (~{refCr}cr @ {refPort} vs ~{rawCr}cr raw · {verdict})";
+            }
+            else
+            {
+                summary = $"REFINING ({ratioIn}:{ratioOut}): {convIn}t -> {outQty}t {outLabel} at Port Works";
+            }
+
+            opp = new CargoRefiningOpportunity
+            {
+                InputSlug = slug,
+                OutputSlug = outSlug,
+                OutputLabel = outLabel,
+                RatioIn = ratioIn,
+                RatioOut = ratioOut,
+                ConvertibleInputQty = convIn,
+                RefinedOutputQty = outQty,
+                NeedsMoreForLot = needsMore,
+                RawSaleMinor = rawSale,
+                RawBestPortName = rawPort,
+                RefinedSaleMinor = refSale,
+                RefinedBestPortName = refPort,
+                ValueAddMinor = valueAdd,
+                HasMarketComparison = hasCmp,
+                SummaryText = summary
+            };
+            return true;
+        }
+
+        public bool HasLocalFundedBidForGood(string goodId)
+        {
+            if (string.IsNullOrWhiteSpace(goodId)) return false;
+            string want = CanonicalCargoGoodSlug(goodId);
+            if (string.IsNullOrEmpty(want)) return false;
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var l = Listings[i];
+                if (l == null || !l.IsWantedBid || !l.IsFunded || l.Quantity <= 0 || l.UnitPriceMinor <= 0)
+                    continue;
+                if (string.Equals(CanonicalCargoGoodSlug(!string.IsNullOrEmpty(l.GoodCode) ? l.GoodCode : l.ItemName), want, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            var quotes = GetBulletinQuotesForGood(want);
+            if (quotes != null)
+            {
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q != null && q.IsCurrentPort && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+
         public struct DestinationBackhaulBrief
         {
             public string DestPortId;

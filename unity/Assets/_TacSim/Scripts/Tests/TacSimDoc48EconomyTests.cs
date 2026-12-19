@@ -4453,5 +4453,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMX_InventoryOreRefiningValueAddAdvisorAndSellHereFilter()
+        {
+            var rootGo = new GameObject("WaveMXRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                string openedSystem = null;
+                hud.InventoryModal.OnOpenShipSystemRequested += sys => openedSystem = sys;
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 300000, ""credits_text"": ""3000.00cr"",
+                    ""listings"": [
+                        { ""id"": 701, ""side"": ""bid"", ""good_id"": ""metal_ore"", ""good_label"": ""Metal Ore"", ""qty"": 200, ""unit"": ""t"", ""unit_price_minor"": 7000, ""unit_price_text"": ""70.00cr"", ""funded"": true, ""vendor"": ""Ceres Works"" }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 46, ""published_ic_secs"": 3974400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metal_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 7000, ""best_bid_text"": ""70.00cr"", ""bid_qty"": 240, ""is_current_port"": true }
+                            ],
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_text"": ""260.00cr"", ""bid_qty"": 150, ""is_current_port"": false }
+                            ],
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#993"", ""hull_name"": ""Ceres Miner"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 40, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000, ""volume_l"": 8400, ""stowage"": ""stow.ore"", ""cost_source"": ""mined"" },
+                                { ""good"": ""tacsim:strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 3800, ""stowage"": ""stow.ore"", ""cost_source"": ""mined"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.InventoryModal.OpenInspectingGood("metal_ore");
+
+                // 1. 20t metal_ore -> 8t Metals (8*260 = 2080cr @ Stickney vs 20*70 = 1400cr raw -> +680cr VALUE-ADD)
+                StringAssert.Contains("REFINING (5:2): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr VALUE-ADD)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
+                Assert.IsTrue(hud.InventoryModal.IsInspectorOpenWorksVisible);
+                Assert.AreEqual("WORKS (+680cr)", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
+
+                // 2. Clicking Open Works routes cleanly to "industry"
+                Assert.IsTrue(hud.InventoryModal.TriggerInspectorOpenWorksForTests());
+                Assert.AreEqual("industry", openedSystem);
+
+                // 3. Sell Here filter counts 1 locally sellable lot (metal_ore) and filters out strategic_ore (only bid at Stickney)
+                hud.InventoryModal.SetOpen(true);
+                Assert.AreEqual(1, hud.InventoryModal.SellableHereCountForTests);
+                hud.InventoryModal.SetSellHereOnlyFilter(true);
+                Assert.IsTrue(hud.InventoryModal.IsSellHereOnlyActive);
+                Assert.AreEqual(1, hud.InventoryModal.VisibleItemCount);
+                Assert.AreEqual("tacsim:metal_ore", hud.InventoryModal.FirstVisibleGoodIdForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

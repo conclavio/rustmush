@@ -97,6 +97,7 @@
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     estimateDestinationCargoPayout,
+    evaluateCargoRefiningOpportunity,
     evaluateCoopBuyoutForecast,
     evaluateDestinationBackhaulBrief,
     evaluatePersonalPostPricing,
@@ -195,6 +196,7 @@
   let exchangeShowSpreads = $state(false);
   let exchangeSpreadsFromHere = $state(false);
   let invCategory = $state<InventoryCategory>("all");
+  let invSellHereOnly = $state(false);
   let invSearchQuery = $state<string>("");
   let invSortMode = $state<InventorySortMode>("default");
   let invSubView = $state<"hold" | "locker">("hold");
@@ -1110,9 +1112,19 @@
   const inventoryPortfolio = $derived(
     computeCargoPortfolioSummary(trade, st, app.tacsim.goodsById),
   );
-  const filteredInventoryItems = $derived(
-    filterAndSortInventoryItems(allStowedItems, invCategory, invSearchQuery, invSortMode, trade),
+  function hasLocalSellBidForItem(item: CargoLine): boolean {
+    if (item.isSupply) return false;
+    if (findLocalFundedBidForItem(item) !== null) return true;
+    const quotes = getBulletinQuotesForGood(trade, item.good);
+    return quotes.some((q) => q.isCurrentPort && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0);
+  }
+  const sellableHereCount = $derived(
+    allStowedItems.filter((it) => hasLocalSellBidForItem(it)).length,
   );
+  const filteredInventoryItems = $derived.by(() => {
+    const base = filterAndSortInventoryItems(allStowedItems, invCategory, invSearchQuery, invSortMode, trade);
+    return invSellHereOnly ? base.filter((it) => hasLocalSellBidForItem(it)) : base;
+  });
   const activeInventoryItem = $derived.by((): CargoLine | null => {
     const items = filteredInventoryItems;
     if (items.length === 0) return null;
@@ -1129,6 +1141,11 @@
     }
     return items[0] ?? null;
   });
+  const activeItemRefining = $derived(
+    activeInventoryItem
+      ? evaluateCargoRefiningOpportunity(activeInventoryItem.good, activeInventoryItem.qty, trade)
+      : null,
+  );
   const activeItemBulletins = $derived(
     activeInventoryItem ? getBulletinQuotesForGood(trade, activeInventoryItem.good) : [],
   );
@@ -7491,6 +7508,15 @@
               {cat.label}
             </button>
           {/each}
+          <button
+            type="button"
+            class="qchip sell-here-chip"
+            class:on={invSellHereOnly}
+            aria-pressed={invSellHereOnly}
+            onclick={() => (invSellHereOnly = !invSellHereOnly)}
+          >
+            Sell Here{sellableHereCount > 0 ? ` (${sellableHereCount})` : ""}
+          </button>
           <span class="muted inv-count-hint">
             {filteredInventoryItems.length} {filteredInventoryItems.length === 1 ? "lot" : "lots"} stowed
           </span>
@@ -7664,6 +7690,49 @@
                   {/if}
                 </div>
               </div>
+
+              {#if activeItemRefining}
+                {@const refOpp = activeItemRefining}
+                <div
+                  class="inv-refining-bar"
+                  class:profit={refOpp.valueAddMinor > 0}
+                  role="status"
+                  aria-label="ore refining value-add advisor"
+                >
+                  <div class="irb-copy">
+                    <span class="irb-tag">Refining ({refOpp.ratioIn}:{refOpp.ratioOut})</span>
+                    {#if refOpp.needsMoreForLot > 0}
+                      <span>Need +{refOpp.needsMoreForLot}t more for {refOpp.outputLabel} mill lot</span>
+                    {:else if refOpp.hasMarketComparison}
+                      <span>
+                        {refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> (~{Math.round(refOpp.refinedSaleMinor / 100)}cr @ {refOpp.refinedBestPortName} vs ~{Math.round(refOpp.rawSaleMinor / 100)}cr raw)
+                      </span>
+                      <span class="irb-delta" class:pos={refOpp.valueAddMinor > 0} class:neg={refOpp.valueAddMinor < 0}>
+                        {refOpp.valueAddMinor > 0
+                          ? `+${Math.round(refOpp.valueAddMinor / 100)}cr value-add`
+                          : refOpp.valueAddMinor < 0
+                            ? `−${Math.round(Math.abs(refOpp.valueAddMinor) / 100)}cr (Sell Raw)`
+                            : "Break-even"}
+                      </span>
+                    {:else}
+                      <span>{refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> at Port Works</span>
+                    {/if}
+                  </div>
+                  {#if refOpp.valueAddMinor > 0}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => {
+                        app.tacsim.activeModal = "trade";
+                        tradeSubView = "industry";
+                        runQuery("+works");
+                      }}
+                    >
+                      Open Works (+{Math.round(refOpp.valueAddMinor / 100)}cr)
+                    </button>
+                  {/if}
+                </div>
+              {/if}
 
               <div class="inv-offers-block">
                 <div class="inv-offers-head">
@@ -11019,5 +11088,55 @@
   .sbh-queue-btn:disabled {
     opacity: 0.48;
     cursor: not-allowed;
+  }
+
+  .inv-refining-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.44rem 0.6rem;
+    margin: 0.45rem 0;
+    border-radius: 6px;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    background: rgba(52, 34, 12, 0.78);
+    color: #fef3c7;
+    font-size: 0.76rem;
+  }
+
+  .inv-refining-bar.profit {
+    border-color: rgba(52, 211, 153, 0.58);
+    background: rgba(10, 48, 38, 0.85);
+    color: #d1fae5;
+  }
+
+  .irb-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.34rem;
+  }
+
+  .irb-tag {
+    padding: 0.06rem 0.34rem;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.72);
+    color: #7dd3fc;
+    font-size: 0.67rem;
+    font-weight: 800;
+  }
+
+  .irb-delta {
+    font-family: var(--font-mono);
+    font-weight: 800;
+  }
+
+  .irb-delta.pos {
+    color: #6ee7b7;
+  }
+
+  .irb-delta.neg {
+    color: #fca5a5;
   }
 </style>
