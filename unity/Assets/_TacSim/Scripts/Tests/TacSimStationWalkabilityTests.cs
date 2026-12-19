@@ -153,6 +153,35 @@ namespace TacSim.Tests
             var isoHealed = TacSimStationWalkabilityModel.RepairAllWalkabilityIssues(islandDoc, out int isoFixes);
             Assert.AreEqual(2, isoFixes);
             Assert.AreEqual(100, TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(isoHealed)).WalkabilityScore);
+
+            // B-73: Locked exits are excluded from public reachability, restricted rooms are not flagged unreachable,
+            // and RepairMissingReturnExit upgrades 1-name exits in-place without adding duplicate exit entries.
+            var lockedDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.locked"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Deck"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Dock"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] } } },
+                    ""room.vault"": { ""kind"": ""room"", ""def"": { ""name"": ""Staff Vault"", ""access"": ""restricted"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20, 0], [40, 20]] } } },
+                    ""room.hall"": { ""kind"": ""room"", ""def"": { ""name"": ""Public Hall"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 20], [20, 40]] } } },
+                    ""exit.staff"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.dock"", ""to"": ""room.vault"", ""lock"": ""staff"", ""names"": [""Vault <E>;e"", ""Dock <W>;w""] } },
+                    ""exit.oneway"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.dock"", ""to"": ""room.hall"", ""names"": [""North <N>;n""] } }
+                }
+            }");
+            var lockedBp = TacSimStationLayoutModel.ParseBlueprint(lockedDoc);
+            var lockedRep = TacSimStationWalkabilityModel.Analyze(lockedBp);
+            Assert.AreEqual(0, lockedRep.UnreachableRoomIds.Count);
+            Assert.IsFalse(TacSimStationWalkabilityModel.FindShortestPath(lockedBp, "room.dock", "room.vault").Found);
+            Assert.IsTrue(TacSimStationWalkabilityModel.FindShortestPath(lockedBp, "room.dock", "room.vault", includeLocked: true).Found);
+
+            // Already-bidirectional exit -> no-op
+            var noop = TacSimStationWalkabilityModel.RepairMissingReturnExit(lockedDoc, "room.dock", "room.vault", out _);
+            Assert.AreSame(lockedDoc, noop);
+
+            // 1-name exit -> upgraded in-place to 2 names (no extra exit entry created)
+            var upgraded = TacSimStationWalkabilityModel.RepairMissingReturnExit(lockedDoc, "room.dock", "room.hall", out string upgradedId, "south");
+            Assert.AreEqual("exit.oneway", upgradedId);
+            Assert.AreEqual(2, TacSimStationLayoutModel.ParseBlueprint(upgraded).Exits.Count);
+            Assert.AreEqual("south", upgraded["entries"]["exit.oneway"]["def"]["names"][1].AsString(string.Empty));
         }
     }
 }

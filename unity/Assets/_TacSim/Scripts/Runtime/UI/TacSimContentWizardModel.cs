@@ -64,9 +64,9 @@ namespace TacSim.UI
             int deckCount = Math.Max(1, Math.Min(3, decks));
             string packId = "neighborhood." + slug;
             string repoPath = "atlas/neighborhood." + slug + ".json";
-            string regionId = "region." + slug;
+            string regionId = includeRegionPack ? "region." + slug : "region.ceres_freeport";
             string structureId = "structure." + slug + "_hub";
-            const string localityId = "locality.main";
+            string localityId = includeRegionPack ? "locality." + slug : "locality.ceres_freeport";
             const string siteId = "site.main";
 
             bool isSurface = string.Equals(archetype, "mining_outpost", StringComparison.Ordinal);
@@ -109,14 +109,6 @@ namespace TacSim.UI
             nbDef["room_budget"] = budget;
             entries["neighborhood"] = WrapEntry("neighborhood", nbDef);
 
-            // locality.main entry
-            var locDef = JsonNode.NewObject();
-            locDef["region"] = JsonNode.FromString(regionId);
-            locDef["name"] = JsonNode.FromString(stationName);
-            locDef["kind"] = JsonNode.FromString(localityKind);
-            locDef["footprint"] = MakePoly4(90, 90, 215, 135);
-            entries[localityId] = WrapEntry("locality", locDef);
-
             // site.main entry
             var siteDef = JsonNode.NewObject();
             siteDef["name"] = JsonNode.FromString(stationName);
@@ -124,26 +116,27 @@ namespace TacSim.UI
             siteDef["footprint"] = MakePoly4(90, 90, 215, 135);
             entries[siteId] = WrapEntry("site", siteDef);
 
-            // structure entry
+            // structure entry (mush-atlas StructureDef strictly allows site, footprint, floors)
             var strDef = JsonNode.NewObject();
-            strDef["name"] = JsonNode.FromString(stationName);
             strDef["site"] = JsonNode.FromString(siteId);
-            strDef["setting"] = JsonNode.FromString(setting);
             strDef["footprint"] = MakePoly4(90, 90, 215, 135);
             strDef["floors"] = floors;
             entries[structureId] = WrapEntry("structure", strDef);
 
             var firstRoomPerDeck = new List<string>();
+            var liftRoomPerDeck = new List<string>();
             for (int d = 0; d < deckCount; d++)
             {
                 var specs = BuildDeckRoomSpecs(d, stationName);
                 string deckLabel = d < deckNames.Length ? deckNames[d] : $"Deck {d + 1}";
                 string prevRoom = null;
+                string deckLiftRoom = null;
                 for (int i = 0; i < specs.Length; i++)
                 {
                     var sp = specs[i];
                     string rid = $"room.{slug}_{sp.Suffix}";
                     if (i == 0) firstRoomPerDeck.Add(rid);
+                    if ((d == 0 && i == 1) || (d > 0 && i == 0)) deckLiftRoom = rid;
 
                     var rDef = JsonNode.NewObject();
                     rDef["name"] = JsonNode.FromString(sp.Name);
@@ -183,18 +176,19 @@ namespace TacSim.UI
 
                     if (!string.IsNullOrEmpty(prevRoom))
                     {
-                        AddExit(entries, $"exit.{prevRoom.Replace("room.", "")}_to_{sp.Suffix}", prevRoom, rid, new[] { "east", "e" }, "door", null);
-                        AddExit(entries, $"exit.{sp.Suffix}_to_{prevRoom.Replace("room.", "")}", rid, prevRoom, new[] { "west", "w" }, "door", null);
+                        AddExit(entries, $"exit.{prevRoom.Replace("room.", "")}_to_{sp.Suffix}", prevRoom, rid, new[] { "East <E>;e;east", "West <W>;w;west" }, "door", null, null);
                     }
                     prevRoom = rid;
                 }
+                liftRoomPerDeck.Add(deckLiftRoom ?? firstRoomPerDeck[d]);
 
                 if (d > 0)
                 {
-                    string lo = firstRoomPerDeck[d - 1];
-                    string hi = firstRoomPerDeck[d];
-                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, new[] { "up", "u", "lift" }, "lift", 5.0);
-                    AddExit(entries, $"exit.lift_{d}_to_{d - 1}", hi, lo, new[] { "down", "d", "lift" }, "lift", -5.0);
+                    string lo = liftRoomPerDeck[d - 1];
+                    string hi = liftRoomPerDeck[d];
+                    double zLo = (d - 1) * 5.0;
+                    double zHi = d * 5.0;
+                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, new[] { "Upper Deck <U>;u;up;lift", "Lower Deck <D>;d;down;lift" }, "lift", 5.0, (152.5, 112.5, zLo, zHi));
                 }
             }
 
@@ -205,7 +199,7 @@ namespace TacSim.UI
             itemDef["desc"] = JsonNode.FromString($"Public trade terminal and manifest printer serving {stationName}.");
             entries[$"item.{slug}_manifold"] = WrapEntry("item", itemDef);
 
-            var stationReqs = includeRegionPack ? new[] { regionId } : Array.Empty<string>();
+            var stationReqs = new[] { regionId };
             var doc = BuildPackEnvelope(packId, "neighborhood", entries, stationReqs);
             var res = new WizardResult
             {
@@ -343,11 +337,9 @@ namespace TacSim.UI
                     ? "capital"
                     : isBiped
                         ? "walker"
-                        : isScout
-                            ? "wheeled"
-                            : isDrone
-                                ? "drone"
-                                : "armour";
+                        : isDrone
+                            ? "drone"
+                            : "armour";
 
             var sections = JsonNode.NewArray();
             if (isShip)
@@ -799,11 +791,11 @@ namespace TacSim.UI
             {
                 return new[]
                 {
-                    new RoomSpec("berth", stationName + " Berth", "circulation", 100, 100, 130, 125,
+                    new RoomSpec("berth", stationName + " Berth", "circulation", 100, 100, 135, 125,
                         "berth manifest", $"Stamped cargo chits, seal indicators, and berth clearance slips posted beside the {stationName} lock.", true),
                     new RoomSpec("concourse", stationName + " Concourse", "circulation", 135, 100, 170, 125,
                         "status board", $"Backlit transit schedule and corridor arrival board bolted along the central bulkhead of {stationName}."),
-                    new RoomSpec("exchange", stationName + " Storefront", "indoor", 175, 100, 205, 125,
+                    new RoomSpec("exchange", stationName + " Storefront", "indoor", 170, 100, 205, 125,
                         "trade counter", $"Brass-edged ledger counter and spot commodity ticker serving active brokers at {stationName}."),
                 };
             }
@@ -813,13 +805,13 @@ namespace TacSim.UI
                 {
                     new RoomSpec("gallery", "Upper Gallery", "circulation", 135, 100, 170, 125,
                         "deck directory", $"Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for {stationName}."),
-                    new RoomSpec("registry", "Registry & Dispatch", "indoor", 175, 100, 205, 125,
+                    new RoomSpec("registry", "Registry & Dispatch", "indoor", 170, 100, 205, 125,
                         "registry terminal", $"Sealed charter printer and customs clearance ledger bolted to the {stationName} dispatch counter."),
                 };
             }
             return new[]
             {
-                new RoomSpec("ops", "Operations Overlook", "indoor", 135, 100, 175, 125,
+                new RoomSpec("ops", "Operations Overlook", "indoor", 135, 100, 170, 125,
                     "watch console", $"Traffic telemetry screens and transponder logs tracking inbound hulls approaching {stationName}."),
             };
         }
@@ -831,6 +823,7 @@ namespace TacSim.UI
             manifest["id"] = JsonNode.FromString(packId);
             manifest["version"] = JsonNode.FromLong(1);
             manifest["kind"] = JsonNode.FromString(kind);
+            manifest["digest"] = JsonNode.FromString(new string('0', 64));
             var reqArr = JsonNode.NewArray();
             if (requires != null)
             {
@@ -873,7 +866,7 @@ namespace TacSim.UI
             return poly;
         }
 
-        private static void AddExit(JsonNode entries, string id, string from, string to, string[] names, string mode, double? dzM)
+        private static void AddExit(JsonNode entries, string id, string from, string to, string[] names, string mode, double? dzM, (double x, double y, double z0, double z1)? portalAtSegment)
         {
             var d = JsonNode.NewObject();
             d["from"] = JsonNode.FromString(from);
@@ -882,6 +875,21 @@ namespace TacSim.UI
             var portal = JsonNode.NewObject();
             portal["mode"] = JsonNode.FromString(mode);
             if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
+            if (portalAtSegment.HasValue)
+            {
+                var seg = JsonNode.NewArray();
+                var p0 = JsonNode.NewArray();
+                p0.Add(JsonNode.FromDouble(portalAtSegment.Value.x));
+                p0.Add(JsonNode.FromDouble(portalAtSegment.Value.y));
+                p0.Add(JsonNode.FromDouble(portalAtSegment.Value.z0));
+                var p1 = JsonNode.NewArray();
+                p1.Add(JsonNode.FromDouble(portalAtSegment.Value.x));
+                p1.Add(JsonNode.FromDouble(portalAtSegment.Value.y));
+                p1.Add(JsonNode.FromDouble(portalAtSegment.Value.z1));
+                seg.Add(p0);
+                seg.Add(p1);
+                portal["at"] = seg;
+            }
             d["portal"] = portal;
             entries[id] = WrapEntry("exit", d);
         }

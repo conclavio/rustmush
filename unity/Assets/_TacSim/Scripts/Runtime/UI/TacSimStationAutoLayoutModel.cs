@@ -24,7 +24,7 @@ namespace TacSim.UI
             JsonNode doc,
             int deckIndex,
             out int movedCount,
-            float gapM = 5f,
+            float gapM = 0f,
             float gridSize = 5f,
             float maxRowWidthM = 110f)
         {
@@ -123,9 +123,9 @@ namespace TacSim.UI
                 {
                     ("Berth Gantry", "Pressurized docking umbilical gallery.", "Heavy mooring clamps and yellow safety rails frame the primary docking collar.", 0f, 0f, 25f, 15f, "public", "port.dock",
                         new[] { ("clamps", "Hydraulic mooring jaws scarred by repeated freighter berthings."), ("collar", "A ribbed pressure sleeve bolted to the outer station flange.") }),
-                    ("Pressure Lock", "Dual-bulkhead airlock vestibule.", "Green pressure gauges and steel deck grates separate the gantry from the concourse.", 30f, 0f, 20f, 15f, "public", string.Empty,
+                    ("Pressure Lock", "Dual-bulkhead airlock vestibule.", "Green pressure gauges and steel deck grates separate the gantry from the concourse.", 25f, 0f, 20f, 15f, "public", string.Empty,
                         new[] { ("gauges", "Matched barometric dials steadied at 101 kPa."), ("grates", "Perforated alloy grating set over drainage channels.") }),
-                    ("Dockmaster Office", "Berth clearance and manifest desk.", "Glass-fronted dispatch consoles track inbound clearances and tug assignments.", 30f, 20f, 20f, 15f, "staff", string.Empty,
+                    ("Dockmaster Office", "Berth clearance and manifest desk.", "Glass-fronted dispatch consoles track inbound clearances and tug assignments.", 25f, 15f, 20f, 15f, "restricted", string.Empty,
                         new[] { ("consoles", "Backlit berth schedules and radio log terminals."), ("window", "Reinforced sight glass overlooking the umbilical bay.") }),
                 };
                 edges = new[] { (0, 1, "airlock", "gantry"), (1, 2, "office", "airlock") };
@@ -136,9 +136,9 @@ namespace TacSim.UI
                 {
                     ("Maintenance Spine", "Utility service corridor.", "Color-coded coolant pipes and overhead hoists line the steel service walkway.", 0f, 0f, 25f, 15f, "public", string.Empty,
                         new[] { ("pipes", "Insulated glycol and compressed-air trunks bolted along the bulkhead."), ("hoists", "Chain falls rated for two-tonne thruster assemblies.") }),
-                    ("Drydock Fitting Bay", "Armor plate and thruster workbay.", "Welding gantries surround a recessed chassis cradle with overhead crane tracks.", 30f, 0f, 30f, 20f, "public", string.Empty,
+                    ("Drydock Fitting Bay", "Armor plate and thruster workbay.", "Welding gantries surround a recessed chassis cradle with overhead crane tracks.", 25f, 0f, 30f, 20f, "public", string.Empty,
                         new[] { ("cradle", "Heavy hydraulic jacks scored by tracked and legged hulls."), ("crane", "An overhead bridge trolley parked above the main service pit.") }),
-                    ("Parts Crib", "Spares and actuator storeroom.", "Labeled steel bins hold spare servo linkages, seals, and diagnostic harnesses.", 0f, 20f, 25f, 15f, "public", string.Empty,
+                    ("Parts Crib", "Spares and actuator storeroom.", "Labeled steel bins hold spare servo linkages, seals, and diagnostic harnesses.", 0f, 15f, 25f, 15f, "public", string.Empty,
                         new[] { ("bins", "Barcoded drawers packed with gaskets, bearings, and drive belts."), ("bench", "A grounded diagnostic bench with torque wrenches racked above it.") }),
                 };
                 edges = new[] { (0, 1, "bay", "spine"), (0, 2, "crib", "spine") };
@@ -149,9 +149,9 @@ namespace TacSim.UI
                 {
                     ("Quarters Corridor", "Quiet residential ring passage.", "Numbered cabin doors and acoustic wall panels soften the hum of the station fans.", 0f, 0f, 25f, 15f, "public", string.Empty,
                         new[] { ("panels", "Perforated acoustic cladding painted in muted slate."), ("vents", "Low-velocity air grilles circulating warm filtered air.") }),
-                    ("Crew Cabins", "Compact shift-berth sleeping bay.", "Stacked bunk alcoves and bolted kit lockers serve off-watch crews between runs.", 30f, 0f, 25f, 15f, "public", string.Empty,
+                    ("Crew Cabins", "Compact shift-berth sleeping bay.", "Stacked bunk alcoves and bolted kit lockers serve off-watch crews between runs.", 25f, 0f, 25f, 15f, "public", string.Empty,
                         new[] { ("bunks", "Curtained sleeping berths with individual reading lamps."), ("lockers", "Stamped aluminum footlockers anchored to the deck frame.") }),
-                    ("Galley Mess", "Communal dining and hot-brew hall.", "Bolted alloy tables and a steam-vented serving counter anchor the off-duty lounge.", 0f, 20f, 25f, 15f, "public", string.Empty,
+                    ("Galley Mess", "Communal dining and hot-brew hall.", "Bolted alloy tables and a steam-vented serving counter anchor the off-duty lounge.", 0f, 15f, 25f, 15f, "public", string.Empty,
                         new[] { ("counter", "A stainless serving line smelling of roasted grain tea and broth."), ("tables", "Magnetic tray strips inlaid along narrow bolted mess tables.") }),
                 };
                 edges = new[] { (0, 1, "cabins", "corridor"), (0, 2, "galley", "corridor") };
@@ -162,9 +162,9 @@ namespace TacSim.UI
                 {
                     ("Concourse Arcade", "Main public trade promenade.", "Overhead price tickers and cargo lockers flank the bustling station promenade.", 0f, 0f, 30f, 15f, "public", string.Empty,
                         new[] { ("tickers", "Amber LED strips scrolling spot commodity lots along the lintel."), ("lockers", "Numbered freight parcel lockers fitted with brass seal plates.") }),
-                    ("Exchange Floor", "Commodity clearing and quote hall.", "Illuminated quote boards display spot lots for water, ore, and manufactured stock.", 35f, 0f, 25f, 20f, "public", string.Empty,
+                    ("Exchange Floor", "Commodity clearing and quote hall.", "Illuminated quote boards display spot lots for water, ore, and manufactured stock.", 30f, 0f, 25f, 20f, "public", string.Empty,
                         new[] { ("boards", "Columnar freight ledgers listing bid and ask lots per tonne."), ("desks", "Bolted factor counters equipped with receipt printers.") }),
-                    ("Chandlery Counter", "Provisions and ship stores counter.", "Reinforced glass counters showcase vacuum seals, rations, and deck consumables.", 0f, 20f, 25f, 15f, "public", string.Empty,
+                    ("Chandlery Counter", "Provisions and ship stores counter.", "Reinforced glass counters showcase vacuum seals, rations, and deck consumables.", 0f, 15f, 25f, 15f, "public", string.Empty,
                         new[] { ("counters", "Scratch-proof display cases holding suit patches and filter cartridges."), ("shelves", "Wire racks stocked with dehydrated rations and coolant jugs.") }),
                 };
                 edges = new[] { (0, 1, "exchange", "arcade"), (0, 2, "chandlery", "arcade") };
@@ -203,9 +203,8 @@ namespace TacSim.UI
             {
                 string a = result.CreatedRoomIds[edges[i].a];
                 string b = result.CreatedRoomIds[edges[i].b];
-                cur = TacSimStationLayoutModel.AddExit(cur, a, b, out _, forwardName: edges[i].fwd);
-                cur = TacSimStationLayoutModel.AddExit(cur, b, a, out _, forwardName: edges[i].rev);
-                result.CreatedExitCount += 2;
+                cur = TacSimStationLayoutModel.AddExit(cur, a, b, out _, forwardName: edges[i].fwd, reverseName: edges[i].rev);
+                result.CreatedExitCount += 1;
             }
 
             if (!string.IsNullOrEmpty(anchorRoomId) && result.CreatedRoomIds.Count > 0)
@@ -216,9 +215,8 @@ namespace TacSim.UI
                 if (hasAnchor)
                 {
                     string wingLabel = kind == "dock_airlock" ? "gantry" : kind == "repair_bay" ? "maintenance" : kind == "hab_quarters" ? "quarters" : "arcade";
-                    cur = TacSimStationLayoutModel.AddExit(cur, anchorRoomId, result.CreatedRoomIds[0], out _, forwardName: wingLabel);
-                    cur = TacSimStationLayoutModel.AddExit(cur, result.CreatedRoomIds[0], anchorRoomId, out _, forwardName: "main");
-                    result.CreatedExitCount += 2;
+                    cur = TacSimStationLayoutModel.AddExit(cur, anchorRoomId, result.CreatedRoomIds[0], out _, forwardName: wingLabel, reverseName: "main");
+                    result.CreatedExitCount += 1;
                 }
             }
 

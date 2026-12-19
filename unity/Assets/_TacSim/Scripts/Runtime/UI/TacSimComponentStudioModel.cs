@@ -250,17 +250,58 @@ namespace TacSim.UI
             return res;
         }
 
-        public static JsonNode AddSpaceFitMount(JsonNode doc, string entryId, string mountId, string mountRef, int magazine)
+        public static JsonNode AddSpaceFitMount(
+            JsonNode doc,
+            string entryId,
+            string mountId,
+            string mountRef,
+            int magazine,
+            string[] modes = null,
+            string startMode = null)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
             if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
             var mounts = entry["def"]["mounts"].IsArray ? entry["def"]["mounts"] : JsonNode.NewArray();
+            var existingIds = new List<string>();
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                if (mounts[i].IsObject) existingIds.Add(mounts[i].Str("id", string.Empty));
+            }
+            string resolvedId = string.IsNullOrWhiteSpace(mountId) ? "mount_1" : mountId.Trim();
+            if (existingIds.Contains(resolvedId))
+            {
+                resolvedId = NextUniqueMountId(existingIds, resolvedId);
+            }
+
+            bool isLaser = (modes != null && modes.Length > 0) ||
+                (!string.IsNullOrEmpty(mountRef) && mountRef.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0);
+
             var m = JsonNode.NewObject();
-            m["id"] = JsonNode.FromString(mountId);
+            m["id"] = JsonNode.FromString(resolvedId);
             m["mount"] = JsonNode.FromString(mountRef);
-            if (magazine > 0) m["magazine"] = JsonNode.FromLong(magazine);
+            if (isLaser)
+            {
+                string[] resolvedModes = (modes != null && modes.Length > 0)
+                    ? modes
+                    : new[] { "offence", "defence" };
+                var modesArr = JsonNode.NewArray();
+                for (int i = 0; i < resolvedModes.Length; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(resolvedModes[i]))
+                        modesArr.Add(JsonNode.FromString(resolvedModes[i].Trim()));
+                }
+                m["modes"] = modesArr;
+                string resolvedStart = !string.IsNullOrWhiteSpace(startMode)
+                    ? startMode.Trim()
+                    : resolvedModes[0];
+                m["mode"] = JsonNode.FromString(resolvedStart);
+            }
+            else if (magazine > 0)
+            {
+                m["magazine"] = JsonNode.FromLong(magazine);
+            }
             mounts.Add(m);
             entry["def"]["mounts"] = mounts;
             return clone;

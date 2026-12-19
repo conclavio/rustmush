@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
@@ -96,7 +98,7 @@ function sampleStationDoc(): JsonValue {
           from: "room.c03_arrivals",
           to: "room.c14_dockmaster",
           names: ["Dockmaster <D>;d", "Arrivals <U>;u"],
-          portal: { mode: "stair", dz_m: -6 },
+          portal: { mode: "stair", dz_m: -6, at: [[125, 137.5, 6], [125, 137.5, 0]] },
         },
       },
       "item.occator_manifold": {
@@ -184,7 +186,7 @@ describe("Station Layout & Storefront Editor model", () => {
       name: "Council Office",
       floorIndex: 2,
       rect: [110, 125, 160, 150],
-      access: "staff",
+      access: "restricted",
     });
     doc = added.doc;
     expect(added.roomId).toBe("room.council_office");
@@ -205,6 +207,7 @@ describe("Station Layout & Storefront Editor model", () => {
     const stair = bp.exits.find((e) => e.id === exitAdded.exitId);
     expect(stair?.dzM).toBe(4.5);
     expect(stair?.portalMode).toBe("stair");
+    expect(stair?.hasPortalAt).toBe(true);
     expect(validateStationBlueprint(bp)).toEqual([]);
 
     // Moving room.c03_arrivals to overlap room.c01_berth on Deck 1 flags room_overlap
@@ -281,5 +284,75 @@ describe("Station Layout & Storefront Editor model", () => {
     const room = extractStationBlueprint(added.doc)!.rooms.find((r) => r.id === added.roomId)!;
     expect(room.rect[2] - room.rect[0]).toBeGreaterThanOrEqual(2);
     expect(room.rect[3] - room.rect[1]).toBeGreaterThanOrEqual(2);
+  });
+
+  it("writes ground surface on structure-less packs, creates site on Add Deck, adds portal.distance_m, and flags invalid kind/access/portal gaps (B-75)", () => {
+    const ahunaPath = path.resolve(
+      process.cwd(),
+      "../crates/tacsim/content/atlas/neighborhood.ahuna_flank.json",
+    );
+    const ahunaDoc = JSON.parse(fs.readFileSync(ahunaPath, "utf-8")) as JsonValue;
+    // Add Room and Add Feature on a structure-less surface pack must emit surface: "ground"
+    const addedRoom = addStationRoom(ahunaDoc, {
+      name: "Survey Camp",
+      floorIndex: 0,
+      rect: [1320, 1260, 1360, 1300],
+      access: "staff",
+    });
+    const roomDef = (addedRoom.doc as { entries: Record<string, { def: Record<string, unknown> }> }).entries[addedRoom.roomId]!.def;
+    expect(roomDef.surface).toBe("ground");
+    expect(roomDef.access).toBe("restricted"); // normalized from invalid "staff"
+
+    const addedFeat = addStationFeature(addedRoom.doc, {
+      featureKind: "wall",
+      room: addedRoom.roomId,
+      floorIndex: 0,
+      polyline: [[1320, 1260], [1360, 1260]],
+    });
+    const featDef = (addedFeat.doc as { entries: Record<string, { def: Record<string, unknown> }> }).entries[addedFeat.featureId]!.def;
+    expect(featDef.surface).toBe("ground");
+
+    // Connecting non-touching same-surface rooms writes portal.distance_m
+    const nonTouchExit = addStationExit(addedFeat.doc, {
+      from: "room.pad",
+      to: addedRoom.roomId,
+    });
+    const exitDef = (nonTouchExit.doc as { entries: Record<string, { def: { portal: Record<string, unknown> } }> }).entries[nonTouchExit.exitId]!.def;
+    expect(exitDef.portal.distance_m).toBe(20);
+    expect(validateStationBlueprint(extractStationBlueprint(nonTouchExit.doc)!)).toEqual([]);
+
+    // Add Deck on a structure-less pack creates a site + structure with site and footprint
+    const withDeck = addStationDeck(ahunaDoc, { name: "Operations Loft" }) as {
+      entries: Record<string, { kind: string; def: Record<string, unknown> }>;
+    };
+    const structEntry = Object.values(withDeck.entries).find((e) => e.kind === "structure");
+    expect(structEntry).toBeTruthy();
+    expect(typeof structEntry!.def.site).toBe("string");
+    expect(withDeck.entries[structEntry!.def.site as string]?.kind).toBe("site");
+    expect(Array.isArray(structEntry!.def.footprint)).toBe(true);
+
+    // Validator catches invalid kind ("pad"), invalid access ("staff"), missing surface, and portal gaps
+    const badDoc: JsonValue = {
+      manifest: { id: "neighborhood.bad", kind: "neighborhood", version: 1, requires: [], digest: "0".repeat(64) },
+      entries: {
+        "room.a": {
+          kind: "room",
+          def: { name: "Pad", kind: "pad", access: "staff", footprint: { rect: [[0, 0], [10, 10]] } },
+        },
+        "room.b": {
+          kind: "room",
+          def: { name: "Detached", kind: "indoor", surface: "ground", footprint: { rect: [[30, 0], [40, 10]] } },
+        },
+        "exit.ab": {
+          kind: "exit",
+          def: { from: "room.a", to: "room.b", names: ["East", "West"], portal: { mode: "door" } },
+        },
+      },
+    };
+    const codes = new Set(validateStationBlueprint(extractStationBlueprint(badDoc)!).map((i) => i.code));
+    expect(codes.has("invalid_room_kind")).toBe(true);
+    expect(codes.has("invalid_room_access")).toBe(true);
+    expect(codes.has("missing_room_surface")).toBe(true);
+    expect(codes.has("non_touching_missing_portal_distance")).toBe(true);
   });
 });

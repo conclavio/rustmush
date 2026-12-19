@@ -675,7 +675,7 @@
 
   function handleAutoTidyDeck(): void {
     if (!documentJson) return;
-    const res = autoArrangeStationDeck(documentJson, activeDeck, 5, Math.max(1, gridSize || 5));
+    const res = autoArrangeStationDeck(documentJson, activeDeck, 0, Math.max(1, gridSize || 5));
     if (res.movedCount === 0) {
       onStatus?.(`Deck ${activeDeck} is already cleanly arranged.`);
       return;
@@ -1410,7 +1410,6 @@
                   >
                     <option value="indoor">indoor</option>
                     <option value="outdoor">outdoor</option>
-                    <option value="pad">pad</option>
                     <option value="circulation">circulation</option>
                   </select>
                 </label>
@@ -1427,7 +1426,6 @@
                       )}
                   >
                     <option value="">public</option>
-                    <option value="staff">staff</option>
                     <option value="restricted">restricted</option>
                   </select>
                 </label>

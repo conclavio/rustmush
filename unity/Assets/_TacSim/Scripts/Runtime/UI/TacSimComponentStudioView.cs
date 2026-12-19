@@ -251,7 +251,7 @@ namespace TacSim.UI
                             if (existingMounts[i].IsObject) existingMountIds.Add(existingMounts[i].Str("id", string.Empty));
                     }
                     if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, TacSimComponentStudioModel.NextUniqueMountId(existingMountIds, "pdc"), "tacsim.space_mount.rotary_pd", 2000), $"Mounted rotary PD on {_entryId}.");
-                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, TacSimComponentStudioModel.NextUniqueMountId(existingMountIds, "laser"), "tacsim.space_mount.turret_laser", 0), $"Mounted turret laser on {_entryId}.");
+                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, TacSimComponentStudioModel.NextUniqueMountId(existingMountIds, "laser"), "tacsim.space_mount.turret_laser", 0, new[] { "offence", "defence" }, "offence"), $"Mounted turret laser on {_entryId}.");
                     else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, 2), $"Increased decoys on {_entryId}.");
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, -1), $"Reduced decoys on {_entryId}.");
                     return;

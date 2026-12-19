@@ -1085,25 +1085,22 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
-            if (!def["logistics"].IsObject) def["logistics"] = JsonNode.NewObject();
+            // Refuse creating an incomplete logistics block on ground combat units lacking logistics (B-76).
+            if (!def["logistics"].IsObject) return doc;
             var log = def["logistics"];
             if (dryMassT.HasValue && !double.IsNaN(dryMassT.Value) && !double.IsInfinity(dryMassT.Value))
                 log["dry_mass_t"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(dryMassT.Value, MidpointRounding.AwayFromZero)));
             bool validAccel = accelMg.HasValue && !double.IsNaN(accelMg.Value) && !double.IsInfinity(accelMg.Value);
             bool validExhaust = exhaustKms.HasValue && !double.IsNaN(exhaustKms.Value) && !double.IsInfinity(exhaustKms.Value);
-            if (validAccel || validExhaust)
+            if ((validAccel || validExhaust) && log["drive"].IsObject)
             {
-                if (!log["drive"].IsObject)
-                {
-                    var d = JsonNode.NewObject();
-                    d["class"] = JsonNode.FromString("custom_drive");
-                    log["drive"] = d;
-                }
                 if (!log["drive"]["law"].IsObject) log["drive"]["law"] = JsonNode.NewObject();
                 if (!log["drive"]["law"]["flip"].IsObject) log["drive"]["law"]["flip"] = JsonNode.NewObject();
                 var flip = log["drive"]["law"]["flip"];
                 if (validAccel) flip["accel_mg"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(accelMg.Value, MidpointRounding.AwayFromZero)));
+                else if (flip.Long("accel_mg", 0L) < 1L) flip["accel_mg"] = JsonNode.FromLong(1000L);
                 if (validExhaust) flip["exhaust_kms"] = JsonNode.FromLong(Math.Max(100L, (long)Math.Round(exhaustKms.Value, MidpointRounding.AwayFromZero)));
+                else if (flip.Long("exhaust_kms", 0L) < 1L) flip["exhaust_kms"] = JsonNode.FromLong(26833L);
             }
             return next;
         }
@@ -1114,15 +1111,8 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
-            if (!def["interior"].IsObject)
-            {
-                var iObj = JsonNode.NewObject();
-                iObj["space"] = JsonNode.FromString("airlock");
-                iObj["store"] = JsonNode.FromString("stowage");
-                iObj["rooms"] = JsonNode.NewArray();
-                iObj["exits"] = JsonNode.NewArray();
-                def["interior"] = iObj;
-            }
+            // Refuse scaffolding a partial interior on ground units without logistics/interior (B-76).
+            if (!def["interior"].IsObject || !def["logistics"].IsObject) return doc;
             var interior = def["interior"];
             if (!interior["rooms"].IsArray) interior["rooms"] = JsonNode.NewArray();
             var rooms = interior["rooms"];

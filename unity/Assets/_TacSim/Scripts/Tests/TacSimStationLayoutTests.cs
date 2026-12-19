@@ -344,5 +344,72 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void StationLayoutModel_WritesGroundSurfaceSiteOnAddDeckPortalDataAndFlagsInvalidSchema()
+        {
+            // B-75: Structure-less surface pack -> AddRoom & AddFeature must write "ground", AddDeck must link site + footprint
+            var surfaceDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.surface_pad"", ""kind"": ""neighborhood"", ""version"": 1 },
+                ""entries"": {
+                    ""neighborhood"": {
+                        ""kind"": ""neighborhood"",
+                        ""def"": {
+                            ""name"": ""Surface Pad"",
+                            ""setting"": ""surface"",
+                            ""footprint"": [[0, 0], [500, 0], [500, 500], [0, 500]]
+                        }
+                    },
+                    ""room.pad"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Landing Pad"",
+                            ""kind"": ""outdoor"",
+                            ""surface"": ""ground"",
+                            ""markers"": [""port.dock""],
+                            ""footprint"": { ""rect"": [[100, 100], [140, 140]] }
+                        }
+                    }
+                }
+            }");
+
+            var withRoom = TacSimStationLayoutModel.AddRoom(surfaceDoc, "Survey Camp", 0, 160f, 100f, 200f, 140f, out string campId, "outdoor", "staff");
+            Assert.AreEqual("ground", withRoom["entries"][campId]["def"].Str("surface", string.Empty));
+            Assert.AreEqual("restricted", withRoom["entries"][campId]["def"].Str("access", string.Empty));
+
+            var withFeat = TacSimStationLayoutModel.AddFeature(withRoom, "wall", campId, 0, 160f, 100f, 200f, 100f, out string featId);
+            Assert.AreEqual("ground", withFeat["entries"][featId]["def"].Str("surface", string.Empty));
+
+            var withExit = TacSimStationLayoutModel.AddExit(withFeat, "room.pad", campId, out string exitId);
+            Assert.AreEqual(20, withExit["entries"][exitId]["def"]["portal"].Int("distance_m", 0));
+            Assert.AreEqual(0, TacSimStationLayoutModel.Validate(TacSimStationLayoutModel.ParseBlueprint(withExit)).Count);
+
+            var withDeck = TacSimStationLayoutModel.AddDeck(surfaceDoc, "Operations Loft", 4f);
+            JsonNode structDef = null;
+            foreach (var kv in withDeck["entries"].AsObject())
+            {
+                if (kv.Value.Str("kind", string.Empty) == "structure") structDef = kv.Value["def"];
+            }
+            Assert.IsNotNull(structDef);
+            string siteId = structDef.Str("site", string.Empty);
+            Assert.IsFalse(string.IsNullOrEmpty(siteId));
+            Assert.AreEqual("site", withDeck["entries"][siteId].Str("kind", string.Empty));
+            Assert.IsTrue(structDef["footprint"].IsArray);
+
+            // Validator catches invalid kind, invalid access, missing surface, and portal gaps
+            var badDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.bad"", ""kind"": ""neighborhood"", ""version"": 1 },
+                ""entries"": {
+                    ""room.a"": { ""kind"": ""room"", ""def"": { ""name"": ""Pad"", ""kind"": ""pad"", ""access"": ""staff"", ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                    ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Far"", ""kind"": ""indoor"", ""surface"": ""ground"", ""footprint"": { ""rect"": [[40, 0], [50, 10]] } } },
+                    ""exit.ab"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.a"", ""to"": ""room.b"", ""names"": [""E"", ""W""], ""portal"": { ""mode"": ""door"" } } }
+                }
+            }");
+            var issues = TacSimStationLayoutModel.Validate(TacSimStationLayoutModel.ParseBlueprint(badDoc));
+            Assert.IsTrue(issues.Exists(i => i.Code == "invalid_room_kind"));
+            Assert.IsTrue(issues.Exists(i => i.Code == "invalid_room_access"));
+            Assert.IsTrue(issues.Exists(i => i.Code == "missing_room_surface"));
+            Assert.IsTrue(issues.Exists(i => i.Code == "non_touching_missing_portal_distance"));
+        }
     }
 }

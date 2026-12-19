@@ -282,6 +282,33 @@ namespace TacSim.Tests
             Assert.IsTrue(remCab);
             Assert.AreEqual("armour_cab", nextCabKey);
             Assert.AreEqual(1, afterRemCab["templates"].AsObject().Count);
+
+            // B-76: Mounting a turret laser on a space_fit emits required modes & mode and omits magazine
+            var fitDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.space_fit.corvette"": {
+                        ""kind"": ""space_fit"",
+                        ""def"": {
+                            ""label"": ""Corvette"",
+                            ""mounts"": [{ ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 }]
+                        }
+                    }
+                }
+            }");
+            var withLaser = TacSimComponentStudioModel.AddSpaceFitMount(
+                fitDoc,
+                "tacsim.space_fit.corvette",
+                "laser_1",
+                "tacsim.space_mount.turret_laser",
+                0,
+                new[] { "offence", "defence" },
+                "offence");
+            var laserMount = withLaser["entries"]["tacsim.space_fit.corvette"]["def"]["mounts"][1];
+            Assert.AreEqual("tacsim.space_mount.turret_laser", laserMount.Str("mount", string.Empty));
+            Assert.AreEqual("offence", laserMount.Str("mode", string.Empty));
+            Assert.AreEqual(2, laserMount["modes"].Count);
+            Assert.IsFalse(laserMount.ContainsKey("magazine"));
         }
     }
 }
