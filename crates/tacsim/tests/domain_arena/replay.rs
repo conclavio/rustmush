@@ -251,7 +251,14 @@ fn i1_a_real_fight_folds_to_one_objective_picture() {
             |event| matches!(&event.kind, EventKind::UnitDestroyed { unit, .. } if *unit == loser),
         )
         .expect("the loser was destroyed on the tape");
-    assert_eq!(replay.destroyed, vec![(killed.t_ms, index_of(loser))]);
+    assert_eq!(
+        replay.destroyed,
+        vec![tacsim::match_::replay::ReplayWreck {
+            t_ms: killed.t_ms,
+            unit: index_of(loser),
+            by: Some(index_of(winner)),
+        }]
+    );
     let ended = events
         .iter()
         .find(|event| matches!(event.kind, EventKind::MatchEnded { .. }))
@@ -420,7 +427,11 @@ fn fixture_replay() -> Replay {
                 outcome: ShotOutcome::Miss,
             },
         ],
-        destroyed: vec![(7_000, 3)],
+        destroyed: vec![tacsim::match_::replay::ReplayWreck {
+            t_ms: 7_000,
+            unit: 3,
+            by: None,
+        }],
         truncated: false,
         cut: Vec::new(),
         mode: tacsim::arena::MatchMode::Skirmish,

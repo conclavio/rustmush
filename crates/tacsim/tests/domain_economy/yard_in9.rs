@@ -1976,3 +1976,66 @@ async fn g5_a_sold_refinery_never_bills_its_buyer_for_the_operators_batches() {
         "the buyer pays the refinery's idle day, not Kasei's batches"
     );
 }
+
+/// **Review B-153**: `+yard/deliver <order>=all` moves both bulk bill goods AND clean
+/// design-part lots into a shipyard escrow in a single atomic authoritative action.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
+    let mut rig = stocked();
+    let captain = review_captain(&mut rig);
+    let dray = build(
+        &mut rig,
+        captain,
+        "dray_p",
+        (163, 55),
+        &["tacsim.part.plant.hauler_mk1"],
+        98_900,
+    );
+    let hold = VaultId(dray.hold.expect("the Dray-P's hold"));
+    let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    seed_pool(&mut rig, hold, ALLOYS, 3, LotId(98_910));
+    seed_pool(&mut rig, hold, FITTINGS, 1, LotId(98_911));
+    let parts = [
+        "tacsim.part.weapon.cannon_105",
+        "tacsim.part.weapon.mg_coax",
+        "tacsim.part.sensor.visual_mk1",
+        "tacsim.part.plant.vehicle_mk1",
+        LINE_MODULE,
+    ];
+    for (i, part) in parts.iter().enumerate() {
+        seed_part(
+            &mut rig,
+            hold,
+            part,
+            LotId(98_920 + i as u64),
+            ComponentCondition::Intact,
+            ProvenanceLegalityStatus::CleanTitle,
+        );
+    }
+
+    let out = typed_in(
+        &mut rig,
+        captain,
+        &format!("+yard/deliver {escort_order}=all"),
+        1,
+    );
+    assert!(out.contains("move into order") && out.contains("'s escrow."), "{out}");
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0, "bulk alloys moved");
+    assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 0, "bulk fittings moved");
+    assert_eq!(hold_pool(&mut rig.tw, VaultId(escort_order), ALLOYS), 3);
+    assert_eq!(hold_pool(&mut rig.tw, VaultId(escort_order), FITTINGS), 1);
+    for i in 0..parts.len() {
+        assert_eq!(
+            lot_at(&mut rig, LotId(98_920 + i as u64)),
+            Some(mush_inventory::record::EndpointRef(VaultId(escort_order))),
+            "part lot {i} moved into yard escrow in the same atomic action"
+        );
+    }
+    settle(&mut rig, 2);
+    let yard_status = run(&mut rig.tw, captain, "+yard");
+    assert!(
+        yard_status.contains(&format!("Order {escort_order}:"))
+            && yard_status.contains("running"),
+        "fully covered yard order starts running after single atomic deliver=all: {yard_status}"
+    );
+}
