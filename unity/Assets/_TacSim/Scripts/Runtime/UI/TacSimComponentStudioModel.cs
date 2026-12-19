@@ -138,7 +138,7 @@ namespace TacSim.UI
             var entry = clone["entries"][entryId];
             if (!entry.IsObject || !entry["def"].IsObject) return clone;
             long cur = entry["def"].Long("cycle_ms", 6000L);
-            entry["def"]["cycle_ms"] = JsonNode.FromLong(Math.Max(1000L, cur + deltaMs));
+            entry["def"]["cycle_ms"] = JsonNode.FromLong(Math.Max(5000L, cur + deltaMs));
             return clone;
         }
 

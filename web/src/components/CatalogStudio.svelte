@@ -69,6 +69,10 @@
     normalizeSensorCounterBounds,
   } from "$lib/content/sensor-ew-matrix";
   import {
+    auditGroundWeaponDef,
+    normalizeGroundWeaponBounds,
+  } from "$lib/content/ground-weapon-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -237,6 +241,7 @@
             {@const ballistics = computeWeaponBallistics(def as JsonValue)}
             {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
             {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
+            {@const weaponAudit = auditGroundWeaponDef(def as JsonValue)}
             <div class="field-grid">
               <label class="field-label">
                 <span>Label</span>
@@ -253,27 +258,36 @@
                 <span>Delivery (`direct` | `beam`)</span>
                 <select
                   value={String(def.delivery ?? "direct")}
-                  onchange={(e) =>
+                  onchange={(e) => {
+                    const nextDelivery = (e.currentTarget as HTMLSelectElement).value;
+                    const curMuzzle = Number(def.muzzle_speed_cms ?? 0);
                     patchRuleDef(activeRuleEntry.id, {
-                      delivery: (e.currentTarget as HTMLSelectElement).value,
-                    })}
+                      delivery: nextDelivery,
+                      muzzle_speed_cms:
+                        nextDelivery === "beam"
+                          ? 0
+                          : curMuzzle > 0
+                            ? curMuzzle
+                            : 100000,
+                    });
+                  }}
                 >
                   <option value="direct">direct (ballistic/missile)</option>
                   <option value="beam">beam (instantaneous)</option>
                 </select>
               </label>
               <label class="field-label">
-                <span>Cycle ms (≥ 1000 ms floor)</span>
+                <span>Cycle ms (≥ 5000 ms CC.2 floor)</span>
                 <input
                   type="number"
-                  min="1000"
+                  min="5000"
                   step="500"
                   value={Number(def.cycle_ms ?? 6000)}
                   oninput={(e) =>
                     patchRuleDef(activeRuleEntry.id, {
                       cycle_ms: Math.max(
-                        1000,
-                        Number((e.currentTarget as HTMLInputElement).value) || 1000,
+                        5000,
+                        Number((e.currentTarget as HTMLInputElement).value) || 5000,
                       ),
                     })}
                 />
@@ -455,6 +469,42 @@
                   </div>
                 {/each}
               </div>
+            </div>
+
+            <div class="calc-box" data-testid="ground-weapon-audit">
+              <div class="calc-head">
+                <strong>
+                  Combat Cadence &amp; Loader Audit: {weaponAudit.healthScore}% · {weaponAudit.engagedPulsesPerCycle} pulses/cycle · {weaponAudit.arenaDiagonalPct}% arena reach{#if weaponAudit.sustainedFireMin !== null} · {weaponAudit.sustainedFireMin} min load ({weaponAudit.standardLoadRounds} rds){/if}
+                </strong>
+                {#if documentJson && weaponAudit.errorCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(
+                        documentJson,
+                        activeRuleEntry.id,
+                      );
+                      if (fixedCount > 0) onChange(fixed);
+                    }}
+                  >
+                    Normalize Weapon Bounds
+                  </button>
+                {/if}
+              </div>
+              <div class="band-list">
+                <span class="band-pill">Pulls/min: {weaponAudit.pullsPerMinute} ({weaponAudit.roundsPerMinute} rds/min)</span>
+                <span class="band-pill">
+                  Flight @ 600m: {weaponAudit.flightTime600mS !== null ? `${weaponAudit.flightTime600mS}s` : "n/a"}
+                </span>
+                <span class="band-pill">
+                  Thermal: {weaponAudit.heatPerPull} heat/pull · {weaponAudit.shotsToLockout !== null ? `${weaponAudit.shotsToLockout} shots to 60 ceiling` : "cold"}
+                </span>
+              </div>
+              {#each weaponAudit.findings as wf, wIdx (`${wf.code}-${wIdx}`)}
+                <div class="warn-line">[{wf.code}] {wf.message}</div>
+              {/each}
             </div>
           {:else if activeRuleEntry.kind === "ammunition"}
             <div class="field-grid">
