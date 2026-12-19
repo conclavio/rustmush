@@ -47,6 +47,10 @@
     renderDeckBlueprintSvg,
     stampStationWingTemplate,
   } from "$lib/content/station-autolayout";
+  import {
+    analyzeStationOccupancy,
+    type StationOccupancyReport,
+  } from "$lib/content/station-occupancy";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -114,6 +118,8 @@
   let newVendorSignatory = $state<string>("");
 
   let showWalkabilityOverlay = $state<boolean>(false);
+  let showOccupancyHeatmap = $state<boolean>(false);
+  let showOccupancyDrawer = $state<boolean>(false);
   let showProseLinter = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
@@ -123,6 +129,12 @@
   const proseLint = $derived<StationProseLintReport>(lintStationProse(blueprint));
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
+  );
+  const occupancy = $derived<StationOccupancyReport>(
+    analyzeStationOccupancy(blueprint, overlays),
+  );
+  const occupancyByRoom = $derived(
+    new Map(occupancy.rooms.map((r) => [r.roomId, r])),
   );
   const issues = $derived<StationValidationIssue[]>(
     blueprint ? validateStationBlueprint(blueprint, overlays) : [],
@@ -231,6 +243,13 @@
   });
 
   function roomFillColor(room: StationRoomNode): string {
+    if (showOccupancyHeatmap) {
+      const occ = occupancyByRoom.get(room.id);
+      if (occ?.heatTier === "crowded") return "rgba(244, 63, 94, 0.36)";
+      if (occ?.heatTier === "lively") return "rgba(16, 185, 129, 0.34)";
+      if (occ?.heatTier === "quiet") return "rgba(56, 189, 248, 0.24)";
+      return "rgba(100, 116, 139, 0.14)";
+    }
     if (showWalkabilityOverlay && walkability) {
       if (activePathRoomSet.has(room.id)) return "rgba(56, 189, 248, 0.36)";
       if (walkability.unreachableRoomIds.includes(room.id)) return "rgba(244, 63, 94, 0.32)";
@@ -676,9 +695,21 @@
         >
           Prose {proseLint.proseScore}% ({proseLint.findings.length} issue{proseLint.findings.length === 1 ? "" : "s"})
         </button>
+        <button
+          type="button"
+          class="prose-pill-btn"
+          class:warn={occupancy.findings.length > 0}
+          onclick={() => (showOccupancyDrawer = !showOccupancyDrawer)}
+        >
+          Occupancy {occupancy.livelinessScore}% ({occupancy.totalNpcs} cast · {occupancy.findings.length} alert{occupancy.findings.length === 1 ? "" : "s"})
+        </button>
         <label class="walk-toggle">
           <input type="checkbox" bind:checked={showWalkabilityOverlay} />
           <span>Reachability Overlay</span>
+        </label>
+        <label class="walk-toggle">
+          <input type="checkbox" bind:checked={showOccupancyHeatmap} />
+          <span>Occupancy Heatmap</span>
         </label>
         <label class="walk-pick">
           <span>From:</span>
@@ -735,6 +766,36 @@
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showOccupancyDrawer}
+      <div class="prose-lint-drawer" aria-label="Station occupancy and storefront staffing audit">
+        <div class="prose-drawer-head">
+          <strong>
+            Station Occupancy Audit ({occupancy.populatedRooms}/{occupancy.totalRooms} rooms active · {occupancy.totalNpcs} cast · {occupancy.totalStorefronts} storefronts)
+          </strong>
+        </div>
+        {#if occupancy.findings.length === 0}
+          <div class="prose-ok">All storefronts are staffed and room crowd densities are balanced.</div>
+        {:else}
+          <div class="prose-list">
+            {#each occupancy.findings.slice(0, 12) as finding, idx (idx)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                class:err={finding.severity === "error"}
+                onclick={() => {
+                  activeDeck = finding.deckIndex;
+                  if (finding.roomId) selectedRoomId = finding.roomId;
+                }}
+              >
+                <span>[{finding.code}] {finding.message}</span>
+                <em>Jump -></em>
+              </button>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}
