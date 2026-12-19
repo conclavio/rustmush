@@ -2882,6 +2882,9 @@ namespace TacSim.World
             public bool InputsReadyInHold;
             public bool HasPartialInputsInHold;
             public string HoldReadinessText;
+            public int MaxCraftableBatches;
+            public long MaxBatchValueAddMinor;
+            public long MaxBatchOutputValueMinor;
         }
 
         private static readonly (string id, string label, (string slug, int qty)[] inputs, string outSlug, int outQty)[] CanonicalWorksRefiningRecipes =
@@ -3031,6 +3034,7 @@ namespace TacSim.World
                 long inputTotal = 0L;
                 bool allReady = true;
                 bool anyInHold = false;
+                int minBatches = int.MaxValue;
                 string firstShortfall = string.Empty;
                 for (int k = 0; k < def.inputs.Length; k++)
                 {
@@ -3039,6 +3043,8 @@ namespace TacSim.World
                     inputTotal += unit * inp.qty;
                     int held = GetHoldQuantityForSlug(inp.slug);
                     if (held > 0) anyInHold = true;
+                    int batchesForInput = inp.qty > 0 ? Math.Max(0, held / inp.qty) : 0;
+                    if (batchesForInput < minBatches) minBatches = batchesForInput;
                     if (held < inp.qty)
                     {
                         allReady = false;
@@ -3046,9 +3052,13 @@ namespace TacSim.World
                             firstShortfall = $"Hold {held}/{inp.qty} {inp.slug.Replace('_', ' ')}";
                     }
                 }
+                int maxBatches = (def.inputs.Length > 0 && minBatches < int.MaxValue)
+                    ? Math.Min(100, Math.Max(0, minBatches))
+                    : 0;
 
                 long outUnit = ResolveWorksOutputBestSellMinor(def.outSlug, out string bestPort);
                 long outTotal = outUnit > 0L ? outUnit * def.outQty : 0L;
+                long valueAdd = outUnit > 0L ? (outTotal - inputTotal) : 0L;
                 string holdTxt = allReady
                     ? "READY IN HOLD"
                     : firstShortfall;
@@ -3061,12 +3071,15 @@ namespace TacSim.World
                     OutputQty = def.outQty,
                     InputValueMinor = inputTotal,
                     OutputValueMinor = outTotal,
-                    ValueAddMinor = outUnit > 0L ? (outTotal - inputTotal) : 0L,
+                    ValueAddMinor = valueAdd,
                     HasOutputValuation = outUnit > 0L,
                     BestSellPortName = bestPort,
                     InputsReadyInHold = allReady,
                     HasPartialInputsInHold = anyInHold && !allReady,
-                    HoldReadinessText = holdTxt
+                    HoldReadinessText = holdTxt,
+                    MaxCraftableBatches = maxBatches,
+                    MaxBatchValueAddMinor = maxBatches > 0 ? valueAdd * maxBatches : 0L,
+                    MaxBatchOutputValueMinor = maxBatches > 0 ? outTotal * maxBatches : 0L
                 };
                 return true;
             }

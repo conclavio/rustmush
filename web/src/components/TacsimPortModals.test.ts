@@ -6408,4 +6408,63 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+works");
     r.unmount();
   });
+
+  it("Wave NB: Port Works displays multi-batch hold capacity, total value-add, and 1-click Quote Nx / Book Nx controls", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 50_000,
+      cargoMaxKg: 100_000,
+      cargoL: 25_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 50, unit: "t", massKg: 50_000 },
+      ],
+    });
+    app.tacsim.trade.asks = [
+      {
+        listingId: 901,
+        side: "ask",
+        goodId: "metal_ore",
+        itemName: "Metal Ore",
+        vendorName: "Ceres Market",
+        venue: "ceres",
+        quantity: 100,
+        unit: "t",
+        unitPriceMinor: 7_000,
+        unitPriceText: "70.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 48,
+      publishedIcSecs: 4_147_200,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 31_000, bestBidText: "310.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t each; +540cr/batch -> +2,700.00 Cr total)
+    const metalsMargin = screen.getByLabelText("refining margin for metals");
+    expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total)");
+
+    // 2. Quote 5x & Book 5x buttons emit +works/quote metals 5 and +works/order metals 5
+    await fireEvent.click(screen.getByRole("button", { name: "Quote 5 batches of Metal ore milling" }));
+    expect(onCmd).toHaveBeenCalledWith("+works/quote metals 5");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Book max 5 batches of Metal ore milling" }));
+    expect(onCmd).toHaveBeenCalledWith("+works/order metals 5");
+    r.unmount();
+  });
 });
