@@ -66,6 +66,9 @@ describe("npc-dialogue-sim & quest pacing", () => {
 
     const fallback = probeNpcDialogue(SAMPLE_NPC, SAMPLE_LORE, "Tell me about Jupiter moons");
     expect(fallback.verdict).toBe("fallback");
+
+    const extraPreview = assembleNpcPromptPreview({ ...SAMPLE_NPC, tier: "extra" }, SAMPLE_LORE);
+    expect(extraPreview.tierTokenCap).toBe(450);
   });
 
   it("estimates quest pacing, travel duration, and consecutive talk warnings", () => {

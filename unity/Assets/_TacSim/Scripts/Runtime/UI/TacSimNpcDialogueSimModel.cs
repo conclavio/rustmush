@@ -50,11 +50,42 @@ namespace TacSim.UI
             { "coop", "+coop" },
         };
 
-        public static StudioNpcPromptPreview AssemblePromptPreview(StudioNpcModel npc)
+        public static List<string> CollectAttachedLoreLines(
+            StudioNpcModel npc,
+            IReadOnlyList<StudioLorePoolModel> lorePools = null)
+        {
+            var lines = new List<string>();
+            if (npc == null) return lines;
+            for (int i = 0; i < npc.Lore.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(npc.Lore[i].Fact))
+                    lines.Add($"{npc.Lore[i].Subject}: {npc.Lore[i].Fact}");
+            }
+            if (lorePools != null && npc.Tags.Count > 0)
+            {
+                var tagSet = new HashSet<string>(npc.Tags, StringComparer.Ordinal);
+                for (int p = 0; p < lorePools.Count; p++)
+                {
+                    var pool = lorePools[p];
+                    if (pool == null || string.IsNullOrEmpty(pool.Tag) || !tagSet.Contains(pool.Tag)) continue;
+                    for (int e = 0; e < pool.Entries.Count; e++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(pool.Entries[e].Fact))
+                            lines.Add($"[#{pool.Tag}] {pool.Entries[e].Subject}: {pool.Entries[e].Fact}");
+                    }
+                }
+            }
+            return lines;
+        }
+
+        public static StudioNpcPromptPreview AssemblePromptPreview(
+            StudioNpcModel npc,
+            IReadOnlyList<StudioLorePoolModel> lorePools = null)
         {
             var res = new StudioNpcPromptPreview();
             if (npc == null) return res;
 
+            var attachedLore = CollectAttachedLoreLines(npc, lorePools);
             var parts = new List<string>
             {
                 $"Name: {npc.Name} ({npc.EntryId}) | Tier: {npc.Tier} | Role: {npc.Role}",
@@ -66,24 +97,18 @@ namespace TacSim.UI
             if (npc.Goals.Count > 0) parts.Add("Goals:\n- " + string.Join("\n- ", npc.Goals));
             if (npc.Knows.Count > 0) parts.Add("Knows:\n- " + string.Join("\n- ", npc.Knows));
             if (npc.DoesNotKnow.Count > 0) parts.Add("Out of scope:\n- " + string.Join("\n- ", npc.DoesNotKnow));
-            if (npc.Lore.Count > 0)
+            res.AttachedLoreCount = attachedLore.Count;
+            if (attachedLore.Count > 0)
             {
-                var loreLines = new List<string>();
-                for (int i = 0; i < npc.Lore.Count; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(npc.Lore[i].Fact))
-                        loreLines.Add($"{npc.Lore[i].Subject}: {npc.Lore[i].Fact}");
-                }
-                res.AttachedLoreCount = loreLines.Count;
-                if (loreLines.Count > 0)
-                    parts.Add("Lore:\n- " + string.Join("\n- ", loreLines));
+                int take = Math.Min(8, attachedLore.Count);
+                parts.Add($"Shared lore ({attachedLore.Count}):\n- " + string.Join("\n- ", attachedLore.GetRange(0, take)));
             }
             if (npc.CommandRefs.Count > 0) parts.Add("Command guidance: " + string.Join(", ", npc.CommandRefs));
 
             res.AssembledPrompt = string.Join("\n\n", parts);
             res.CharCount = res.AssembledPrompt.Length;
             res.EstimatedTokens = Math.Max(1, (res.CharCount + 3) / 4);
-            res.TierTokenCap = npc.Tier == "major" ? 1600 : (npc.Tier == "supporting" ? 1000 : 600);
+            res.TierTokenCap = npc.Tier == "major" ? 1600 : (npc.Tier == "supporting" ? 1000 : (npc.Tier == "extra" ? 450 : 600));
             res.OverBudget = res.EstimatedTokens > res.TierTokenCap;
 
             for (int i = 0; i < npc.Interfaces.Count; i++)
@@ -121,7 +146,10 @@ namespace TacSim.UI
             return next;
         }
 
-        public static StudioNpcProbeResult ProbeDialogue(StudioNpcModel npc, string playerMessage)
+        public static StudioNpcProbeResult ProbeDialogue(
+            StudioNpcModel npc,
+            string playerMessage,
+            IReadOnlyList<StudioLorePoolModel> lorePools = null)
         {
             string query = (playerMessage ?? string.Empty).Trim();
             var res = new StudioNpcProbeResult { Query = query };
@@ -163,17 +191,17 @@ namespace TacSim.UI
                 return res;
             }
 
-            // 3. Personal lore
+            // 3. Personal & tag-attached shared lore
+            var attachedLore = CollectAttachedLoreLines(npc, lorePools);
             string bestLore = string.Empty;
             int bestLoreScore = 0;
-            for (int i = 0; i < npc.Lore.Count; i++)
+            for (int i = 0; i < attachedLore.Count; i++)
             {
-                string line = $"{npc.Lore[i].Subject}: {npc.Lore[i].Fact}";
-                int sc = OverlapScore(qTokens, line);
+                int sc = OverlapScore(qTokens, attachedLore[i]);
                 if (sc > bestLoreScore)
                 {
                     bestLoreScore = sc;
-                    bestLore = line;
+                    bestLore = attachedLore[i];
                 }
             }
             if (bestLoreScore > 0)
@@ -258,10 +286,14 @@ namespace TacSim.UI
                 case "observation": return 1.5;
                 case "contact": return 2.0;
                 case "coop_enrolment": return 2.5;
+                case "market_purchase": return 2.5;
+                case "market_sale": return 2.5;
+                case "ship_refit": return 3.0;
                 case "trade": return 3.5;
                 case "passenger": return 4.5;
                 case "paid_passage": return 5.0;
                 case "survey": return 5.5;
+                case "surface_mine": return 6.0;
                 case "survey_commission": return 6.5;
                 default: return 3.0;
             }

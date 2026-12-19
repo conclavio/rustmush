@@ -77,6 +77,18 @@ namespace TacSim.UI
                 _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
         }
 
+        public int TriggerRepairQuestIntegrity()
+        {
+            if (_doc == null || !_doc.IsObject) return 0;
+            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+            var active = FindQuest(quests, _selectedEntryId);
+            if (active == null) return 0;
+            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(active, _catalog);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
+            return fixedCount;
+        }
+
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
         {
             _mode = mode;
@@ -293,8 +305,9 @@ namespace TacSim.UI
             if (active != null)
             {
                 var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);
-                LastNpcPromptPreview = TacSimNpcDialogueSimModel.AssemblePromptPreview(active);
-                tel.Append($"Selected {active.Name} ({active.Role})  |  Prompt ~{LastNpcPromptPreview.EstimatedTokens}/{LastNpcPromptPreview.TierTokenCap} tok  |  ");
+                var lorePools = TacSimContentStudioModel.ExtractLorePools(_doc);
+                LastNpcPromptPreview = TacSimNpcDialogueSimModel.AssemblePromptPreview(active, lorePools);
+                tel.Append($"Selected {active.Name} ({active.Role})  |  Prompt ~{LastNpcPromptPreview.EstimatedTokens}/{LastNpcPromptPreview.TierTokenCap} tok ({LastNpcPromptPreview.AttachedLoreCount} lore)  |  ");
                 for (int i = 0; i < budgets.Count; i++)
                 {
                     if (i > 0) tel.Append("  |  ");

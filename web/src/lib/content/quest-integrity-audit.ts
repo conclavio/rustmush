@@ -48,6 +48,7 @@ export function auditQuestPack(
     (catalog?.stations ?? []).map((s) => [s.pack_id, s]),
   );
   const goodIds = new Set((catalog?.goods ?? []).map((g) => g.id));
+  const unitIds = new Set((catalog?.units ?? []).map((u) => u.unit_id));
 
   for (const q of quests) {
     giverCounts.set(q.npc, (giverCounts.get(q.npc) ?? 0) + 1);
@@ -60,7 +61,7 @@ export function auditQuestPack(
       choiceMap.set(grp, rec);
     }
 
-    // UTF-8 byte budget checks
+    // UTF-8 byte budget checks (canonical crates/tacsim/src/quest/model.rs bounds)
     if (utf8ByteLength(q.title) > QUEST_BOUNDS.maxTitleBytes) {
       findings.push({
         severity: "error",
@@ -84,6 +85,51 @@ export function auditQuestPack(
         questId: q.entryId,
         message: `Completion exceeds ${QUEST_BOUNDS.maxCompletionBytes} bytes.`,
       });
+    }
+    if (
+      q.rewardSummary &&
+      utf8ByteLength(q.rewardSummary) > QUEST_BOUNDS.maxRewardSummaryBytes
+    ) {
+      findings.push({
+        severity: "error",
+        code: "REWARD_SUMMARY_TOO_LONG",
+        questId: q.entryId,
+        message: `Reward summary exceeds ${QUEST_BOUNDS.maxRewardSummaryBytes} bytes.`,
+      });
+    }
+    if (q.turnInDestination?.trim() && !q.turnInNpc?.trim()) {
+      findings.push({
+        severity: "error",
+        code: "ORPHAN_TURN_IN_DEST",
+        questId: q.entryId,
+        message: `Quest '${q.title}' sets turn_in_destination without turn_in_npc.`,
+      });
+    }
+    if (q.turnInNpc?.trim() && npcByEntry.size > 0 && !npcByEntry.has(q.turnInNpc.trim())) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_TURN_IN_NPC",
+        questId: q.entryId,
+        message: `Turn-in NPC '${q.turnInNpc}' was not found in catalog cast.`,
+      });
+    }
+    if (q.prerequisiteKind === "completed") {
+      const pre = q.prerequisiteQuest.trim();
+      if (!pre) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_PREREQUISITE_QUEST",
+          questId: q.entryId,
+          message: `Quest '${q.title}' has prerequisite kind 'completed' with no target quest.`,
+        });
+      } else if (pre === q.entryId || pre.endsWith(`/${q.entryId}`)) {
+        findings.push({
+          severity: "error",
+          code: "SELF_PREREQUISITE_CYCLE",
+          questId: q.entryId,
+          message: `Quest '${q.entryId}' cannot require itself as a prerequisite.`,
+        });
+      }
     }
 
     // Giver link check when catalog NPCs are populated
@@ -113,9 +159,30 @@ export function auditQuestPack(
         questId: q.entryId,
         message: `Quest '${q.title}' has 0 checkpoints.`,
       });
+    } else if (q.checkpoints.length > QUEST_BOUNDS.maxCheckpoints) {
+      findings.push({
+        severity: "error",
+        code: "TOO_MANY_CHECKPOINTS",
+        questId: q.entryId,
+        message: `Quest '${q.title}' has ${q.checkpoints.length} checkpoints (limit ${QUEST_BOUNDS.maxCheckpoints}).`,
+      });
     }
 
+    const seenCpIds = new Set<string>();
     for (const cp of q.checkpoints) {
+      const cpId = cp.id.trim();
+      if (cpId && seenCpIds.has(cpId)) {
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_CHECKPOINT_ID",
+          questId: q.entryId,
+          checkpointId: cp.id,
+          message: `Duplicate checkpoint id '${cp.id}' on quest '${q.entryId}'.`,
+        });
+      } else if (cpId) {
+        seenCpIds.add(cpId);
+      }
+
       if (utf8ByteLength(cp.instructions) > QUEST_BOUNDS.maxInstructionsBytes) {
         findings.push({
           severity: "error",
@@ -123,6 +190,15 @@ export function auditQuestPack(
           questId: q.entryId,
           checkpointId: cp.id,
           message: `Checkpoint '${cp.id}' instructions exceed ${QUEST_BOUNDS.maxInstructionsBytes} bytes.`,
+        });
+      }
+      if (cp.objective.kind === "observation" && !cp.detail.trim()) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_OBSERVATION_DETAIL",
+          questId: q.entryId,
+          checkpointId: cp.id,
+          message: `Observation checkpoint '${cp.id}' requires a non-empty room detail key.`,
         });
       }
 
@@ -175,15 +251,46 @@ export function auditQuestPack(
           });
         }
       }
+      if (
+        (cp.objective.kind === "passenger" || cp.objective.kind === "paid_passage") &&
+        npcByEntry.size > 0 &&
+        !npcByEntry.has(cp.objective.npc)
+      ) {
+        findings.push({
+          severity: "error",
+          code: "MISSING_PASSENGER_NPC",
+          questId: q.entryId,
+          checkpointId: cp.id,
+          message: `Passenger objective references missing cast entry '${cp.objective.npc}'.`,
+        });
+      }
+      if (
+        (cp.objective.kind === "trade" || cp.objective.kind === "paid_passage") &&
+        cp.objective.origin.trim() &&
+        cp.objective.origin.trim() === cp.objective.destination.trim()
+      ) {
+        findings.push({
+          severity: "error",
+          code: "SAME_ORIGIN_DEST",
+          questId: q.entryId,
+          checkpointId: cp.id,
+          message: `Objective on '${cp.id}' has identical origin and destination ('${cp.objective.origin}').`,
+        });
+      }
 
-      if (cp.objective.kind === "trade") {
+      if (
+        cp.objective.kind === "trade" ||
+        cp.objective.kind === "market_purchase" ||
+        cp.objective.kind === "market_sale" ||
+        cp.objective.kind === "surface_mine"
+      ) {
         if (goodIds.size > 0 && !goodIds.has(cp.objective.commodity)) {
           findings.push({
             severity: "error",
             code: "UNKNOWN_TRADE_COMMODITY",
             questId: q.entryId,
             checkpointId: cp.id,
-            message: `Trade objective references unknown commodity '${cp.objective.commodity}'.`,
+            message: `Commodity objective references unknown good '${cp.objective.commodity}'.`,
           });
         }
         if (cp.objective.quantity <= 0) {
@@ -192,7 +299,19 @@ export function auditQuestPack(
             code: "INVALID_TRADE_QTY",
             questId: q.entryId,
             checkpointId: cp.id,
-            message: `Trade objective on '${cp.id}' requires positive quantity.`,
+            message: `Commodity objective on '${cp.id}' requires positive quantity.`,
+          });
+        }
+      }
+      if (cp.objective.kind === "ship_refit") {
+        const refitUnit = (cp.objective.unit ?? "").trim();
+        if (!refitUnit || (unitIds.size > 0 && !unitIds.has(refitUnit))) {
+          findings.push({
+            severity: "error",
+            code: "UNKNOWN_REFIT_UNIT",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Ship refit objective references unknown unit '${refitUnit || "(empty)"}'.`,
           });
         }
       }
@@ -276,6 +395,102 @@ export function repairQuestBrokenRooms(
 
   return {
     updated: { ...quest, checkpoints },
+    fixedCount,
+  };
+}
+
+/**
+ * One-click quest structural healer: rebinds broken checkpoint rooms,
+ * deduplicates checkpoint IDs, repairs missing observation details from room
+ * catalog, clamps non-positive quantities, clears self-prerequisite cycles, and
+ * clears orphan turn_in_destination values.
+ */
+export function repairQuestIntegrity(
+  quest: QuestEditorModel,
+  catalog: CatalogData | null,
+): { updated: QuestEditorModel; fixedCount: number } {
+  const stationByPack = new Map((catalog?.stations ?? []).map((s) => [s.pack_id, s]));
+  let fixedCount = 0;
+  let prerequisiteKind = quest.prerequisiteKind;
+  let prerequisiteQuest = quest.prerequisiteQuest;
+  let turnInDestination = quest.turnInDestination;
+
+  if (prerequisiteKind === "completed") {
+    const pre = prerequisiteQuest.trim();
+    if (!pre || pre === quest.entryId || pre.endsWith(`/${quest.entryId}`)) {
+      prerequisiteKind = "open";
+      prerequisiteQuest = "";
+      fixedCount += 1;
+    }
+  }
+  if (turnInDestination?.trim() && !quest.turnInNpc?.trim()) {
+    turnInDestination = "";
+    fixedCount += 1;
+  }
+
+  const usedIds = new Set<string>();
+  const checkpoints = quest.checkpoints.slice(0, QUEST_BOUNDS.maxCheckpoints).map((cp, idx) => {
+    let nextCp = { ...cp, objective: { ...cp.objective } };
+
+    // Deduplicate or fill blank checkpoint IDs
+    const baseId = nextCp.id.trim() || `step_${idx + 1}`;
+    let uniqueId = baseId;
+    let suffix = 2;
+    while (usedIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`;
+    }
+    if (uniqueId !== nextCp.id) {
+      nextCp.id = uniqueId;
+      fixedCount += 1;
+    }
+    usedIds.add(uniqueId);
+
+    // Rebind broken checkpoint room & repair observation detail
+    const st = stationByPack.get(nextCp.roomPack);
+    if (st && st.rooms.length > 0) {
+      let room = st.rooms.find((r) => r.id === nextCp.roomEntry);
+      if (!room) {
+        room = st.rooms[0]!;
+        nextCp.roomEntry = room.id;
+        fixedCount += 1;
+      }
+      if (
+        nextCp.objective.kind === "observation" &&
+        room.details.length > 0 &&
+        (!nextCp.detail.trim() || !room.details.includes(nextCp.detail.trim()))
+      ) {
+        nextCp.detail = room.details[0]!;
+        fixedCount += 1;
+      }
+    }
+
+    // Clamp <= 0 commodity quantity
+    if (
+      (nextCp.objective.kind === "trade" ||
+        nextCp.objective.kind === "market_purchase" ||
+        nextCp.objective.kind === "market_sale" ||
+        nextCp.objective.kind === "surface_mine") &&
+      nextCp.objective.quantity <= 0
+    ) {
+      nextCp.objective.quantity = 1;
+      fixedCount += 1;
+    }
+
+    return nextCp;
+  });
+
+  if (quest.checkpoints.length > QUEST_BOUNDS.maxCheckpoints) {
+    fixedCount += quest.checkpoints.length - QUEST_BOUNDS.maxCheckpoints;
+  }
+
+  return {
+    updated: {
+      ...quest,
+      prerequisiteKind,
+      prerequisiteQuest,
+      turnInDestination,
+      checkpoints,
+    },
     fixedCount,
   };
 }
