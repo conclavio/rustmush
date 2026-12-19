@@ -190,6 +190,31 @@ namespace TacSim.UI
             return "crates/tacsim/content/" + trimmed;
         }
 
+        /// <summary>
+        /// Serialize a staged Content Studio document to its exact source-tree file content:
+        /// extracts raw Rhai text (`doc.source`) for `.rhai` mind-script wrappers and canonical
+        /// pretty JSON for all `.json` packs/looks.
+        /// </summary>
+        public static string FormatStagedFileContent(string repoPath, JsonNode doc)
+        {
+            if (doc == null) return string.Empty;
+            string cleanPath = (repoPath ?? string.Empty).Trim();
+            if (cleanPath.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+            {
+                string src = string.Empty;
+                if (doc.Kind == JsonKind.String)
+                    src = doc.AsString(string.Empty);
+                else if (doc.IsObject && doc["source"].Kind == JsonKind.String)
+                    src = doc["source"].AsString(string.Empty);
+                if (!string.IsNullOrEmpty(src))
+                {
+                    string norm = src.Replace("\r\n", "\n");
+                    return norm.EndsWith("\n", StringComparison.Ordinal) ? norm : norm + "\n";
+                }
+            }
+            return doc.ToPrettyJson() + "\n";
+        }
+
         public static string DeriveHttpBaseUrl(string wsOrHttpUrl)
         {
             if (string.IsNullOrWhiteSpace(wsOrHttpUrl))
@@ -327,10 +352,11 @@ namespace TacSim.UI
                 for (int i = 0; i < staged.Count; i++)
                 {
                     var f = staged[i];
-                    if (f.CurrentDoc == null) continue;
+                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                    if (effectiveDoc == null) continue;
                     var item = JsonNode.NewObject();
                     item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
-                    item["content"] = JsonNode.FromString(f.CurrentDoc.ToPrettyJson() + "\n");
+                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
                 }
             }
@@ -396,12 +422,19 @@ namespace TacSim.UI
                 for (int i = 0; i < staged.Count; i++)
                 {
                     var f = staged[i];
-                    if (f.CurrentDoc == null) continue;
+                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                    if (effectiveDoc == null) continue;
                     var item = JsonNode.NewObject();
                     item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
                     if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
-                        item["baseline_content"] = JsonNode.FromString(f.BaselinePrettyJson + "\n");
-                    item["content"] = JsonNode.FromString(f.CurrentDoc.ToPrettyJson() + "\n");
+                    {
+                        var baseNode = JsonNode.Parse(f.BaselinePrettyJson);
+                        string baseText = baseNode != null && !baseNode.IsNull
+                            ? FormatStagedFileContent(f.RepoPath, baseNode)
+                            : f.BaselinePrettyJson + "\n";
+                        item["baseline_content"] = JsonNode.FromString(baseText);
+                    }
+                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
                 }
             }

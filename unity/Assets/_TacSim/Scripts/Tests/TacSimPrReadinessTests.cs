@@ -79,6 +79,25 @@ namespace TacSim.Tests
             var badRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { badFile });
             Assert.AreEqual("blocked", badRep.Verdict);
             Assert.IsTrue(badRep.Gates.Exists(g => g.Id == "payload" && g.Status == "block"));
+
+            var driftedPreflight = new ContentPrPreflightResponse
+            {
+                Ok = false,
+                BaseBranch = "main",
+                BaseSha = "abc1234",
+                HasConflicts = true,
+            };
+            driftedPreflight.Files.Add(new ContentPrPreflightFileReport
+            {
+                Path = "crates/tacsim/content/lane/ceres_phobos.json",
+                Status = "upstream_drift",
+                UpstreamExists = true,
+                Detail = "Changed on main",
+            });
+            var driftRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { okFile }, null, null, driftedPreflight);
+            Assert.AreEqual("blocked", driftRep.Verdict);
+            Assert.AreEqual("high", driftRep.HighestRisk);
+            Assert.IsTrue(driftRep.Gates.Exists(g => g.Id == "preflight" && g.Status == "block"));
         }
     }
 }

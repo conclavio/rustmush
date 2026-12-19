@@ -1988,11 +1988,15 @@ namespace TacSim.UI
                 }
                 if (activeStaged != null && activeStaged.CurrentDoc != null)
                 {
-                    string beforeStr = activeStaged.BaselinePrettyJson ?? string.Empty;
-                    string afterStr = activeStaged.CurrentPrettyJson;
+                    string rawBefore = activeStaged.BaselinePrettyJson ?? string.Empty;
+                    var baseNode = !string.IsNullOrEmpty(rawBefore) ? JsonNode.Parse(rawBefore) : null;
+                    var effectiveDoc = activeStaged.SignedDoc ?? activeStaged.CurrentDoc;
+                    string beforeStr = baseNode != null && !baseNode.IsNull
+                        ? TacSimContentPrCoordinator.FormatStagedFileContent(activeStaged.RepoPath, baseNode)
+                        : rawBefore;
+                    string afterStr = TacSimContentPrCoordinator.FormatStagedFileContent(activeStaged.RepoPath, effectiveDoc);
                     var diff = TacSimContentPrCoordinator.ComputeUnifiedDiff(beforeStr, afterStr, activeStaged.RepoPath);
-                    var baseNode = !string.IsNullOrEmpty(beforeStr) ? JsonNode.Parse(beforeStr) : null;
-                    var sem = TacSimSemanticDiffModel.Compute(baseNode, activeStaged.CurrentDoc, 24);
+                    var sem = TacSimSemanticDiffModel.Compute(baseNode, effectiveDoc, 24);
                     sb.AppendLine($"Diff ({activeStaged.RepoPath}): +{diff.Added} / -{diff.Removed} lines  |  Semantic: +{sem.AddedCount} / ~{sem.ChangedCount} / -{sem.RemovedCount}");
                     diffText = string.IsNullOrEmpty(diff.UnifiedText) ? afterStr : diff.UnifiedText;
                 }

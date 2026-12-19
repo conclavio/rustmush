@@ -4,6 +4,7 @@ import type { PackSummary } from "./store";
 import { buildPackDependencyDag } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
+  formatStagedFileContent,
   fullRepoPath,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
@@ -102,10 +103,7 @@ export function evaluatePrReadiness(
 
   for (const file of stagedFiles) {
     const fullPath = fullRepoPath(file.repoPath);
-    const serialized =
-      typeof file.currentDoc === "string"
-        ? file.currentDoc
-        : JSON.stringify(file.currentDoc, null, 2) ?? "";
+    const serialized = formatStagedFileContent(file.repoPath, file.currentDoc);
     const fileBytes = serialized.length;
     totalBytes += fileBytes;
     if (fileBytes > MAX_PR_FILE_BYTES) oversizedFileCount++;
