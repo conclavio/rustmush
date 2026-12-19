@@ -628,6 +628,35 @@ namespace TacSim.UI
             return TacSimGlobalSearchModel.SearchCatalog(Catalog, query, kindFilter, limit);
         }
 
+        public Dictionary<string, int> CountCatalogSearchHits(string query)
+        {
+            return TacSimGlobalSearchModel.CountCatalogHitsByKind(Catalog, query);
+        }
+
+        public bool JumpToSearchHit(StudioGlobalSearchHit hit)
+        {
+            if (hit == null || string.IsNullOrEmpty(hit.PackId)) return false;
+            SetStudioOpen(true);
+            ActiveTab = hit.Tab;
+            bool focusEntry = hit.Kind == "room"
+                || hit.Kind == "item"
+                || hit.Kind == "npc"
+                || hit.Kind == "lore"
+                || hit.Kind == "port"
+                || hit.Kind == "good"
+                || hit.Kind == "cluster";
+            if (focusEntry && !string.IsNullOrEmpty(hit.EntityId))
+            {
+                _pendingEntryFocusId = hit.EntityId;
+                SelectedEntryId = hit.EntityId;
+            }
+            if (!string.Equals(SelectedDocumentId, hit.PackId, StringComparison.Ordinal))
+                RequestRead(hit.PackId);
+            StatusMessage = $"Opened {hit.Title} ({hit.PackId}) from Global Search.";
+            RefreshAllViews();
+            return true;
+        }
+
         public StudioEntityReferenceReport InspectEntityImpact(string entityId)
         {
             return TacSimGlobalSearchModel.FindEntityReferences(entityId, Catalog);
