@@ -49,6 +49,8 @@ namespace TacSim.UI
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
         public StudioRelayCoverageAuditReport LastRelayCoverageAudit { get; private set; }
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
+        public StudioOuterBodiesAuditReport LastOuterBodiesAudit { get; private set; }
+        public StudioOptimalTransitWindow LastOuterBodiesWindow { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
@@ -167,6 +169,8 @@ namespace TacSim.UI
             if (TryFindRelayNetworkDef(out var relayDef))
             {
                 LastOuterBodiesReport = null;
+                LastOuterBodiesAudit = null;
+                LastOuterBodiesWindow = null;
                 LastRegionBiomeAudit = null;
                 RenderRelayNetwork(relayDef);
                 return;
@@ -175,6 +179,8 @@ namespace TacSim.UI
             if (TryFindRegionDef(out var regionId, out var regionDef))
             {
                 LastOuterBodiesReport = null;
+                LastOuterBodiesAudit = null;
+                LastOuterBodiesWindow = null;
                 RenderRegionBiome(regionId, regionDef);
                 return;
             }
@@ -190,6 +196,8 @@ namespace TacSim.UI
                 }
             }
             LastOuterBodiesReport = null;
+            LastOuterBodiesAudit = null;
+            LastOuterBodiesWindow = null;
             int hubs = 0, sites = 0;
             for (int i = 0; i < map.Ports.Count; i++)
                 if (map.Ports[i].IsMiningSite) sites++; else hubs++;
@@ -384,13 +392,19 @@ namespace TacSim.UI
         private void RenderOuterBodies(StudioOuterBodiesReport report)
         {
             LastOuterBodiesReport = report;
+            LastOuterBodiesAudit = TacSimOuterBodiesModel.AuditOuterBodies(_doc);
+            LastOuterBodiesWindow = null;
             _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
             var tel = new StringBuilder();
-            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}");
+            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%");
             if (report.Bodies.Count >= 2)
             {
-                var est = TacSimOuterBodiesModel.ComputeFlipBurnTransit(report.Bodies[0], report.Bodies[report.Bodies.Count - 1], 0.0, 500.0);
-                tel.Append($"  |  Span {est.FromId}->{est.ToId}: {est.DistanceAu:0.##} AU ({est.DurationDays:0.#}d @ 500mg)");
+                var byId = TacSimOuterBodiesModel.IndexBodiesById(report.Bodies);
+                var fromBody = report.Bodies[0];
+                var toBody = report.Bodies[report.Bodies.Count - 1];
+                var est = TacSimOuterBodiesModel.ComputeFlipBurnTransit(fromBody, toBody, 0.0, 500.0, byId);
+                LastOuterBodiesWindow = TacSimOuterBodiesModel.FindOptimalTransitWindow(fromBody, toBody, 0.0, 0.0, 500.0, byId);
+                tel.Append($"  |  Span {est.FromId}->{est.ToId}: {est.DistanceAu:0.##} AU ({est.DurationDays:0.#}d, {est.DrayPropellantNeedT:0.#}t Dray)  |  Best Window: +{LastOuterBodiesWindow.BestDayOffset:0.#}d ({LastOuterBodiesWindow.MinDurationDays:0.#}d)");
             }
             _telemetryText.text = tel.ToString();
             LastStorefrontEconomics = null;
@@ -419,9 +433,20 @@ namespace TacSim.UI
                     : b.OuterKind == "moon" ? new Color(0.24f, 0.20f, 0.42f) : new Color(0.36f, 0.26f, 0.12f);
                 _tileLabels[i].text = $"{b.Id}\n{b.HeliocentricAu:0.##} AU | {b.PeriodDays:0.#}d";
             }
-            _detailText.text = report.Warnings.Count > 0
-                ? string.Join("\n", report.Warnings)
-                : "All outer body ephemeris tables and cluster ore profiles passed checks.";
+            _detailText.text = LastOuterBodiesAudit.Findings.Count > 0
+                ? $"[{LastOuterBodiesAudit.Findings[0].Code}] {LastOuterBodiesAudit.Findings[0].Message}"
+                : (report.Warnings.Count > 0
+                    ? string.Join("\n", report.Warnings)
+                    : "All outer body ephemeris tables and cluster ore profiles passed checks.");
+        }
+
+        public StudioOuterBodiesRepairReport TriggerRepairOuterBodies()
+        {
+            if (_doc == null) return new StudioOuterBodiesRepairReport();
+            var next = TacSimOuterBodiesModel.RepairMetadata(_doc, out var report);
+            if (report.FixedCount > 0)
+                _onCommitDoc?.Invoke(next, $"Normalized {report.FixedCount} outer body ephemeris / cluster field(s).");
+            return report;
         }
 
         private void RenderArbitrage()

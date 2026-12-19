@@ -71,11 +71,111 @@ namespace TacSim.Tests
             var europa = report.Bodies.Find(b => b.Id == "europa");
 
             Assert.AreEqual(5.2085, europa.HeliocentricAu, 0.001);
-            var transit = TacSimOuterBodiesModel.ComputeFlipBurnTransit(ceres, uranus, 0.0, 500.0);
+            var byId = TacSimOuterBodiesModel.IndexBodiesById(report.Bodies);
+            var transit = TacSimOuterBodiesModel.ComputeFlipBurnTransit(ceres, uranus, 0.0, 500.0, byId);
             Assert.AreEqual(22.891, transit.DistanceAu, 0.02);
             Assert.Greater(transit.DurationDays, 15.0);
             Assert.IsTrue(transit.SynodicPeriodDays.HasValue);
             Assert.Greater(transit.SynodicPeriodDays.Value, 1700.0);
+            Assert.Greater(transit.PropellantMassFractionPct, 20.0);
+            Assert.IsTrue(transit.ExceedsDrayTankage);
+
+            var econBurn = TacSimOuterBodiesModel.ComputeFlipBurnTransit(ceres, uranus, 0.0, 100.0, byId);
+            Assert.IsFalse(econBurn.ExceedsDrayTankage);
+            Assert.Less(econBurn.DrayPropellantNeedT, 80.0);
+
+            var window = TacSimOuterBodiesModel.FindOptimalTransitWindow(ceres, uranus, 0.0, 0.0, 500.0, byId);
+            Assert.Less(window.MinDistanceAu, 18.0);
+            Assert.Greater(window.SavingsDays, 1.5);
+        }
+
+        [Test]
+        public void ParentRelativeMoons_KeepTrueLocalSeparationAndRepairNormalizesBrokenClusters()
+        {
+            const string moonsAndBrokenJson = @"{
+              ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+              ""entries"": {
+                ""europa"": {
+                  ""kind"": ""body"",
+                  ""def"": {
+                    ""outer_kind"": ""moon"",
+                    ""parent"": ""jupiter"",
+                    ""orbit_au"": 0.00449,
+                    ""period_days"": 3.554,
+                    ""phase_deg_at_epoch"": 104.244,
+                    ""epoch_ic"": 74152540800,
+                    ""radius_km"": 1561,
+                    ""surface_mg"": 131,
+                    ""elements"": [[73794240000, 0.00448, 0.0096, 2.05, 349.2, 205.3, 43.4, 101.3]]
+                  }
+                },
+                ""ganymede"": {
+                  ""kind"": ""body"",
+                  ""def"": {
+                    ""outer_kind"": ""moon"",
+                    ""parent"": ""jupiter"",
+                    ""orbit_au"": 0.007153,
+                    ""period_days"": 7.155,
+                    ""phase_deg_at_epoch"": 234.228,
+                    ""epoch_ic"": 74152540800,
+                    ""radius_km"": 2631,
+                    ""surface_mg"": 143,
+                    ""elements"": [[73794240000, 0.00715, 0.0015, 2.0, 335.1, 177.7, 81.2, 50.3]]
+                  }
+                },
+                ""bad_cluster"": {
+                  ""kind"": ""body"",
+                  ""def"": {
+                    ""outer_kind"": ""asteroid_cluster"",
+                    ""orbit_au"": 4.0,
+                    ""period_days"": 0,
+                    ""phase_deg_at_epoch"": 12,
+                    ""radius_km"": 0,
+                    ""surface_mg"": 0,
+                    ""zone"": ""outer_rim"",
+                    ""ore_families"": [""unobtainium""],
+                    ""spectral_classes"": [""x_type""],
+                    ""elements"": [
+                      [73809878400, 4.0, 0.05, 5.0, 0, 0, 10, 0.1],
+                      [73794240000, 4.0, 0.05, 5.0, 0, 0, 5, 0.1]
+                    ]
+                  }
+                }
+              }
+            }";
+
+            var doc = JsonNode.Parse(moonsAndBrokenJson);
+            var report = TacSimOuterBodiesModel.Analyze(doc);
+            var byId = TacSimOuterBodiesModel.IndexBodiesById(report.Bodies);
+
+            var localHop = TacSimOuterBodiesModel.ComputeFlipBurnTransit(byId["europa"], byId["ganymede"], 500.0, 500.0, byId);
+            Assert.IsTrue(localHop.SameParentSystem);
+            Assert.Less(localHop.DistanceAu, 0.013);
+            Assert.IsTrue(localHop.SynodicPeriodDays.HasValue);
+            Assert.AreEqual(7.1, localHop.SynodicPeriodDays.Value, 0.2);
+
+            var audit = TacSimOuterBodiesModel.AuditOuterBodies(doc);
+            Assert.Greater(audit.ErrorCount, 0);
+            Assert.Greater(audit.WarningCount, 0);
+
+            var repaired = TacSimOuterBodiesModel.RepairMetadata(doc, out var repSummary);
+            Assert.GreaterOrEqual(repSummary.FixedCount, 7);
+            Assert.AreEqual(1, repSummary.RepairedPeriods);
+            Assert.AreEqual(1, repSummary.NormalizedZones);
+            Assert.AreEqual(1, repSummary.SeededOres);
+            Assert.AreEqual(1, repSummary.SeededSpectrals);
+
+            var postAudit = TacSimOuterBodiesModel.AuditOuterBodies(repaired);
+            Assert.AreEqual(0, postAudit.ErrorCount);
+            Assert.AreEqual(0, postAudit.WarningCount);
+            Assert.AreEqual(100, postAudit.HealthScore);
+
+            var patched = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(repaired, "bad_cluster", "core", new[] { "strategic_ore" }, new[] { "m_type" });
+            var patchedReport = TacSimOuterBodiesModel.Analyze(patched);
+            var patchedCluster = patchedReport.Bodies.Find(b => b.Id == "bad_cluster");
+            Assert.AreEqual("core", patchedCluster.Zone);
+            Assert.AreEqual(1, patchedCluster.SpectralClasses.Count);
+            Assert.AreEqual("m_type", patchedCluster.SpectralClasses[0]);
         }
     }
 }
