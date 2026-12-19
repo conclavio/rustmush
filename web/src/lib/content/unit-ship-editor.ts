@@ -958,3 +958,119 @@ export function removeShipInteriorRoom(doc: JsonValue, roomId: string): JsonValu
   }
   return next as JsonValue;
 }
+
+/** Allocate a collision-free component ID (`<prefix>_N`) inside a unit's `components[]`. */
+export function nextUniqueComponentId(doc: JsonValue | null, basePrefix: string): string {
+  const root = asObj(doc);
+  const found = root ? findPrimaryUnitEntry(root) : null;
+  const comps = Array.isArray(found?.def.components) ? found.def.components : [];
+  const existing = new Set(comps.map((c) => asStr(asObj(c)?.id)));
+  const clean =
+    basePrefix
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "mount";
+  let idx = 1;
+  while (existing.has(`${clean}_${idx}`)) {
+    idx++;
+  }
+  return `${clean}_${idx}`;
+}
+
+/** Scale all facet armor values across every section proportionally (e.g. `1.1` = +10%, `0.9` = -10%). */
+export function scaleUnitArmor(doc: JsonValue, factor: number): JsonValue {
+  if (!Number.isFinite(factor) || factor <= 0) return doc;
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.sections)) return doc;
+  let changed = false;
+  for (const rawSec of found.def.sections) {
+    const sec = asObj(rawSec);
+    if (!sec || !Array.isArray(sec.facets)) continue;
+    for (const rawFacet of sec.facets) {
+      const f = asObj(rawFacet);
+      if (!f) continue;
+      const cur = Math.max(0, asNum(f.armor, 0));
+      const scaled = Math.max(0, Math.round(cur * factor));
+      if (scaled !== cur) {
+        f.armor = scaled;
+        changed = true;
+      }
+    }
+  }
+  return changed ? (next as JsonValue) : doc;
+}
+
+/** Balance `left`/`right` facets on every section and twin `left_*`/`right_*` sections to their rounded mean. */
+export function mirrorSymmetricArmor(doc: JsonValue): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.sections)) return doc;
+  const sections = found.def.sections
+    .map((s) => asObj(s))
+    .filter((s): s is Record<string, unknown> => s !== null);
+  let changed = false;
+
+  // 1. Balance left/right facets within each section
+  for (const sec of sections) {
+    if (!Array.isArray(sec.facets)) continue;
+    const facets = sec.facets
+      .map((f) => asObj(f))
+      .filter((f): f is Record<string, unknown> => f !== null);
+    const leftF = facets.find((f) => asStr(f.id) === "left");
+    const rightF = facets.find((f) => asStr(f.id) === "right");
+    if (leftF && rightF) {
+      const la = Math.max(0, asNum(leftF.armor, 0));
+      const ra = Math.max(0, asNum(rightF.armor, 0));
+      const mean = Math.round((la + ra) / 2);
+      if (la !== mean || ra !== mean) {
+        leftF.armor = mean;
+        rightF.armor = mean;
+        changed = true;
+      }
+    }
+  }
+
+  // 2. Balance twin left_<part> / right_<part> sections (internals & matching facets)
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const sec of sections) byId.set(asStr(sec.id), sec);
+  for (const sec of sections) {
+    const id = asStr(sec.id);
+    if (!id.startsWith("left_")) continue;
+    const twin = byId.get(`right_${id.slice(5)}`);
+    if (!twin) continue;
+    const li = Math.max(1, asNum(sec.internals, 1));
+    const ri = Math.max(1, asNum(twin.internals, 1));
+    const meanInt = Math.max(1, Math.round((li + ri) / 2));
+    if (li !== meanInt || ri !== meanInt) {
+      sec.internals = meanInt;
+      twin.internals = meanInt;
+      changed = true;
+    }
+    if (Array.isArray(sec.facets) && Array.isArray(twin.facets)) {
+      const lFacets = sec.facets
+        .map((f) => asObj(f))
+        .filter((f): f is Record<string, unknown> => f !== null);
+      const rFacets = twin.facets
+        .map((f) => asObj(f))
+        .filter((f): f is Record<string, unknown> => f !== null);
+      for (const lf of lFacets) {
+        const fid = asStr(lf.id);
+        const targetId = fid === "left" ? "right" : fid === "right" ? "left" : fid;
+        const rf = rFacets.find((f) => asStr(f.id) === targetId);
+        if (!rf) continue;
+        const la = Math.max(0, asNum(lf.armor, 0));
+        const ra = Math.max(0, asNum(rf.armor, 0));
+        const mean = Math.round((la + ra) / 2);
+        if (la !== mean || ra !== mean) {
+          lf.armor = mean;
+          rf.armor = mean;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return changed ? (next as JsonValue) : doc;
+}

@@ -90,6 +90,79 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Adjusted {SelectedSectionId} facet armor by {delta:+#;-#;0}.");
         }
 
+        public void TriggerAdjustSelectedSectionInternals(int delta)
+        {
+            if (_doc == null || _model == null || string.IsNullOrEmpty(SelectedSectionId)) return;
+            UnitSectionInfo sel = null;
+            for (int i = 0; i < _model.Sections.Count; i++)
+            {
+                if (string.Equals(_model.Sections[i].Id, SelectedSectionId, StringComparison.Ordinal))
+                {
+                    sel = _model.Sections[i];
+                    break;
+                }
+            }
+            if (sel == null) return;
+            int nextVal = Math.Max(1, sel.Internals + delta);
+            var updated = TacSimUnitDesignerModel.UpdateSectionInternals(_doc, sel.Id, nextVal);
+            _onCommitDoc?.Invoke(updated, $"Updated {sel.Id} internals to {nextVal}.");
+        }
+
+        public bool TriggerScaleAllArmor(double factor)
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitDesignerModel.ScaleUnitArmor(_doc, factor);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Scaled hull armor by x{factor:0.##}.");
+            return true;
+        }
+
+        public bool TriggerMirrorSymmetricArmor()
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitDesignerModel.MirrorSymmetricArmor(_doc);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, "Balanced left/right facet & twin-section armor symmetrically.");
+            return true;
+        }
+
+        public bool TriggerRemoveComponent(int index)
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitDesignerModel.RemoveComponent(_doc, index);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Removed hardpoint component #{index + 1}.");
+            return true;
+        }
+
+        public bool TriggerRemoveInteriorRoom(string roomId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(roomId)) return false;
+            var updated = TacSimUnitDesignerModel.RemoveInteriorRoom(_doc, roomId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Removed interior compartment {roomId}.");
+            return true;
+        }
+
+        public bool TriggerAutoTuneThermalSink()
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(_doc, out long heatMax, out long dissipation);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Auto-tuned thermal sink to {heatMax} max / {dissipation}/s dissipation.");
+            return true;
+        }
+
+        public int TriggerSyncUnitRequires()
+        {
+            if (_doc == null) return 0;
+            var updated = TacSimUnitHardpointAuditModel.SyncManifestRequires(_doc, out int addedCount, out int removedCount);
+            int total = addedCount + removedCount;
+            if (total > 0)
+                _onCommitDoc?.Invoke(updated, $"Synced manifest.requires (+{addedCount}/-{removedCount}).");
+            return total;
+        }
+
         public int TriggerRepairLogisticsRail()
         {
             if (_doc == null) return 0;
@@ -102,16 +175,18 @@ namespace TacSim.UI
         {
             if (_doc == null || _model == null) return;
             string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
-            var updated = TacSimUnitDesignerModel.AddComponent(_doc, "mount_" + (_model.Components.Count + 1), sec, "weapon", weaponId);
-            _onCommitDoc?.Invoke(updated, $"Mounted {weaponId} on {sec}.");
+            string compId = TacSimUnitDesignerModel.NextUniqueComponentId(_doc, "mount");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, compId, sec, "weapon", weaponId);
+            _onCommitDoc?.Invoke(updated, $"Mounted {weaponId} ({compId}) on {sec}.");
         }
 
         public void MountSensorOnSelected(string sensorId)
         {
             if (_doc == null || _model == null) return;
             string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
-            var updated = TacSimUnitDesignerModel.AddComponent(_doc, "sensor_" + (_model.Components.Count + 1), sec, "sensor", sensorId);
-            _onCommitDoc?.Invoke(updated, $"Mounted {sensorId} on {sec}.");
+            string compId = TacSimUnitDesignerModel.NextUniqueComponentId(_doc, "sensor");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, compId, sec, "sensor", sensorId);
+            _onCommitDoc?.Invoke(updated, $"Mounted {sensorId} ({compId}) on {sec}.");
         }
 
         public void BoostShipDrive(double accelDeltaMg)
