@@ -202,6 +202,15 @@ namespace TacSim.UI
         private Text _industryOutputText;
         private GameObject _industryMarginStrip;
         private Text _industryMarginLabel;
+        private Button _industryQuoteMaxBtn;
+        private Text _industryQuoteMaxBtnLabel;
+        private Button _industryOrderMaxBtn;
+        private Image _industryOrderMaxBtnImg;
+        private Text _industryOrderMaxBtnLabel;
+        private string _bestBatchRecipeId = string.Empty;
+        private string _bestBatchLabel = string.Empty;
+        private int _bestBatchMaxCount;
+        private bool _orderMaxArmed;
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -243,6 +252,32 @@ namespace TacSim.UI
         public string HistorySparkSummarySnapshot => _historySparkText != null ? _historySparkText.text : string.Empty;
         public bool IsIndustryMarginStripVisible => _industryMarginStrip != null && _industryMarginStrip.activeSelf;
         public string IndustryRefiningMarginSnapshot => _industryMarginLabel != null ? _industryMarginLabel.text : string.Empty;
+        public string BestBatchRecipeIdSnapshot => _bestBatchRecipeId;
+        public int BestBatchMaxCountSnapshot => _bestBatchMaxCount;
+        public bool IsOrderMaxBatchVisible => _industryOrderMaxBtn != null && _industryOrderMaxBtn.gameObject.activeSelf;
+        public bool IsOrderMaxBatchArmed => _orderMaxArmed;
+        public string OrderMaxBatchLabelSnapshot => _industryOrderMaxBtnLabel != null ? _industryOrderMaxBtnLabel.text : string.Empty;
+        public bool TriggerQuoteMaxBatchForTests()
+        {
+            if (string.IsNullOrEmpty(_bestBatchRecipeId) || _bestBatchMaxCount < 2) return false;
+            _emitCommand?.Invoke($"+works/quote {_bestBatchRecipeId} {_bestBatchMaxCount}");
+            return true;
+        }
+        public bool TriggerOrderMaxBatchForTests()
+        {
+            if (string.IsNullOrEmpty(_bestBatchRecipeId) || _bestBatchMaxCount < 2) return false;
+            if (!_orderMaxArmed)
+            {
+                _orderMaxArmed = true;
+                UpdateOrderMaxButtonVisual();
+                NotifyIndustryConfirm($"{_bestBatchLabel} {_bestBatchMaxCount}x batch order");
+                return true;
+            }
+            _orderMaxArmed = false;
+            UpdateOrderMaxButtonVisual();
+            _emitCommand?.Invoke($"+works/order {_bestBatchRecipeId} {_bestBatchMaxCount}");
+            return true;
+        }
         public string JobsSynergySummarySnapshot { get; private set; } = string.Empty;
         public string FirstJobCardTextSnapshot { get; private set; } = string.Empty;
         public string JobsCardsSummarySnapshot { get; private set; } = string.Empty;
@@ -885,12 +920,49 @@ namespace TacSim.UI
                 _industryViewportRect.offsetMax = new Vector2(0f, y - 2f);
         }
 
+        private void UpdateOrderMaxButtonVisual()
+        {
+            if (_industryOrderMaxBtn == null) return;
+            bool show = !string.IsNullOrEmpty(_bestBatchRecipeId) && _bestBatchMaxCount >= 2;
+            _industryOrderMaxBtn.gameObject.SetActive(show);
+            if (_industryQuoteMaxBtn != null)
+            {
+                _industryQuoteMaxBtn.gameObject.SetActive(show);
+                if (show && _industryQuoteMaxBtnLabel != null)
+                    _industryQuoteMaxBtnLabel.text = $"QUOTE {_bestBatchMaxCount}x";
+            }
+            if (show)
+            {
+                if (_industryOrderMaxBtnLabel != null)
+                {
+                    _industryOrderMaxBtnLabel.text = _orderMaxArmed
+                        ? $"CONFIRM {_bestBatchMaxCount}x"
+                        : $"BOOK {_bestBatchRecipeId.ToUpperInvariant()} {_bestBatchMaxCount}x";
+                }
+                if (_industryOrderMaxBtnImg != null)
+                {
+                    _industryOrderMaxBtnImg.color = _orderMaxArmed
+                        ? new Color(0.68f, 0.24f, 0.14f)
+                        : new Color(0.14f, 0.52f, 0.36f);
+                }
+            }
+            if (_industryMarginLabel != null)
+            {
+                SetRect(_industryMarginLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(show ? -286f : -12f, -2f));
+            }
+        }
+
         public void RefreshIndustryMarginStrip(TacSimTradeAndShipState tradeState = null)
         {
             var trade = tradeState ?? (_resolveTradeState != null ? _resolveTradeState() : null);
             if (_industryMarginStrip == null || _industryMarginLabel == null) return;
             if (trade == null)
             {
+                _bestBatchRecipeId = string.Empty;
+                _bestBatchLabel = string.Empty;
+                _bestBatchMaxCount = 0;
+                _orderMaxArmed = false;
+                UpdateOrderMaxButtonVisual();
                 _industryMarginStrip.SetActive(false);
                 _industryMarginLabel.text = string.Empty;
                 UpdateIndustryVerticalLayout();
@@ -900,11 +972,38 @@ namespace TacSim.UI
             var margins = trade.GetTopWorksRefiningMargins();
             if (margins == null || margins.Count == 0)
             {
+                _bestBatchRecipeId = string.Empty;
+                _bestBatchLabel = string.Empty;
+                _bestBatchMaxCount = 0;
+                _orderMaxArmed = false;
+                UpdateOrderMaxButtonVisual();
                 _industryMarginStrip.SetActive(false);
                 _industryMarginLabel.text = string.Empty;
                 UpdateIndustryVerticalLayout();
                 return;
             }
+
+            string prevRecipe = _bestBatchRecipeId;
+            int prevCount = _bestBatchMaxCount;
+            _bestBatchRecipeId = string.Empty;
+            _bestBatchLabel = string.Empty;
+            _bestBatchMaxCount = 0;
+            long bestBatchScore = long.MinValue;
+            for (int i = 0; i < margins.Count; i++)
+            {
+                var candidate = margins[i];
+                if (candidate.MaxCraftableBatches < 2) continue;
+                long score = candidate.HasOutputValuation ? candidate.MaxBatchValueAddMinor : candidate.MaxBatchOutputValueMinor;
+                if (string.IsNullOrEmpty(_bestBatchRecipeId) || score > bestBatchScore)
+                {
+                    bestBatchScore = score;
+                    _bestBatchRecipeId = candidate.RecipeId;
+                    _bestBatchLabel = candidate.Label;
+                    _bestBatchMaxCount = candidate.MaxCraftableBatches;
+                }
+            }
+            if (!string.Equals(prevRecipe, _bestBatchRecipeId, StringComparison.Ordinal) || prevCount != _bestBatchMaxCount)
+                _orderMaxArmed = false;
 
             var sb = new StringBuilder();
             sb.Append("<color=#66DDFF><b>[REFINING MARGINS]</b></color> ");
@@ -916,8 +1015,15 @@ namespace TacSim.UI
                 long valCr = (long)Math.Round(Math.Abs(m.ValueAddMinor) / 100.0);
                 string sign = m.ValueAddMinor >= 0 ? "+" : "-";
                 string valColor = m.ValueAddMinor >= 0 ? "#55EEAA" : "#FF8877";
+                string batchBit = string.Empty;
+                if (m.MaxCraftableBatches >= 2)
+                {
+                    long totalCr = (long)Math.Round(Math.Abs(m.MaxBatchValueAddMinor) / 100.0);
+                    string totalPart = m.HasOutputValuation && m.MaxBatchValueAddMinor > 0 ? $" → +{totalCr:0}cr" : string.Empty;
+                    batchBit = $" <color=#66EEFF><b>(Hold fits {m.MaxCraftableBatches}x{totalPart})</b></color>";
+                }
                 string holdClause = m.InputsReadyInHold
-                    ? " <color=#55EEAA><b>[READY IN HOLD]</b></color>"
+                    ? $" <color=#55EEAA><b>[READY IN HOLD]</b></color>{batchBit}"
                     : (!string.IsNullOrEmpty(m.HoldReadinessText)
                         ? $" <color=#FFCC66>({MushProtocol.EscapeUnityRichText(m.HoldReadinessText)})</color>"
                         : string.Empty);
@@ -928,6 +1034,7 @@ namespace TacSim.UI
             }
 
             _industryMarginLabel.text = sb.ToString();
+            UpdateOrderMaxButtonVisual();
             _industryMarginStrip.SetActive(true);
             UpdateIndustryVerticalLayout();
         }
@@ -1614,6 +1721,17 @@ namespace TacSim.UI
             _industryMarginLabel = CreateText(_industryMarginStrip.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.96f, 1f));
             _industryMarginLabel.supportRichText = true;
             SetRect(_industryMarginLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
+            _industryQuoteMaxBtn = CreateButton(_industryMarginStrip.transform, "QUOTE MAX", new Color(0.16f, 0.36f, 0.48f), () => TriggerQuoteMaxBatchForTests());
+            _industryQuoteMaxBtnLabel = _industryQuoteMaxBtn.GetComponentInChildren<Text>();
+            if (_industryQuoteMaxBtnLabel != null) _industryQuoteMaxBtnLabel.fontSize = 10;
+            SetRect(_industryQuoteMaxBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-176f, -4f));
+            _industryQuoteMaxBtn.gameObject.SetActive(false);
+            _industryOrderMaxBtn = CreateButton(_industryMarginStrip.transform, "BOOK MAX", new Color(0.14f, 0.52f, 0.36f), () => TriggerOrderMaxBatchForTests());
+            _industryOrderMaxBtnImg = _industryOrderMaxBtn.GetComponent<Image>();
+            _industryOrderMaxBtnLabel = _industryOrderMaxBtn.GetComponentInChildren<Text>();
+            if (_industryOrderMaxBtnLabel != null) _industryOrderMaxBtnLabel.fontSize = 10;
+            SetRect(_industryOrderMaxBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-170f, 4f), new Vector2(-8f, -4f));
+            _industryOrderMaxBtn.gameObject.SetActive(false);
             _industryMarginStrip.SetActive(false);
 
             _industryQuestBanner = CreatePanel(IndustryTabBody.transform, "IndustryQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.32f, 0.24f, 0.08f, 0.94f));

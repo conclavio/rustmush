@@ -4212,6 +4212,9 @@ export interface WorksRecipeMarginSummary {
   inputsReadyInHold: boolean;
   hasPartialInputsInHold: boolean;
   holdProgressText: string | null;
+  maxCraftableBatches: number;
+  maxBatchValueAddMinor: number;
+  maxBatchOutputValueMinor: number;
 }
 
 const WORKS_INPUT_REF_MINOR: Record<string, number> = {
@@ -4330,6 +4333,7 @@ export function evaluateWorksRecipeMargin(
   let inputValueMinor = 0;
   let allReady = Boolean(stowage);
   let anyInHold = false;
+  let minBatches = Number.POSITIVE_INFINITY;
   let firstShortfall: string | null = null;
   let parsedInputs = 0;
 
@@ -4343,6 +4347,8 @@ export function evaluateWorksRecipeMargin(
     inputValueMinor += qty * resolveWorksInputUnitMinor(slug, trade);
     const held = heldBySlug.get(slug) ?? 0;
     if (held > 0) anyInHold = true;
+    const batchesForInput = Math.max(0, Math.floor(held / qty));
+    if (batchesForInput < minBatches) minBatches = batchesForInput;
     if (held < qty) {
       allReady = false;
       if (held > 0 && !firstShortfall) {
@@ -4351,6 +4357,8 @@ export function evaluateWorksRecipeMargin(
     }
   }
   if (parsedInputs === 0) return null;
+  const maxCraftableBatches =
+    stowage && Number.isFinite(minBatches) ? Math.min(100, Math.max(0, Math.floor(minBatches))) : 0;
 
   let outputValueMinor = 0;
   let hasOutputValuation = false;
@@ -4369,17 +4377,21 @@ export function evaluateWorksRecipeMargin(
     }
   }
 
+  const valueAddMinor = hasOutputValuation ? outputValueMinor - inputValueMinor : 0;
   return {
     recipeId: recipe.id,
     inputValueMinor,
     outputValueMinor,
-    valueAddMinor: hasOutputValuation ? outputValueMinor - inputValueMinor : 0,
+    valueAddMinor,
     hasOutputValuation,
     bestSellPortName,
     isLiveBulletin,
     inputsReadyInHold: allReady,
     hasPartialInputsInHold: anyInHold && !allReady,
     holdProgressText: allReady ? "Inputs Ready" : firstShortfall,
+    maxCraftableBatches,
+    maxBatchValueAddMinor: maxCraftableBatches > 0 ? valueAddMinor * maxCraftableBatches : 0,
+    maxBatchOutputValueMinor: maxCraftableBatches > 0 ? outputValueMinor * maxCraftableBatches : 0,
   };
 }
 

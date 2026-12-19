@@ -4807,5 +4807,76 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNB_PortWorksMultiBatchCalculatorAndConfirmedOrderMax()
+        {
+            var rootGo = new GameObject("WaveNBWorksBatchTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5,000.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metal_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 7000, ""best_ask_text"": ""70.00cr"", ""ask_qty"": 100 }
+                            ],
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 31000, ""best_bid_text"": ""310.00cr"", ""bid_qty"": 200 }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#997"", ""hull_name"": ""Bulk Miller"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 50000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 50, ""unit"": ""t"", ""mass_kg"": 50000 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.EconomyPanels.RefreshIndustryMarginStrip(trade);
+
+                // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t metals each; +540cr/batch -> +2700cr total)
+                Assert.IsTrue(hud.EconomyPanels.IsIndustryMarginStripVisible);
+                Assert.AreEqual("metals", hud.EconomyPanels.BestBatchRecipeIdSnapshot);
+                Assert.AreEqual(5, hud.EconomyPanels.BestBatchMaxCountSnapshot);
+                StringAssert.Contains("(Hold fits 5x → +2700cr)", hud.EconomyPanels.IndustryRefiningMarginSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchVisible);
+                Assert.AreEqual("BOOK METALS 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
+
+                // 2. Quote Max emits +works/quote metals 5 immediately
+                Assert.IsTrue(hud.EconomyPanels.TriggerQuoteMaxBatchForTests());
+                Assert.AreEqual("+works/quote metals 5", emitted[emitted.Count - 1]);
+
+                // 3. Book Max uses 2-click confirmation: first click arms without emitting, second click emits +works/order metals 5
+                int beforeBook = emitted.Count;
+                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
+                Assert.AreEqual(beforeBook, emitted.Count);
+                Assert.IsTrue(hud.EconomyPanels.IsOrderMaxBatchArmed);
+                Assert.AreEqual("CONFIRM 5x", hud.EconomyPanels.OrderMaxBatchLabelSnapshot);
+
+                Assert.IsTrue(hud.EconomyPanels.TriggerOrderMaxBatchForTests());
+                Assert.AreEqual(beforeBook + 1, emitted.Count);
+                Assert.AreEqual("+works/order metals 5", emitted[emitted.Count - 1]);
+                Assert.IsFalse(hud.EconomyPanels.IsOrderMaxBatchArmed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

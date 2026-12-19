@@ -4337,6 +4337,11 @@
                           <div class="works-margin-row" aria-label={`refining margin for ${r.id}`}>
                             {#if margin.inputsReadyInHold}
                               <span class="works-pill ready">Inputs Ready</span>
+                              {#if margin.maxCraftableBatches >= 2}
+                                <span class="works-pill batch">
+                                  Hold fits {margin.maxCraftableBatches}x{#if margin.hasOutputValuation && margin.maxBatchValueAddMinor > 0}{" "}(+{formatMinorCredits(margin.maxBatchValueAddMinor)} total){/if}
+                                </span>
+                              {/if}
                             {:else if margin.holdProgressText}
                               <span class="works-pill partial">{margin.holdProgressText}</span>
                             {/if}
@@ -4360,6 +4365,26 @@
                         <button type="button" class="buybtn" onclick={() => onCmd(`+works/order ${r.id}`)}>
                           Book
                         </button>
+                        {#if margin && margin.maxCraftableBatches >= 2}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            aria-label={`Quote ${margin.maxCraftableBatches} batches of ${r.label}`}
+                            title={`+works/quote ${r.id} ${margin.maxCraftableBatches}`}
+                            onclick={() => onCmd(`+works/quote ${r.id} ${margin.maxCraftableBatches}`)}
+                          >
+                            Quote {margin.maxCraftableBatches}x
+                          </button>
+                          <button
+                            type="button"
+                            class="buybtn batch-max"
+                            aria-label={`Book max ${margin.maxCraftableBatches} batches of ${r.label}`}
+                            title={`+works/order ${r.id} ${margin.maxCraftableBatches}`}
+                            onclick={() => onCmd(`+works/order ${r.id} ${margin.maxCraftableBatches}`)}
+                          >
+                            Book {margin.maxCraftableBatches}x
+                          </button>
+                        {/if}
                       </div>
                     </div>
                   {/each}
@@ -9945,6 +9970,18 @@
     color: #fca5a5;
     background: rgba(127, 29, 29, 0.42);
     border: 1px solid rgba(248, 113, 113, 0.45);
+  }
+
+  .works-pill.batch {
+    color: #bae6fd;
+    background: rgba(14, 74, 110, 0.56);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+  }
+
+  .buybtn.batch-max {
+    background: rgba(14, 116, 144, 0.86);
+    border-color: rgba(56, 189, 248, 0.72);
+    color: #f0f9ff;
   }
 
   .chart-legend {
