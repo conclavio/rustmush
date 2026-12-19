@@ -2,6 +2,7 @@
 // (`field/raiders.json`), and Space Picket Cast (`space/picket_cast.json`)
 // Studio model, geometry/intercept calculators, validators, and patchers (PR 24).
 import type { JsonValue } from "../proto";
+import type { CatalogData } from "./store";
 
 export const RAMP_REACH_CELLS = 4;
 
@@ -438,4 +439,366 @@ export function updatePicketActor(
   const actor = clone[actorKey] as Record<string, unknown>;
   Object.assign(actor, patch);
   return clone as JsonValue;
+}
+
+export type EncounterAuditFindingCode =
+  | "UNKNOWN_RAIDER_SITE"
+  | "UNKNOWN_CARRIER_UNIT"
+  | "UNKNOWN_RAIDER_UNIT"
+  | "RAMP_OUT_OF_REACH"
+  | "INVALID_RESOLVE"
+  | "THREAT_EXCEEDS_HULLS"
+  | "INVALID_COOLDOWN"
+  | "INVALID_UNIT_COUNT"
+  | "UNKNOWN_CHASSIS_UNIT"
+  | "ASYMMETRIC_SPAWN_COUNT"
+  | "DUPLICATE_SPAWN_CELL"
+  | "OUT_OF_BOUNDS_SPAWN"
+  | "UNKNOWN_PICKET_UNIT"
+  | "INVALID_DOCTRINE_SHA256"
+  | "DIVERGING_INTERCEPT_VECTOR"
+  | "WIDE_MISS_CPA";
+
+export interface EncounterAuditFinding {
+  severity: "error" | "warning";
+  code: EncounterAuditFindingCode;
+  subject: string;
+  message: string;
+}
+
+export interface EncounterAuditReport {
+  errorCount: number;
+  warningCount: number;
+  encounterScore: number;
+  findings: EncounterAuditFinding[];
+}
+
+function finalizeEncounterAudit(findings: EncounterAuditFinding[]): EncounterAuditReport {
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const encounterScore = Math.max(0, 100 - errorCount * 18 - warningCount * 8);
+  return { errorCount, warningCount, encounterScore, findings };
+}
+
+/** Cross-pack audit of `field/raiders.json` against live catalog ports & units. */
+export function auditRaidersEncounter(
+  doc: JsonValue | null,
+  catalog: CatalogData | null = null,
+): EncounterAuditReport {
+  const report = analyzeRaidersDoc(doc);
+  const findings: EncounterAuditFinding[] = [];
+  const knownPorts = new Set((catalog?.ports ?? []).map((p) => p.id));
+  const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
+
+  for (const p of report.parties) {
+    if (knownPorts.size > 0 && p.site && !knownPorts.has(p.site)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_RAIDER_SITE",
+        subject: p.id,
+        message: `Raider "${p.label}" targets unknown port site "${p.site}".`,
+      });
+    }
+    if (knownUnits.size > 0 && p.carrierUnit && !knownUnits.has(p.carrierUnit)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_CARRIER_UNIT",
+        subject: p.id,
+        message: `Raider "${p.label}" carrier uses unknown unit "${p.carrierUnit}".`,
+      });
+    }
+    if (knownUnits.size > 0) {
+      for (const u of p.units) {
+        if (!knownUnits.has(u.unit)) {
+          findings.push({
+            severity: "error",
+            code: "UNKNOWN_RAIDER_UNIT",
+            subject: p.id,
+            message: `Raider hull "${u.name}" uses unknown unit "${u.unit}".`,
+          });
+        }
+      }
+    }
+    if (!p.rampValid) {
+      findings.push({
+        severity: "error",
+        code: "RAMP_OUT_OF_REACH",
+        subject: p.id,
+        message: `Raider "${p.label}" ramp is ${p.rampChebyshevDist} cells from carrier (must be 1..=${RAMP_REACH_CELLS}).`,
+      });
+    }
+    if (p.resolvePermille < 0 || p.resolvePermille > 1000) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_RESOLVE",
+        subject: p.id,
+        message: `Raider "${p.label}" resolve_permille (${p.resolvePermille}) outside 0..=1000.`,
+      });
+    }
+    if (p.units.length === 0 || p.units.length > 22) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_UNIT_COUNT",
+        subject: p.id,
+        message: `Raider "${p.label}" fields ${p.units.length} hulls (must be 1..=22).`,
+      });
+    }
+    if (p.director.threat > p.units.length || p.director.threat <= 0) {
+      findings.push({
+        severity: "warning",
+        code: "THREAT_EXCEEDS_HULLS",
+        subject: p.id,
+        message: `Raider "${p.label}" director threat (${p.director.threat}) must lie within 1..=${Math.max(1, p.units.length)}.`,
+      });
+    }
+    if (p.director.cooldownIcS <= 0) {
+      findings.push({
+        severity: "warning",
+        code: "INVALID_COOLDOWN",
+        subject: p.id,
+        message: `Raider "${p.label}" director cooldown_ic_s (${p.director.cooldownIcS}) must be positive.`,
+      });
+    }
+  }
+  return finalizeEncounterAudit(findings);
+}
+
+/** 1-click normalizer snapping out-of-reach raider ramps, resolve bounds, threat caps, and cooldowns. */
+export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+  if (!isRecord(doc) || !Array.isArray(doc.raiders)) return { doc, fixedCount: 0 };
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const raiders = next.raiders as Array<Record<string, unknown>>;
+  let fixedCount = 0;
+
+  for (const r of raiders) {
+    if (!isRecord(r)) continue;
+    const carrier = isRecord(r.carrier) ? r.carrier : {};
+    r.carrier = carrier;
+    const cCell = readPair(carrier.cell, [20, 0]);
+    const rCell = readPair(carrier.ramp, [cCell[0] + 3, cCell[1]]);
+    const dist = Math.max(Math.abs(rCell[0] - cCell[0]), Math.abs(rCell[1] - cCell[1]));
+    if (dist < 1 || dist > RAMP_REACH_CELLS) {
+      carrier.ramp = [cCell[0] + 3, cCell[1]];
+      fixedCount++;
+    }
+    const rawRes = Number(r.resolve_permille ?? 500);
+    if (!Number.isFinite(rawRes) || rawRes < 0 || rawRes > 1000) {
+      r.resolve_permille = Math.max(0, Math.min(1000, Math.round(rawRes || 500)));
+      fixedCount++;
+    }
+    const units = Array.isArray(r.units) ? (r.units as Array<Record<string, unknown>>) : [];
+    const hullCount = Math.max(1, units.length);
+    const dir = isRecord(r.director) ? r.director : {};
+    r.director = dir;
+    const threat = Number(dir.threat ?? hullCount);
+    if (!Number.isFinite(threat) || threat <= 0 || threat > hullCount) {
+      dir.threat = hullCount;
+      fixedCount++;
+    }
+    const cd = Number(dir.cooldown_ic_s ?? 43200);
+    if (!Number.isFinite(cd) || cd <= 0) {
+      dir.cooldown_ic_s = 43200;
+      fixedCount++;
+    }
+    for (const u of units) {
+      if (!isRecord(u)) continue;
+      const hdg = Number(u.heading_mdeg ?? 0);
+      if (!Number.isFinite(hdg) || hdg < 0 || hdg >= 360000) {
+        u.heading_mdeg = ((Math.round(hdg || 0) % 360000) + 360000) % 360000;
+        fixedCount++;
+      }
+    }
+  }
+  return { doc: next as JsonValue, fixedCount };
+}
+
+/** Cross-pack audit of `proving/scenarios.json` chassis refs & Red/Blue spawn geometry. */
+export function auditProvingScenarios(
+  doc: JsonValue | null,
+  catalog: CatalogData | null = null,
+): EncounterAuditReport {
+  const report = analyzeProvingScenarios(doc);
+  const findings: EncounterAuditFinding[] = [];
+  const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
+
+  if (knownUnits.size > 0) {
+    for (const [tier, uid] of Object.entries(report.chassis)) {
+      if (!knownUnits.has(uid)) {
+        findings.push({
+          severity: "error",
+          code: "UNKNOWN_CHASSIS_UNIT",
+          subject: `chassis.${tier}`,
+          message: `Proving tier ${tier} references unknown unit "${uid}".`,
+        });
+      }
+    }
+  }
+
+  for (const sc of report.scenarios) {
+    if (sc.symmetryDelta > 0) {
+      findings.push({
+        severity: "warning",
+        code: "ASYMMETRIC_SPAWN_COUNT",
+        subject: sc.name,
+        message: `Scenario "${sc.name}" has asymmetric spawn count (Red ${sc.red.length} vs Blue ${sc.blue.length}).`,
+      });
+    }
+    const seen = new Set<string>();
+    for (const [x, y] of [...sc.red, ...sc.blue]) {
+      if (x < 0 || x > 255 || y < 0 || y > 255) {
+        findings.push({
+          severity: "error",
+          code: "OUT_OF_BOUNDS_SPAWN",
+          subject: sc.name,
+          message: `Scenario "${sc.name}" has spawn cell [${x}, ${y}] outside 0..=255.`,
+        });
+      }
+      const key = `${x},${y}`;
+      if (seen.has(key)) {
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_SPAWN_CELL",
+          subject: sc.name,
+          message: `Scenario "${sc.name}" places multiple hulls on cell [${x}, ${y}].`,
+        });
+      } else {
+        seen.add(key);
+      }
+    }
+  }
+  return finalizeEncounterAudit(findings);
+}
+
+/** 1-click normalizer clamping spawn cells to 0..=255, deduplicating cells, and mirroring asymmetric Red -> Blue spawns. */
+export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return { doc, fixedCount: 0 };
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const scenarios = next.scenarios as Array<Record<string, unknown>>;
+  let fixedCount = 0;
+
+  for (const sc of scenarios) {
+    if (!isRecord(sc)) continue;
+    const rawRed = Array.isArray(sc.red) ? sc.red.map((p) => readPair(p)) : [];
+    const rawBlue = Array.isArray(sc.blue) ? sc.blue.map((p) => readPair(p)) : [];
+
+    const dedupClamp = (list: Array<[number, number]>): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      const seen = new Set<string>();
+      for (const [rx, ry] of list) {
+        const cx = Math.max(0, Math.min(255, rx));
+        const cy = Math.max(0, Math.min(255, ry));
+        if (cx !== rx || cy !== ry) fixedCount++;
+        const k = `${cx},${cy}`;
+        if (seen.has(k)) {
+          fixedCount++;
+          continue;
+        }
+        seen.add(k);
+        out.push([cx, cy]);
+      }
+      return out;
+    };
+
+    const red = dedupClamp(rawRed);
+    let blue = dedupClamp(rawBlue);
+    if (red.length !== blue.length) {
+      if (red.length > 0) {
+        blue = red.map(([rx, ry]) => [Math.max(0, Math.min(255, 256 - rx)), ry]);
+        fixedCount++;
+      } else if (blue.length > 0) {
+        sc.red = blue.map(([bx, by]) => [Math.max(0, Math.min(255, 256 - bx)), by]);
+        fixedCount++;
+      }
+    }
+    if (red.length > 0 || blue.length === 0) sc.red = red;
+    sc.blue = blue;
+  }
+  return { doc: next as JsonValue, fixedCount };
+}
+
+/** Cross-pack audit of `space/picket_cast.json` unit refs, 64-hex doctrine hashes, and orbital intercept closure. */
+export function auditPicketCast(
+  doc: JsonValue | null,
+  catalog: CatalogData | null = null,
+): EncounterAuditReport {
+  const report = analyzePicketCast(doc);
+  const findings: EncounterAuditFinding[] = [];
+  const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
+
+  for (const a of report.actors) {
+    if (knownUnits.size > 0 && a.unit && !knownUnits.has(a.unit)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_PICKET_UNIT",
+        subject: a.key,
+        message: `Picket actor "${a.key}" references unknown unit "${a.unit}".`,
+      });
+    }
+    if (!a.digestValid) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_DOCTRINE_SHA256",
+        subject: a.key,
+        message: `Picket actor "${a.key}" doctrine_sha256 must be 64 lowercase hex characters.`,
+      });
+    }
+  }
+  if (!report.droneDigestValid) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_DOCTRINE_SHA256",
+      subject: "drone",
+      message: "Drone doctrine_sha256 must be 64 lowercase hex characters.",
+    });
+  }
+  if (report.intercept) {
+    if (report.intercept.closingSpeedMs <= 0) {
+      findings.push({
+        severity: "warning",
+        code: "DIVERGING_INTERCEPT_VECTOR",
+        subject: "raider",
+        message: `Raider and corvette are diverging (closing speed ${report.intercept.closingSpeedMs} m/s).`,
+      });
+    } else if (report.intercept.closestApproachKm > 50) {
+      findings.push({
+        severity: "warning",
+        code: "WIDE_MISS_CPA",
+        subject: "raider",
+        message: `Closest approach (${report.intercept.closestApproachKm} km) exceeds 50 km picket engagement envelope.`,
+      });
+    }
+  }
+  return finalizeEncounterAudit(findings);
+}
+
+/** 1-click orbital intercept aligner pointing the raider velocity directly toward the corvette's position. */
+export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+  if (!isRecord(doc) || !isRecord(doc.corvette) || !isRecord(doc.raider)) {
+    return { doc, fixedCount: 0 };
+  }
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const corv = next.corvette as Record<string, unknown>;
+  const raid = next.raider as Record<string, unknown>;
+  const cPos = readTriple(corv.pos_m);
+  const rPos = readTriple(raid.pos_m);
+  const rVel = readTriple(raid.vel_mmps);
+
+  const dx = cPos[0] - rPos[0];
+  const dy = cPos[1] - rPos[1];
+  const dz = cPos[2] - rPos[2];
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1) return { doc: next as JsonValue, fixedCount: 0 };
+
+  const curSpeedMmps = Math.hypot(rVel[0], rVel[1], rVel[2]);
+  const targetSpeedMmps = curSpeedMmps >= 5000 ? curSpeedMmps : 20000;
+  const newVel: [number, number, number] = [
+    Math.round((dx / dist) * targetSpeedMmps),
+    Math.round((dy / dist) * targetSpeedMmps),
+    Math.round((dz / dist) * targetSpeedMmps),
+  ];
+  if (newVel[0] === rVel[0] && newVel[1] === rVel[1] && newVel[2] === rVel[2]) {
+    return { doc: next as JsonValue, fixedCount: 0 };
+  }
+  raid.vel_mmps = newVel;
+  return { doc: next as JsonValue, fixedCount: 1 };
 }

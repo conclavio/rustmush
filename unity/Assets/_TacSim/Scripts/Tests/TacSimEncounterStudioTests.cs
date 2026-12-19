@@ -66,5 +66,66 @@ namespace TacSim.Tests
             Assert.Less(view.LastPicketReport.ClosestApproachKm, 1.0);
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void EncounterCrossPackAuditorsAndOneClickRepairs_HealRaidersScenariosAndPicketIntercept()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "ahuna_port" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.corvette" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.raider_heavy" });
+
+            JsonNode committed = null;
+            var host = new GameObject("HostEncAudit");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            var brokenRaiders = JsonNode.Parse(@"{
+                ""schema"": 5,
+                ""raiders"": [{
+                    ""id"": ""tacsim.raider.test"",
+                    ""label"": ""Broken"",
+                    ""resolve_permille"": 1500,
+                    ""site"": ""ahuna_port"",
+                    ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [10, 10], ""ramp"": [30, 10] },
+                    ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""One"", ""heading_mdeg"": -90000 }],
+                    ""director"": { ""cooldown_ic_s"": 0, ""threat"": 5 }
+                }]
+            }");
+            view.Refresh(brokenRaiders, string.Empty, catalog);
+            Assert.GreaterOrEqual(view.LastEncounterAudit.ErrorCount, 2);
+            Assert.GreaterOrEqual(view.TriggerRepairRaiders(), 4);
+            view.Refresh(committed, string.Empty, catalog);
+            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+
+            var brokenScenarios = JsonNode.Parse(@"{
+                ""format"": 1,
+                ""ground"": ""tacsim.arena.proving_ground"",
+                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" },
+                ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97], [100, 97], [300, 98]], ""blue"": [[150, 97]] }]
+            }");
+            committed = null;
+            view.Refresh(brokenScenarios, string.Empty, catalog);
+            Assert.GreaterOrEqual(view.LastEncounterAudit.ErrorCount, 2);
+            Assert.GreaterOrEqual(view.TriggerRepairProvingScenarios(), 3);
+            view.Refresh(committed, string.Empty, catalog);
+            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+
+            var divergingPicket = JsonNode.Parse(@"{
+                ""corvette"": { ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"", ""pos_m"": [-6000, 0, 0], ""vel_mmps"": [10000, 0, 0] },
+                ""raider"": { ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"", ""pos_m"": [120000, 0, 0], ""vel_mmps"": [25000, 0, 0] },
+                ""drone"": { ""doctrine"": ""drone"", ""doctrine_sha256"": ""f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04"" }
+            }");
+            committed = null;
+            view.Refresh(divergingPicket, string.Empty, catalog);
+            Assert.GreaterOrEqual(view.LastEncounterAudit.WarningCount, 1);
+            Assert.AreEqual(1, view.TriggerAlignPicketIntercept());
+            view.Refresh(committed, string.Empty, catalog);
+            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+
+            Object.DestroyImmediate(host);
+        }
     }
 }
