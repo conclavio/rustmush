@@ -15,6 +15,45 @@ struct Seed {
 fn seed() -> Result<Seed, String> {
     serde_json::from_str(JSON).map_err(|e| e.to_string())
 }
+
+/// Validate a candidate `relays/service-v1.json` document for Content Studio.
+///
+/// # Errors
+///
+/// Returns a human-readable refusal if JSON decoding fails or tariff/policy
+/// invariants are violated.
+pub fn validate_json(raw: &str) -> Result<(), String> {
+    let parsed: Seed = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    if parsed.policy.bytes_per_unit == 0 || parsed.policy.short_message_bytes == 0 {
+        return Err(
+            "relays/service-v1.json: `policy.bytes_per_unit` and `short_message_bytes` must be > 0"
+                .to_owned(),
+        );
+    }
+    if parsed.policy.window_period_s == 0
+        || parsed.policy.window_duration_s > parsed.policy.window_period_s
+    {
+        return Err(
+            "relays/service-v1.json: `policy.window_duration_s` must not exceed `window_period_s`"
+                .to_owned(),
+        );
+    }
+    if parsed.retail.priority_minor < parsed.retail.standard_minor {
+        return Err(
+            "relays/service-v1.json: `retail.priority_minor` must be >= `retail.standard_minor`"
+                .to_owned(),
+        );
+    }
+    if parsed.billing.tariff.priority_minor < parsed.billing.tariff.standard_minor
+        || parsed.billing.tariff.sovereign_minor < parsed.billing.tariff.priority_minor
+    {
+        return Err(
+            "relays/service-v1.json: billing tariff must satisfy standard <= priority <= sovereign"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
 pub type MailVisibility = dyn Fn(&World, ObjId, u64, ObjId, bool) -> bool + Send + Sync;
 
 #[derive(Clone, Default)]

@@ -1,0 +1,390 @@
+<script lang="ts">
+  // Visual Relay Service SLA / Tariff Simulator (`relays/service-v1.json`) and
+  // Safe-Conduct Convoy Escort & Transit Matrix Studio (`proving/conduct.json`)
+  // (Content Studio PR 32).
+  import type { JsonValue } from "../lib/proto";
+  import {
+    analyzeProvingConduct,
+    analyzeRelayService,
+    toggleConductRoleCase,
+    updateRelayServiceField,
+  } from "../lib/content/relay-conduct-studio";
+
+  let {
+    documentJson,
+    shape,
+    onChange,
+  }: {
+    documentJson: JsonValue;
+    shape: "relay_service" | "proving_conduct";
+    onChange: (nextDoc: JsonValue) => void;
+  } = $props();
+
+  let sampleBytes = $state(1024);
+
+  const relayReport = $derived(
+    shape === "relay_service" ? analyzeRelayService(documentJson, sampleBytes) : null,
+  );
+  const conductReport = $derived(
+    shape === "proving_conduct" ? analyzeProvingConduct(documentJson) : null,
+  );
+</script>
+
+{#if shape === "relay_service" && relayReport}
+  <div class="rc-studio">
+    <div class="rc-summary">
+      <span class="pill">
+        Unit Size: <strong>{relayReport.bytesPerUnit} B</strong>
+      </span>
+      <span class="pill">
+        Burst Cap: <strong>{relayReport.burstUnits} units</strong>
+      </span>
+      <span class="pill">
+        Window Duty: <strong>{relayReport.windowDutyCyclePct}% ({Math.round(relayReport.windowDurationS / 60)}m / 24h)</strong>
+      </span>
+      <span class="pill">
+        Governments: <strong>{relayReport.governments.length}</strong>
+      </span>
+    </div>
+
+    {#if relayReport.warnings.length > 0}
+      <div class="rc-warn" role="status">
+        {#each relayReport.warnings as w, idx (idx)}
+          <span>Warning: {w}</span>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="rc-grid">
+      <div class="rc-card">
+        <strong>Payload Billing &amp; Burst Simulator</strong>
+        <label class="slider-lbl">
+          <span>Sample Message: <strong>{relayReport.sampleBytes} B</strong> ({relayReport.sampleUnits} units)</span>
+          <input type="range" min="128" max="4096" step="128" bind:value={sampleBytes} />
+        </label>
+        <div class="sim-strip">
+          <span class="pill" class:ok={relayReport.sampleFitsBurst} class:err={!relayReport.sampleFitsBurst}>
+            {relayReport.sampleFitsBurst ? "Fits Burst Cap" : "Exceeds Burst Cap"}
+          </span>
+          <span>Retail Standard: <strong>{relayReport.sampleRetailStandardCr} cr</strong></span>
+          <span>Retail Priority: <strong>{relayReport.sampleRetailPriorityCr} cr</strong></span>
+        </div>
+
+        <svg class="win-svg" viewBox="0 0 280 42" role="img" aria-label="24-hour relay transmission window timeline">
+          <rect x="4" y="12" width="272" height="16" rx="4" fill="#0f172a" stroke="#334155" />
+          <rect
+            x={4 + (relayReport.windowStartS / relayReport.windowPeriodS) * 272}
+            y="12"
+            width={Math.max(8, (relayReport.windowDurationS / relayReport.windowPeriodS) * 272)}
+            height="16"
+            rx="3"
+            fill="rgba(56,189,248,0.45)"
+            stroke="#38bdf8"
+          />
+          <text x="6" y="38" class="axis-lbl">00:00</text>
+          <text x="132" y="38" class="axis-lbl">12:00</text>
+          <text x="252" y="38" class="axis-lbl">24:00</text>
+        </svg>
+      </div>
+
+      <div class="rc-card">
+        <strong>Retail &amp; Sovereign Tariff Schedule</strong>
+        <div class="field-grid">
+          <label>
+            <span>Bytes / Unit</span>
+            <input
+              type="number"
+              min="16"
+              value={relayReport.bytesPerUnit}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "policy",
+                    "bytes_per_unit",
+                    Number((e.currentTarget as HTMLInputElement).value) || 128,
+                  ),
+                )}
+            />
+          </label>
+          <label>
+            <span>Burst Units</span>
+            <input
+              type="number"
+              min="1"
+              value={relayReport.burstUnits}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "policy",
+                    "burst_units",
+                    Number((e.currentTarget as HTMLInputElement).value) || 1,
+                  ),
+                )}
+            />
+          </label>
+          <label>
+            <span>Retail Std (minor)</span>
+            <input
+              type="number"
+              min="1"
+              value={Math.round(relayReport.retailStandardCr * 100)}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "retail",
+                    "standard_minor",
+                    Number((e.currentTarget as HTMLInputElement).value) || 100,
+                  ),
+                )}
+            />
+          </label>
+          <label>
+            <span>Retail Priority (minor)</span>
+            <input
+              type="number"
+              min="1"
+              value={Math.round(relayReport.retailPriorityCr * 100)}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "retail",
+                    "priority_minor",
+                    Number((e.currentTarget as HTMLInputElement).value) || 500,
+                  ),
+                )}
+            />
+          </label>
+          <label>
+            <span>Billing Sovereign (minor)</span>
+            <input
+              type="number"
+              min="1"
+              value={Math.round(relayReport.billingSovereignCr * 100)}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "billing_tariff",
+                    "sovereign_minor",
+                    Number((e.currentTarget as HTMLInputElement).value) || 50000,
+                  ),
+                )}
+            />
+          </label>
+        </div>
+
+        <div class="gov-list">
+          <strong>Concession Governments ({relayReport.governments.length})</strong>
+          {#each relayReport.governments as gov (gov.port)}
+            <div class="gov-row">
+              <code>{gov.port}</code>
+              <span>{gov.government}</span>
+              <span class="muted">({gov.institution})</span>
+            </div>
+          {/each}
+        </div>
+      </div>
+    </div>
+  </div>
+{:else if shape === "proving_conduct" && conductReport}
+  <div class="rc-studio">
+    <div class="rc-summary">
+      <span class="pill">
+        Conduct Suite: <strong>{conductReport.name}</strong>
+      </span>
+      <span class="pill">
+        Convoy: <strong>{conductReport.escortUnit} + {conductReport.carrierUnit}</strong>
+      </span>
+      <span class="pill">
+        Cargo: <strong>{conductReport.cargoQty}× {conductReport.cargoCommodity} (gr {conductReport.cargoGrade}, max {conductReport.cargoMaxMassKg} kg)</strong>
+      </span>
+      <span class="pill">
+        Seeds: <strong>{conductReport.seeds.length} ({conductReport.maximumS}s cap)</strong>
+      </span>
+    </div>
+
+    {#if conductReport.warnings.length > 0}
+      <div class="rc-warn" role="status">
+        {#each conductReport.warnings as w, idx (idx)}
+          <span>Warning: {w}</span>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="rc-card">
+      <strong>Safe-Conduct Role Coverage Matrix (Escort {conductReport.escortCount} · Transit {conductReport.transitCount})</strong>
+      <table class="case-table">
+        <thead>
+          <tr>
+            <th>Proving Case</th>
+            <th>Escort Role</th>
+            <th>Transit Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each conductReport.rows as row (row.name)}
+            <tr class:uncov={row.uncovered}>
+              <td><code>{row.name}</code></td>
+              <td>
+                <button
+                  type="button"
+                  class="role-btn"
+                  class:on={row.inEscort}
+                  aria-label="Toggle Escort case {row.name}"
+                  onclick={() =>
+                    onChange(toggleConductRoleCase(documentJson, "escort_cases", row.name))}
+                >
+                  {row.inEscort ? "Assigned" : "Off"}
+                </button>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="role-btn"
+                  class:on={row.inTransit}
+                  aria-label="Toggle Transit case {row.name}"
+                  onclick={() =>
+                    onChange(toggleConductRoleCase(documentJson, "transit_cases", row.name))}
+                >
+                  {row.inTransit ? "Assigned" : "Off"}
+                </button>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .rc-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rc-summary,
+  .sim-strip,
+  .rc-warn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pill {
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+  }
+  .pill.ok {
+    border-color: rgba(52, 211, 153, 0.5);
+    color: #a7f3d0;
+  }
+  .pill.err {
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+  }
+  .rc-warn {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(127, 29, 29, 0.28);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #fecaca;
+    font-size: 11px;
+  }
+  .rc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 8px;
+  }
+  .rc-card {
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .slider-lbl {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .win-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .axis-lbl {
+    font-size: 8px;
+    fill: #94a3b8;
+  }
+  .field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
+  }
+  .field-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .field-grid input {
+    background: rgba(2, 6, 23, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #f8fafc;
+    border-radius: 3px;
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+  .gov-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .gov-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .case-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .case-table th,
+  .case-table td {
+    text-align: left;
+    padding: 4px 6px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  }
+  .case-table tr.uncov td {
+    background: rgba(127, 29, 29, 0.22);
+  }
+  .role-btn {
+    background: rgba(30, 41, 59, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    color: #94a3b8;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .role-btn.on {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #34d399;
+    color: #a7f3d0;
+  }
+  .muted {
+    color: #94a3b8;
+  }
+</style>
