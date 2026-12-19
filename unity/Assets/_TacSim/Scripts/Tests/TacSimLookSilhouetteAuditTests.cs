@@ -103,5 +103,34 @@ namespace TacSim.Tests
             Assert.AreEqual(4, muzzle[0].AsInt());
             Assert.AreEqual(3, muzzle[1].AsInt());
         }
+
+        [Test]
+        public void LookSilhouetteAudit_PopulatesFacingMetricsAndFlagsUnknownPaletteGlyphs()
+        {
+            var badGlyphDoc = JsonNode.Parse(@"{
+                ""id"": ""glyph_test"", ""label"": ""Glyph Test"", ""short"": ""GT"",
+                ""size_cm"": [400, 200],
+                ""sprites"": {
+                    ""size"": [4, 4], ""anchor"": [2, 3],
+                    ""palette"": { ""t"": ""team"" },
+                    ""facings"": {
+                        ""front"": {
+                            ""still"": ["".tZ."", "".tt."", "".tQ."", ""....""],
+                            ""moving"": []
+                        }
+                    }
+                }
+            }");
+
+            var rep = TacSimLookSilhouetteAuditModel.Audit(badGlyphDoc);
+            Assert.AreEqual(1, rep.FacingMetrics.Count);
+            Assert.AreEqual("front", rep.FacingMetrics[0].Facing);
+            Assert.AreEqual(2, rep.FacingMetrics[0].BboxWidth);
+            Assert.AreEqual(3, rep.FacingMetrics[0].BboxHeight);
+            var finding = rep.Findings.Find(f => f.Code == "UNKNOWN_PALETTE_GLYPH");
+            Assert.IsNotNull(finding);
+            Assert.AreEqual("error", finding.Severity);
+            StringAssert.Contains("Q, Z", finding.Message);
+        }
     }
 }

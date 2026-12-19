@@ -16,6 +16,7 @@ export type LookSilhouetteFindingCode =
   | "LOW_DOLL_SYMMETRY"
   | "EMPTY_SPRITE_FRAME"
   | "OFF_CENTER_SPRITE"
+  | "UNKNOWN_PALETTE_GLYPH"
   | "LOW_PALETTE_CONTRAST"
   | "LOW_TEAM_LIVERY_SHARE"
   | "FACING_SILHOUETTE_DRIFT"
@@ -288,6 +289,7 @@ export function auditLookSilhouette(
 
       const g = analyzeGrid(model.still, sheet.width, sheet.height);
       let facingTeam = 0;
+      const unknownGlyphs = new Set<string>();
       for (let y = 0; y < sheet.height; y++) {
         const row = model.still[y] ?? "";
         for (let x = 0; x < sheet.width; x++) {
@@ -299,8 +301,17 @@ export function auditLookSilhouette(
             if (mat === "team" || mat === "team-dark" || mat === "team-light") {
               facingTeam++;
             }
+          } else {
+            unknownGlyphs.add(ch);
           }
         }
+      }
+      if (unknownGlyphs.size > 0) {
+        findings.push({
+          code: "UNKNOWN_PALETTE_GLYPH",
+          severity: "error",
+          message: `Sprite facing "${facing}" still frame uses glyph(s) absent from sprites.palette: ${[...unknownGlyphs].sort().join(", ")}.`,
+        });
       }
 
       const fillPct = Math.round((g.opaqueCount / g.totalCells) * 100);

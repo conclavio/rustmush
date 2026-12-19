@@ -14,6 +14,18 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioFacingSilhouetteMetrics
+    {
+        public string Facing = string.Empty;
+        public int FillPct;
+        public int TeamColorPct;
+        public int BboxWidth;
+        public int BboxHeight;
+        public int OffsetX;
+        public int OffsetY;
+        public bool IsEmpty;
+    }
+
     public sealed class StudioLookSilhouetteAuditReport
     {
         public bool HasDoll;
@@ -23,6 +35,7 @@ namespace TacSim.UI
         public int DollOffsetY;
         public bool HasSprites;
         public int DefinedFacingCount;
+        public readonly List<StudioFacingSilhouetteMetrics> FacingMetrics = new List<StudioFacingSilhouetteMetrics>();
         public double LuminanceSpan;
         public int TeamPixelSharePct;
         public int FillConsistencySpreadPct;
@@ -161,8 +174,10 @@ namespace TacSim.UI
 
                             var stillRows = ExtractStrings(fm["still"]);
                             var g = AnalyzeGrid(stillRows, sW, sH);
-                            int fillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total));
+                            int fillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total), MidpointRounding.AwayFromZero);
 
+                            int facingTeam = 0;
+                            var unknownGlyphs = new HashSet<char>();
                             for (int y = 0; y < sH; y++)
                             {
                                 string row = y < stillRows.Count ? stillRows[y] : string.Empty;
@@ -173,10 +188,38 @@ namespace TacSim.UI
                                     if (matByGlyph.TryGetValue(ch, out string mat))
                                     {
                                         usedMats.Add(mat);
-                                        if (mat == "team" || mat == "team-dark" || mat == "team-light") totalTeam++;
+                                        if (mat == "team" || mat == "team-dark" || mat == "team-light")
+                                        {
+                                            facingTeam++;
+                                            totalTeam++;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        unknownGlyphs.Add(ch);
                                     }
                                 }
                             }
+                            if (unknownGlyphs.Count > 0)
+                            {
+                                var sortedGlyphs = new List<string>();
+                                foreach (char ug in unknownGlyphs) sortedGlyphs.Add(ug.ToString());
+                                sortedGlyphs.Sort(StringComparer.Ordinal);
+                                AddFinding(rep, "error", "UNKNOWN_PALETTE_GLYPH", $"Sprite facing '{fn}' still frame uses glyph(s) absent from sprites.palette: {string.Join(", ", sortedGlyphs)}.");
+                            }
+
+                            int teamPct = g.Opaque > 0 ? (int)Math.Round(facingTeam * 100.0 / g.Opaque, MidpointRounding.AwayFromZero) : 0;
+                            rep.FacingMetrics.Add(new StudioFacingSilhouetteMetrics
+                            {
+                                Facing = fn,
+                                FillPct = fillPct,
+                                TeamColorPct = teamPct,
+                                BboxWidth = g.Opaque > 0 ? g.MaxX - g.MinX + 1 : 0,
+                                BboxHeight = g.Opaque > 0 ? g.MaxY - g.MinY + 1 : 0,
+                                OffsetX = g.OffsetX,
+                                OffsetY = g.OffsetY,
+                                IsEmpty = g.Opaque == 0,
+                            });
 
                             totalOpaque += g.Opaque;
                             if (g.Opaque == 0)
@@ -261,9 +304,12 @@ namespace TacSim.UI
                             fixedCount++;
                             if (fm["muzzles"].IsObject)
                             {
-                                foreach (var mkv in fm["muzzles"].AsObject())
+                                var muzzlesObj = fm["muzzles"].AsObject();
+                                var muzzleKeys = new List<string>(muzzlesObj.Keys);
+                                for (int k = 0; k < muzzleKeys.Count; k++)
                                 {
-                                    var pair = mkv.Value.AsArray();
+                                    string mKey = muzzleKeys[k];
+                                    var pair = muzzlesObj[mKey].AsArray();
                                     if (pair != null && pair.Count >= 2)
                                     {
                                         int mx = Math.Max(0, Math.Min(sW - 1, pair[0].AsInt(0) + dx));
@@ -271,7 +317,7 @@ namespace TacSim.UI
                                         var shifted = JsonNode.NewArray();
                                         shifted.Add(JsonNode.FromLong(mx));
                                         shifted.Add(JsonNode.FromLong(my));
-                                        fm["muzzles"][mkv.Key] = shifted;
+                                        muzzlesObj[mKey] = shifted;
                                     }
                                 }
                             }
@@ -313,7 +359,7 @@ namespace TacSim.UI
             }
             if (matched == null || matched.SizeWidthCm <= 0 || matched.SizeHeightCm <= 0) return doc;
             var cur = doc["size_cm"].AsArray();
-            if (cur != null && cur.Count >= 2 && cur[0].AsInt() == matched.SizeWidthCm && cur[1].AsInt() == matched.SizeHeightCm)
+            if (cur != null && cur.Count >= 2 && cur[0].AsLong() == matched.SizeWidthCm && cur[1].AsLong() == matched.SizeHeightCm)
                 return doc;
             var next = doc.Clone();
             var sz = JsonNode.NewArray();

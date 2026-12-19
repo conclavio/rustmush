@@ -153,4 +153,28 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     // Bbox [0..1, 0..1] shifted by (+3, +3) to center [3..4, 3..4] -> muzzle [1,0] becomes [4,3]
     expect(muzzles.cannon).toEqual([4, 3]);
   });
+
+  it("flags sprite still glyphs absent from sprites.palette as UNKNOWN_PALETTE_GLYPH error", () => {
+    const badGlyphDoc: JsonValue = {
+      id: "glyph_test",
+      label: "Glyph Test",
+      short: "GT",
+      size_cm: [400, 200],
+      sprites: {
+        size: [4, 4],
+        anchor: [2, 3],
+        palette: { t: "team" },
+        facings: {
+          front: {
+            still: [".tZ.", ".tt.", ".tQ.", "...."],
+            moving: [],
+          },
+        },
+      },
+    };
+    const rep = auditLookSilhouette(badGlyphDoc);
+    const finding = rep.findings.find((f) => f.code === "UNKNOWN_PALETTE_GLYPH");
+    expect(finding?.severity).toBe("error");
+    expect(finding?.message).toContain("Q, Z");
+  });
 });

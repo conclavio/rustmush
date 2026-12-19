@@ -106,10 +106,16 @@ namespace TacSim.UI
             int scale = Math.Max(0, def.Int("scale", 2));
             double divisor = Math.Pow(10.0, scale);
             report.TankUnitId = def.Str("tank", "tacsim.unit.line_tank");
-            report.TankPriceCr = def.Long("tank_minor", 10000000L) / divisor;
+            long tankMinor = def.Long("tank_minor", 10000000L);
+            report.TankPriceCr = tankMinor / divisor;
             report.FittingFeeCr = def.Long("fitting_minor", 10000L) / divisor;
             report.UngovernFeeCr = def.Long("ungovern_minor", 10000L) / divisor;
             report.IntegrationPermille = def.Int("integration_permille", 100);
+
+            if (tankMinor <= 0L)
+                report.Warnings.Add("Tank reference price (tank_minor) must be positive.");
+            if (report.FittingFeeCr < 0.0 || report.UngovernFeeCr < 0.0)
+                report.Warnings.Add("Hardware fitting and ungovern fees cannot be negative.");
 
             var prices = new Dictionary<string, double>(StringComparer.Ordinal);
             if (goodsCatalog != null)
@@ -139,6 +145,7 @@ namespace TacSim.UI
                 tier.MonthlyCapValueCr = Math.Round(tier.MonthlyDies * tier.CorePriceCr, 0);
 
                 double matCost = 0.0;
+                bool hasInvalidLine = false;
                 var seenGoods = new HashSet<string>(StringComparer.Ordinal);
                 if (rawChain != null && i < rawChain.Count)
                 {
@@ -148,9 +155,16 @@ namespace TacSim.UI
                         for (int j = 0; j < lines.Count; j++)
                         {
                             var item = lines[j];
-                            if (!item.IsObject) continue;
-                            string good = item.Str("good", string.Empty);
-                            int units = Math.Max(0, item.Int("units", 0));
+                            if (!item.IsObject)
+                            {
+                                hasInvalidLine = true;
+                                continue;
+                            }
+                            string good = item.Str("good", string.Empty).Trim();
+                            int rawUnits = item.Int("units", 0);
+                            if (string.IsNullOrEmpty(good) || rawUnits <= 0)
+                                hasInvalidLine = true;
+                            int units = Math.Max(0, rawUnits);
                             bool known = prices.TryGetValue(good, out double unitCr);
                             double lineTotal = unitCr * units;
                             matCost += lineTotal;
@@ -169,6 +183,8 @@ namespace TacSim.UI
                         }
                     }
                 }
+                if (hasInvalidLine)
+                    report.Warnings.Add($"{ClassLabels[i]} die chain contains a line with missing commodity or non-positive units.");
 
                 tier.MaterialCostCr = Math.Round(matCost, 2);
                 tier.GrossMarginCr = Math.Round(tier.CorePriceCr - matCost, 2);
@@ -351,6 +367,25 @@ namespace TacSim.UI
                     prices[goodsCatalog[i].Id] = goodsCatalog[i].ReferenceMajor;
             }
 
+            long rawTankMinor = def.Long("tank_minor", 10000000L);
+            if (rawTankMinor <= 0L)
+            {
+                defObj["tank_minor"] = JsonNode.FromLong(10000000L);
+                fixedCount++;
+            }
+            long rawFitting = def.Long("fitting_minor", 10000L);
+            if (rawFitting < 0L)
+            {
+                defObj["fitting_minor"] = JsonNode.FromLong(0L);
+                fixedCount++;
+            }
+            long rawUngovern = def.Long("ungovern_minor", 10000L);
+            if (rawUngovern < 0L)
+            {
+                defObj["ungovern_minor"] = JsonNode.FromLong(0L);
+                fixedCount++;
+            }
+
             int rawPerm = def.Int("integration_permille", 100);
             int clampedPerm = Math.Max(0, Math.Min(1000, rawPerm));
             if (clampedPerm != rawPerm)
@@ -362,7 +397,7 @@ namespace TacSim.UI
             var rawChain = def["die_chain"].AsArray();
             var nextChain = JsonNode.NewArray();
             double[] matCostsCr = new double[3];
-            bool chainChanged = false;
+            bool chainChanged = rawChain == null || rawChain.Count != 3;
             for (int i = 0; i < 3; i++)
             {
                 var order = new List<string>();
@@ -497,7 +532,7 @@ namespace TacSim.UI
                         adj[nodeB].Add(nodeA);
                     }
                     if (cap <= 0.0) report.Warnings.Add($"Relay pair \"{kv.Key}\" has zero bandwidth.");
-                    report.TotalBandwidth += cap;
+                    if (!broken) report.TotalBandwidth += cap;
                     report.Links.Add(new StudioRelayTopologyLink
                     {
                         Id = kv.Key,

@@ -179,5 +179,42 @@ describe("hardware-relay-studio", () => {
     expect(chainRep.articulationNodes).toEqual(["b", "c"]);
     expect(chainRep.warnings.some((w) => w.includes("loops node"))).toBe(true);
     expect(chainRep.nodes.find((n) => n.id === "a")?.degree).toBe(1);
+    // Self-loop pair must NOT inflate active totalBandwidth (only ab+bc+cd = 12)
+    expect(chainRep.totalBandwidth).toBe(12);
+  });
+
+  it("flags negative hardware fees, zero tank_minor, and invalid die-chain lines and repairs them", () => {
+    const doc = {
+      entries: {
+        "tacsim.hardware.catalogue": {
+          kind: "hardware_catalogue",
+          def: {
+            scale: 2,
+            tank_minor: 0,
+            fitting_minor: -500,
+            ungovern_minor: -100,
+            core_minor: [300_000, 800_000, 2_500_000],
+            integration_permille: 100,
+            monthly_dies: [64, 16, 4],
+            die_chain: [
+              [{ good: "instrument_boards", units: 0 }, { good: "", units: 2 }],
+            ],
+          },
+        },
+      },
+    };
+    const before = analyzeGovernedHardware(doc.entries["tacsim.hardware.catalogue"].def, SAMPLE_GOODS);
+    expect(before.warnings.some((w) => w.includes("tank_minor"))).toBe(true);
+    expect(before.warnings.some((w) => w.includes("negative"))).toBe(true);
+    expect(before.warnings.some((w) => w.includes("non-positive units"))).toBe(true);
+
+    const { doc: repaired, fixedCount } = repairGovernedHardware(doc, "tacsim.hardware.catalogue", SAMPLE_GOODS);
+    expect(fixedCount).toBeGreaterThanOrEqual(4);
+    const after = analyzeGovernedHardware(
+      (repaired as typeof doc).entries["tacsim.hardware.catalogue"].def,
+      SAMPLE_GOODS,
+    );
+    expect(after.warnings).toEqual([]);
+    expect(after.tankPriceCr).toBe(100_000);
   });
 });

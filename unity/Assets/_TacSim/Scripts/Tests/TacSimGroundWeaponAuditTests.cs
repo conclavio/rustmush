@@ -89,5 +89,50 @@ namespace TacSim.Tests
             var reduced = TacSimComponentStudioModel.AdjustWeaponCycleMs(repaired, "tacsim.weapon.bad_gun", -4000L);
             Assert.AreEqual(5000L, reduced["entries"]["tacsim.weapon.bad_gun"]["def"].Long("cycle_ms", 0L));
         }
+
+        [Test]
+        public void SaturatedMaxRangeBandsSeparateStrictlyInvalidDeliveryAndMissingAmmoRepairCleanly()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.sat_gun"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.weapon.sat_gun"": {
+                        ""kind"": ""weapon"",
+                        ""def"": {
+                            ""label"": ""Saturated Plasma"",
+                            ""delivery"": ""plasma"",
+                            ""bands"": [
+                                { ""max_range_cm"": 10000000, ""dispersion_mrad"": 4 },
+                                { ""max_range_cm"": 10000000, ""dispersion_mrad"": 6 },
+                                { ""max_range_cm"": 12000000, ""dispersion_mrad"": 8 }
+                            ],
+                            ""cycle_ms"": 10000,
+                            ""ammunition"": """",
+                            ""burst_rounds"": 1,
+                            ""muzzle_speed_cms"": 100000,
+                            ""heat_per_shot"": 0
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimGroundWeaponAuditModel.Analyze(doc["entries"]["tacsim.weapon.sat_gun"]["def"]);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "INVALID_DELIVERY_KIND"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "MISSING_AMMUNITION_ID"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "BANDS_NOT_ASCENDING"));
+
+            var repaired = TacSimGroundWeaponAuditModel.NormalizeBounds(doc, "tacsim.weapon.sat_gun", out int fixedCount);
+            Assert.AreEqual(3, fixedCount);
+            var def = repaired["entries"]["tacsim.weapon.sat_gun"]["def"];
+            var after = TacSimGroundWeaponAuditModel.Analyze(def);
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual("direct", def.Str("delivery", string.Empty));
+            Assert.AreEqual("tacsim.ammunition.he_105", def.Str("ammunition", string.Empty));
+            var bands = def["bands"].AsArray();
+            long r0 = bands[0].Long("max_range_cm", 0L);
+            long r1 = bands[1].Long("max_range_cm", 0L);
+            long r2 = bands[2].Long("max_range_cm", 0L);
+            Assert.IsTrue(r0 < r1 && r1 < r2 && r2 <= TacSimGroundWeaponAuditModel.MaxRangeCm);
+        }
     }
 }
