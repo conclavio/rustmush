@@ -56,6 +56,11 @@
     seedMissingStationDetails,
     type StationDetailAuditReport,
   } from "$lib/content/station-detail-audit";
+  import {
+    auditStationPortBindings,
+    repairStationPortBindings,
+    type StationPortBindingReport,
+  } from "$lib/content/station-port-binding-audit";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -127,6 +132,7 @@
   let showOccupancyDrawer = $state<boolean>(false);
   let showProseLinter = $state<boolean>(false);
   let showDetailAudit = $state<boolean>(false);
+  let showPortBindingAudit = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
@@ -134,6 +140,9 @@
   const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
   const proseLint = $derived<StationProseLintReport>(lintStationProse(blueprint));
   const detailAudit = $derived<StationDetailAuditReport>(auditStationDetails(blueprint));
+  const portBindingAudit = $derived<StationPortBindingReport>(
+    auditStationPortBindings(blueprint, catalog),
+  );
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -718,6 +727,16 @@
         >
           Details {detailAudit.coveragePct}% ({detailAudit.totalDetails} kw)
         </button>
+        {#if portBindingAudit.matchedPortId}
+          <button
+            type="button"
+            class="prose-pill-btn"
+            class:warn={portBindingAudit.findings.length > 0}
+            onclick={() => (showPortBindingAudit = !showPortBindingAudit)}
+          >
+            Port Roles {portBindingAudit.bindingScore}% ({portBindingAudit.boundRoles}/{portBindingAudit.totalRoles})
+          </button>
+        {/if}
         <label class="walk-toggle">
           <input type="checkbox" bind:checked={showWalkabilityOverlay} />
           <span>Reachability Overlay</span>
@@ -781,6 +800,66 @@
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showPortBindingAudit && portBindingAudit.matchedPortId}
+      <div
+        class="prose-lint-drawer"
+        data-testid="station-port-binding-drawer"
+        aria-label="Station port role and berth gallery binding audit"
+      >
+        <div class="prose-drawer-head">
+          <strong>
+            Port Role &amp; Berth Gallery Bindings: {portBindingAudit.matchedPortVenue} ({portBindingAudit.boundRoles}/{portBindingAudit.totalRoles} roles · {portBindingAudit.vendorCount} vendors · Dock {portBindingAudit.galleryHasDockMarker ? "tagged" : "missing"})
+          </strong>
+          {#if portBindingAudit.findings.length > 0 && documentJson && blueprint}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              onclick={() => {
+                if (!documentJson || !blueprint) return;
+                const { doc: fixed, fixedCount } = repairStationPortBindings(
+                  documentJson,
+                  blueprint,
+                  catalog,
+                );
+                if (fixedCount > 0) {
+                  onChange(fixed);
+                  onStatus?.(
+                    `Repaired ${fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
+                  );
+                }
+              }}
+            >
+              Repair Port Bindings ({portBindingAudit.findings.length})
+            </button>
+          {/if}
+        </div>
+        {#if portBindingAudit.findings.length === 0}
+          <div class="prose-ok">
+            All port role rooms resolve, public roles are reachable, and berth gallery carries port.dock.
+          </div>
+        {:else}
+          <div class="prose-list">
+            {#each portBindingAudit.findings.slice(0, 12) as finding, idx (`${finding.code}-${finding.role}-${idx}`)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                class:err={finding.severity === "error"}
+                onclick={() => {
+                  activeDeck = finding.deckIndex;
+                  if (finding.roomId && blueprint.rooms.some((r) => r.id === finding.roomId)) {
+                    selectedRoomId = finding.roomId;
+                  }
+                }}
+              >
+                <span>[{finding.code}] {finding.message}</span>
+                <em>Inspect</em>
+              </button>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}

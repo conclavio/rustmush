@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import StationLayoutStudio from "./StationLayoutStudio.svelte";
+import type { JsonValue } from "$lib/proto";
+import { emptyCatalog } from "$lib/content/store";
+
+describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
+  it("opens Port Roles drawer, flags missing dock marker and missing role room, and repairs on click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "campaign_seed" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4 }] },
+        },
+        "room.c01_berth_gallery": {
+          kind: "room",
+          def: {
+            name: "Berth Gallery",
+            short_desc: "Gallery.",
+            desc: "Berth gallery.",
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[0, 0], [20, 20]] },
+          },
+        },
+        "room.c03_arrivals": {
+          kind: "room",
+          def: {
+            name: "Arrivals",
+            short_desc: "Arrivals.",
+            desc: "Arrivals.",
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[25, 0], [45, 20]] },
+          },
+        },
+        "exit.a": {
+          kind: "exit",
+          def: { from: "room.c01_berth_gallery", to: "room.c03_arrivals", names: ["In;in", "Out;out"] },
+        },
+      },
+    };
+    const cat = emptyCatalog();
+    cat.ports = [
+      {
+        id: "ceres_port",
+        venue: "Ceres Freeport",
+        location: "ceres_freeport",
+        area: "neighborhood.ceres_freeport",
+        gallery: "neighborhood.ceres_freeport.room.c01_berth_gallery",
+        rooms: {
+          arrivals: "neighborhood.ceres_freeport.room.c03_arrivals",
+          exchange: "neighborhood.ceres_freeport.room.c07_exchange",
+        },
+        orgs: ["freeport_exchange"],
+        vendors: ["freeport_exchange", "occator"],
+      },
+    ];
+    const onChange = vi.fn();
+
+    render(StationLayoutStudio, { props: { documentJson: doc, catalog: cat, onChange } });
+
+    await fireEvent.click(screen.getByRole("button", { name: /Port Roles/i }));
+    const drawer = screen.getByTestId("station-port-binding-drawer");
+    expect(drawer.textContent).toContain("GALLERY_MISSING_DOCK_MARKER");
+    expect(drawer.textContent).toContain("MISSING_PORT_ROLE_ROOM");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Repair Port Bindings/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
+    const entries = updated.entries as Record<string, Record<string, unknown>>;
+    expect(entries["room.c07_exchange"]).toBeTruthy();
+    const galleryDef = entries["room.c01_berth_gallery"]?.def as Record<string, unknown>;
+    expect(galleryDef.markers).toContain("port.dock");
+  });
+});

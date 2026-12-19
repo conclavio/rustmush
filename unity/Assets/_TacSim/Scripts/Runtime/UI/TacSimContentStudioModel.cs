@@ -43,6 +43,7 @@ namespace TacSim.UI
         public string Venue = string.Empty;
         public string Location = string.Empty;
         public string Area = string.Empty;
+        public string Gallery = string.Empty;
         public readonly Dictionary<string, string> Rooms = new Dictionary<string, string>(StringComparer.Ordinal);
         public readonly List<string> Orgs = new List<string>();
         public readonly List<string> Vendors = new List<string>();
@@ -239,6 +240,7 @@ namespace TacSim.UI
                         Venue = p.Str("venue", string.Empty),
                         Location = p.Str("location", string.Empty),
                         Area = p.Str("area", string.Empty),
+                        Gallery = p.Str("gallery", string.Empty),
                     };
                     var roomsObj = p["rooms"].AsObject();
                     if (roomsObj != null)
