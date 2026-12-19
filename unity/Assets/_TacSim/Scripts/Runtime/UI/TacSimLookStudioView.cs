@@ -47,6 +47,7 @@ namespace TacSim.UI
         public string SummaryText => _summaryText != null ? _summaryText.text : string.Empty;
         public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
         public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
+        public StudioSpriteMuzzleAuditReport LastSpriteMuzzleAudit { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
         {
@@ -268,6 +269,88 @@ namespace TacSim.UI
             return TacSimSpriteSheetModel.ResolvePlaybackFrame(_sheet, facing, mode, _spriteAnimStep);
         }
 
+        public void FloodFillSpriteFrame(string facing, string pose, int frameIndex, int x, int y, char glyph)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.FloodFill(_sheet, facing, pose, frameIndex, x, y, glyph, MirrorHorizontal);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Flood-filled region at ({x}, {y}) on {facing} {pose}.");
+        }
+
+        public void ShiftSpriteFrame(string facing, string pose, int frameIndex, int dx, int dy)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.ShiftFrame(_sheet, facing, pose, frameIndex, dx, dy);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Shifted {facing} {pose} frame by ({dx}, {dy}).");
+        }
+
+        public void FlipSpriteFrameHorizontal(string facing, string pose, int frameIndex)
+        {
+            if (_sheet == null) return;
+            TacSimSpriteSheetModel.FlipFrameHorizontal(_sheet, facing, pose, frameIndex);
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Flipped {facing} {pose} frame horizontally.");
+        }
+
+        public void CopyStillToMovingFrame(string facing, int index)
+        {
+            if (_sheet == null) return;
+            if (!TacSimSpriteSheetModel.CopyStillToMovingFrame(_sheet, facing, index)) return;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Copied still frame into {facing} moving[{index}].");
+        }
+
+        public int TriggerRepairSpriteSheet()
+        {
+            if (_sheet == null) return 0;
+            int fixedCount = TacSimSpriteSheetModel.RepairSheet(_sheet);
+            if (fixedCount <= 0) return 0;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Repaired {fixedCount} sprite sheet issue(s).");
+            return fixedCount;
+        }
+
+        public int TriggerSyncSpriteMuzzles()
+        {
+            if (_sheet == null) return 0;
+            var slots = CollectBoundWeaponSlots();
+            int fixedCount = TacSimSpriteSheetModel.SyncMuzzlesToUnits(_sheet, slots);
+            if (fixedCount <= 0) return 0;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Synced {fixedCount} sprite muzzle pin(s) to bound unit weapons.");
+            return fixedCount;
+        }
+
+        private List<string> CollectBoundWeaponSlots()
+        {
+            var slots = new List<string>();
+            if (_look == null || _catalog == null) return slots;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _catalog.Units.Count; i++)
+            {
+                var u = _catalog.Units[i];
+                if (!_look.Units.Contains(u.UnitId)) continue;
+                for (int w = 0; w < u.WeaponSlots.Count; w++)
+                {
+                    if (seen.Add(u.WeaponSlots[w])) slots.Add(u.WeaponSlots[w]);
+                }
+            }
+            return slots;
+        }
+
         public void TriggerAutoCenterFrames()
         {
             if (_activeDoc == null) return;
@@ -385,7 +468,18 @@ namespace TacSim.UI
             if (_sheet != null)
             {
                 var spIssues = TacSimSpriteSheetModel.Validate(_sheet);
-                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")}");
+                var boundSlots = CollectBoundWeaponSlots();
+                LastSpriteMuzzleAudit = boundSlots.Count > 0
+                    ? TacSimSpriteSheetModel.AuditMuzzlesAgainstUnits(_sheet, boundSlots)
+                    : null;
+                string muzzleSuffix = LastSpriteMuzzleAudit != null
+                    ? $" | Muzzles: {LastSpriteMuzzleAudit.Score}%"
+                    : string.Empty;
+                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")}{muzzleSuffix}");
+            }
+            else
+            {
+                LastSpriteMuzzleAudit = null;
             }
             if (_catalog != null && _catalog.Models.Count > 0)
             {
