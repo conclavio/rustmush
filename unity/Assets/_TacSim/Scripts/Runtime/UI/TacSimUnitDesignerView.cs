@@ -189,6 +189,83 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Mounted {sensorId} ({compId}) on {sec}.");
         }
 
+        public bool TriggerMountCore(string coreId)
+        {
+            if (_doc == null || _model == null || string.IsNullOrWhiteSpace(coreId)) return false;
+            string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
+            string compId = TacSimUnitDesignerModel.NextUniqueComponentId(_doc, "core");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, compId, sec, "core", coreId.Trim());
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Mounted compute core {coreId.Trim()} ({compId}) on {sec}.");
+            return true;
+        }
+
+        public bool TriggerMountPlant(string plantId)
+        {
+            if (_doc == null || _model == null || string.IsNullOrWhiteSpace(plantId)) return false;
+            string sec = !string.IsNullOrEmpty(SelectedSectionId) ? SelectedSectionId : (_model.Sections.Count > 0 ? _model.Sections[0].Id : "hull");
+            string compId = TacSimUnitDesignerModel.NextUniqueComponentId(_doc, "power");
+            var updated = TacSimUnitDesignerModel.AddComponent(_doc, compId, sec, "power", plantId.Trim());
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Mounted power plant {plantId.Trim()} ({compId}) on {sec}.");
+            return true;
+        }
+
+        public bool TriggerUpdateComponentRef(int index, string newRefId)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(newRefId)) return false;
+            var updated = TacSimUnitDesignerModel.UpdateComponentRef(_doc, index, newRefId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Updated component #{index + 1} ref to {newRefId.Trim()}.");
+            return true;
+        }
+
+        public bool TriggerUpdateUnitIdentity(
+            string label = null,
+            string unitClass = null,
+            int? sensorHeightCm = null,
+            int? heatMax = null,
+            int? heatDissipationPerS = null,
+            string note = null)
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitDesignerModel.UpdateUnitIdentity(_doc, label, unitClass, sensorHeightCm, heatMax, heatDissipationPerS, note);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, "Updated unit identity and thermal parameters.");
+            return true;
+        }
+
+        public bool TriggerUpdateSectionFacetArmor(string sectionId, string facetId, int armor)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(sectionId) || string.IsNullOrWhiteSpace(facetId)) return false;
+            var updated = TacSimUnitDesignerModel.UpdateSectionArmor(_doc, sectionId, facetId, armor);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Set {sectionId}.{facetId} armor to {Math.Max(0, armor)}.");
+            return true;
+        }
+
+        public bool TriggerUpdateMobility(
+            int? maxSpeedCms = null,
+            int? accelCms2 = null,
+            int? brakeCms2 = null,
+            int? turnRateMdegS = null)
+        {
+            if (_doc == null) return false;
+            var updated = TacSimUnitDesignerModel.UpdateMobility(_doc, maxSpeedCms, accelCms2, brakeCms2, turnRateMdegS);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, "Updated unit mobility parameters.");
+            return true;
+        }
+
+        public bool TriggerUpdateStowageBay(string bayId, long? maxMassKg = null, long? maxVolumeL = null)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(bayId)) return false;
+            var updated = TacSimUnitDesignerModel.UpdateStowageBay(_doc, bayId, maxMassKg, maxVolumeL);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Updated stowage bay {bayId}.");
+            return true;
+        }
+
         public void BoostShipDrive(double accelDeltaMg)
         {
             if (_doc == null || _model == null) return;

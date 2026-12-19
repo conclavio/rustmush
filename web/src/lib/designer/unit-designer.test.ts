@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDesignPrRequest,
+  buildDesignPrSummary,
+  coreComponents,
+  cores,
+  designSlug,
   DRAFT_KEY,
   type Draft,
   History,
@@ -13,10 +18,14 @@ import {
   rename,
   saveDraft,
   sections,
+  sensorComponents,
+  sensors,
+  setCore,
   setFacetArmor,
   setInternals,
   setMaxSpeed,
   setModel,
+  setSensor,
   setWeapon,
   setWeaponName,
   slugOf,
@@ -125,6 +134,37 @@ describe("the unit designer's engine (doc 31 cut UD.2)", () => {
     expect(rules.text.endsWith("}\n")).toBe(true);
     expect(JSON.parse(look.text).units).toEqual([d.id]);
     expect(look.text).toContain('\n  "units": [');
+  });
+
+  it("edits sensor and compute-core components and builds paired source-tree PR payloads", () => {
+    let d = tank();
+    const initialSensors = sensorComponents(d);
+    const initialCores = coreComponents(d);
+    expect(initialSensors.length).toBeGreaterThan(0);
+    expect(initialCores.length).toBeGreaterThan(0);
+    const nextSensor = sensors().find((s) => s.id !== initialSensors[0]!.sensor) ?? sensors()[0]!;
+    const nextCore = cores().find((c) => c.id !== initialCores[0]!.core) ?? cores()[0]!;
+
+    d = setSensor(d, initialSensors[0]!.id, nextSensor.id);
+    d = setCore(d, initialCores[0]!.id, nextCore.id);
+    expect(sensorComponents(d)[0]!.sensor).toBe(nextSensor.id);
+    expect(coreComponents(d)[0]!.core).toBe(nextCore.id);
+    expect(designSlug(d)).toBe("line_tank_mk2");
+
+    const pack = { manifest: { id: "tacsim.pack.line_tank_mk2" }, entries: {} };
+    const summary = buildDesignPrSummary(d, pack);
+    expect(summary.rulesPath).toBe("crates/tacsim/content/units/line_tank_mk2.json");
+    expect(summary.lookPath).toBe("crates/mush-pixel/looks/line_tank_mk2.json");
+    expect(summary.registrationSnippet).toContain("units/line_tank_mk2.json");
+    expect(summary.registrationSnippet).toContain("tacsim.pack.line_tank_mk2");
+
+    const req = buildDesignPrRequest(d, pack, { dryRun: true, baseBranch: "main" });
+    expect(req.dry_run).toBe(true);
+    expect(req.branch_slug).toBe("unit-line-tank-mk2");
+    expect(req.files.map((f) => f.path)).toEqual([
+      "crates/tacsim/content/units/line_tank_mk2.json",
+      "crates/mush-pixel/looks/line_tank_mk2.json",
+    ]);
   });
 });
 

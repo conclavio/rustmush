@@ -296,6 +296,23 @@ namespace TacSim.Tests
                 // Remove component #2 cleanly
                 Assert.IsTrue(view.TriggerRemoveComponent(1));
                 Assert.AreEqual(1, latest["entries"]["tacsim.unit.tank"]["def"]["components"].Count);
+                view.Refresh(latest);
+
+                // Mount core & plant, swap fitted refs, and trigger identity/armor/mobility/stowage mutations
+                Assert.IsTrue(view.TriggerMountCore("tacsim.core.line"));
+                view.Refresh(latest);
+                Assert.IsTrue(view.TriggerMountPlant("tacsim.plant.vehicle_mk1"));
+                view.Refresh(latest);
+                Assert.IsTrue(view.TriggerUpdateComponentRef(1, "tacsim.core.command"));
+                view.Refresh(latest);
+                Assert.AreEqual("tacsim.core.command", latest["entries"]["tacsim.unit.tank"]["def"]["components"][1]["role"].Str("core"));
+
+                Assert.IsTrue(view.TriggerUpdateUnitIdentity(label: "Command Tank", note: "Updated"));
+                view.Refresh(latest);
+                Assert.IsTrue(view.TriggerUpdateSectionFacetArmor("hull", "front", 320));
+                view.Refresh(latest);
+                Assert.AreEqual("Command Tank", view.CurrentModel.Label);
+                Assert.AreEqual(320, latest["entries"]["tacsim.unit.tank"]["def"]["sections"][0]["facets"][0].Int("armor"));
             }
             finally
             {

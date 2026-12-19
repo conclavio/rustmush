@@ -173,6 +173,27 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
+
+            // Paired Unit Designer rules pack + look source-tree PR payload parity
+            var unitPack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.line_tank_mk2"",""version"":1},""entries"":{}}");
+            var lookDoc = JsonNode.Parse(@"{""units"":[""tacsim.unit.design.line_tank_mk2""],""label"":""Line Tank Mk2""}");
+            var pairedReq = TacSimContentPrCoordinator.BuildPairedUnitAndLookPrPayload(
+                "tacsim.unit.design.line_tank_mk2",
+                unitPack,
+                lookDoc,
+                branchSlug: null,
+                title: null,
+                body: null,
+                baseBranch: "main",
+                dryRun: true,
+                out string regSnippet);
+            Assert.AreEqual("unit-line-tank-mk2", pairedReq.Str("branch_slug"));
+            Assert.AreEqual(true, pairedReq.Bool("dry_run"));
+            Assert.AreEqual(2, pairedReq["files"].Count);
+            Assert.AreEqual("crates/tacsim/content/units/line_tank_mk2.json", pairedReq["files"][0].Str("path"));
+            Assert.AreEqual("crates/mush-pixel/looks/line_tank_mk2.json", pairedReq["files"][1].Str("path"));
+            Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
+            Assert.That(regSnippet, Does.Contain("units/line_tank_mk2.json"));
         }
     }
 }
