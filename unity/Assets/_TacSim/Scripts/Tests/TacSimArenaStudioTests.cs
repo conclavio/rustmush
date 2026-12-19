@@ -120,5 +120,44 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("HOLD_OVERLAPS_ENTRY_ZONE")));
             Assert.IsTrue(rep.Objectives[0].OverlapsEntryZone);
         }
+
+        [Test]
+        public void Analyze_GuardsDuplicateEdgesTracksIsolatedNodesAndUnknownModeSpotRow()
+        {
+            var baseDoc = JsonNode.Parse(ProvingGroundJson);
+            var once = TacSimArenaStudioModel.AddWaypointNode(baseDoc, "spur_north", 140, 150, "xroads");
+            var twice = TacSimArenaStudioModel.AddWaypointNode(once, "spur_north", 140, 150, "xroads");
+            var repOnce = TacSimArenaStudioModel.Analyze(once);
+            var repTwice = TacSimArenaStudioModel.Analyze(twice);
+            Assert.AreEqual(repOnce.WaypointEdgeCount, repTwice.WaypointEdgeCount);
+
+            // Inject isolated node, reversed duplicate edge, and unknown mode spot
+            var doc = JsonNode.Parse(ProvingGroundJson);
+            var def = doc["entries"]["tacsim.arena.proving_ground"]["def"];
+            var iso = JsonNode.NewObject();
+            iso["id"] = JsonNode.FromString("lonely_outpost");
+            iso["x"] = JsonNode.FromLong(20);
+            iso["y"] = JsonNode.FromLong(20);
+            def["waypoints"]["nodes"].AsArray().Add(iso);
+            var dup = JsonNode.NewArray();
+            dup.Add(JsonNode.FromString("xroads"));
+            dup.Add(JsonNode.FromString("muster_red"));
+            def["waypoints"]["edges"].AsArray().Add(dup);
+            var badMode = JsonNode.NewObject();
+            badMode["mode"] = JsonNode.FromString("assault");
+            badMode["spot"] = JsonNode.FromString("Missing Spot");
+            badMode["radius_cells"] = JsonNode.FromLong(4);
+            badMode["hold_ms"] = JsonNode.FromLong(60000);
+            def["modes"].AsArray().Add(badMode);
+
+            var baseKm = TacSimArenaStudioModel.Analyze(baseDoc).RoadNetworkKm;
+            var rep = TacSimArenaStudioModel.Analyze(doc);
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("DUPLICATE_WAYPOINT_EDGE")));
+            Assert.AreEqual(baseKm, rep.RoadNetworkKm);
+            Assert.IsTrue(rep.IsolatedNodeIds.Contains("lonely_outpost"));
+            Assert.AreEqual(2, rep.Objectives.Count);
+            Assert.AreEqual("Missing Spot", rep.Objectives[1].Spot);
+            Assert.IsFalse(rep.Objectives[1].Balanced);
+        }
     }
 }

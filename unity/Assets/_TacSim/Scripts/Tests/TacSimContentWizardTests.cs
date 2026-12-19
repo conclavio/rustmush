@@ -158,6 +158,11 @@ namespace TacSim.Tests
             modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: true);
             Assert.AreEqual(6, modal.Workspace.Count);
 
+            modal.CreateNewLookFromWizard("vanguard_tank", "Vanguard Tank");
+            Assert.AreEqual(ContentStudioTab.Looks, modal.ActiveTab);
+            Assert.AreEqual("crates/mush-pixel/looks/vanguard_tank.json", modal.SelectedDocumentId);
+            Assert.AreEqual(7, modal.Workspace.Count);
+
             UnityEngine.Object.DestroyImmediate(go);
         }
     }

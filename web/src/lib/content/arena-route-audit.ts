@@ -21,6 +21,7 @@ export const MAX_KEY_SPOT_ROAD_GAP_M = 250;
 export type ArenaRouteFindingCode =
   | "DANGLING_WAYPOINT_EDGE"
   | "SELF_LOOP_WAYPOINT_EDGE"
+  | "DUPLICATE_WAYPOINT_EDGE"
   | "DISCONNECTED_WAYPOINT_COMPONENT"
   | "SPAWN_OUTSIDE_ENTRY_ZONE"
   | "DUPLICATE_TANK_CELL"
@@ -196,6 +197,7 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
 
   const findings: ArenaRouteFinding[] = [];
   let danglingEdgeCount = 0;
+  const seenUndirectedEdges = new Set<string>();
 
   for (const [a, b] of arena.waypointEdges) {
     if (a === b) {
@@ -218,6 +220,16 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
       });
       continue;
     }
+    const edgeKey = a < b ? `${a}::${b}` : `${b}::${a}`;
+    if (seenUndirectedEdges.has(edgeKey)) {
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_WAYPOINT_EDGE",
+        message: `Waypoint edge "${a} <-> ${b}" is declared more than once.`,
+      });
+      continue;
+    }
+    seenUndirectedEdges.add(edgeKey);
     const w = distM(na, nb, arena.cellCm);
     adj.get(a)?.push({ to: b, weightM: w });
     adj.get(b)?.push({ to: a, weightM: w });
@@ -510,13 +522,45 @@ export function healArenaGraphAndSpawns(
     }
   }
 
-  // 4. Normalize Hold mode canonical radius_cells & hold_ms bounds
+  // 4. Normalize Hold mode canonical radius_cells (including entry-zone clearance) & hold_ms bounds
+  const spotByName = new Map(arena.keySpots.map((sp) => [sp.name, sp]));
   const rawModes = Array.isArray(def.modes) ? (def.modes as Array<Record<string, unknown>>) : [];
   for (const m of rawModes) {
     const r = Math.round(Number(m.radius_cells ?? 0));
-    const clampedR = Math.max(1, Math.min(MAX_HOLD_RADIUS_CELLS, r));
-    if (clampedR !== r) {
-      m.radius_cells = clampedR;
+    let nextR = Math.max(1, Math.min(MAX_HOLD_RADIUS_CELLS, r));
+    const spotName = String(m.spot ?? "");
+    const spot = spotByName.get(spotName);
+    if (
+      spot &&
+      holdSquareOverlapsEntryZone(
+        spot.x,
+        spot.y,
+        nextR,
+        arena.cols,
+        arena.rows,
+        arena.entryZones,
+      ) !== null
+    ) {
+      let candidate = nextR - 1;
+      while (
+        candidate >= 1 &&
+        holdSquareOverlapsEntryZone(
+          spot.x,
+          spot.y,
+          candidate,
+          arena.cols,
+          arena.rows,
+          arena.entryZones,
+        ) !== null
+      ) {
+        candidate--;
+      }
+      if (candidate >= 1) {
+        nextR = candidate;
+      }
+    }
+    if (nextR !== r) {
+      m.radius_cells = nextR;
       fixedCount++;
     }
     const h = Math.round(Number(m.hold_ms ?? 0));

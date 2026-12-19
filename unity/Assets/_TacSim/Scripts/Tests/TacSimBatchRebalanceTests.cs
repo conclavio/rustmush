@@ -84,6 +84,22 @@ namespace TacSim.Tests
 
             var orePrev = TacSimBatchRebalanceModel.PreviewBatchMacro(ws3.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleShipPayloadDrive, DeltaPct = 25, FilterText = "ore" });
             Assert.AreEqual(3, orePrev.TotalFieldsChanged);
+
+            // Preserve strict bid < ask vendor spread under aggressive downward scaling + monotonic hardware_recipe work_units
+            var ws4 = new ContentWorkspaceChangeSet();
+            ws4.StageEdit("lane.tight", "lane/tight.json", null, JsonNode.Parse(@"{""entries"":{""ceres_port"":{""kind"":""port"",""def"":{""vendors"":[{""asks"":[{""good"":""water"",""price_major"":10}],""bids"":[{""good"":""water"",""price_major"":9}]}]}}}}"));
+            ws4.StageEdit("hardware.gov", "hardware/governed.json", null, JsonNode.Parse(@"{""entries"":{""core_refit"":{""kind"":""hardware_recipe"",""def"":{""label"":""Core Refit"",""work_units"":[10,8,9]}}}}"));
+
+            var vendDown = TacSimBatchRebalanceModel.PreviewBatchMacro(ws4.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleVendorSpreads, DeltaPct = -95, FilterText = "water" });
+            var vendNode = vendDown.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["vendors"][0];
+            Assert.AreEqual(1L, vendNode["bids"][0].Long("price_major", 0));
+            Assert.AreEqual(2L, vendNode["asks"][0].Long("price_major", 0));
+
+            var hwScaled = TacSimBatchRebalanceModel.PreviewBatchMacro(ws4.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleRecipeWorkUnits, DeltaPct = 20, FilterText = "core" });
+            var wuArr = hwScaled.AffectedFiles[0].NextDoc["entries"]["core_refit"]["def"]["work_units"].AsArray();
+            Assert.AreEqual(12L, wuArr[0].AsLong(0));
+            Assert.GreaterOrEqual(wuArr[1].AsLong(0), wuArr[0].AsLong(0));
+            Assert.GreaterOrEqual(wuArr[2].AsLong(0), wuArr[1].AsLong(0));
         }
     }
 }

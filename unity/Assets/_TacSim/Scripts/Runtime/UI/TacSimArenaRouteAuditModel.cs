@@ -236,6 +236,7 @@ namespace TacSim.UI
             var rawEdges = wp.IsObject ? wp["edges"].AsArray() : null;
             if (rawEdges != null)
             {
+                var seenUndirectedEdges = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < rawEdges.Count; i++)
                 {
                     var e = rawEdges[i].AsArray();
@@ -252,6 +253,12 @@ namespace TacSim.UI
                     {
                         rep.DanglingEdgeCount++;
                         AddFinding(rep, "error", "DANGLING_WAYPOINT_EDGE", $"Waypoint edge \"{a} -> {b}\" references a missing node.");
+                        continue;
+                    }
+                    string edgeKey = string.CompareOrdinal(a, b) < 0 ? (a + "::" + b) : (b + "::" + a);
+                    if (!seenUndirectedEdges.Add(edgeKey))
+                    {
+                        AddFinding(rep, "warning", "DUPLICATE_WAYPOINT_EDGE", $"Waypoint edge \"{a} <-> {b}\" is declared more than once.");
                         continue;
                     }
                     double w = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
@@ -547,6 +554,7 @@ namespace TacSim.UI
                 wp.AsObject()["edges"] = nextEdges;
             }
 
+            var zonesList = new List<(string team, int x0, int y0, int x1, int y1)>();
             var zoneByTeam = new Dictionary<string, (int x0, int y0, int x1, int y1)>(StringComparer.Ordinal);
             var rawZones = def["entry_zones"].AsArray();
             if (rawZones != null)
@@ -555,7 +563,24 @@ namespace TacSim.UI
                 {
                     var z = rawZones[i];
                     if (!z.IsObject) continue;
-                    zoneByTeam[z.Str("team", string.Empty)] = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                    string team = z.Str("team", string.Empty);
+                    var zTuple = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                    zoneByTeam[team] = zTuple;
+                    zonesList.Add((team, zTuple.Item1, zTuple.Item2, zTuple.Item3, zTuple.Item4));
+                }
+            }
+
+            var spotByName = new Dictionary<string, (int x, int y)>(StringComparer.Ordinal);
+            var rawSpots = def["key_spots"].AsArray();
+            if (rawSpots != null)
+            {
+                for (int i = 0; i < rawSpots.Count; i++)
+                {
+                    var s = rawSpots[i];
+                    if (!s.IsObject) continue;
+                    string sName = s.Str("name", string.Empty);
+                    if (!string.IsNullOrEmpty(sName))
+                        spotByName[sName] = (s.Int("x", 0), s.Int("y", 0));
                 }
             }
 
@@ -603,16 +628,29 @@ namespace TacSim.UI
                     var m = rawModes[i];
                     if (!m.IsObject) continue;
                     int r = m.Int("radius_cells", 0);
-                    int clampedR = Math.Max(1, Math.Min(TacSimArenaStudioModel.MaxHoldRadiusCells, r));
-                    if (clampedR != r)
+                    int nextR = Math.Max(1, Math.Min(TacSimArenaStudioModel.MaxHoldRadiusCells, r));
+                    string spotName = m.Str("spot", string.Empty);
+                    if (spotByName.TryGetValue(spotName, out var sp) &&
+                        !string.IsNullOrEmpty(TacSimArenaStudioModel.HoldSquareOverlapsEntryZone(sp.x, sp.y, nextR, cols, rows, zonesList)))
                     {
-                        m.AsObject()["radius_cells"] = JsonNode.FromLong(clampedR);
+                        int candidate = nextR - 1;
+                        while (candidate >= 1 &&
+                               !string.IsNullOrEmpty(TacSimArenaStudioModel.HoldSquareOverlapsEntryZone(sp.x, sp.y, candidate, cols, rows, zonesList)))
+                        {
+                            candidate--;
+                        }
+                        if (candidate >= 1)
+                            nextR = candidate;
+                    }
+                    if (nextR != r)
+                    {
+                        m.AsObject()["radius_cells"] = JsonNode.FromLong(nextR);
                         changes++;
                     }
                     int h = m.Int("hold_ms", 0);
                     int snappedH = Math.Max(
                         TacSimArenaStudioModel.MinHoldMs,
-                        Math.Min(TacSimArenaStudioModel.MaxHoldMs, (int)(Math.Round(h / 1000.0) * 1000.0)));
+                        Math.Min(TacSimArenaStudioModel.MaxHoldMs, (int)(Math.Round(h / 1000.0, MidpointRounding.AwayFromZero) * 1000.0)));
                     if (snappedH != h)
                     {
                         m.AsObject()["hold_ms"] = JsonNode.FromLong(snappedH);

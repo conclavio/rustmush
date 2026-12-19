@@ -39,6 +39,20 @@ namespace TacSim.Tests
             Assert.IsNotNull(report.ActiveRow);
             Assert.AreEqual(100, report.ActiveArmorPercentile);
             Assert.GreaterOrEqual(report.ActiveRow.Anomalies.Count, 2);
+            Assert.AreEqual("Internals", report.XLabel);
+            Assert.AreEqual("Total Armor", report.YLabel);
+            Assert.AreEqual(600.0, report.MaxX);
+            Assert.AreEqual(4000.0, report.MaxY);
+            Assert.That(report.ActiveRow.PlotX, Is.InRange(36.0, 304.0));
+            Assert.AreEqual(16.0, report.ActiveRow.PlotY);
+
+            var massReport = TacSimFleetBalanceModel.BuildReport(catalogUnits, model, "armor_vs_mass");
+            Assert.AreEqual("Dry Mass (t)", massReport.XLabel);
+            Assert.AreEqual(240.0, massReport.MaxX);
+
+            var wpnReport = TacSimFleetBalanceModel.BuildReport(catalogUnits, model, "weapons_vs_armor");
+            Assert.AreEqual("Weapon Hardpoints", wpnReport.XLabel);
+            Assert.AreEqual(2.0, wpnReport.MaxX);
 
             string md = TacSimFleetBalanceModel.ExportMarkdownTable(report);
             Assert.IsTrue(md.Contains("Super Tank Draft (Draft)"));

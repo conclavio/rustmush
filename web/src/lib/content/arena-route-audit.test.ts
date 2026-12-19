@@ -160,4 +160,59 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(after.outOfZoneSpawnCount).toBe(0);
     expect(after.invalidModeCount).toBe(0);
   });
+
+  it("flags DUPLICATE_WAYPOINT_EDGE and shrinks hold radius_cells to heal HOLD_OVERLAPS_ENTRY_ZONE idempotently", () => {
+    const overlapping: JsonValue = {
+      manifest: { id: "tacsim.pack.overlap", version: 1 },
+      entries: {
+        "tacsim.arena.overlap": {
+          kind: "arena",
+          def: {
+            label: "Overlap Test",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [
+              { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+              { team: "blue", x0: 240, y0: 0, x1: 255, y1: 255 },
+            ],
+            key_spots: [{ name: "West Ridge", x: 18, y: 100 }],
+            waypoints: {
+              nodes: [
+                { id: "muster_red", x: 8, y: 100 },
+                { id: "ridge", x: 18, y: 100 },
+                { id: "muster_blue", x: 248, y: 100 },
+              ],
+              edges: [
+                ["muster_red", "ridge"],
+                ["ridge", "muster_red"],
+                ["ridge", "muster_blue"],
+              ],
+            },
+            modes: [{ mode: "hold", spot: "West Ridge", radius_cells: 6, hold_ms: 120000 }],
+            tanks: [
+              { id: "red_1", name: "Red 1", team: "red", x: 8, y: 100, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "blue_1", name: "Blue 1", team: "blue", x: 248, y: 100, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+            ],
+          },
+        },
+      },
+    };
+
+    const before = auditArenaRoutes(overlapping)!;
+    expect(before.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(true);
+    expect(before.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(true);
+
+    const { doc: healed, fixedCount } = healArenaGraphAndSpawns(overlapping);
+    expect(fixedCount).toBe(2); // 1 duplicate edge pruned + 1 overlapping hold radius shrunk to 2
+    const modes = (healed as { entries: Record<string, { def: { modes: Array<{ radius_cells: number }> } }> })
+      .entries["tacsim.arena.overlap"]!.def.modes;
+    expect(modes[0]!.radius_cells).toBe(2);
+
+    const after = auditArenaRoutes(healed)!;
+    expect(after.errorCount).toBe(0);
+    expect(after.findings.some((f) => f.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(false);
+    expect(after.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
+    expect(healArenaGraphAndSpawns(healed).fixedCount).toBe(0);
+  });
 });

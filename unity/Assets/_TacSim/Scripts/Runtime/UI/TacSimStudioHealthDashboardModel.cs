@@ -231,7 +231,8 @@ namespace TacSim.UI
             {
                 for (int i = 0; i < packs.Count; i++)
                 {
-                    if (packs[i].Family == "components")
+                    if (string.Equals(packs[i].Family, "component", StringComparison.Ordinal) ||
+                        string.Equals(packs[i].Family, "components", StringComparison.Ordinal))
                     {
                         compPacks++;
                         if (string.IsNullOrEmpty(firstCompPack)) firstCompPack = packs[i].Id;
@@ -313,14 +314,15 @@ namespace TacSim.UI
                 {
                     if (topUrgent == null ||
                         p.ErrorCount > topUrgent.ErrorCount ||
-                        (p.ErrorCount == topUrgent.ErrorCount && p.Score < topUrgent.Score))
+                        (p.ErrorCount == topUrgent.ErrorCount && p.Score < topUrgent.Score) ||
+                        (p.ErrorCount == topUrgent.ErrorCount && p.Score == topUrgent.Score && p.WarningCount > topUrgent.WarningCount))
                     {
                         topUrgent = p;
                     }
                 }
             }
 
-            rep.OverallScore = ClampScore((int)Math.Round(sum / (double)Math.Max(1, rep.Pillars.Count)));
+            rep.OverallScore = ClampScore((int)Math.Round(sum / (double)Math.Max(1, rep.Pillars.Count), MidpointRounding.AwayFromZero));
             rep.OverallGrade = Grade(rep.OverallScore);
             if (topUrgent != null)
             {

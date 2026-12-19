@@ -21,6 +21,8 @@ namespace TacSim.UI
         public double ArmorInternalsRatio;
         public bool IsActiveDraft;
         public readonly List<string> Anomalies = new List<string>();
+        public double PlotX;
+        public double PlotY;
     }
 
     public sealed class StudioFleetBalanceReport
@@ -30,6 +32,10 @@ namespace TacSim.UI
         public int ClassMedianArmor;
         public int ActiveArmorPercentile;
         public int ActiveVsClassMedianPct;
+        public string XLabel = "Internals";
+        public string YLabel = "Total Armor";
+        public double MaxX = 1.0;
+        public double MaxY = 1.0;
         public int AnomalyCount;
     }
 
@@ -41,7 +47,8 @@ namespace TacSim.UI
     {
         public static StudioFleetBalanceReport BuildReport(
             IReadOnlyList<StudioUnitCatalogEntry> catalogUnits,
-            UnitShipModel activeModel)
+            UnitShipModel activeModel,
+            string axisPreset = "armor_vs_internals")
         {
             var byId = new Dictionary<string, StudioFleetBalanceRow>(StringComparer.Ordinal);
 
@@ -50,7 +57,7 @@ namespace TacSim.UI
                 for (int i = 0; i < catalogUnits.Count; i++)
                 {
                     var u = catalogUnits[i];
-                    double ratio = u.TotalInternals > 0 ? Math.Round((double)u.TotalArmor / u.TotalInternals, 2) : 0.0;
+                    double ratio = u.TotalInternals > 0 ? Math.Round((double)u.TotalArmor / u.TotalInternals, 2, MidpointRounding.AwayFromZero) : 0.0;
                     byId[u.UnitId] = new StudioFleetBalanceRow
                     {
                         UnitId = u.UnitId,
@@ -78,7 +85,7 @@ namespace TacSim.UI
                     if (string.Equals(activeModel.Components[i].RoleKind, "weapon", StringComparison.Ordinal))
                         wpnCount++;
                 }
-                double ratio = activeModel.TotalInternals > 0 ? Math.Round((double)activeModel.TotalArmor / activeModel.TotalInternals, 2) : 0.0;
+                double ratio = activeModel.TotalInternals > 0 ? Math.Round((double)activeModel.TotalArmor / activeModel.TotalInternals, 2, MidpointRounding.AwayFromZero) : 0.0;
                 byId[activeModel.UnitId] = new StudioFleetBalanceRow
                 {
                     UnitId = activeModel.UnitId,
@@ -114,6 +121,24 @@ namespace TacSim.UI
             foreach (var kv in classArmors)
                 classMedians[kv.Key] = Median(kv.Value);
 
+            string preset = string.IsNullOrEmpty(axisPreset) ? "armor_vs_internals" : axisPreset;
+            report.XLabel = preset == "armor_vs_mass"
+                ? "Dry Mass (t)"
+                : (preset == "weapons_vs_armor" ? "Weapon Hardpoints" : "Internals");
+            report.YLabel = "Total Armor";
+
+            double maxX = 1.0;
+            double maxY = 1.0;
+            for (int i = 0; i < report.Rows.Count; i++)
+            {
+                double xv = AxisX(report.Rows[i], preset);
+                if (xv > maxX) maxX = xv;
+                if (report.Rows[i].TotalArmor > maxY) maxY = report.Rows[i].TotalArmor;
+            }
+            report.MaxX = maxX;
+            report.MaxY = maxY;
+
+            // Plot viewport parity with Web fleet-balance.ts: X in [36, 304], Y in [156 (bottom), 16 (top)]
             for (int i = 0; i < report.Rows.Count; i++)
             {
                 var r = report.Rows[i];
@@ -124,6 +149,11 @@ namespace TacSim.UI
                     r.Anomalies.Add("Combat unit has 0 mounted weapons");
                 if (r.IsShip && r.InteriorRoomCount == 0 && !r.UnitId.ToLowerInvariant().Contains("relay"))
                     r.Anomalies.Add("Spacecraft has no authored interior rooms");
+
+                double px = 36.0 + (AxisX(r, preset) / maxX) * 268.0;
+                double py = 156.0 - (r.TotalArmor / maxY) * 140.0;
+                r.PlotX = Math.Round(px, 1, MidpointRounding.AwayFromZero);
+                r.PlotY = Math.Round(py, 1, MidpointRounding.AwayFromZero);
 
                 report.AnomalyCount += r.Anomalies.Count;
                 if (r.IsActiveDraft) report.ActiveRow = r;
@@ -148,14 +178,21 @@ namespace TacSim.UI
                             belowOrEq++;
                     }
                 }
-                report.ClassMedianArmor = (int)Math.Round(Median(peerArmors));
-                report.ActiveArmorPercentile = peerArmors.Count > 0 ? (int)Math.Round((belowOrEq / (double)peerArmors.Count) * 100.0) : 100;
+                report.ClassMedianArmor = (int)Math.Round(Median(peerArmors), MidpointRounding.AwayFromZero);
+                report.ActiveArmorPercentile = peerArmors.Count > 0 ? (int)Math.Round((belowOrEq / (double)peerArmors.Count) * 100.0, MidpointRounding.AwayFromZero) : 100;
                 report.ActiveVsClassMedianPct = report.ClassMedianArmor > 0
-                    ? (int)Math.Round(((report.ActiveRow.TotalArmor - report.ClassMedianArmor) / (double)report.ClassMedianArmor) * 100.0)
+                    ? (int)Math.Round(((report.ActiveRow.TotalArmor - report.ClassMedianArmor) / (double)report.ClassMedianArmor) * 100.0, MidpointRounding.AwayFromZero)
                     : 0;
             }
 
             return report;
+        }
+
+        private static double AxisX(StudioFleetBalanceRow row, string preset)
+        {
+            if (preset == "armor_vs_mass") return row.DryMassT;
+            if (preset == "weapons_vs_armor") return row.WeaponCount;
+            return row.TotalInternals;
         }
 
         public static string ExportMarkdownTable(StudioFleetBalanceReport report)

@@ -113,4 +113,23 @@ describe("arena-studio", () => {
     expect(repCleared.diagnostics.some((d) => d.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
     expect(repCleared.objectiveFairness[0]?.overlapsEntryZone).toBe(false);
   });
+
+  it("guards against duplicate edges in addArenaWaypointNode and flags DUPLICATE_WAYPOINT_EDGE without double-counting road length", () => {
+    const base = makeSampleArena();
+    const withOnce = addArenaWaypointNode(base, "spur_north", 140, 150, "xroads");
+    const withTwice = addArenaWaypointNode(withOnce, "spur_north", 140, 150, "xroads");
+    const repOnce = analyzeArenaPack(withOnce)!;
+    const repTwice = analyzeArenaPack(withTwice)!;
+    expect(repTwice.arena.waypointEdges).toHaveLength(repOnce.arena.waypointEdges.length);
+
+    // Inject reversed duplicate edge directly and confirm analyzer flags it without inflating roadNetworkKm
+    const raw = JSON.parse(JSON.stringify(base)) as {
+      entries: Record<string, { def: { waypoints: { edges: string[][] } } }>;
+    };
+    raw.entries["tacsim.arena.proving_ground"]!.def.waypoints.edges.push(["xroads", "muster_red"]);
+    const baseKm = analyzeArenaPack(base)!.roadNetworkKm;
+    const dupRep = analyzeArenaPack(raw as unknown as JsonValue)!;
+    expect(dupRep.diagnostics.some((d) => d.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(true);
+    expect(dupRep.roadNetworkKm).toBe(baseKm);
+  });
 });

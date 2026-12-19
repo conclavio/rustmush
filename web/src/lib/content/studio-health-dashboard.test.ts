@@ -164,4 +164,37 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(unitPillar.headlineMetric).toContain("1 ground");
     expect(unitPillar.headlineMetric).toContain("1 ships");
   });
+
+  it("counts singular 'component' catalog packs in Components & Economy pillar and sets focusPackId", () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      packs: [
+        {
+          id: "tacsim.weapon.cannon_105",
+          version: 1,
+          latched_version: 1,
+          retired: false,
+          kind: "rules_definition",
+          family: "component",
+          repo_path: "weapons/cannon_105.json",
+          entry_count: 1,
+        },
+        {
+          id: "tacsim.sensor.ecm_mk1",
+          version: 1,
+          latched_version: 1,
+          retired: false,
+          kind: "rules_definition",
+          family: "component",
+          repo_path: "sensors/ecm_mk1.json",
+          entry_count: 1,
+        },
+      ],
+    };
+
+    const dash = buildStudioExecutiveDashboard(cat);
+    const econ = dash.pillars.find((p) => p.id === "economy")!;
+    expect(econ.headlineMetric).toContain("2 packs");
+    expect(econ.focusPackId).toBe("tacsim.weapon.cannon_105");
+  });
 });

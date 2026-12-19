@@ -38,6 +38,7 @@ namespace TacSim.UI
         public double RoadNetworkKm;
         public int RedCount;
         public int BlueCount;
+        public readonly List<string> IsolatedNodeIds = new List<string>();
         public readonly List<StudioArenaObjectiveFairness> Objectives = new List<StudioArenaObjectiveFairness>();
         public readonly List<string> Diagnostics = new List<string>();
     }
@@ -253,6 +254,7 @@ namespace TacSim.UI
                 if (edges != null)
                 {
                     report.WaypointEdgeCount = edges.Count;
+                    var seenUndirectedEdges = new HashSet<string>(StringComparer.Ordinal);
                     for (int i = 0; i < edges.Count; i++)
                     {
                         var pair = edges[i].AsArray();
@@ -269,6 +271,12 @@ namespace TacSim.UI
                             report.Diagnostics.Add($"[DANGLING_WAYPOINT_EDGE] Edge [{a}, {b}] references an unknown node.");
                             continue;
                         }
+                        string edgeKey = string.CompareOrdinal(a, b) < 0 ? (a + "::" + b) : (b + "::" + a);
+                        if (!seenUndirectedEdges.Add(edgeKey))
+                        {
+                            report.Diagnostics.Add($"[DUPLICATE_WAYPOINT_EDGE] Waypoint edge [{a}, {b}] is declared more than once.");
+                            continue;
+                        }
                         adj[a].Add(b);
                         adj[b].Add(a);
                         double dx = pb.x - pa.x;
@@ -276,7 +284,7 @@ namespace TacSim.UI
                         roadMeters += Math.Sqrt(dx * dx + dy * dy) * cellM;
                     }
                 }
-                report.RoadNetworkKm = Math.Round(roadMeters / 1000.0, 2);
+                report.RoadNetworkKm = Math.Round(roadMeters / 1000.0, 2, MidpointRounding.AwayFromZero);
             }
 
             var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -284,6 +292,8 @@ namespace TacSim.UI
             int comps = 0;
             foreach (var kv in nodePos)
             {
+                if (!adj.TryGetValue(kv.Key, out var degList) || degList.Count == 0)
+                    report.IsolatedNodeIds.Add(kv.Key);
                 if (visited.Contains(kv.Key)) continue;
                 int cid = comps++;
                 var q = new Queue<string>();
@@ -393,6 +403,18 @@ namespace TacSim.UI
                     if (!spotPos.TryGetValue(spot, out var sp))
                     {
                         report.Diagnostics.Add($"[UNKNOWN_MODE_SPOT] Mode '{mode}' targets unknown spot '{spot}'.");
+                        report.Objectives.Add(new StudioArenaObjectiveFairness
+                        {
+                            Spot = spot,
+                            Mode = mode,
+                            RadiusM = radiusM,
+                            HoldSeconds = holdSec,
+                            RedDistM = 0,
+                            BlueDistM = 0,
+                            DeltaM = 0,
+                            Balanced = false,
+                            OverlapsEntryZone = false,
+                        });
                         continue;
                     }
                     string hitTeam = HoldSquareOverlapsEntryZone(sp.x, sp.y, radiusCells, cols, rows, zones);
@@ -515,6 +537,7 @@ namespace TacSim.UI
 
             if (!string.IsNullOrWhiteSpace(connectToId) && !string.Equals(connectToId.Trim(), cleanId, StringComparison.Ordinal))
             {
+                string peer = connectToId.Trim();
                 var edges = wp["edges"].AsArray();
                 if (edges == null)
                 {
@@ -522,10 +545,27 @@ namespace TacSim.UI
                     wp.AsObject()["edges"] = ea;
                     edges = ea.AsArray();
                 }
-                var pair = JsonNode.NewArray();
-                pair.AsArray().Add(JsonNode.FromString(connectToId.Trim()));
-                pair.AsArray().Add(JsonNode.FromString(cleanId));
-                edges.Add(pair);
+                bool alreadyConnected = false;
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    var existing = edges[i].AsArray();
+                    if (existing == null || existing.Count < 2) continue;
+                    string ea = existing[0].AsString(string.Empty);
+                    string eb = existing[1].AsString(string.Empty);
+                    if ((string.Equals(ea, peer, StringComparison.Ordinal) && string.Equals(eb, cleanId, StringComparison.Ordinal)) ||
+                        (string.Equals(ea, cleanId, StringComparison.Ordinal) && string.Equals(eb, peer, StringComparison.Ordinal)))
+                    {
+                        alreadyConnected = true;
+                        break;
+                    }
+                }
+                if (!alreadyConnected)
+                {
+                    var pair = JsonNode.NewArray();
+                    pair.AsArray().Add(JsonNode.FromString(peer));
+                    pair.AsArray().Add(JsonNode.FromString(cleanId));
+                    edges.Add(pair);
+                }
             }
 
             return next;
