@@ -48,6 +48,7 @@ namespace TacSim.UI
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
+        public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -308,6 +309,7 @@ namespace TacSim.UI
         private void RenderArbitrage()
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
+            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(_doc, _catalog.Goods, "dray");
             int loops = 0;
             for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
 

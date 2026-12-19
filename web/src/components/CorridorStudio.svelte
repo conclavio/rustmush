@@ -49,6 +49,7 @@
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
+  import CorridorVoyageSimPanel from "./CorridorVoyageSimPanel.svelte";
 
   let {
     documentJson,
@@ -433,6 +434,10 @@
             </tbody>
           </table>
         </div>
+        <CorridorVoyageSimPanel
+          {documentJson}
+          goods={catalog?.goods ?? []}
+        />
       {/if}
     </div>
   {/if}
