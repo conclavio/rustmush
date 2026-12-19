@@ -2460,6 +2460,50 @@ namespace TacSim.UI
             @"^all\s{2,}(.+?)\s{2,}(\d+h\d{2})$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex RxBayFloorQuote = new Regex(
+            @"^floor\s{2,}(.+?)\s{2,}the\s+berth's\s+cost",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayJobQuote = new Regex(
+            @"^(armor|rebuild|mend|unjam|replace|rearm|recharge|fit)\s+(.+?)\s{2,}(no\s+fee|[0-9,.]+\s*cr)\s{2,}(\d+h\d{2})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayStorePartPrice = new Regex(
+            @"^the\s+part\s{2,}(.+?)\s{2,}from\s+the\s+workshop's\s+stores$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayStorePartNone = new Regex(
+            @"^No\s+.+in\s+the\s+workshop's\s+stores\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayHoldDraw = new Regex(
+            @"^From\s+the\s+carrier's\s+hold,\s+all\s+of\s+it:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayMagSplit = new Regex(
+            @"^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayBaleAfter = new Regex(
+            @"^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayElsewhere = new Regex(
+            @"^(.+?)\s+needs\s+a\s+workshop\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayHeldFor = new Regex(
+            @"^(.+?)\s+is\s+held\s+for\s+(.+?):",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayAtRisk = new Regex(
+            @"^At\s+your\s+risk:\s+the\s+claim\s+on\s+her\s+is\s+open",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayActionNotice = new Regex(
+            @"^(?:.+?\s+is\s+(?:towed\s+out\s+of\s+her\s+carrier's\s+bay|stowed\s+(?:back\s+)?in\s+the?\s*.+?'s\s+bay)|.+?\s+comes\s+off\s+#\d+\s+and\s+goes\s+to\s+the\s+carrier's\s+hold|#\d+\s+is\s+broken\s+up:|#\d+'s\s+bale\s+goes\s+back\s+to\s+the\s+workshop:)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex RxBayRight = new Regex(
             @"^Your\s+right:\s*(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -2493,6 +2537,34 @@ namespace TacSim.UI
                     string line = raw.Trim();
                     if (string.IsNullOrEmpty(line)) continue;
 
+                    if (RxBayAtRisk.IsMatch(line))
+                    {
+                        rep.HasReport = true;
+                        rep.SalvorAtRisk = true;
+                        continue;
+                    }
+
+                    var heldM = RxBayHeldFor.Match(line);
+                    if (heldM.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.HeldForOwner = heldM.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    if (RxBayActionNotice.IsMatch(line))
+                    {
+                        rep.HasReport = true;
+                        rep.ActionNotice = line;
+                        if (line.IndexOf("berthed in the workshop", StringComparison.OrdinalIgnoreCase) >= 0)
+                            rep.BerthState = "workshop";
+                        else if (line.IndexOf("stowed ", StringComparison.OrdinalIgnoreCase) >= 0)
+                            rep.BerthState = "none";
+                        else if (line.IndexOf("is broken up:", StringComparison.OrdinalIgnoreCase) >= 0)
+                            rep.IsScrapped = true;
+                        continue;
+                    }
+
                     var sm = RxBayStands.Match(line);
                     if (sm.Success)
                     {
@@ -2500,6 +2572,10 @@ namespace TacSim.UI
                         rep.HullName = sm.Groups[1].Value.Trim();
                         rep.HullRef = sm.Groups[2].Value.Trim();
                         rep.FacilitySummary = sm.Groups[3].Value.Trim();
+                        string fLow = rep.FacilitySummary.ToLowerInvariant();
+                        rep.InWorkshop = fLow.Contains("workshop");
+                        rep.InCarrierBay = fLow.Contains("carrier bay");
+                        rep.AwayFromPort = fLow.Contains("away from port");
                         continue;
                     }
 
@@ -2541,17 +2617,117 @@ namespace TacSim.UI
                         continue;
                     }
 
+                    var fm = RxBayFloorQuote.Match(line);
+                    if (fm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.FloorCostText = fm.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var jm = RxBayJobQuote.Match(line);
+                    if (jm.Success)
+                    {
+                        rep.HasReport = true;
+                        string kind = jm.Groups[1].Value.Trim().ToLowerInvariant();
+                        string targetRaw = jm.Groups[2].Value.Trim();
+                        int spIdx = targetRaw.IndexOf(' ');
+                        string targetWord = spIdx > 0 ? targetRaw.Substring(0, spIdx) : targetRaw;
+                        string orderTok = kind == "recharge" ? "rearm" : targetWord;
+                        rep.QuotedJobs.Add(new ParsedBayQuotedJob
+                        {
+                            Description = $"{kind} {targetRaw}",
+                            Kind = kind,
+                            Target = targetWord,
+                            OrderToken = orderTok,
+                            CostText = jm.Groups[3].Value.Trim(),
+                            HoursText = jm.Groups[4].Value.Trim()
+                        });
+                        continue;
+                    }
+
+                    var spm = RxBayStorePartPrice.Match(line);
+                    if (spm.Success && rep.QuotedJobs.Count > 0)
+                    {
+                        rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartCostText = spm.Groups[1].Value.Trim();
+                        continue;
+                    }
+                    if (RxBayStorePartNone.IsMatch(line) && rep.QuotedJobs.Count > 0)
+                    {
+                        rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartUnavailable = line;
+                        continue;
+                    }
+
+                    var hdm = RxBayHoldDraw.Match(line);
+                    if (hdm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.HoldDrawSummary = hdm.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    if (RxBayMagSplit.IsMatch(line))
+                    {
+                        rep.HasReport = true;
+                        rep.MagazineSplitSummary = line;
+                        continue;
+                    }
+
+                    var bm = RxBayBaleAfter.Match(line);
+                    if (bm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.HasBale = true;
+                        int.TryParse(bm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleAlloysKg);
+                        int.TryParse(bm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleFittingsKg);
+                        continue;
+                    }
+
+                    if (RxBayElsewhere.IsMatch(line))
+                    {
+                        rep.HasReport = true;
+                        rep.ElsewhereNotices.Add(line);
+                        continue;
+                    }
+
+                    if (line.StartsWith("Built on this floor;", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rep.HasReport = true;
+                        rep.BerthState = "yard_floor";
+                        continue;
+                    }
+                    if (line.StartsWith("Berthed in this workshop;", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rep.HasReport = true;
+                        rep.BerthState = "workshop";
+                        continue;
+                    }
+                    if (line.StartsWith("Scrapped:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rep.HasReport = true;
+                        rep.IsScrapped = true;
+                        continue;
+                    }
+                    if (line.StartsWith("The bay's stores are still settling", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rep.HasReport = true;
+                        rep.IsSettling = true;
+                        continue;
+                    }
+
                     var rm = RxBayRight.Match(line);
                     if (rm.Success)
                     {
                         rep.HasReport = true;
                         rep.RightSummary = rm.Groups[1].Value.Trim();
+                        rep.HasTitleRight = rep.RightSummary.StartsWith("title", StringComparison.OrdinalIgnoreCase);
                         continue;
                     }
                     if (RxBayNoRight.IsMatch(line))
                     {
                         rep.HasReport = true;
                         rep.RightSummary = "No bay right";
+                        rep.HasTitleRight = false;
                         continue;
                     }
 
@@ -2670,7 +2846,110 @@ namespace TacSim.UI
                 if (c.HasAmmo && c.AmmoCurrent < c.AmmoMax)
                     rep.HasShortAmmo = true;
             }
+            for (int i = 0; i < rep.QuotedJobs.Count; i++)
+            {
+                var j = rep.QuotedJobs[i];
+                if (j.Kind == "rearm" || j.Kind == "recharge")
+                    rep.HasShortAmmo = true;
+                else
+                    rep.HasDamage = true;
+            }
             return rep;
+        }
+
+        public static string BuildBaySelectiveOrderCommand(string hullRef, IReadOnlyList<string> workTokens)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            if (string.IsNullOrEmpty(safeHull) || workTokens == null || workTokens.Count == 0)
+                return string.Empty;
+            var clean = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < workTokens.Count; i++)
+            {
+                string tok = SanitizeIndustryToken(workTokens[i]).Replace("#", string.Empty);
+                if (string.IsNullOrEmpty(tok) || !seen.Add(tok)) continue;
+                clean.Add(tok);
+            }
+            return clean.Count > 0 ? $"+bay/order {safeHull}={string.Join(",", clean)}" : string.Empty;
+        }
+
+        public static string BuildBayBerthCommand(string hullRef)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            return string.IsNullOrEmpty(safeHull) ? string.Empty : $"+bay/berth {safeHull}";
+        }
+
+        public static string BuildBayFitCommand(string hullRef, string slot, string partOrLot)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            string safeSlot = SanitizeIndustryToken(slot).Replace("#", string.Empty);
+            string safePart = SanitizeIndustryToken(partOrLot);
+            if (string.IsNullOrEmpty(safeHull) || string.IsNullOrEmpty(safeSlot) || string.IsNullOrEmpty(safePart))
+                return string.Empty;
+            return $"+bay/fit {safeHull}={safeSlot} {safePart}";
+        }
+
+        public static string BuildBayStripCommand(string hullRef, string part)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            string safePart = SanitizeIndustryToken(part).Replace("#", string.Empty);
+            if (string.IsNullOrEmpty(safeHull) || string.IsNullOrEmpty(safePart))
+                return string.Empty;
+            return $"+bay/strip {safeHull}={safePart}";
+        }
+
+        public static string BuildBayScrapCommand(string hullRef)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            return string.IsNullOrEmpty(safeHull) ? string.Empty : $"+bay/scrap {safeHull}";
+        }
+
+        public static string BuildBayReturnBaleCommand(string hullRef)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullRef);
+            return string.IsNullOrEmpty(safeHull) ? string.Empty : $"+bay/return {safeHull}";
+        }
+
+        public static string BuildCoopRefitCommand(bool toProspector)
+        {
+            return toProspector ? "+coop/refit prospector" : "+coop/refit standard";
+        }
+
+        public static CoopDrydockReadiness EvaluateCoopDrydockReadiness(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bayReport)
+        {
+            var res = new CoopDrydockReadiness();
+            string cls = trade != null
+                ? $"{trade.ShipHullClass} {trade.ShipUnitId}".Trim().ToLowerInvariant()
+                : string.Empty;
+            if (cls.Contains("dray_p") || cls.Contains("dray-p") || cls.Contains("prospector"))
+                res.CurrentVariant = "prospector";
+            else if (cls.Contains("dray"))
+                res.CurrentVariant = "standard";
+            else if (!string.IsNullOrEmpty(cls))
+                res.CurrentVariant = "other";
+            else
+                res.CurrentVariant = "unknown";
+
+            bool dockedOk = trade != null && !string.IsNullOrEmpty(trade.ShipDockedPort) && !trade.IsVoyageUnderWay;
+            long cargoKg = trade != null ? Math.Max(0L, trade.HoldMassKg) : 0L;
+            bool cargoOk = cargoKg <= 0L;
+            int storesD = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+            bool storesOk = storesD <= 0;
+            bool noOpenOrder = bayReport == null || !string.Equals(bayReport.ActiveOrderStatus, "open", StringComparison.OrdinalIgnoreCase);
+            bool undamaged = bayReport == null || !bayReport.HasDamage;
+
+            res.Checks.Add(new CoopDrydockCheck { Label = "Docked at Co-op Port", Ok = dockedOk, Detail = dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)" });
+            res.Checks.Add(new CoopDrydockCheck { Label = "Cargo Hold Empty", Ok = cargoOk, Detail = cargoOk ? "0 t cargo (tank allowed)" : $"{cargoKg / 1000.0:0.0} t cargo must be cleared" });
+            res.Checks.Add(new CoopDrydockCheck { Label = "Provisions Empty", Ok = storesOk, Detail = storesOk ? "0 d crew stores" : $"{storesD} d provisions must be cleared" });
+            res.Checks.Add(new CoopDrydockCheck { Label = "Bay Clear & Sound", Ok = noOpenOrder && undamaged, Detail = !noOpenOrder ? "Open bay order in progress" : (!undamaged ? "Repair hull damage before refit" : "No open bay work or damage") });
+
+            bool allOk = dockedOk && cargoOk && storesOk && noOpenOrder && undamaged && res.CurrentVariant != "other";
+            res.AllChecksGreen = allOk;
+            res.CanRefitProspector = allOk && res.CurrentVariant != "prospector";
+            res.CanRefitStandard = allOk && res.CurrentVariant != "standard";
+            return res;
         }
 
         private static readonly Regex RxCoreShop = new Regex(
@@ -3059,22 +3338,68 @@ namespace TacSim.UI
         public int AmmoPct;
     }
 
+    public sealed class ParsedBayQuotedJob
+    {
+        public string Description = string.Empty;
+        public string Kind = string.Empty;
+        public string Target = string.Empty;
+        public string OrderToken = string.Empty;
+        public string CostText = string.Empty;
+        public string HoursText = string.Empty;
+        public string StorePartCostText = string.Empty;
+        public string StorePartUnavailable = string.Empty;
+    }
+
+    public sealed class CoopDrydockCheck
+    {
+        public string Label = string.Empty;
+        public bool Ok;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoopDrydockReadiness
+    {
+        public string CurrentVariant = "unknown";
+        public bool CanRefitProspector;
+        public bool CanRefitStandard;
+        public bool AllChecksGreen;
+        public List<CoopDrydockCheck> Checks { get; } = new List<CoopDrydockCheck>();
+    }
+
     public sealed class ParsedBayReport
     {
         public bool HasReport;
         public string HullName = string.Empty;
         public string HullRef = string.Empty;
         public string FacilitySummary = string.Empty;
+        public bool InWorkshop;
+        public bool InCarrierBay;
+        public bool AwayFromPort;
         public string ConditionState = string.Empty;
         public bool NothingNeedsDoing;
         public string AllQuoteCost = string.Empty;
         public string AllQuoteHours = string.Empty;
+        public string FloorCostText = string.Empty;
+        public string HoldDrawSummary = string.Empty;
+        public string MagazineSplitSummary = string.Empty;
+        public bool HasBale;
+        public int BaleAlloysKg;
+        public int BaleFittingsKg;
+        public bool SalvorAtRisk;
+        public string HeldForOwner = string.Empty;
+        public string BerthState = "none";
+        public bool IsScrapped;
+        public bool IsSettling;
         public string RightSummary = string.Empty;
+        public bool HasTitleRight;
         public int ActiveOrderSeq;
         public string ActiveOrderStatus = string.Empty;
         public string ActiveOrderSummary = string.Empty;
         public List<ParsedBaySection> Sections { get; } = new List<ParsedBaySection>();
         public List<ParsedBayComponent> Components { get; } = new List<ParsedBayComponent>();
+        public List<ParsedBayQuotedJob> QuotedJobs { get; } = new List<ParsedBayQuotedJob>();
+        public List<string> ElsewhereNotices { get; } = new List<string>();
+        public string ActionNotice = string.Empty;
         public bool HasDamage;
         public bool HasShortAmmo;
     }
@@ -4199,7 +4524,8 @@ namespace TacSim.UI
             Modules = 3,
             LightYard = 4,
             HeavyYard = 5,
-            Chains = 6
+            Chains = 6,
+            Drydock = 7
         }
 
         public sealed class IndustryCatalogEntry

@@ -7701,4 +7701,123 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("Wave NW: Bay Workbench parses full +bay quotes/bale/rights, composes selective repair orders, exposes berth/stow/fit/strip/scrap/return, and adds permanent Co-op Dray <-> Dray-P Drydock", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 86_000,
+      cargoL: 0,
+      cargoMaxL: 98_000,
+      propellantKg: 40_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "tacsim.part.weapon.laser_mk1", label: "Laser Mount", qty: 1, unit: "u", massKg: 1000 },
+      ],
+    });
+    app.tacsim.trade.hullId = "#10";
+    app.tacsim.trade.hullClass = "dray_p";
+    app.tacsim.trade.hullDocked = true;
+    app.tacsim.bayReportLines = [
+      "At your risk: the claim on her is open, and a failed claim repays nothing.",
+      "Salt Moth (#99) stands in a workshop.",
+      "Condition: damaged.",
+      "  hull           damaged   42/100",
+      "      laser_mount  broken",
+      "      torpedo_bay  nominal   2/6 rounds",
+      "  armor hull                           120.00cr  2h30",
+      "  replace laser_mount                  600.00cr  4h00",
+      "    the part                           320.00cr  from the workshop's stores",
+      "  rearm torpedo_bay (4 rounds, 2 torpedo)  30.00cr  0h30",
+      "  all                                  750.00cr  7h00",
+      "  floor                                210.00cr  the berth's cost, before margin",
+      "  From the carrier's hold, all of it: 1 structural_alloys, 1 industrial_parts.",
+      "  Rounds from her hold: 2 torpedo.",
+      "  Her bale after it: 450 kg of alloys and 600 kg of fittings left.",
+      "  Your right: title (everything).",
+      "  Berthed in this workshop; +bay/stow returns her to her carrier.",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    const bayPanel = screen.getByLabelText("ship bay and ordnance status");
+    expect(bayPanel.textContent).toContain("At your risk: salvage claim on this hull is open");
+    expect(bayPanel.textContent).toContain("Berth floor: 210.00cr");
+    expect(bayPanel.textContent).toContain("Bale after: 450 kg alloys · 600 kg fittings");
+    expect(bayPanel.textContent).toContain("Part in stores: 320.00cr");
+
+    // 1. Selective work order via quoted job checkboxes
+    const jobsBox = screen.getByLabelText("bay quoted jobs");
+    const cbs = jobsBox.querySelectorAll("input[type='checkbox']");
+    expect(cbs.length).toBe(3);
+    await fireEvent.click(cbs[0]!);
+    await fireEvent.click(cbs[2]!);
+    onCmd.mockClear();
+    await fireEvent.click(within(jobsBox).getByRole("button", { name: "Order Selected (2)" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/order #99=hull,torpedo_bay");
+
+    // 2. Drydock & fitting controls: Stow, Return Bale, Fit Part, 2-click Strip, 2-click Scrap
+    const drydockBar = screen.getByLabelText("bay drydock and fitting controls");
+    onCmd.mockClear();
+    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Stow to Carrier" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/stow #99");
+
+    onCmd.mockClear();
+    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Return Bale" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/return #99");
+
+    await fireEvent.input(screen.getByLabelText("bay fit slot"), { target: { value: "laser_mount" } });
+    await fireEvent.input(screen.getByLabelText("bay fit part or lot"), {
+      target: { value: "tacsim.part.weapon.laser_mk1" },
+    });
+    onCmd.mockClear();
+    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Fit Part" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/fit #99=laser_mount tacsim.part.weapon.laser_mk1");
+
+    // 2-click armed Strip on component
+    onCmd.mockClear();
+    const stripBtns = within(bayPanel).getAllByRole("button", { name: "Strip" });
+    await fireEvent.click(stripBtns[0]!);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Confirm Strip?" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/strip #99=laser_mount");
+
+    // 2-click armed Scrap Hull
+    onCmd.mockClear();
+    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Scrap Hull" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Confirm Scrap?" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/scrap #99");
+
+    // 3. Permanent Co-op Drydock blocks refit while bayReport hasDamage, unlocks when nominal -> emits +coop/refit standard
+    const coopDrydock = screen.getByLabelText("coop drydock refit");
+    expect(coopDrydock.textContent).toContain("Current: Dray-P Prospector");
+    expect(
+      (within(coopDrydock).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    r.unmount();
+
+    // Clear bay damage -> Co-op Drydock unlocks Refit to Standard Dray (while Prospector stays disabled)
+    app.tacsim.bayReportLines = [];
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    const coopDrydock2 = screen.getByLabelText("coop drydock refit");
+    const stdBtn = within(coopDrydock2).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement;
+    expect(stdBtn.disabled).toBe(false);
+    expect(
+      (within(coopDrydock2).getByRole("button", { name: "Refit to Prospector (Dray-P)" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    onCmd.mockClear();
+    await fireEvent.click(stdBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(coopDrydock2).getByRole("button", { name: "Confirm Standard Refit?" }));
+    expect(onCmd).toHaveBeenCalledWith("+coop/refit standard");
+
+    r2.unmount();
+  });
 });

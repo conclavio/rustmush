@@ -3754,23 +3754,65 @@ export interface ParsedBayComponent {
   ammoPct: number | null;
 }
 
+export interface ParsedBayQuotedJob {
+  description: string;
+  kind: string;
+  target: string;
+  orderToken: string;
+  costText: string;
+  hoursText: string;
+  storePartCostText: string | null;
+  storePartUnavailable: string | null;
+}
+
 export interface ParsedBayReport {
   hasReport: boolean;
   hullName: string | null;
   hullRef: string | null;
   facilitySummary: string | null;
+  inWorkshop: boolean;
+  inCarrierBay: boolean;
+  awayFromPort: boolean;
   conditionState: string | null;
   nothingNeedsDoing: boolean;
   allQuoteCost: string | null;
   allQuoteHours: string | null;
+  floorCostText: string | null;
+  holdDrawSummary: string | null;
+  magazineSplitSummary: string | null;
+  baleAlloysKg: number | null;
+  baleFittingsKg: number | null;
+  salvorAtRisk: boolean;
+  heldForOwner: string | null;
+  berthState: "none" | "workshop" | "yard_floor";
+  isScrapped: boolean;
+  isSettling: boolean;
   rightSummary: string | null;
+  hasTitleRight: boolean;
   activeOrderSeq: number | null;
   activeOrderStatus: "open" | "done" | "canceled" | null;
   activeOrderSummary: string | null;
   sections: ParsedBaySection[];
   components: ParsedBayComponent[];
+  quotedJobs: ParsedBayQuotedJob[];
+  elsewhereNotices: string[];
+  actionNotice: string | null;
   hasDamage: boolean;
   hasShortAmmo: boolean;
+}
+
+export interface CoopDrydockCheck {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface CoopDrydockReadiness {
+  currentVariant: "prospector" | "standard" | "other" | "unknown";
+  canRefitProspector: boolean;
+  canRefitStandard: boolean;
+  allChecksGreen: boolean;
+  checks: CoopDrydockCheck[];
 }
 
 const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
@@ -3783,13 +3825,145 @@ const BAY_SECTION_COMPACT_RE = /^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$/
 const BAY_COMP_ROUNDS_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)\s+rounds$/i;
 const BAY_COMP_INDENT_RE = /^\s{6,}([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)(?:\s+(\d+)\/(\d+)\s+rounds)?\s*$/i;
 const BAY_ALL_QUOTE_RE = /^all\s{2,}(.+?)\s{2,}(\d+h\d{2})$/i;
+const BAY_FLOOR_QUOTE_RE = /^floor\s{2,}(.+?)\s{2,}the\s+berth's\s+cost/i;
+const BAY_JOB_QUOTE_RE =
+  /^(armor|rebuild|mend|unjam|replace|rearm|recharge|fit)\s+(.+?)\s{2,}(no\s+fee|[0-9,.]+\s*cr)\s{2,}(\d+h\d{2})$/i;
+const BAY_STORE_PART_PRICE_RE = /^the\s+part\s{2,}(.+?)\s{2,}from\s+the\s+workshop's\s+stores$/i;
+const BAY_STORE_PART_NONE_RE = /^No\s+.+in\s+the\s+workshop's\s+stores\.?$/i;
+const BAY_HOLD_DRAW_RE = /^From\s+the\s+carrier's\s+hold,\s+all\s+of\s+it:\s*(.+?)\.?$/i;
+const BAY_MAG_SPLIT_RE = /^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$/i;
+const BAY_BALE_AFTER_RE = /^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$/i;
+const BAY_ELSEWHERE_RE = /^(.+?)\s+needs\s+a\s+workshop\.?$/i;
+const BAY_HELD_FOR_RE = /^(.+?)\s+is\s+held\s+for\s+(.+?):/i;
+const BAY_AT_RISK_RE = /^At\s+your\s+risk:\s+the\s+claim\s+on\s+her\s+is\s+open/i;
+const BAY_ACTION_NOTICE_RE =
+  /^(?:.+?\s+is\s+(?:towed\s+out\s+of\s+her\s+carrier's\s+bay|stowed\s+(?:back\s+)?in\s+the?\s*.+?'s\s+bay)|.+?\s+comes\s+off\s+#\d+\s+and\s+goes\s+to\s+the\s+carrier's\s+hold|#\d+\s+is\s+broken\s+up:|#\d+'s\s+bale\s+goes\s+back\s+to\s+the\s+workshop:)/i;
 const BAY_RIGHT_RE = /^Your\s+right:\s*(.+?)\.?$/i;
 const BAY_NO_RIGHT_RE = /^You\s+hold\s+no\s+right\s+to\s+have\s+this\s+hull\s+worked\s+on\.?$/i;
 const BAY_ORDER_ROW_RE = /^Order\s+(\d+):\s+(.+?)\s+for\s+([^,]+),\s*(.+?)\.?$/i;
 const BAY_ORDER_TAKEN_RE = /^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$/i;
 
+function sanitizeBayWord(raw: string): string {
+  return raw.trim().replace(/[\r\n;=]+/g, "").trim();
+}
+
+export function buildBaySelectiveOrderCommand(hullRef: string, workTokens: readonly string[]): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  if (!safeHull) return null;
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const tok of workTokens) {
+    const safe = tok.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
+    if (!safe) continue;
+    const key = safe.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(safe);
+  }
+  if (clean.length === 0) return null;
+  return `+bay/order ${safeHull}=${clean.join(",")}`;
+}
+
+export function buildBayBerthCommand(hullRef: string): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  return safeHull ? `+bay/berth ${safeHull}` : null;
+}
+
+export function buildBayFitCommand(hullRef: string, slot: string, partOrLot: string): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  const safeSlot = slot.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
+  const safePart = partOrLot.trim().replace(/[^A-Za-z0-9_.:#-]/g, "");
+  if (!safeHull || !safeSlot || !safePart) return null;
+  return `+bay/fit ${safeHull}=${safeSlot} ${safePart}`;
+}
+
+export function buildBayStripCommand(hullRef: string, part: string): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  const safePart = part.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
+  if (!safeHull || !safePart) return null;
+  return `+bay/strip ${safeHull}=${safePart}`;
+}
+
+export function buildBayScrapCommand(hullRef: string): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  return safeHull ? `+bay/scrap ${safeHull}` : null;
+}
+
+export function buildBayReturnBaleCommand(hullRef: string): string | null {
+  const safeHull = sanitizeBayWord(hullRef);
+  return safeHull ? `+bay/return ${safeHull}` : null;
+}
+
+export function buildCoopRefitCommand(variant: "prospector" | "standard"): string {
+  return `+coop/refit ${variant}`;
+}
+
 /**
- * Wave J: Rolling accumulator for `+bay` / `+bay/order` / `+bay/cancel` server lines.
+ * Wave NW: Evaluates the server's preflight checklist from `crates/tacsim/src/port/refit.rs`
+ * for permanent in-place Dray ↔ Dray-P re-dressing at the Co-op yard.
+ */
+export function evaluateCoopDrydockReadiness(params: {
+  hullClass?: string | null;
+  hullUnit?: string | null;
+  hullDocked: boolean;
+  voyageUnderWay: boolean;
+  cargoKg: number;
+  provisionsCrewDays: number;
+  bayReport?: ParsedBayReport | null;
+}): CoopDrydockReadiness {
+  const cls = `${params.hullClass ?? ""} ${params.hullUnit ?? ""}`.trim().toLowerCase();
+  let currentVariant: CoopDrydockReadiness["currentVariant"] = "unknown";
+  if (cls.includes("dray_p") || cls.includes("dray-p") || cls.includes("prospector")) {
+    currentVariant = "prospector";
+  } else if (cls.includes("dray")) {
+    currentVariant = "standard";
+  } else if (cls.length > 0) {
+    currentVariant = "other";
+  }
+
+  const dockedOk = params.hullDocked && !params.voyageUnderWay;
+  const cargoOk = Math.max(0, params.cargoKg) <= 0;
+  const storesOk = Math.max(0, params.provisionsCrewDays) <= 0;
+  const noOpenOrder = params.bayReport?.activeOrderStatus !== "open";
+  const undamaged = !params.bayReport?.hasDamage;
+  const checks: CoopDrydockCheck[] = [
+    {
+      label: "Docked at Co-op Port",
+      ok: dockedOk,
+      detail: dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)",
+    },
+    {
+      label: "Cargo Hold Empty",
+      ok: cargoOk,
+      detail: cargoOk ? "0 t cargo (propellant tank allowed)" : `${(params.cargoKg / 1000).toFixed(1)} t cargo must be cleared`,
+    },
+    {
+      label: "Provisions Empty",
+      ok: storesOk,
+      detail: storesOk ? "0 d crew stores" : `${Math.round(params.provisionsCrewDays)} d provisions must be cleared`,
+    },
+    {
+      label: "Bay Clear & Sound",
+      ok: noOpenOrder && undamaged,
+      detail: !noOpenOrder
+        ? "Open bay order in progress"
+        : !undamaged
+          ? "Repair hull damage before refit"
+          : "No open bay work or damage",
+    },
+  ];
+  const allChecksGreen = checks.every((c) => c.ok) && currentVariant !== "other";
+  return {
+    currentVariant,
+    canRefitProspector: allChecksGreen && currentVariant !== "prospector",
+    canRefitStandard: allChecksGreen && currentVariant !== "standard",
+    allChecksGreen,
+    checks,
+  };
+}
+
+/**
+ * Wave J + Wave NW: Rolling accumulator for all `+bay` / `+bay/*` server lines.
  */
 export function foldBayLines(current: readonly string[], rawLine: string): string[] | null {
   if (!rawLine || !rawLine.trim()) return null;
@@ -3815,10 +3989,25 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
         BAY_COMP_ROUNDS_RE.test(t) ||
         BAY_COMP_INDENT_RE.test(l) ||
         BAY_ALL_QUOTE_RE.test(t) ||
+        BAY_FLOOR_QUOTE_RE.test(t) ||
+        BAY_JOB_QUOTE_RE.test(t) ||
+        BAY_STORE_PART_PRICE_RE.test(t) ||
+        BAY_STORE_PART_NONE_RE.test(t) ||
+        BAY_HOLD_DRAW_RE.test(t) ||
+        BAY_MAG_SPLIT_RE.test(t) ||
+        BAY_BALE_AFTER_RE.test(t) ||
+        BAY_ELSEWHERE_RE.test(t) ||
+        BAY_HELD_FOR_RE.test(t) ||
+        BAY_AT_RISK_RE.test(t) ||
+        BAY_ACTION_NOTICE_RE.test(t) ||
         BAY_RIGHT_RE.test(t) ||
         BAY_NO_RIGHT_RE.test(t) ||
         BAY_ORDER_ROW_RE.test(t) ||
         BAY_ORDER_TAKEN_RE.test(t) ||
+        /^Built\s+on\s+this\s+floor;/i.test(t) ||
+        /^Berthed\s+in\s+this\s+workshop;/i.test(t) ||
+        /^Scrapped:/i.test(t) ||
+        /^The\s+bay's\s+stores\s+are\s+still\s+settling/i.test(t) ||
         /^Nothing\s+needs\s+doing\.?$/i.test(t)
       );
     })
@@ -3832,7 +4021,7 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
 }
 
 /**
- * Wave J: Parses verbatim `+bay` output from `crates/tacsim/src/port/bay_work/command.rs`.
+ * Wave J + Wave NW: Parses verbatim `+bay` output from `crates/tacsim/src/port/bay_work/command.rs`.
  */
 export function parseBayLines(lines: readonly string[]): ParsedBayReport {
   const rep: ParsedBayReport = {
@@ -3840,16 +4029,33 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
     hullName: null,
     hullRef: null,
     facilitySummary: null,
+    inWorkshop: false,
+    inCarrierBay: false,
+    awayFromPort: false,
     conditionState: null,
     nothingNeedsDoing: false,
     allQuoteCost: null,
     allQuoteHours: null,
+    floorCostText: null,
+    holdDrawSummary: null,
+    magazineSplitSummary: null,
+    baleAlloysKg: null,
+    baleFittingsKg: null,
+    salvorAtRisk: false,
+    heldForOwner: null,
+    berthState: "none",
+    isScrapped: false,
+    isSettling: false,
     rightSummary: null,
+    hasTitleRight: false,
     activeOrderSeq: null,
     activeOrderStatus: null,
     activeOrderSummary: null,
     sections: [],
     components: [],
+    quotedJobs: [],
+    elsewhereNotices: [],
+    actionNotice: null,
     hasDamage: false,
     hasShortAmmo: false,
   };
@@ -3860,12 +4066,38 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
       const line = raw.trim();
       if (!line) continue;
 
+      if (BAY_AT_RISK_RE.test(line)) {
+        rep.hasReport = true;
+        rep.salvorAtRisk = true;
+        continue;
+      }
+
+      const heldM = BAY_HELD_FOR_RE.exec(line);
+      if (heldM && heldM[2]) {
+        rep.hasReport = true;
+        rep.heldForOwner = heldM[2].trim();
+        continue;
+      }
+
+      if (BAY_ACTION_NOTICE_RE.test(line)) {
+        rep.hasReport = true;
+        rep.actionNotice = line;
+        if (/berthed\s+in\s+the\s+workshop/i.test(line)) rep.berthState = "workshop";
+        else if (/stowed\s+(?:back\s+)?in/i.test(line)) rep.berthState = "none";
+        else if (/is\s+broken\s+up:/i.test(line)) rep.isScrapped = true;
+        continue;
+      }
+
       const sm = BAY_STANDS_RE.exec(line);
       if (sm && sm[1] && sm[2] && sm[3]) {
         rep.hasReport = true;
         rep.hullName = sm[1].trim();
         rep.hullRef = sm[2].trim();
         rep.facilitySummary = sm[3].trim();
+        const fLow = rep.facilitySummary.toLowerCase();
+        rep.inWorkshop = fLow.includes("workshop");
+        rep.inCarrierBay = fLow.includes("carrier bay");
+        rep.awayFromPort = fLow.includes("away from port");
         continue;
       }
 
@@ -3899,15 +4131,102 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
         continue;
       }
 
+      const fm = BAY_FLOOR_QUOTE_RE.exec(line);
+      if (fm && fm[1]) {
+        rep.hasReport = true;
+        rep.floorCostText = fm[1].trim();
+        continue;
+      }
+
+      const jm = BAY_JOB_QUOTE_RE.exec(line);
+      if (jm && jm[1] && jm[2] && jm[3] && jm[4]) {
+        rep.hasReport = true;
+        const kind = jm[1].trim().toLowerCase();
+        const targetRaw = jm[2].trim();
+        const targetWord = targetRaw.split(/\s+/)[0] ?? targetRaw;
+        const orderToken = kind === "recharge" ? "rearm" : kind === "fit" ? targetWord : targetWord;
+        rep.quotedJobs.push({
+          description: `${kind} ${targetRaw}`,
+          kind,
+          target: targetWord,
+          orderToken,
+          costText: jm[3].trim(),
+          hoursText: jm[4].trim(),
+          storePartCostText: null,
+          storePartUnavailable: null,
+        });
+        continue;
+      }
+
+      const spm = BAY_STORE_PART_PRICE_RE.exec(line);
+      if (spm && spm[1] && rep.quotedJobs.length > 0) {
+        rep.quotedJobs[rep.quotedJobs.length - 1]!.storePartCostText = spm[1].trim();
+        continue;
+      }
+      if (BAY_STORE_PART_NONE_RE.test(line) && rep.quotedJobs.length > 0) {
+        rep.quotedJobs[rep.quotedJobs.length - 1]!.storePartUnavailable = line;
+        continue;
+      }
+
+      const hdm = BAY_HOLD_DRAW_RE.exec(line);
+      if (hdm && hdm[1]) {
+        rep.hasReport = true;
+        rep.holdDrawSummary = hdm[1].trim();
+        continue;
+      }
+
+      if (BAY_MAG_SPLIT_RE.test(line)) {
+        rep.hasReport = true;
+        rep.magazineSplitSummary = line;
+        continue;
+      }
+
+      const baleM = BAY_BALE_AFTER_RE.exec(line);
+      if (baleM && baleM[1] && baleM[2]) {
+        rep.hasReport = true;
+        rep.baleAlloysKg = Number.parseInt(baleM[1], 10) || 0;
+        rep.baleFittingsKg = Number.parseInt(baleM[2], 10) || 0;
+        continue;
+      }
+
+      if (BAY_ELSEWHERE_RE.test(line)) {
+        rep.hasReport = true;
+        rep.elsewhereNotices.push(line);
+        continue;
+      }
+
+      if (/^Built\s+on\s+this\s+floor;/i.test(line)) {
+        rep.hasReport = true;
+        rep.berthState = "yard_floor";
+        continue;
+      }
+      if (/^Berthed\s+in\s+this\s+workshop;/i.test(line)) {
+        rep.hasReport = true;
+        rep.berthState = "workshop";
+        continue;
+      }
+      if (/^Scrapped:/i.test(line)) {
+        rep.hasReport = true;
+        rep.isScrapped = true;
+        continue;
+      }
+      if (/^The\s+bay's\s+stores\s+are\s+still\s+settling/i.test(line)) {
+        rep.hasReport = true;
+        rep.isSettling = true;
+        continue;
+      }
+
       const rm = BAY_RIGHT_RE.exec(line);
       if (rm && rm[1]) {
         rep.hasReport = true;
         rep.rightSummary = rm[1].trim();
+        rep.hasTitleRight = rep.rightSummary.toLowerCase().startsWith("title");
         continue;
       }
       if (BAY_NO_RIGHT_RE.test(line)) {
         rep.hasReport = true;
         rep.rightSummary = "No bay right";
+        rep.hasTitleRight = false;
         continue;
       }
 
@@ -3992,10 +4311,11 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
       rep.conditionState !== "intact" &&
       rep.conditionState !== "ok") ||
     rep.sections.some((s) => s.current < s.max || (s.condition !== "nominal" && s.condition !== "intact")) ||
-    rep.components.some((c) => c.condition !== "nominal" && c.condition !== "intact");
-  rep.hasShortAmmo = rep.components.some(
-    (c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax,
-  );
+    rep.components.some((c) => c.condition !== "nominal" && c.condition !== "intact") ||
+    rep.quotedJobs.some((j) => j.kind !== "rearm" && j.kind !== "recharge");
+  rep.hasShortAmmo =
+    rep.components.some((c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax) ||
+    rep.quotedJobs.some((j) => j.kind === "rearm" || j.kind === "recharge");
   return rep;
 }
 
