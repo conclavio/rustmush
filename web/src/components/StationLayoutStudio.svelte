@@ -98,10 +98,13 @@
   let castRepoPath = $state<string>("");
   let castDirty = $state<boolean>(false);
   let laneDoc = $state<JsonValue | null>(null);
+  let lanePackId = $state<string>("tacsim.lane.ceres_phobos");
+  let laneRepoPath = $state<string>("lane/ceres_phobos.json");
   let laneDirty = $state<boolean>(false);
   let companionBusy = $state<boolean>(false);
+  let roomQuickJumpId = $state<string>("");
 
-  // Drag state for direct manipulation on SVG blueprint
+  // Drag state for direct manipulation on SVG blueprint (commits 1 Undo step on pointerup)
   let svgEl = $state<SVGSVGElement | null>(null);
   let dragState = $state<{
     roomId: string;
@@ -109,6 +112,8 @@
     startWorldX: number;
     startWorldY: number;
     origRect: Rect2D;
+    previewRect: Rect2D;
+    moved: boolean;
   } | null>(null);
 
   // Quick-add form drafts
@@ -193,6 +198,18 @@
     void hydrateCompanionDocs(packId);
   });
 
+  function resolveLanePackMeta(): { id: string; repoPath: string } {
+    const lanePack = catalog?.packs.find(
+      (p) =>
+        p.repo_path.replace(/\\/g, "/").startsWith("lane/") ||
+        p.id.startsWith("tacsim.lane."),
+    );
+    return {
+      id: lanePack?.id ?? "tacsim.lane.ceres_phobos",
+      repoPath: lanePack?.repo_path ?? "lane/ceres_phobos.json",
+    };
+  }
+
   async function hydrateCompanionDocs(stationPackId: string): Promise<void> {
     if (!rpc) return;
     const castId = castPackIdForStation(stationPackId);
@@ -206,10 +223,13 @@
         castRepoPath = res.repo_path;
       }
     }
-    if (!laneDoc) {
-      const laneRes = await rpc.request({ op: "read", id: "tacsim.lane.ceres_phobos" });
+    const laneMeta = resolveLanePackMeta();
+    if (!laneDoc || lanePackId !== laneMeta.id) {
+      const laneRes = await rpc.request({ op: "read", id: laneMeta.id });
       if (laneRes.status === "document") {
         laneDoc = laneRes.content;
+        lanePackId = laneRes.id;
+        laneRepoPath = laneRes.repo_path || laneMeta.repoPath;
         laneDirty = false;
       }
     }
@@ -334,18 +354,36 @@
     selectedRoomId = room.id;
   }
 
+  function roomDisplayRect(room: StationRoomNode): Rect2D {
+    if (dragState && dragState.roomId === room.id) {
+      return dragState.previewRect;
+    }
+    return room.rect;
+  }
+
+  function jumpToRoom(roomId: string): void {
+    const target = roomById.get(roomId);
+    if (!target) return;
+    activeDeck = target.floorIndex;
+    selectedRoomId = target.id;
+    roomQuickJumpId = "";
+  }
+
   function startRoomDrag(room: StationRoomNode, mode: "move" | "resize", event: PointerEvent): void {
     if (activeTool !== "select") return;
     event.stopPropagation();
     const pt = svgPointToWorld(event.clientX, event.clientY);
     if (!pt) return;
     selectedRoomId = room.id;
+    const orig = [...room.rect] as Rect2D;
     dragState = {
       roomId: room.id,
       mode,
       startWorldX: pt[0],
       startWorldY: pt[1],
-      origRect: [...room.rect] as Rect2D,
+      origRect: orig,
+      previewRect: [...orig] as Rect2D,
+      moved: false,
     };
   }
 
@@ -366,11 +404,32 @@
       const ny0 = Math.min(y1 - 5, snapToGrid(y0 + dy, gridSize));
       nextRect = [x0, ny0, nx1, y1];
     }
-    onChange(updateStationRoomRect(documentJson, dragState.roomId, nextRect));
+    const changed =
+      nextRect[0] !== dragState.origRect[0] ||
+      nextRect[1] !== dragState.origRect[1] ||
+      nextRect[2] !== dragState.origRect[2] ||
+      nextRect[3] !== dragState.origRect[3];
+    dragState = {
+      ...dragState,
+      previewRect: nextRect,
+      moved: dragState.moved || changed,
+    };
   }
 
   function endRoomDrag(): void {
+    if (!dragState) return;
+    const finished = dragState;
     dragState = null;
+    if (finished.moved && documentJson) {
+      const [ox0, oy0, ox1, oy1] = finished.origRect;
+      const [nx0, ny0, nx1, ny1] = finished.previewRect;
+      if (ox0 !== nx0 || oy0 !== ny0 || ox1 !== nx1 || oy1 !== ny1) {
+        onChange(updateStationRoomRect(documentJson, finished.roomId, finished.previewRect));
+        onStatus?.(
+          `${finished.mode === "move" ? "Moved" : "Resized"} ${finished.roomId} to [${nx0}, ${ny0} -> ${nx1}, ${ny1}].`,
+        );
+      }
+    }
   }
 
   function nudgeSelectedRoom(dx: number, dy: number, dw = 0, dh = 0): void {
@@ -510,7 +569,7 @@
         onError?.(`${packId} publish refused: ${pubRes.refusals.join("; ")}`);
         return;
       }
-      if (packId === "tacsim.lane.ceres_phobos") {
+      if (packId === lanePackId) {
         laneDoc = pubRes.pack ?? signed;
         laneDirty = false;
       } else {
@@ -557,8 +616,8 @@
     );
     laneDoc = nextLane;
     laneDirty = true;
-    onCompanionChange?.("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", nextLane);
-    onStatus?.(`Staged vendor "${orgId}" in lane/ceres_phobos.json.`);
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    onStatus?.(`Staged vendor "${orgId}" in ${laneRepoPath}.`);
   }
 
   function updateVendorAskPrice(vendor: StationVendorOverlay, askIdx: number, nextPrice: number): void {
@@ -575,7 +634,7 @@
     });
     laneDoc = nextLane;
     laneDirty = true;
-    onCompanionChange?.("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", nextLane);
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
   }
 
   function handleAutoTidyDeck(): void {
@@ -697,6 +756,19 @@
         </select>
         <button type="button" onclick={handleStampWing}>Stamp Wing</button>
         <button type="button" onclick={handleExportDeckSvg}>Export SVG</button>
+        <label class="snap-picker">
+          Jump:
+          <select
+            aria-label="Jump to room across decks"
+            value={roomQuickJumpId}
+            onchange={(e) => jumpToRoom((e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="">Any room ({blueprint.rooms.length})…</option>
+            {#each blueprint.rooms as rm (rm.id)}
+              <option value={rm.id}>D{rm.floorIndex}: {rm.name}</option>
+            {/each}
+          </select>
+        </label>
       </div>
     </div>
 
@@ -1072,10 +1144,12 @@
             {@const rFrom = roomById.get(ex.from)}
             {@const rTo = roomById.get(ex.to)}
             {#if rFrom && rTo && rFrom.floorIndex === activeDeck && rTo.floorIndex === activeDeck}
-              {@const fx = (rFrom.rect[0] + rFrom.rect[2]) / 2}
-              {@const fy = toSvgY((rFrom.rect[1] + rFrom.rect[3]) / 2)}
-              {@const tx = (rTo.rect[0] + rTo.rect[2]) / 2}
-              {@const ty = toSvgY((rTo.rect[1] + rTo.rect[3]) / 2)}
+              {@const fromRect = roomDisplayRect(rFrom)}
+              {@const toRect = roomDisplayRect(rTo)}
+              {@const fx = (fromRect[0] + fromRect[2]) / 2}
+              {@const fy = toSvgY((fromRect[1] + fromRect[3]) / 2)}
+              {@const tx = (toRect[0] + toRect[2]) / 2}
+              {@const ty = toSvgY((toRect[1] + toRect[3]) / 2)}
               {@const onPath =
                 activePathEdgeSet.has(`${ex.from}->${ex.to}`) ||
                 activePathEdgeSet.has(`${ex.to}->${ex.from}`)}
@@ -1100,10 +1174,11 @@
 
           <!-- Rooms on active deck -->
           {#each deckRooms as room (room.id)}
-            {@const rx = room.rect[0]}
-            {@const ry = toSvgY(room.rect[3])}
-            {@const rw = Math.max(2, room.rect[2] - room.rect[0])}
-            {@const rh = Math.max(2, room.rect[3] - room.rect[1])}
+            {@const dispRect = roomDisplayRect(room)}
+            {@const rx = dispRect[0]}
+            {@const ry = toSvgY(dispRect[3])}
+            {@const rw = Math.max(2, dispRect[2] - dispRect[0])}
+            {@const rh = Math.max(2, dispRect[3] - dispRect[1])}
             {@const roomNpcs = (overlays?.npcs ?? []).filter((n) => n.room === room.id)}
             {@const roomVendors = (overlays?.vendors ?? []).filter((v) => v.resolvedRoomId === room.id)}
             {@const roomItems = blueprint.items.filter((it) => it.room === room.id)}
@@ -1525,7 +1600,7 @@
                   type="button"
                   class="primary-btn"
                   disabled={companionBusy}
-                  onclick={() => void publishCompanionPack("tacsim.lane.ceres_phobos", laneDoc)}
+                  onclick={() => void publishCompanionPack(lanePackId, laneDoc)}
                 >
                   {companionBusy ? "Publishing..." : "Publish Lane Pack"}
                 </button>
@@ -1610,7 +1685,7 @@
                 Add Storefront to Selected Room
               </button>
             {:else}
-              <p class="muted">Load lane/ceres_phobos.json over live RPC to edit port vendors.</p>
+              <p class="muted">Load {laneRepoPath} over live RPC to edit port vendors.</p>
             {/if}
           </div>
         {/if}

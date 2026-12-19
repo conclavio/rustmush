@@ -91,4 +91,65 @@ describe("StationLayoutStudio component", () => {
     await fireEvent.click(getByText("Add Counter"));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("previews room drags without spamming Undo history and jumps across decks via room selector", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["room.c00_cargo"] = {
+      kind: "room",
+      def: {
+        name: "Freight Vault",
+        short_desc: "Cargo hold.",
+        desc: "Lower freight vault.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 0] },
+        footprint: { rect: [[110, 110], [160, 130]] },
+        details: {},
+      },
+    };
+
+    const onChange = vi.fn();
+    const { container, getByLabelText, getByText } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as JsonValue,
+        catalog: null,
+        rpc: null,
+        onChange,
+      },
+    });
+
+    const svg = container.querySelector("svg.blueprint-svg") as SVGSVGElement;
+    expect(svg).toBeTruthy();
+    svg.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 200,
+        right: 200,
+        bottom: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const firstRoomGroup = container.querySelector("g.room-group") as SVGGElement;
+    expect(firstRoomGroup).toBeTruthy();
+
+    // Pointer down + 3 pointer moves must NOT invoke onChange mid-drag
+    await fireEvent.pointerDown(firstRoomGroup, { clientX: 50, clientY: 50 });
+    await fireEvent.pointerMove(svg, { clientX: 65, clientY: 50 });
+    await fireEvent.pointerMove(svg, { clientX: 80, clientY: 50 });
+    await fireEvent.pointerMove(svg, { clientX: 95, clientY: 50 });
+    expect(onChange).toHaveBeenCalledTimes(0);
+
+    // Releasing commits exactly ONE edit for the whole drag
+    await fireEvent.pointerUp(svg);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    // Jump to Freight Vault on Deck 0 via cross-deck quick jump
+    const jumpSelect = getByLabelText("Jump to room across decks") as HTMLSelectElement;
+    await fireEvent.change(jumpSelect, { target: { value: "room.c00_cargo" } });
+    expect(getByText("Freight Vault")).toBeTruthy();
+  });
 });
