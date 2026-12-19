@@ -2820,6 +2820,47 @@ namespace TacSim.Core
         }
 
         /// <summary>
+        /// Wave MU: Resolves surface rig UI actions (<c>surface:scan</c>, <c>surface:mine_stop</c>,
+        /// <c>surface:plan:&lt;targets&gt;[:&lt;family&gt;]</c>, <c>surface:plan_clear</c>, etc.)
+        /// into canonical <c>mushd</c> <c>+tv/&lt;slot&gt;</c> commands.
+        /// </summary>
+        public static string ResolveSurfaceCommand(string cmd, int slot)
+        {
+            int safeSlot = Mathf.Max(1, slot);
+            if (string.IsNullOrWhiteSpace(cmd)) return null;
+            if (cmd == "surface:scan") return $"+tv/{safeSlot} scan go";
+            if (cmd == "surface:sound") return $"+tv/{safeSlot} sound go";
+            if (cmd == "surface:mine") return $"+tv/{safeSlot} mine go";
+            if (cmd == "surface:mine_stop") return $"+tv/{safeSlot} mine stop";
+            if (cmd == "surface:plan_clear") return $"+tv/{safeSlot} plan clear";
+            if (cmd == "surface:unload") return $"+tv/{safeSlot} unload go";
+            if (cmd == "surface:recover") return $"+tv/{safeSlot} recover go";
+            if (cmd == "surface:claim_stake") return $"+claim/stake {safeSlot} go";
+            if (cmd.StartsWith("surface:plan:", StringComparison.OrdinalIgnoreCase))
+            {
+                string payload = cmd.Substring("surface:plan:".Length).Trim();
+                if (string.IsNullOrEmpty(payload)) return null;
+                int colonIdx = payload.IndexOf(':');
+                string rawTargets = colonIdx >= 0 ? payload.Substring(0, colonIdx) : payload;
+                string rawFam = colonIdx >= 0 ? payload.Substring(colonIdx + 1) : string.Empty;
+                var cleanTargets = new List<string>(8);
+                foreach (string part in rawTargets.Split(','))
+                {
+                    string tok = part.Trim().ToUpperInvariant();
+                    if (tok.Length > 0 && tok.Length <= 8 && MushProtocol.TryValidateSafeCommandToken(tok, out string safeTok))
+                        cleanTargets.Add(safeTok);
+                }
+                if (cleanTargets.Count == 0) return null;
+                string targetList = string.Join(",", cleanTargets);
+                string canonFam = TacSim.Surface.SurfaceMiningController.NormalizeCanonicalOreFamilyToken(rawFam);
+                return string.IsNullOrEmpty(canonFam)
+                    ? $"+tv/{safeSlot} plan {targetList} go"
+                    : $"+tv/{safeSlot} plan {targetList} family={canonFam} go";
+            }
+            return null;
+        }
+
+        /// <summary>
         /// Resolves orbital mining UI actions (<c>space:helm_match</c>, <c>space:mine_laser</c>, <c>space:mine_drones</c>)
         /// into canonical <c>mushd</c> commands, gating extraction on authoritative RCS velocity match (<c>+helm/match &lt;rock&gt;</c>).
         /// </summary>
@@ -4850,18 +4891,16 @@ namespace TacSim.Core
                 return;
             }
             if (cmd == "surface:scan" || cmd == "surface:sound" || cmd == "surface:mine" ||
+                cmd == "surface:mine_stop" || cmd == "surface:plan_clear" ||
+                cmd.StartsWith("surface:plan:", StringComparison.OrdinalIgnoreCase) ||
                 cmd == "surface:unload" || cmd == "surface:recover" || cmd == "surface:claim_stake")
             {
                 if (Audio != null && (cmd == "surface:scan" || cmd == "surface:sound"))
                     Audio.PlayRadarScanPing();
                 int slot = SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1;
-                string realCmd = cmd == "surface:scan" ? $"+tv/{slot} scan go"
-                               : cmd == "surface:sound" ? $"+tv/{slot} sound go"
-                               : cmd == "surface:mine" ? $"+tv/{slot} mine go"
-                               : cmd == "surface:unload" ? $"+tv/{slot} unload go"
-                               : cmd == "surface:recover" ? $"+tv/{slot} recover go"
-                               : $"+claim/stake {slot} go";
-                ExecutePlayerCommand(realCmd);
+                string realCmd = ResolveSurfaceCommand(cmd, slot);
+                if (!string.IsNullOrEmpty(realCmd))
+                    ExecutePlayerCommand(realCmd);
                 return;
             }
             if (cmd.StartsWith("surface:family:", StringComparison.OrdinalIgnoreCase))

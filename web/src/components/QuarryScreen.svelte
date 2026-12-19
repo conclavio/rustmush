@@ -447,6 +447,40 @@
     return best;
   });
 
+  function normalizeCanonicalFamilyWord(raw: string | null | undefined): string {
+    const low = (raw ?? "").trim().toLowerCase();
+    if (low.startsWith("metal")) return "metals";
+    if (low.startsWith("volatil") || low.startsWith("ice")) return "volatiles";
+    if (low.startsWith("carbon")) return "carbon";
+    if (low.startsWith("strat")) return "strategic";
+    return "";
+  }
+
+  const activeSurfaceRig = $derived.by(() => {
+    if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
+    return block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
+  });
+  const autoFillPlanTargets = $derived.by((): string[] => {
+    if (q.mode === "ground" || !block) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const r of orderedReadings) {
+      const tok = (r.target ?? "").trim().toUpperCase();
+      if (!tok || tok.length > 8 || seen.has(tok)) continue;
+      seen.add(tok);
+      out.push(tok);
+      if (out.length >= 4) break;
+    }
+    return out;
+  });
+  const autoFillPlanCommand = $derived.by((): string | null => {
+    if (!surfacePipeline || autoFillPlanTargets.length === 0) return null;
+    const csv = autoFillPlanTargets.join(",");
+    const fam = normalizeCanonicalFamilyWord(block?.family || block?.family_word);
+    const body = fam ? `plan ${csv} family=${fam} go` : `plan ${csv} go`;
+    return rigPrefill(surfacePipeline.rigSlot, body);
+  });
+
   const surfaceDrillBlockedReason = $derived(
     surfacePipeline?.hopperFull
       ? "Hopper full — unload or recover rig first"
@@ -805,9 +839,38 @@
                 {/if}
               </div>
             {/if}
-            {#if r.run}<div class="sub">{r.run.text}</div>{/if}
+            {#if r.run}
+              <div class="sub rig-op-row">
+                <span class="rig-op-badge run">Run {r.run.k}/{r.run.cycles}</span>
+                <span>{r.run.text}</span>
+                <button
+                  type="button"
+                  class="mini-pin-btn warn"
+                  disabled={r.run.stop}
+                  title={r.run.stop ? "Stop already queued for current cycle" : `Prefill ${rigPrefill(r.slot, "mine stop")}`}
+                  onclick={() => {
+                    if (!r.run?.stop) prefill(rigPrefill(r.slot, "mine stop"));
+                  }}
+                >
+                  {r.run.stop ? "Stopping..." : "Stop Run"}
+                </button>
+              </div>
+            {/if}
             {#if r.queued}<div class="sub">{r.queued}</div>{/if}
-            {#if r.plan}<div class="sub">{r.plan.text}</div>{/if}
+            {#if r.plan}
+              <div class="sub rig-op-row">
+                <span class="rig-op-badge plan">Plan {r.plan.step}/{r.plan.steps} · {r.plan.state}</span>
+                <span>{r.plan.text}</span>
+                <button
+                  type="button"
+                  class="mini-pin-btn warn"
+                  title={`Prefill ${rigPrefill(r.slot, "plan clear")}`}
+                  onclick={() => prefill(rigPrefill(r.slot, "plan clear"))}
+                >
+                  {r.plan.state === "ended" ? "Strike Plan" : "Clear Plan"}
+                </button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -1191,6 +1254,49 @@
             >
               Drive Top Value ({topValueSurfaceReading.market.oreLabel} · {Math.round(topValueSurfaceReading.market.bestBidMinor / 100)}cr/t)
             </button>
+          {/if}
+          {#if activeSurfaceRig?.plan || activeSurfaceRig?.run || autoFillPlanCommand}
+            <div class="sp-auto-ops" role="group" aria-label="surface automation controls">
+              {#if activeSurfaceRig?.plan}
+                <button
+                  type="button"
+                  class="sp-auto-btn warn"
+                  title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "plan clear")}`}
+                  onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "plan clear"))}
+                >
+                  {activeSurfaceRig.plan.state === "ended" ? "Strike Plan" : "Clear Plan"} ({activeSurfaceRig.plan.step}/{activeSurfaceRig.plan.steps})
+                </button>
+              {:else if autoFillPlanCommand}
+                <button
+                  type="button"
+                  class="sp-auto-btn ready"
+                  disabled={surfacePipeline.lowBattery}
+                  title={surfacePipeline.lowBattery
+                    ? `Low battery (${surfacePipeline.chargePct}%) — recover rig to recharge before filing fill plan`
+                    : `Prefill ${autoFillPlanCommand}`}
+                  onclick={() => {
+                    if (!surfacePipeline.lowBattery && autoFillPlanCommand) prefill(autoFillPlanCommand);
+                  }}
+                >
+                  Auto-Fill Plan ({autoFillPlanTargets.join(",")})
+                </button>
+              {/if}
+              {#if activeSurfaceRig?.run}
+                <button
+                  type="button"
+                  class="sp-auto-btn danger"
+                  disabled={activeSurfaceRig.run.stop}
+                  title={activeSurfaceRig.run.stop
+                    ? "Stop already queued after current cycle"
+                    : `Prefill ${rigPrefill(surfacePipeline.rigSlot, "mine stop")}`}
+                  onclick={() => {
+                    if (!activeSurfaceRig.run?.stop) prefill(rigPrefill(surfacePipeline.rigSlot, "mine stop"));
+                  }}
+                >
+                  {activeSurfaceRig.run.stop ? "Stopping..." : "Stop Run"} ({activeSurfaceRig.run.k}/{activeSurfaceRig.run.cycles})
+                </button>
+              {/if}
+            </div>
           {/if}
         </div>
       {/if}
@@ -2212,6 +2318,63 @@
     border: 1px solid rgba(56, 189, 248, 0.45);
     background: rgba(15, 32, 52, 0.88);
     color: #e0f2fe;
+  }
+  .rig-op-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.16rem;
+  }
+  .rig-op-badge {
+    font-size: 0.65rem;
+    font-weight: 800;
+    padding: 0.04rem 0.34rem;
+    border-radius: 3px;
+  }
+  .rig-op-badge.run {
+    background: rgba(14, 116, 144, 0.72);
+    color: #cffafe;
+  }
+  .rig-op-badge.plan {
+    background: rgba(21, 128, 61, 0.72);
+    color: #dcfce7;
+  }
+  .sp-auto-ops {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .sp-auto-btn {
+    border-radius: 4px;
+    padding: 0.14rem 0.48rem;
+    font: inherit;
+    font-size: 0.71rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    background: rgba(15, 32, 52, 0.88);
+    color: #e2e8f0;
+  }
+  .sp-auto-btn.ready {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(6, 78, 59, 0.82);
+    color: #d1fae5;
+  }
+  .sp-auto-btn.warn {
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(120, 53, 15, 0.82);
+    color: #fef3c7;
+  }
+  .sp-auto-btn.danger {
+    border-color: rgba(248, 113, 113, 0.7);
+    background: rgba(127, 29, 29, 0.84);
+    color: #fee2e2;
+  }
+  .sp-auto-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
   }
   .mini-pin-btn.mine {
     border-color: rgba(52, 211, 153, 0.65);

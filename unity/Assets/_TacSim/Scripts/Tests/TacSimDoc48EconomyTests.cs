@@ -4181,5 +4181,114 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMU_GroundMiningAutoFillPlanClearPlanAndStopRunControls()
+        {
+            var rootGo = new GameObject("WaveMURoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var surfGo = new GameObject("WaveMUSurface");
+                surfGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // 1. Healthy rig with sounded pockets (rich B + fair A) -> AUTO-FILL (B,A) enabled -> resolves +tv/1 plan B,A family=strategic go
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""family_word"": ""strategic elements"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 1"" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 50, ""dir"": ""NE"", ""line"": ""A 50m NE strategic_ore fair pocket"" },
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanVisible);
+                Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanInteractable);
+                Assert.AreEqual("AUTO-FILL (B,A)", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSurfaceStopRunVisible);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceAutoPlanForTests());
+                Assert.AreEqual("surface:plan:B,A:strategic", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+tv/1 plan B,A family=strategic go", TacSimGameCoordinator.ResolveSurfaceCommand(emitted[emitted.Count - 1], 1));
+
+                // 2. Active run (2/5) + live fill plan (3/9) -> CLEAR PLAN (3/9) & STOP RUN (2/5) both enabled
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            {
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": false, ""blind"": false, ""text"": ""Drilling B (2/5)"" },
+                                ""plan"": { ""no"": 1, ""state"": ""live"", ""step"": 3, ""steps"": 9, ""next"": [""mine"", ""recover""], ""deadline_ic"": 500, ""end"": null, ""text"": ""Plan #1 live (3/9)"" }
+                            }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("CLEAR PLAN (3/9)", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanInteractable);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceAutoPlanForTests());
+                Assert.AreEqual("+tv/1 plan clear", TacSimGameCoordinator.ResolveSurfaceCommand(emitted[emitted.Count - 1], 1));
+
+                Assert.IsTrue(hud.Overlays.IsSurfaceStopRunVisible);
+                Assert.IsTrue(hud.Overlays.IsSurfaceStopRunInteractable);
+                Assert.AreEqual("STOP RUN (2/5)", hud.Overlays.SurfaceStopRunLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceStopRunForTests());
+                Assert.AreEqual("+tv/1 mine stop", TacSimGameCoordinator.ResolveSurfaceCommand(emitted[emitted.Count - 1], 1));
+                StringAssert.Contains("PLAN LIVE (3/9)", hud.Overlays.SurfaceAutomationStatusSnapshot);
+                StringAssert.Contains("RUN ACTIVE (2/5)", hud.Overlays.SurfaceAutomationStatusSnapshot);
+
+                // 3. Stopping run disables STOP RUN; low battery without plan disables AUTO-FILL
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            {
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 15, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": true, ""blind"": false, ""text"": ""Stopping B (2/5)"" }
+                            }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.IsTrue(hud.Overlays.IsSurfaceStopRunVisible);
+                Assert.IsFalse(hud.Overlays.IsSurfaceStopRunInteractable);
+                Assert.AreEqual("STOPPING... (2/5)", hud.Overlays.SurfaceStopRunLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSurfaceAutoPlanVisible);
+                Assert.IsFalse(hud.Overlays.IsSurfaceAutoPlanInteractable);
+                Assert.AreEqual("LOW BAT (15%) — PLAN", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
