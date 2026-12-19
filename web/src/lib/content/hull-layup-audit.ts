@@ -1,0 +1,446 @@
+// Shipyard Hull Layup Bill-of-Materials & Dry-Mass Parity Auditor (doc 39 §4.7–§4.8, doc 48 PL.6).
+// Pure DOM-free analyzer + 1-click deterministic repair for `industry/hulls-v2.json` rules packs.
+import type { JsonValue } from "$lib/proto";
+import type { GoodCatalogEntry, UnitCatalogEntry } from "$lib/content/store";
+
+export const HULL_KIT_PREFIX = "tacsim.hull_kit.";
+export const YARD_CAPABILITY = "tacsim.yard";
+export const YARD_HEAVY_CAPABILITY = "tacsim.yard.heavy";
+export const WORK_UNITS_PER_DAY = 24;
+export const YARD_WORK_UNIT_CR = 68.75;
+export const YARD_MARGIN_RATE = 0.25;
+export const DEFAULT_ALLOYS_PRICE_CR = 450;
+export const DEFAULT_FITTINGS_PRICE_CR = 520;
+
+const LIGHT_HULL_IDS = new Set([
+  "dray",
+  "dray_p",
+  "tv_prospector",
+  "tv_escort",
+  "tv_tender",
+  "tv_wrecker",
+]);
+
+export type HullLayupFindingCode =
+  | "MISSING_HULL_UNIT"
+  | "KIT_OUTPUT_ID_MISMATCH"
+  | "HULL_OUTPUT_NOT_EACH"
+  | "MISSING_YARD_CAPABILITY"
+  | "HEAVY_YARD_TIER_MISMATCH"
+  | "WORK_UNITS_DRY_MASS_DRIFT"
+  | "ALLOY_FITTING_RATIO_DRIFT"
+  | "BULK_EXCEEDS_DRY_MASS"
+  | "MISSING_BULK_LINE";
+
+export interface HullLayupFinding {
+  severity: "error" | "warning";
+  code: HullLayupFindingCode;
+  entryId: string;
+  message: string;
+}
+
+export interface HullLayupRow {
+  entryId: string;
+  label: string;
+  kitCommodity: string;
+  unitId: string;
+  matchedUnit: boolean;
+  unitClass: string;
+  dryMassT: number;
+  alloysT: number;
+  fittingsT: number;
+  totalBulkT: number;
+  alloySharePct: number;
+  expectedSharePct: number;
+  workUnits: number;
+  buildDays: number;
+  expectedDays: number | null;
+  expectedWorkUnits: number | null;
+  yardTier: "standard" | "heavy" | "missing";
+  expectedYardTier: "standard" | "heavy";
+  outputLots: string;
+  materialsCr: number;
+  laborAndMarginCr: number;
+  totalHullBillCr: number;
+  costPerDryTonneCr: number;
+}
+
+export interface HullLayupAuditReport {
+  isHullPack: boolean;
+  hullCount: number;
+  lightHullCount: number;
+  heavyHullCount: number;
+  matchedUnitCount: number;
+  totalSlipwayHours: number;
+  avgCostPerTonneCr: number;
+  errorCount: number;
+  warningCount: number;
+  healthScore: number;
+  rows: HullLayupRow[];
+  findings: HullLayupFinding[];
+}
+
+export function expectedStructureSharePct(unitClass: string): number {
+  const c = unitClass.trim().toLowerCase();
+  if (c === "walker") return 70;
+  if (c === "drone") return 65;
+  return 75;
+}
+
+export function expectedHullYardTier(entryId: string): "standard" | "heavy" {
+  return LIGHT_HULL_IDS.has(entryId) ? "standard" : "heavy";
+}
+
+export function expectedHullBuildDays(dryMassT: number): number {
+  if (!Number.isFinite(dryMassT) || dryMassT <= 0) return 2;
+  return Math.max(2, Math.ceil(dryMassT / 20));
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function isHullRecipeEntry(def: Record<string, unknown>): boolean {
+  const outputs = Array.isArray(def.outputs) ? def.outputs : [];
+  for (const line of outputs) {
+    const rec = asRecord(line);
+    if (rec && String(rec.commodity ?? "").startsWith(HULL_KIT_PREFIX)) {
+      return true;
+    }
+  }
+  const requires = Array.isArray(def.requires) ? def.requires : [];
+  return requires.some((r) => String(r) === YARD_CAPABILITY);
+}
+
+export function auditHullLayupPack(
+  doc: JsonValue | null,
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry> = [],
+): HullLayupAuditReport {
+  const root = asRecord(doc);
+  const entries = asRecord(root?.entries);
+  if (!entries) {
+    return {
+      isHullPack: false,
+      hullCount: 0,
+      lightHullCount: 0,
+      heavyHullCount: 0,
+      matchedUnitCount: 0,
+      totalSlipwayHours: 0,
+      avgCostPerTonneCr: 0,
+      errorCount: 0,
+      warningCount: 0,
+      healthScore: 100,
+      rows: [],
+      findings: [],
+    };
+  }
+
+  const unitById = new Map<string, UnitCatalogEntry>();
+  for (const u of unitsCatalog) {
+    unitById.set(u.unit_id, u);
+  }
+  const goodPrice = new Map<string, number>();
+  for (const g of goodsCatalog) {
+    if (Number.isFinite(g.reference_major) && g.reference_major > 0) {
+      goodPrice.set(g.id, g.reference_major);
+    }
+  }
+  const alloysPrice = goodPrice.get("structural_alloys") ?? DEFAULT_ALLOYS_PRICE_CR;
+  const fittingsPrice = goodPrice.get("industrial_parts") ?? DEFAULT_FITTINGS_PRICE_CR;
+
+  const rows: HullLayupRow[] = [];
+  const findings: HullLayupFinding[] = [];
+
+  for (const [entryId, rawEntry] of Object.entries(entries)) {
+    const entry = asRecord(rawEntry);
+    if (!entry || String(entry.kind ?? "") !== "recipe") continue;
+    const def = asRecord(entry.def);
+    if (!def || !isHullRecipeEntry(def)) continue;
+
+    const label = String(def.label ?? entryId);
+    const outputs = Array.isArray(def.outputs) ? def.outputs : [];
+    const firstOut = asRecord(outputs[0]);
+    const kitCommodity = String(firstOut?.commodity ?? "");
+    const outUnits = Number(firstOut?.units ?? 0);
+    const expectedKit = `${HULL_KIT_PREFIX}${entryId}`;
+
+    const inputs = Array.isArray(def.inputs) ? def.inputs : [];
+    let alloysT = 0;
+    let fittingsT = 0;
+    for (const rawLine of inputs) {
+      const line = asRecord(rawLine);
+      if (!line) continue;
+      const comm = String(line.commodity ?? "");
+      const qty = Math.max(0, Number(line.units ?? 0));
+      if (comm === "structural_alloys") alloysT += qty;
+      else if (comm === "industrial_parts") fittingsT += qty;
+    }
+
+    const totalBulkT = alloysT + fittingsT;
+    const unitId = `tacsim.unit.${entryId}`;
+    const unit = unitById.get(unitId) ?? null;
+    const unitClass = unit?.class ?? (entryId.startsWith("biped_") ? "walker" : "vehicle");
+    const dryMassT = unit?.dry_mass_t ?? 0;
+    const expectedSharePct = expectedStructureSharePct(unitClass);
+    const alloySharePct = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
+
+    const workUnits = Math.max(0, Number(def.work_units ?? 0));
+    const buildDays = Math.round((workUnits / WORK_UNITS_PER_DAY) * 10) / 10;
+    const expectedDays = dryMassT > 0 ? expectedHullBuildDays(dryMassT) : null;
+    const expectedWorkUnits = expectedDays !== null ? expectedDays * WORK_UNITS_PER_DAY : null;
+
+    const reqList = Array.isArray(def.requires) ? def.requires.map((r) => String(r)) : [];
+    const hasYard = reqList.includes(YARD_CAPABILITY);
+    const hasHeavy = reqList.includes(YARD_HEAVY_CAPABILITY);
+    const yardTier: "standard" | "heavy" | "missing" = !hasYard
+      ? "missing"
+      : hasHeavy
+        ? "heavy"
+        : "standard";
+    const expectedYardTier = expectedHullYardTier(entryId);
+    const outputLots = String(def.output_lots ?? "pooled");
+
+    const materialsCr = Math.round(alloysT * alloysPrice + fittingsT * fittingsPrice);
+    const laborAndMarginCr = Math.round(
+      workUnits * YARD_WORK_UNIT_CR * (1 + YARD_MARGIN_RATE),
+    );
+    const totalHullBillCr = materialsCr + laborAndMarginCr;
+    const costPerDryTonneCr = dryMassT > 0 ? Math.round(totalHullBillCr / dryMassT) : 0;
+
+    rows.push({
+      entryId,
+      label,
+      kitCommodity,
+      unitId,
+      matchedUnit: unit !== null,
+      unitClass,
+      dryMassT,
+      alloysT,
+      fittingsT,
+      totalBulkT,
+      alloySharePct,
+      expectedSharePct,
+      workUnits,
+      buildDays,
+      expectedDays,
+      expectedWorkUnits,
+      yardTier,
+      expectedYardTier,
+      outputLots,
+      materialsCr,
+      laborAndMarginCr,
+      totalHullBillCr,
+      costPerDryTonneCr,
+    });
+
+    if (unitsCatalog.length > 0 && !unit) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_HULL_UNIT",
+        entryId,
+        message: `${entryId}: unit design "${unitId}" was not found in the active catalog.`,
+      });
+    }
+    if (kitCommodity !== expectedKit || outUnits !== 1) {
+      findings.push({
+        severity: "error",
+        code: "KIT_OUTPUT_ID_MISMATCH",
+        entryId,
+        message: `${entryId}: hull recipe output should produce 1 x "${expectedKit}" (found ${outUnits} x "${kitCommodity || "none"}").`,
+      });
+    }
+    if (outputLots !== "each") {
+      findings.push({
+        severity: "error",
+        code: "HULL_OUTPUT_NOT_EACH",
+        entryId,
+        message: `${entryId}: hull kit output_lots is "${outputLots}" (must be "each" for serial lots).`,
+      });
+    }
+    if (!hasYard) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_YARD_CAPABILITY",
+        entryId,
+        message: `${entryId}: missing required "${YARD_CAPABILITY}" facility capability.`,
+      });
+    } else if (yardTier !== expectedYardTier) {
+      findings.push({
+        severity: "warning",
+        code: "HEAVY_YARD_TIER_MISMATCH",
+        entryId,
+        message: `${entryId}: requires ${yardTier} yard but Doc 48 PL.6 classifies it as ${expectedYardTier} yard.`,
+      });
+    }
+    if (alloysT <= 0 || fittingsT <= 0) {
+      findings.push({
+        severity: "error",
+        code: "MISSING_BULK_LINE",
+        entryId,
+        message: `${entryId}: hull layup requires positive structural_alloys and industrial_parts lines.`,
+      });
+    } else if (Math.abs(alloySharePct - expectedSharePct) > 8) {
+      findings.push({
+        severity: "warning",
+        code: "ALLOY_FITTING_RATIO_DRIFT",
+        entryId,
+        message: `${entryId}: alloy share is ${alloySharePct}% vs ${expectedSharePct}% expected for ${unitClass} hulls.`,
+      });
+    }
+    if (expectedWorkUnits !== null && workUnits !== expectedWorkUnits) {
+      findings.push({
+        severity: "error",
+        code: "WORK_UNITS_DRY_MASS_DRIFT",
+        entryId,
+        message: `${entryId}: work_units ${workUnits}h (${buildDays}d) drifts from ${expectedWorkUnits}h (${expectedDays}d) for ${dryMassT}t dry mass.`,
+      });
+    }
+    if (dryMassT > 0 && totalBulkT > Math.ceil(dryMassT * 1.05) + 2) {
+      findings.push({
+        severity: "warning",
+        code: "BULK_EXCEEDS_DRY_MASS",
+        entryId,
+        message: `${entryId}: bulk inputs (${totalBulkT}t) exceed dry mass (${dryMassT}t) plus 3% assembly loss.`,
+      });
+    }
+  }
+
+  const lightHullCount = rows.filter((r) => r.yardTier === "standard").length;
+  const heavyHullCount = rows.filter((r) => r.yardTier === "heavy").length;
+  const matchedUnitCount = rows.filter((r) => r.matchedUnit).length;
+  const totalSlipwayHours = rows.reduce((sum, r) => sum + r.workUnits, 0);
+  const pricedRows = rows.filter((r) => r.costPerDryTonneCr > 0);
+  const avgCostPerTonneCr =
+    pricedRows.length > 0
+      ? Math.round(
+          pricedRows.reduce((sum, r) => sum + r.costPerDryTonneCr, 0) / pricedRows.length,
+        )
+      : 0;
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const healthScore = Math.max(0, 100 - errorCount * 15 - warningCount * 6);
+
+  return {
+    isHullPack: rows.length > 0,
+    hullCount: rows.length,
+    lightHullCount,
+    heavyHullCount,
+    matchedUnitCount,
+    totalSlipwayHours,
+    avgCostPerTonneCr,
+    errorCount,
+    warningCount,
+    healthScore,
+    rows,
+    findings,
+  };
+}
+
+export function repairHullLayupPack(
+  doc: JsonValue,
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+): { doc: JsonValue; fixedCount: number } {
+  const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(cloned.entries);
+  if (!entries) return { doc, fixedCount: 0 };
+
+  const unitById = new Map<string, UnitCatalogEntry>();
+  for (const u of unitsCatalog) {
+    unitById.set(u.unit_id, u);
+  }
+
+  let fixedCount = 0;
+
+  for (const [entryId, rawEntry] of Object.entries(entries)) {
+    const entry = asRecord(rawEntry);
+    if (!entry || String(entry.kind ?? "") !== "recipe") continue;
+    const def = asRecord(entry.def);
+    if (!def || !isHullRecipeEntry(def)) continue;
+
+    const unit = unitById.get(`tacsim.unit.${entryId}`) ?? null;
+    const dryMassT = unit?.dry_mass_t ?? 0;
+    const unitClass = unit?.class ?? (entryId.startsWith("biped_") ? "walker" : "vehicle");
+    const expectedShare = expectedStructureSharePct(unitClass);
+
+    // 1. Output lots must be "each"
+    if (String(def.output_lots ?? "pooled") !== "each") {
+      def.output_lots = "each";
+      fixedCount++;
+    }
+
+    // 2. Output kit id & quantity
+    const expectedKit = `${HULL_KIT_PREFIX}${entryId}`;
+    const outputs = Array.isArray(def.outputs) ? def.outputs : [];
+    const firstOut = asRecord(outputs[0]);
+    if (!firstOut || String(firstOut.commodity ?? "") !== expectedKit || Number(firstOut.units ?? 0) !== 1) {
+      def.outputs = [{ commodity: expectedKit, units: 1 }];
+      fixedCount++;
+    }
+
+    // 3. Yard capability tier (Doc 48 PL.6)
+    const expectedTier = expectedHullYardTier(entryId);
+    const expectedReqs =
+      expectedTier === "standard"
+        ? [YARD_CAPABILITY]
+        : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
+    const currentReqs = Array.isArray(def.requires) ? def.requires.map((r) => String(r)) : [];
+    if (
+      currentReqs.length !== expectedReqs.length ||
+      expectedReqs.some((r, idx) => currentReqs[idx] !== r)
+    ) {
+      def.requires = expectedReqs;
+      fixedCount++;
+    }
+
+    // 4. Work units vs dry_mass_t (24h * max(2, ceil(dry_mass_t / 20)))
+    if (dryMassT > 0) {
+      const expectedWu = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
+      if (Number(def.work_units ?? 0) !== expectedWu) {
+        def.work_units = expectedWu;
+        fixedCount++;
+      }
+    }
+
+    // 5. Structural alloys & industrial parts bulk balance
+    const inputs = Array.isArray(def.inputs) ? def.inputs : [];
+    let alloysT = 0;
+    let fittingsT = 0;
+    const otherLines: Array<Record<string, unknown>> = [];
+    for (const rawLine of inputs) {
+      const line = asRecord(rawLine);
+      if (!line) continue;
+      const comm = String(line.commodity ?? "");
+      const qty = Math.max(0, Number(line.units ?? 0));
+      if (comm === "structural_alloys") alloysT += qty;
+      else if (comm === "industrial_parts") fittingsT += qty;
+      else otherLines.push(line);
+    }
+
+    const totalBulkT = alloysT + fittingsT;
+    const currentShare = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
+    const overMass = dryMassT > 0 && totalBulkT > Math.ceil(dryMassT * 1.05) + 2;
+
+    if (alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass) {
+      const targetTotal = overMass
+        ? Math.max(4, Math.round(dryMassT * 0.92))
+        : totalBulkT > 0
+          ? totalBulkT
+          : dryMassT > 0
+            ? Math.max(4, Math.round(dryMassT * 0.92))
+            : 4;
+      const nextAlloys = Math.max(1, Math.round((targetTotal * expectedShare) / 100));
+      const nextFittings = Math.max(1, targetTotal - nextAlloys);
+      def.inputs = [
+        { commodity: "structural_alloys", units: nextAlloys },
+        { commodity: "industrial_parts", units: nextFittings },
+        ...otherLines,
+      ];
+      fixedCount++;
+    }
+  }
+
+  return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
+}

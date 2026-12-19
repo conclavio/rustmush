@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "$lib/proto";
+import type { GoodCatalogEntry, UnitCatalogEntry } from "$lib/content/store";
+import { auditHullLayupPack, repairHullLayupPack } from "./hull-layup-audit";
+
+function makeUnit(
+  id: string,
+  unitClass: string,
+  dryMassT: number,
+  isShip = false,
+): UnitCatalogEntry {
+  return {
+    pack_id: `tacsim.pack.${id}`,
+    repo_path: `units/${id}.json`,
+    unit_id: `tacsim.unit.${id}`,
+    label: id,
+    class: unitClass,
+    is_ship: isShip,
+    total_armor: 1000,
+    total_internals: 400,
+    section_count: 3,
+    weapon_count: 1,
+    interior_room_count: isShip ? 5 : 0,
+    dry_mass_t: dryMassT,
+  };
+}
+
+const sampleUnits: UnitCatalogEntry[] = [
+  makeUnit("dray", "hauler", 240, true),
+  makeUnit("biped_mk1", "walker", 54, false),
+  makeUnit("tv_escort", "vehicle", 8, false),
+];
+
+const sampleGoods: GoodCatalogEntry[] = [
+  {
+    id: "structural_alloys",
+    label: "Structural Alloys",
+    family: "refined",
+    class: "bulk",
+    ledger_unit: "t",
+    quote_unit: "t",
+    stowage: "stow.bulk",
+    measures: { "si.mass_kg": 1000 },
+    reference_major: 450,
+  },
+  {
+    id: "industrial_parts",
+    label: "Industrial Parts",
+    family: "manufactured",
+    class: "bulk",
+    ledger_unit: "t",
+    quote_unit: "t",
+    stowage: "stow.bulk",
+    measures: { "si.mass_kg": 1000 },
+    reference_major: 520,
+  },
+];
+
+describe("auditHullLayupPack & repairHullLayupPack", () => {
+  it("passes healthy shipped hull recipes with zero findings and computes Doc 39 shipyard bill", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.dray", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 288,
+          },
+        },
+        biped_mk1: {
+          kind: "recipe",
+          def: {
+            label: "Mk1 biped hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 34 },
+              { commodity: "industrial_parts", units: 15 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.biped_mk1", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 72,
+          },
+        },
+      },
+    };
+
+    const report = auditHullLayupPack(doc, sampleUnits, sampleGoods);
+    expect(report.isHullPack).toBe(true);
+    expect(report.hullCount).toBe(2);
+    expect(report.lightHullCount).toBe(1);
+    expect(report.heavyHullCount).toBe(1);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.healthScore).toBe(100);
+
+    const drayRow = report.rows.find((r) => r.entryId === "dray");
+    expect(drayRow?.buildDays).toBe(12);
+    expect(drayRow?.expectedWorkUnits).toBe(288);
+    expect(drayRow?.materialsCr).toBe(163 * 450 + 55 * 520);
+    expect(drayRow?.laborAndMarginCr).toBe(Math.round(288 * 68.75 * 1.25));
+
+    const noop = repairHullLayupPack(doc, sampleUnits);
+    expect(noop.fixedCount).toBe(0);
+  });
+
+  it("flags dry-mass work drift, yard tier mismatch, pooled lots, ratio drift, and repairs them in one click", () => {
+    const broken: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "pooled",
+            inputs: [
+              { commodity: "structural_alloys", units: 300 },
+              { commodity: "industrial_parts", units: 10 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.wrong", units: 2 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 48,
+          },
+        },
+        biped_mk1: {
+          kind: "recipe",
+          def: {
+            label: "Mk1 biped hull",
+            output_lots: "each",
+            inputs: [{ commodity: "structural_alloys", units: 40 }],
+            outputs: [{ commodity: "tacsim.hull_kit.biped_mk1", units: 1 }],
+            requires: [],
+            work_units: 48,
+          },
+        },
+      },
+    };
+
+    const before = auditHullLayupPack(broken, sampleUnits, sampleGoods);
+    expect(before.errorCount).toBeGreaterThanOrEqual(5);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("HULL_OUTPUT_NOT_EACH")).toBe(true);
+    expect(codes.has("KIT_OUTPUT_ID_MISMATCH")).toBe(true);
+    expect(codes.has("HEAVY_YARD_TIER_MISMATCH")).toBe(true);
+    expect(codes.has("WORK_UNITS_DRY_MASS_DRIFT")).toBe(true);
+    expect(codes.has("BULK_EXCEEDS_DRY_MASS")).toBe(true);
+    expect(codes.has("MISSING_YARD_CAPABILITY")).toBe(true);
+    expect(codes.has("MISSING_BULK_LINE")).toBe(true);
+
+    const { doc: repaired, fixedCount } = repairHullLayupPack(broken, sampleUnits);
+    expect(fixedCount).toBeGreaterThanOrEqual(7);
+
+    const after = auditHullLayupPack(repaired, sampleUnits, sampleGoods);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+    expect(after.healthScore).toBe(100);
+    expect(after.rows.find((r) => r.entryId === "dray")?.workUnits).toBe(288);
+    expect(after.rows.find((r) => r.entryId === "biped_mk1")?.yardTier).toBe("heavy");
+  });
+});
