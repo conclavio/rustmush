@@ -107,8 +107,13 @@ namespace TacSim.Tests
             Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4, false));
             Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2, false));
             Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1, false));
-            Assert.AreEqual("+tac/pdc point", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "AUTO"));
+            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "MAN"));
             Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
+            Assert.AreEqual("+helm/thrust 500,0,1000,0", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: false));
+            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: true));
+            Assert.AreEqual("combat", TacSimSpaceCombatTactics.NextSpaceEmconPosture("STD"));
 
             Assert.AreEqual("+helm/autopilot stickney", TacSimSpaceCombatTactics.BuildAutopilotCommand("Stickney"));
             Assert.AreEqual("+helm/autopilot ceres", TacSimSpaceCombatTactics.BuildAutopilotCommand(""));

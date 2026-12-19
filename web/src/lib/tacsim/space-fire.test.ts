@@ -10,6 +10,7 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildSpaceDoctrinePresetCommands,
+  buildSpaceManeuverBurnCommand,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
   classifySpinalAlignment,
@@ -17,6 +18,7 @@ import {
   computeClosingSpeedMps,
   computeMountCooldownPct,
   computeMountMagazinePct,
+  computeOrbitalMiningCollarState,
   computeOrbitalRadarPlot,
   computeProgradeAngleDeg,
   decodeSpaceFireFeed,
@@ -46,13 +48,16 @@ import {
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
+  isSpaceHullDisabled,
   nextSpaceEmconPosture,
+  normalizeSpaceHullToken,
   parseSpaceCombatEvent,
   pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
   pickNextOrbitalTarget,
+  spaceSeatHasChannel,
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
@@ -718,7 +723,7 @@ describe("space-fire combat tactics", () => {
       isTactical: true,
     });
     expect(resolveSpaceBridgeHotkey("p", hkSnap, 1)).toEqual({
-      commands: ["+tac/pdc point"],
+      commands: ["+tac/pdc manual"],
       isTactical: true,
     });
     expect(resolveSpaceBridgeHotkey("x", hkSnap, 1)).toEqual({
@@ -1328,7 +1333,7 @@ describe("space-fire combat tactics", () => {
     });
     expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual({ commands: ["+helm/decouple"], isTactical: false });
     expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual({ commands: ["+helm/heading 225,-10"], isTactical: false });
-    expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual({ commands: ["+helm/match raider_dh"], isTactical: false });
+    expect(resolveSpaceBridgeHotkey("h", dhSnap)).toBeNull();
     // Wave DI: O (align prograde), Y (approach lock), J (aim/lead nose slew) hotkeys
     expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual({ commands: ["+helm/heading 45,10"], isTactical: false });
     expect(resolveSpaceBridgeHotkey("y", dhSnap)).toEqual({ commands: ["+helm/approach raider_dh"], isTactical: false });
@@ -1691,8 +1696,16 @@ describe("space-fire combat tactics", () => {
       commands: ["+tac/railgun raider_fy"],
       isTactical: true,
     });
-    expect(resolveSpaceBridgeHotkey("h", readySnap, 2)).toEqual({
-      commands: ["+helm/match raider_fy"],
+    // Review B-09: `h` must never send `+helm/match` for ship locks (only cluster asteroid pockets A/B/C)
+    expect(resolveSpaceBridgeHotkey("h", readySnap, 2)).toBeNull();
+    const rockSnap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 95,
+      delta_v_mps: 300,
+      mining: { cluster: "ceres_halo", approaching_rock: "B" },
+    });
+    expect(resolveSpaceBridgeHotkey("h", rockSnap, 2)).toEqual({
+      commands: ["+helm/match B"],
       isTactical: false,
     });
     expect(resolveSpaceBridgeHotkey("y", readySnap, 2)).toEqual({
@@ -2287,7 +2300,7 @@ describe("space-fire combat tactics", () => {
       isTactical: true,
     });
     expect(resolveSpaceBridgeHotkey("p", snap, 2, null, true)).toEqual({
-      commands: ["+tac/pdc point"],
+      commands: ["+tac/pdc manual"],
       isTactical: true,
     });
 
@@ -2598,26 +2611,26 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceEngagementSolution(wreckedSnap, false)).toBeNull();
   });
 
-  it("Wave LM: SpacePdcMode decodes OFF/OFFENSE for center reticle & torpedo alerts, and evaluateSpaceBurnEndurance returns null at 0 dV or wrecked hull", () => {
-    const offSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "OFF", yaw_deg: 0, pitch_deg: 0 });
-    expect(offSnap.pdcMode).toBe("OFF");
+  it("Wave LM + Review B-41: SpacePdcMode decodes real server AUTO/MAN for center reticle & torpedo alerts, and evaluateSpaceBurnEndurance returns null at 0 dV or wrecked hull", () => {
+    const manSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "MAN", yaw_deg: 0, pitch_deg: 0 });
+    expect(manSnap.pdcMode).toBe("MAN");
     expect(
-      evaluateSpaceCenterReticle(offSnap, null, { inPdcCount: 1, minTtiS: 5, nearestInboundKm: 4.2 }),
+      evaluateSpaceCenterReticle(manSnap, null, { inPdcCount: 1, minTtiS: 5, nearestInboundKm: 4.2 }),
     ).toEqual({
       tone: "danger",
-      label: "Incoming Torp (T-5s)! · PDC Off! · 4.2 km",
+      label: "Incoming Torp (T-5s)! · PDC Manual! · 4.2 km",
     });
 
-    const offenseSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "offence", yaw_deg: 0, pitch_deg: 0 });
-    expect(offenseSnap.pdcMode).toBe("OFFENSE");
+    const autoSnap = decodeSpaceFireFeed({ seated: true, hull_pct: 90, pdc_mode: "AUTO", yaw_deg: 0, pitch_deg: 0 });
+    expect(autoSnap.pdcMode).toBe("AUTO");
     expect(
-      evaluateSpaceCenterReticle(offenseSnap, null, { inPdcCount: 1, minTtiS: 6 }),
+      evaluateSpaceCenterReticle(autoSnap, null, { inPdcCount: 1, minTtiS: 6 }),
     ).toEqual({
       tone: "danger",
-      label: "Incoming Torp (T-6s)! · PDC Offense!",
+      label: "Incoming Torp (T-6s)! · PDC Auto",
     });
 
-    const threatOff = summarizeCombinedTorpedoThreat(
+    const threatMan = summarizeCombinedTorpedoThreat(
       {
         liveTorpedoCount: 1,
         inPdcEnvelopeCount: 1,
@@ -2627,10 +2640,10 @@ describe("space-fire combat tactics", () => {
         minOutboundTorpedoTtiS: null,
       },
       [],
-      offSnap.pdcMode,
+      manSnap.pdcMode,
       [],
     );
-    expect(threatOff.pdcManualWarning).toBe(true);
+    expect(threatMan.pdcManualWarning).toBe(true);
 
     const burningHolo = {
       contacts: [{ id: "self", you: true, ax_mps2: 15, ay_mps2: 0, az_mps2: 0, vx_kms: 0.2, vy_kms: 0, vz_kms: 0 }],
@@ -2672,12 +2685,79 @@ describe("space-fire combat tactics", () => {
       isTactical: true,
     });
     expect(resolveSpaceBridgeHotkey("p", snap, 2, null, false, true)).toEqual({
-      commands: ["+tac/pdc point"],
+      commands: ["+tac/pdc manual"],
       isTactical: true,
     });
     expect(resolveSpaceBridgeHotkey("k", snap, 2, null, false, true)).toEqual({
       commands: ["+helm/emcon ghost"],
       isTactical: false,
     });
+  });
+
+  it("Review PR4: disabled hull with hull_pct>0, server STD emcon, torpedo relation over distance, contacts[] rock collar range, and hull token normalization", () => {
+    // B-08 + B-24: disabled=true disables hull at 65% HP; STD normalizes to standard
+    const disabledSnap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 65,
+      disabled: true,
+      hull_status: "disabled",
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Corsair", range_m: 10000, facet: "front" },
+        mounts: [{ id: "l1", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    expect(disabledSnap.emcon).toBe("standard");
+    expect(nextSpaceEmconPosture("STD")).toBe("combat");
+    expect(isSpaceHullDisabled(disabledSnap)).toBe(true);
+    expect(resolveSpaceBridgeHotkey(" ", disabledSnap, 1)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("x", disabledSnap, 1)).toBeNull();
+
+    // B-12: hostile torpedo targeting a wingman 15 km away with explicit relation:"hostile" counts INBOUND;
+    // friendly torpedo with relation:"friend" counts OUTBOUND even if target is near observer
+    const holoSummary = extractOrbitalHolotankSummary({
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [
+        { id: "t_foe_wing", relation: "hostile", x_km: 8, y_km: 0, z_km: 0, target_x_km: 15, target_y_km: 0, target_z_km: 0, tti_s: 11 },
+        { id: "t_ally_wing", relation: "friend", x_km: 2, y_km: 0, z_km: 0, target_x_km: 0.2, target_y_km: 0, target_z_km: 0, tti_s: 9 },
+      ],
+    });
+    expect(holoSummary.liveTorpedoCount).toBe(1);
+    expect(holoSummary.outboundTorpedoCount).toBe(1);
+
+    // B-21: rock inside contacts[] with observer at (10, 5, 0) and rock at (11.2, 5, 0) -> 1200 m (< 2000 m), exits Closing!
+    const mineSnap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 400,
+      mining: { cluster: "ceres_halo", approaching_rock: "A" },
+    });
+    const collar = computeOrbitalMiningCollarState(mineSnap, {
+      range_km: 20,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 10, y_km: 5, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
+        { id: "A", name: "Rock A", kind: "rock", x_km: 11.2, y_km: 5, z_km: 0, vx_kms: 0.102, vy_kms: 0, vz_kms: 0 },
+      ],
+    });
+    expect(collar).not.toBeNull();
+    expect(collar?.rangeM).toBe(1200);
+    expect(collar?.inEnvelope).toBe(true);
+    expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
+
+    // B-06 + B-31 + B-30: bubble directional thrust vs free-flight burn; hull token normalization; seat channels
+    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, false)).toBe("+helm/thrust 500,0,1000,0");
+    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, true)).toBe("+helm/burn 0,5,0 10");
+    expect(normalizeSpaceHullToken("#42")).toBe("42");
+    expect(normalizeSpaceHullToken("hull.42")).toBe("42");
+    expect(normalizeSpaceHullToken("ship.42")).toBe("42");
+    expect(spaceSeatHasChannel("helm", "movement")).toBe(true);
+    expect(spaceSeatHasChannel("helm", "fire")).toBe(false);
+    expect(spaceSeatHasChannel("tactical", "fire")).toBe(true);
+    expect(spaceSeatHasChannel("tactical", "movement")).toBe(false);
+    expect(spaceSeatHasChannel("command", "fire")).toBe(true);
   });
 });

@@ -876,17 +876,10 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(hailCmd),
                             $"hail comms friendly ally radio {lockLabel}"));
                     }
-                    if (!dryDv)
+                    if (!dryDv && !lockedKnownNotDerelict)
                     {
-                        string matchCmd = $"+helm/match {safeLockId}";
                         string appCmd = $"+helm/approach {safeLockId}";
                         string dockCmd = $"+helm/dock {safeLockId}";
-                        _allEntries.Add(new PaletteEntry(
-                            "SPACE HELM",
-                            $"Match Velocity: {lockLabel}",
-                            matchCmd,
-                            () => OnCommandRequested?.Invoke(matchCmd),
-                            $"match velocity intercept {lockLabel}"));
                         _allEntries.Add(new PaletteEntry(
                             "SPACE HELM",
                             $"Approach Locked: {lockLabel}",
@@ -942,7 +935,8 @@ namespace TacSim.UI
                 {
                     _allEntries.Add(new PaletteEntry("SPACE", "Laser Offense Mode", "+tac/pdc offense", () => OnCommandRequested?.Invoke("+tac/pdc offense"), "laser offense attack fire mode pdc"));
                 }
-                _allEntries.Add(new PaletteEntry("SPACE", "PDC Point Defense [P]", "+tac/pdc point", () => OnCommandRequested?.Invoke("+tac/pdc point"), "pdc point defense intercept torpedoes"));
+                _allEntries.Add(new PaletteEntry("SPACE", "PDC Manual Mode [P]", "+tac/pdc manual", () => OnCommandRequested?.Invoke("+tac/pdc manual"), "pdc manual defense control"));
+                _allEntries.Add(new PaletteEntry("SPACE", "All Lasers Point Defense", "+tac/pdc point", () => OnCommandRequested?.Invoke("+tac/pdc point"), "pdc point defense intercept torpedoes"));
                 _allEntries.Add(new PaletteEntry("SPACE", "PDC Auto Mode [Shift+P]", "+tac/pdc auto", () => OnCommandRequested?.Invoke("+tac/pdc auto"), "pdc auto defense"));
                 string nextEmcon = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
                 string emconCmd = $"+helm/emcon {nextEmcon}";

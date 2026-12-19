@@ -71,7 +71,7 @@ export interface SpaceCanopyBody {
   radiusKm: number;
 }
 
-export type SpacePdcMode = "AUTO" | "MAN" | "OFF" | "OFFENSE";
+export type SpacePdcMode = "AUTO" | "MAN";
 
 export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
@@ -82,6 +82,8 @@ export interface SpaceFireSnapshot {
   siteId: string | null;
   mining: SpaceMiningState | null;
   hullPct: number | null;
+  disabled?: boolean | null;
+  hullStatus?: "operational" | "disabled" | null;
   heatPermille: number | null;
   deltaVMps: number | null;
   pdcMode: SpacePdcMode | null;
@@ -122,11 +124,72 @@ export interface SpaceCombatAlertItem {
 }
 
 /**
+ * Review B-08: Shared own-hull disabled/wrecked check. Uses the server's explicit
+ * `disabled` / `hull_status` field from `space.cockpit` when present, falling back to
+ * `hullPct <= 0` only for frames that omit those fields.
+ */
+export function isSpaceHullDisabled(
+  snap:
+    | Pick<SpaceFireSnapshot, "disabled" | "hullStatus" | "hullPct">
+    | null
+    | undefined,
+): boolean {
+  if (!snap) return false;
+  if (typeof snap.disabled === "boolean") return snap.disabled;
+  if (snap.hullStatus === "disabled") return true;
+  if (snap.hullStatus === "operational") return false;
+  return snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0;
+}
+
+/**
+ * Review B-53: Shared 6-DOF docking-session active check across bridge, chart, quarry,
+ * port, and picture views.
+ */
+export function isSpaceDockingActive(
+  spaceMode: string | null | undefined,
+  spaceDockingData: unknown,
+): boolean {
+  if (spaceMode === "docking") return true;
+  if (spaceDockingData === null || typeof spaceDockingData !== "object") return false;
+  const rec = spaceDockingData as { active?: unknown; closed?: unknown; refused?: unknown };
+  return rec.active !== false && rec.closed !== true && rec.refused !== true;
+}
+
+/**
+ * Review B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
+ * so server prose refs match holotank contact IDs.
+ */
+export function normalizeSpaceHullToken(raw: string | null | undefined): string {
+  return (raw ?? "")
+    .trim()
+    .replace(/^(#|hull\.|ship\.)/i, "")
+    .toLowerCase();
+}
+
+/**
+ * Review B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
+ * channel permissions. An unassigned/solo seat (`null`/`""`) permits all channels.
+ */
+export function spaceSeatHasChannel(
+  seat: string | null | undefined,
+  channel: "movement" | "sensors" | "fire" | "damage_control" | "flight_ops",
+): boolean {
+  const norm = (seat ?? "").trim().toLowerCase();
+  if (!norm || norm === "command") return true;
+  if (norm === "helm") return channel === "movement";
+  if (norm === "tactical") return channel === "sensors" || channel === "fire";
+  if (norm === "ew") return channel === "sensors";
+  if (norm === "engineering") return channel === "damage_control";
+  if (norm === "flight_ops") return channel === "flight_ops";
+  return true;
+}
+
+/**
  * Evaluates urgent ship-to-ship combat alert banners from live `space.cockpit` vitals and
  * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v).
  */
 export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatAlertItem[] {
-  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+  if (isSpaceHullDisabled(snap)) {
     return [
       {
         id: "hull_critical",
@@ -255,6 +318,8 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     siteId: null,
     mining: null,
     hullPct: null,
+    disabled: null,
+    hullStatus: null,
     heatPermille: null,
     deltaVMps: null,
     pdcMode: null,
@@ -306,10 +371,12 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     return emptySpaceFireSnapshot();
   }
 
-  const emcon =
+  // Review B-24: Server emits `"STD"` for standard emission posture (`crates/tacsim/src/space/bubble.rs:322`).
+  const rawEmcon =
     typeof root["emcon"] === "string" && root["emcon"].trim().length > 0
       ? root["emcon"].trim()
       : "standard";
+  const emcon = rawEmcon.toLowerCase() === "std" ? "standard" : rawEmcon;
   const rawThrust =
     typeof root["thrust_permille"] === "number" && Number.isFinite(root["thrust_permille"])
       ? root["thrust_permille"]
@@ -326,6 +393,20 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["hull_pct"] === "number" && Number.isFinite(root["hull_pct"])
       ? Math.max(0, Math.min(100, Math.round(root["hull_pct"])))
       : null;
+  const rawHullStatus =
+    typeof root["hull_status"] === "string" ? root["hull_status"].trim().toLowerCase() : "";
+  const hullStatus: "operational" | "disabled" | null =
+    rawHullStatus === "disabled"
+      ? "disabled"
+      : rawHullStatus === "operational"
+        ? "operational"
+        : null;
+  const disabled: boolean | null =
+    typeof root["disabled"] === "boolean"
+      ? root["disabled"]
+      : hullStatus !== null
+        ? hullStatus === "disabled"
+        : null;
   const heatPermille =
     typeof root["heat_permille"] === "number" && Number.isFinite(root["heat_permille"])
       ? Math.max(0, Math.min(1000, Math.round(root["heat_permille"])))
@@ -341,11 +422,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       ? "AUTO"
       : rawPdc === "MAN" || rawPdc === "MANUAL"
         ? "MAN"
-        : rawPdc === "OFF"
-          ? "OFF"
-          : rawPdc === "OFFENSE" || rawPdc === "OFFENCE"
-            ? "OFFENSE"
-            : null;
+        : null;
   const yawDeg =
     typeof root["yaw_deg"] === "number" && Number.isFinite(root["yaw_deg"])
       ? ((Math.round(root["yaw_deg"]) % 360) + 360) % 360
@@ -615,6 +692,8 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     siteId,
     mining,
     hullPct,
+    disabled,
+    hullStatus,
     heatPermille,
     deltaVMps,
     pdcMode,
@@ -812,7 +891,7 @@ export function pickBestReadySpaceMountId(
 
 export function formatHeldLockSummary(
   snap: SpaceFireSnapshot,
-  lockedContactRole: "derelict" | "friendly" | null = null,
+  lockedContactRole: "derelict" | "friendly" | "neutral" | null = null,
 ): string {
   if (snap.lock) {
     const dist =
@@ -824,6 +903,9 @@ export function formatHeldLockSummary(
     }
     if (lockedContactRole === "friendly") {
       return `Lock: ${snap.lock.label} (${snap.lock.id}) · ${dist} · Friendly`;
+    }
+    if (lockedContactRole === "neutral") {
+      return `Lock: ${snap.lock.label} (${snap.lock.id}) · ${dist} · Neutral`;
     }
     const band =
       snap.lock.facet.charAt(0).toUpperCase() + snap.lock.facet.slice(1);
@@ -1010,7 +1092,27 @@ export function computeOrbitalMiningCollarState(
     : Array.isArray(root?.["blips"])
       ? root["blips"]
       : [];
-  const candidates = [...rocksArr, ...contactsArr];
+  // Review B-21: Real server sends rocks in `contacts[]` with `x_km`/`y_km`/`z_km` relative
+  // to bubble origin; subtract own `you: true` coordinates & velocity for exact collar range/speed.
+  let obsX = 0;
+  let obsY = 0;
+  let obsZ = 0;
+  let obsVx = 0;
+  let obsVy = 0;
+  let obsVz = 0;
+  for (const item of contactsArr) {
+    const rec = asObj(item);
+    if (rec?.["you"] === true) {
+      obsX = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
+      obsY = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
+      obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+      obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
+      obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+      obsVz = typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
+      break;
+    }
+  }
+  const candidates = [...contactsArr, ...rocksArr];
   for (const item of candidates) {
     const rk = asObj(item);
     if (!rk) continue;
@@ -1048,11 +1150,23 @@ export function computeOrbitalMiningCollarState(
       Number.isFinite(rk["x_km"]) &&
       Number.isFinite(rk["y_km"])
     ) {
-      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0;
-      rangeM = Math.max(0, Math.round(Math.hypot(rk["x_km"], rk["y_km"], zKm) * 1000));
+      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : obsZ;
+      rangeM = Math.max(
+        0,
+        Math.round(Math.hypot(rk["x_km"] - obsX, rk["y_km"] - obsY, zKm - obsZ) * 1000),
+      );
     }
     if (typeof rk["rel_speed_mps"] === "number" && Number.isFinite(rk["rel_speed_mps"])) {
       relSpeedMps = Math.max(0, Number(rk["rel_speed_mps"].toFixed(1)));
+    } else if (
+      typeof rk["vx_kms"] === "number" ||
+      typeof rk["vy_kms"] === "number" ||
+      typeof rk["vz_kms"] === "number"
+    ) {
+      const rvx = (typeof rk["vx_kms"] === "number" && Number.isFinite(rk["vx_kms"]) ? rk["vx_kms"] : 0) - obsVx;
+      const rvy = (typeof rk["vy_kms"] === "number" && Number.isFinite(rk["vy_kms"]) ? rk["vy_kms"] : 0) - obsVy;
+      const rvz = (typeof rk["vz_kms"] === "number" && Number.isFinite(rk["vz_kms"]) ? rk["vz_kms"] : 0) - obsVz;
+      relSpeedMps = Math.max(0, Number((Math.hypot(rvx, rvy, rvz) * 1000).toFixed(1)));
     }
     break;
   }
@@ -1323,7 +1437,14 @@ function isOutboundTorpedoRecord(
   obsYKm: number,
   obsZKm: number,
 ): boolean {
-  if (isFriendlyHolotankRecord(rec)) return true;
+  // Review B-12: Trust the server's party-aware `relation` field directly in both feeds
+  // so hostile salvos aimed at wingmen are never misclassified as outbound by distance.
+  const rel = readHolotankRelation(rec);
+  if (rel.length > 0) {
+    return isFriendlyHolotankRecord(rec, rel);
+  }
+  if (rec["hostile"] === true) return false;
+  if (rec["friendly"] === true) return true;
   if (
     typeof rec["target_x_km"] === "number" &&
     typeof rec["target_y_km"] === "number" &&
@@ -1785,7 +1906,7 @@ export function buildRollManeuverCommand(rollDeg: number): string {
   return `+helm/roll ${clamped}`;
 }
 
-/** Builds a timed combat reaction-mass burn command (`+helm/burn <ax>,<ay>,<az> <dur_s>`). */
+/** Builds a timed free-flight reaction-mass burn command (`+helm/burn <ax>,<ay>,<az> <dur_s>`). */
 export function buildCombatBurnCommand(
   axMps2: number,
   ayMps2: number,
@@ -1797,6 +1918,28 @@ export function buildCombatBurnCommand(
   const az = Math.max(-100, Math.min(100, Math.round(azMps2)));
   const dur = Math.max(1, Math.min(86_400, Math.round(durationIcSec)));
   return `+helm/burn ${ax},${ay},${az} ${dur}`;
+}
+
+/**
+ * Review B-06: Context-aware maneuver burn builder. Inside a space bubble, the server
+ * refuses `+helm/burn` and accepts `+helm/thrust <permille>,<dx>,<dy>,<dz>`
+ * (`crates/tacsim/src/space/commands.rs:1829`); in decoupled free flight, `+helm/burn` applies.
+ */
+export function buildSpaceManeuverBurnCommand(
+  axMps2: number,
+  ayMps2: number,
+  azMps2: number,
+  durationIcSec = 10,
+  inFreeFlight = false,
+): string {
+  if (inFreeFlight) {
+    return buildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
+  }
+  const dx = Math.sign(Math.round(axMps2)) * 1000;
+  const dy = Math.sign(Math.round(ayMps2)) * 1000;
+  const dz = Math.sign(Math.round(azMps2)) * 1000;
+  if (dx === 0 && dy === 0 && dz === 0) return "+helm/thrust 0";
+  return `+helm/thrust 500,${dx},${dy},${dz}`;
 }
 
 /** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */
@@ -2640,7 +2783,7 @@ export function summarizeCombinedTorpedoThreat(
     inPdcCount,
     nearestInboundKm,
     imminent: count > 0 && ((minTtiS !== null && minTtiS <= 10) || inPdcCount > 0),
-    pdcManualWarning: count > 0 && (pdcMode === "MAN" || pdcMode === "OFF" || pdcMode === "OFFENSE"),
+    pdcManualWarning: count > 0 && pdcMode === "MAN",
     offenseLasersIdleCount,
     outboundCount,
     minOutboundTtiS,
@@ -2761,7 +2904,7 @@ export function resolveSpaceBridgeHotkey(
   lockedIsNonThreat = false,
   dockingActive = false,
 ): SpaceBridgeHotkeyAction | null {
-  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+  if (isSpaceHullDisabled(snap)) {
     return null;
   }
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
@@ -2783,8 +2926,9 @@ export function resolveSpaceBridgeHotkey(
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }
   if (low === "p") {
+    // Review B-04: Server leaves PDC auto only on `manual` or `off`, not `point`.
     return {
-      commands: [snap.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto"],
+      commands: [snap.pdcMode === "AUTO" ? "+tac/pdc manual" : "+tac/pdc auto"],
       isTactical: true,
     };
   }
@@ -2809,8 +2953,10 @@ export function resolveSpaceBridgeHotkey(
     return { commands: [retro], isTactical: false };
   }
   if (low === "h") {
-    if (dockingActive || !lockId || dryDv) return null;
-    return { commands: [`+helm/match ${lockId}`], isTactical: false };
+    // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster.
+    const rockId = (snap.mining?.approachingRock ?? "").trim().toUpperCase();
+    if (dockingActive || dryDv || !/^[ABC]$/.test(rockId)) return null;
+    return { commands: [`+helm/match ${rockId}`], isTactical: false };
   }
   if (low === "y") {
     if (dockingActive || !lockId || dryDv) return null;
@@ -2891,7 +3037,7 @@ export function evaluateSpaceEngagementSolution(
   snap: SpaceFireSnapshot,
   lockedIsNonThreat = false,
 ): SpaceEngagementSolution | null {
-  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+  if (isSpaceHullDisabled(snap)) {
     return null;
   }
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
@@ -3178,6 +3324,7 @@ export interface OrbitalRadarBlipPlot {
   targetY: number | null;
   kind: OrbitalRadarBlipKind;
   locked: boolean;
+  clamped?: boolean;
   deltaZKm?: number | null;
   command: string | null;
 }
@@ -3298,16 +3445,17 @@ export function computeOrbitalRadarPlot(
     .toLowerCase();
 
   const MAX_R = 78;
-  const project = (dxKm: number, dyKm: number): [number, number] => {
+  const project = (dxKm: number, dyKm: number): [number, number, boolean] => {
     // Bubble +x = bearing 0° (up, -SVG y), +y = bearing 90° (right, +SVG x)
     let nx = dyKm / rangeKm;
     let ny = -dxKm / rangeKm;
     const mag = Math.hypot(nx, ny);
-    if (mag > 0.96) {
+    const clamped = mag > 0.96;
+    if (clamped) {
       nx = (nx / mag) * 0.96;
       ny = (ny / mag) * 0.96;
     }
-    return [Number((90 + nx * MAX_R).toFixed(1)), Number((90 + ny * MAX_R).toFixed(1))];
+    return [Number((90 + nx * MAX_R).toFixed(1)), Number((90 + ny * MAX_R).toFixed(1)), clamped];
   };
 
   const blips: OrbitalRadarBlipPlot[] = [];
@@ -3338,7 +3486,7 @@ export function computeOrbitalRadarPlot(
     const dx = (typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0) - obsX;
     const dy = (typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0) - obsY;
     const dz = (typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0) - obsZ;
-    const [x, y] = project(dx, dy);
+    const [x, y, clamped] = project(dx, dy);
     const rawKind = typeof rec["kind"] === "string" ? rec["kind"].trim().toLowerCase() : "ship";
     const rel = readHolotankRelation(rec) || "neutral";
     const label =
@@ -3403,7 +3551,8 @@ export function computeOrbitalRadarPlot(
       (lockNorm.length > 0 ? id.toLowerCase() === lockNorm : rec["locked"] === true);
     if (locked) {
       lockedBlip = { x, y, kind };
-      lockedIsNonThreat = isRock || kind === "friendly" || kind === "derelict";
+      // Review B-07: Only hostile contacts are fireable threats; neutral/unknown contacts are non-threats.
+      lockedIsNonThreat = isRock || kind === "friendly" || kind === "derelict" || kind === "neutral";
       if (!lockedIsNonThreat && pdcRangeKm > 0) {
         const distKm = Math.hypot(dx, dy, dz);
         if (distKm > 0.001 && distKm <= pdcRangeKm) {
@@ -3425,8 +3574,7 @@ export function computeOrbitalRadarPlot(
       }
       if (
         locked &&
-        kind !== "derelict" &&
-        kind !== "friendly" &&
+        kind === "hostile" &&
         typeof leadFlightMs === "number" &&
         Number.isFinite(leadFlightMs) &&
         leadFlightMs > 0
@@ -3479,6 +3627,7 @@ export function computeOrbitalRadarPlot(
       targetY,
       kind,
       locked,
+      ...(clamped ? { clamped: true } : {}),
       deltaZKm: !isTorp && !isRock ? Number(dz.toFixed(1)) : null,
       command: isTorp ? null : isRock ? `+helm/approach ${id}` : `+tac/lock ${id}`,
     });
@@ -3496,7 +3645,7 @@ export function computeOrbitalRadarPlot(
     if (!id || seenIds.has(id.toLowerCase())) continue;
     const dx = (typeof rk["x_km"] === "number" && Number.isFinite(rk["x_km"]) ? rk["x_km"] : 0) - obsX;
     const dy = (typeof rk["y_km"] === "number" && Number.isFinite(rk["y_km"]) ? rk["y_km"] : 0) - obsY;
-    const [x, y] = project(dx, dy);
+    const [x, y, clamped] = project(dx, dy);
     const label = typeof rk["label"] === "string" && rk["label"].trim().length > 0 ? rk["label"].trim() : `Rock ${id}`;
     seenIds.add(id.toLowerCase());
     blips.push({
@@ -3510,6 +3659,7 @@ export function computeOrbitalRadarPlot(
       targetY: null,
       kind: "rock",
       locked: false,
+      ...(clamped ? { clamped: true } : {}),
       command: `+helm/approach ${id}`,
     });
   }
@@ -3724,9 +3874,9 @@ export function evaluateSpaceCenterReticle(
   pdcRangeKm?: number | null,
   nearestHostile?: { label: string; rangeKm: number | null } | null,
   lockedIsNonThreat = false,
-  lockedNonThreatRole?: "derelict" | "friendly" | null,
+  lockedNonThreatRole?: "derelict" | "friendly" | "neutral" | null,
 ): SpaceCenterReticleState | null {
-  if (snap.hullPct !== null && Number.isFinite(snap.hullPct) && snap.hullPct <= 0) {
+  if (isSpaceHullDisabled(snap)) {
     return {
       tone: "danger",
       label: "Hull Wrecked · Systems Offline",
@@ -3737,13 +3887,9 @@ export function evaluateSpaceCenterReticle(
     const pdcStr =
       pdcNorm === "MAN" || pdcNorm === "MANUAL"
         ? " · PDC Manual!"
-        : pdcNorm === "OFF"
-          ? " · PDC Off!"
-          : pdcNorm === "OFFENSE"
-            ? " · PDC Offense!"
-            : pdcNorm === "AUTO"
-              ? " · PDC Auto"
-              : "";
+        : pdcNorm === "AUTO"
+          ? " · PDC Auto"
+          : "";
     const distStr =
       typeof torpThreat.nearestInboundKm === "number" &&
       Number.isFinite(torpThreat.nearestInboundKm) &&
@@ -3815,7 +3961,8 @@ export function evaluateSpaceCenterReticle(
     const nonThreatActive =
       lockedIsNonThreat ||
       lockedNonThreatRole === "derelict" ||
-      lockedNonThreatRole === "friendly";
+      lockedNonThreatRole === "friendly" ||
+      lockedNonThreatRole === "neutral";
     const rawFacet = (snap.lock?.facet ?? "").trim().toLowerCase();
     const exposedStr = nonThreatActive
       ? ""
@@ -3897,7 +4044,9 @@ export function evaluateSpaceCenterReticle(
           ? "Ally"
           : lockedNonThreatRole === "derelict"
             ? "Hulk"
-            : "Safe";
+            : lockedNonThreatRole === "neutral"
+              ? "Neutral"
+              : "Safe";
       const leadPrefix = offDeg <= 5 ? `Aligned ${roleWord}` : `${roleWord} ${offDeg}°`;
       return {
         tone,
@@ -4044,7 +4193,9 @@ const SPACE_EMCON_ORDER: readonly SpaceEmconPosture[] = ["ghost", "passive", "st
 
 /** Cycles canonical ship EMCON posture (`ghost -> passive -> standard -> combat -> ghost`). */
 export function nextSpaceEmconPosture(current: string | null | undefined): SpaceEmconPosture {
-  const norm = (current ?? "").trim().toLowerCase();
+  const raw = (current ?? "").trim().toLowerCase();
+  // Review B-24: Server emits `"STD"` for standard emission posture.
+  const norm = raw === "std" ? "standard" : raw;
   const idx = SPACE_EMCON_ORDER.indexOf(norm as SpaceEmconPosture);
   if (idx < 0) return "combat";
   return SPACE_EMCON_ORDER[(idx + 1) % SPACE_EMCON_ORDER.length]!;

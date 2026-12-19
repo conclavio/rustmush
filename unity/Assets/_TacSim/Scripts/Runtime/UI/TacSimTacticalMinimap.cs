@@ -439,7 +439,7 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
-                bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+                bool spaceWrecked = _space != null && _space.IsHullWrecked;
                 if (spaceWrecked || (_space != null && _space.IsDockingActive))
                     return false;
                 bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
@@ -1241,7 +1241,7 @@ namespace TacSim.UI
                     _spaceRangeRingsText.gameObject.SetActive(true);
             }
             bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
-            bool spaceWrecked = _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+            bool spaceWrecked = _space != null && _space.IsHullWrecked;
             bool spaceDocking = _space != null && _space.IsDockingActive;
             bool pdcAlert = !spaceWrecked && !spaceDocking && _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             int hostileCount = 0;

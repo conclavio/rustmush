@@ -6,6 +6,7 @@
   // $lib/sheet.ts for the rendering rules (pip-vs-bar threshold, track mark
   // glyphs, map/list dispatch) and web/README.md for the payload contract.
   import type { GameApp } from "$lib/game.svelte";
+  import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
@@ -94,21 +95,14 @@
         )
       : null,
   );
-  const aboardDockingActive = $derived.by(() => {
-    if (!app.tacsim?.isAboardShip) return false;
-    if (app.picture?.spaceMode === "docking") return true;
-    const dock = app.picture?.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
-  const aboardHullWrecked = $derived(
+  const aboardDockingActive = $derived(
     Boolean(
       app.tacsim?.isAboardShip &&
-        typeof app.tacsim?.spaceFire?.hullPct === "number" &&
-        Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-        app.tacsim.spaceFire.hullPct <= 0,
+        isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
     ),
+  );
+  const aboardHullWrecked = $derived(
+    Boolean(app.tacsim?.isAboardShip && isSpaceHullDisabled(app.tacsim?.spaceFire)),
   );
   const aboardUnderWay = $derived(
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),

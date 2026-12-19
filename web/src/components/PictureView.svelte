@@ -101,6 +101,8 @@
     decodeSpaceFireFeed,
     evaluateDockingTelemetry,
     extractOrbitalHolotankSummary,
+    isSpaceDockingActive,
+    isSpaceHullDisabled,
     summarizeBeamReadiness,
     summarizeSpinalInventory,
     summarizeTorpedoInventory,
@@ -131,6 +133,7 @@
     terrainCover = null,
     targetTerrainCover = null,
     forceBalance = null,
+    deckManagesKeys = false,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -153,6 +156,8 @@
     targetTerrainCover?: string | null;
     /** Optional live team force balance ratio (`1v2`, `2v1`) passed from CockpitScreen. */
     forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
+    /** Review B-02: When hosted inside TacsimSceneDeck, the deck owns space order keys (`X`, `F1-F3`, `P`, `R`, etc.). */
+    deckManagesKeys?: boolean;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -428,24 +433,15 @@
       ? evaluateDockingTelemetry(liveDockingFeed ?? app.picture.spaceDockingData)
       : null,
   );
-  const spaceDockingActive = $derived.by(() => {
-    if (spaceMode === "docking") return true;
-    const dock = app.picture.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
+  const spaceDockingActive = $derived(
+    isSpaceDockingActive(spaceMode, app.picture.spaceDockingData),
+  );
   const spaceFireSnap = $derived(
     spaceMode !== null && app.picture.spaceCockpitData
       ? decodeSpaceFireFeed(app.picture.spaceCockpitData)
       : null,
   );
-  const spaceHullWrecked = $derived(
-    spaceFireSnap !== null &&
-      spaceFireSnap.hullPct !== null &&
-      Number.isFinite(spaceFireSnap.hullPct) &&
-      spaceFireSnap.hullPct <= 0,
-  );
+  const spaceHullWrecked = $derived(isSpaceHullDisabled(spaceFireSnap));
   const lockedSpaceContactIsNonThreat = $derived.by(() => {
     if (spaceMode === null) return false;
     const rawHolo =
@@ -468,7 +464,8 @@
       const holoSummary = extractOrbitalHolotankSummary(app.picture.spaceHolotankData);
       const matched = holoSummary.contacts.find((c) => c.id.trim().toLowerCase() === lockId);
       if (matched) {
-        return matched.isDerelict === true || matched.isRock || matched.isFriendly;
+        // Review B-07: Server permits fire strictly on `hostile` contacts; block derelict, rock, friendly, and neutral.
+        return matched.isDerelict === true || matched.isRock || matched.isFriendly || !matched.isHostile;
       }
     }
     const cockpitMatch = spaceFireSnap?.cockpitContacts?.find(
@@ -479,10 +476,7 @@
     return (
       cockpitMatch.kind === "derelict" ||
       cockpitMatch.kind === "rock" ||
-      rel === "friend" ||
-      rel === "friendly" ||
-      rel === "ally" ||
-      rel === "own"
+      (rel !== "hostile" && rel !== "enemy")
     );
   });
   const hasSpaceFeeds = $derived(app.picture.hasSpaceFeeds || app.picture.spaceMode !== null);
@@ -1098,6 +1092,8 @@
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null || isTextField(ev.target)) return;
+      // Review B-02: When hosted inside TacsimSceneDeck, let the deck own spaceOrder hotkeys so X never launches a torpedo.
+      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       onKeyDown(ev);
       return;
     }
@@ -1119,6 +1115,7 @@
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null) return;
+      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       if (!active) return;
       ev.preventDefault();
       switch (skey.kind) {

@@ -53,6 +53,7 @@ namespace TacSim.UI
             public bool BoundIsArenaSpot;
             public bool BoundIsSpaceContact;
             public bool BoundIsSpaceRock;
+            public bool BoundIsSpaceDerelict;
         }
 
         private sealed class PooledPresenceRow
@@ -281,11 +282,20 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     if (row.BoundIsSpaceContact)
                     {
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (_space.HasDeltaV && _space.DeltaVMps <= 0)))
+                        bool needsDv = row.BoundIsSpaceRock || row.BoundIsSpaceDerelict;
+                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (needsDv && _space.HasDeltaV && _space.DeltaVMps <= 0)))
                             return;
                         SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
-                            OnCommandRequested?.Invoke($"+helm/match {safeId}");
+                        {
+                            // Review B-09: Server `+helm/match` accepts only asteroid pockets (A/B/C), never ships/derelicts.
+                            if (row.BoundIsSpaceRock)
+                                OnCommandRequested?.Invoke($"+helm/match {safeId}");
+                            else if (row.BoundIsSpaceDerelict)
+                                OnCommandRequested?.Invoke($"+helm/approach {safeId}");
+                            else
+                                OnCommandRequested?.Invoke($"+tac/hail {safeId}");
+                        }
                     }
                     else if (row.BoundIsArenaSpot)
                     {
@@ -476,10 +486,10 @@ namespace TacSim.UI
                 if (_space != null && _space.IsHullWrecked) return;
                 OnCommandRequested?.Invoke("+tac/pdc auto");
             }));
-            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC POINT", new Color(0.46f, 0.24f, 0.18f), () =>
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC MANUAL", new Color(0.46f, 0.24f, 0.18f), () =>
             {
                 if (_space != null && _space.IsHullWrecked) return;
-                OnCommandRequested?.Invoke("+tac/pdc point");
+                OnCommandRequested?.Invoke("+tac/pdc manual");
             }));
             _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () =>
             {
@@ -768,6 +778,7 @@ namespace TacSim.UI
                     row.BoundIsArenaSpot = false;
                     row.BoundIsSpaceContact = true;
                     row.BoundIsSpaceRock = b.IsRock;
+                    row.BoundIsSpaceDerelict = b.IsDerelict;
 
                     string roleTag = b.IsRock
                         ? "<color=#FFCC55>[ROCK]</color>"
@@ -788,9 +799,11 @@ namespace TacSim.UI
                     row.Background.color = b.IsLocked
                         ? new Color(0.28f, 0.14f, 0.14f, 0.96f)
                         : (b.IsHostile ? new Color(0.18f, 0.09f, 0.12f, 0.92f) : new Color(0.07f, 0.12f, 0.19f, 0.92f));
-                    if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "MATCH";
+                    if (row.TrailButtonLabel != null)
+                        row.TrailButtonLabel.text = b.IsRock ? "MATCH" : (b.IsDerelict ? "APPROACH" : "HAIL");
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
-                    row.TrailButton.interactable = !spaceWrecked && !spaceDocking && !dryDv;
+                    bool trailNeedsDv = b.IsRock || b.IsDerelict;
+                    row.TrailButton.interactable = !spaceWrecked && !spaceDocking && (!trailNeedsDv || !dryDv);
                     row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || !dryDv);
                     row.Root.SetActive(true);
                 }

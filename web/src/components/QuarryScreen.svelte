@@ -33,6 +33,7 @@
     type SiteReadingGradeFilter,
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
+  import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     compareGroundWashFamilies,
     estimateBestDestinationCargoPayout,
@@ -210,18 +211,10 @@
       app.tacsim?.trade?.stowage ??
       null,
   );
-  const quarryHullWrecked = $derived(
-    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
-      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-      app.tacsim.spaceFire.hullPct <= 0,
+  const quarryHullWrecked = $derived(isSpaceHullDisabled(app.tacsim?.spaceFire));
+  const quarryDockingActive = $derived(
+    isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
-  const quarryDockingActive = $derived.by(() => {
-    if (app.picture?.spaceMode === "docking") return true;
-    const dock = app.picture?.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
   const quarryUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
   const quarryPlanBlock = $derived.by((): { label: string; reason: string } | null => {
     if (quarryHullWrecked) {

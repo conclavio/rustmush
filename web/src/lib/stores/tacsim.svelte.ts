@@ -330,6 +330,8 @@ export class TacsimPortStore {
   spaceDecoupled = $state(false);
   /** Wave EU: Active salvage derelict tow target tracked from `[SALVAGE] Tow line locked/released` Sys lines. */
   spaceTowTarget = $state<string | null>(null);
+  /** Review B-30: Derelict currently hard-docked to our magnetic collar (`+helm/tow` prerequisite). */
+  spaceClampedDerelict = $state<string | null>(null);
   /** Wave EV: Active free-flight autopilot destination tracked from `Autopilot engaged for ...` Sys lines. */
   spaceAutopilotDest = $state<string | null>(null);
   /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
@@ -883,9 +885,14 @@ export class TacsimPortStore {
       this.spaceDecoupled = false;
       this.spaceGuidanceMode = null;
       this.spaceAutopilotDest = null;
+      this.spaceClampedDerelict = null;
     }
     const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
     const towLockMatch = /tow line locked to disabled derelict\s+(#\d+)/i.exec(trimmed);
+    const clampLockMatch =
+      /(?:hard dock and magnetic collar seal confirmed on derelict [^#]*\((#\d+)\)|collar hard-docked to derelict\s+(#\d+))/i.exec(
+        trimmed,
+      );
     const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
     const seatMatch = /\bnow holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
     if (guidMatch?.[1]) {
@@ -899,10 +906,14 @@ export class TacsimPortStore {
       this.spaceBridgeSeat = seatMatch[1].toLowerCase();
     } else if (/vacate your bridge station/i.test(trimmed)) {
       this.spaceBridgeSeat = null;
+    } else if (clampLockMatch?.[1] || clampLockMatch?.[2]) {
+      this.spaceClampedDerelict = clampLockMatch[1] ?? clampLockMatch[2] ?? null;
     } else if (towLockMatch?.[1]) {
       this.spaceTowTarget = towLockMatch[1];
+      this.spaceClampedDerelict = towLockMatch[1];
     } else if (/tow line and collar clamp released|no active tow line/i.test(trimmed)) {
       this.spaceTowTarget = null;
+      this.spaceClampedDerelict = null;
     }
     const simHist = parseSimHistoryMatchLines(line);
     if (simHist.length > 0) {

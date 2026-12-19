@@ -8,6 +8,7 @@
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
+  import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
     evaluateQuestStowageReadiness,
@@ -568,18 +569,10 @@
     if (!questMining?.mineDone) return null;
     return questMiningHoldQty > 0 ? "stowed" : "recover";
   });
-  const portDockingActive = $derived.by(() => {
-    if (app.picture?.spaceMode === "docking") return true;
-    const dock = app.picture?.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
-  const portHullWrecked = $derived(
-    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
-      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-      app.tacsim.spaceFire.hullPct <= 0,
+  const portDockingActive = $derived(
+    isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
+  const portHullWrecked = $derived(isSpaceHullDisabled(app.tacsim?.spaceFire));
   const portUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
   const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay);
   const portSailBlocked = $derived(portHullWrecked || portDockingActive);
@@ -6856,11 +6849,7 @@
         {@const lastDebrief = trade.simulator?.lastDebrief ?? app.tacsim.ambient.shipSimLastDebrief ?? null}
         {@const simMatchStateRaw = trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "idle"}
         {@const simMatchRunning = simMatchStateRaw.trim().toLowerCase() === "running"}
-        {@const simShipWrecked =
-          isShipSimBay &&
-          typeof app.tacsim.spaceFire?.hullPct === "number" &&
-          Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-          app.tacsim.spaceFire.hullPct <= 0}
+        {@const simShipWrecked = isShipSimBay && isSpaceHullDisabled(app.tacsim.spaceFire)}
         {@const simLaunchBlocked = simMatchRunning || simShipWrecked}
         {@const simLaunchBlockReason = simShipWrecked
           ? "Ship hull wrecked — Engineering simulator bay offline"
