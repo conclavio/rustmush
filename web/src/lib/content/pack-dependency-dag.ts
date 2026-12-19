@@ -219,7 +219,30 @@ export function buildPackDependencyDag(
     }
   }
 
-  const cyclePackIds = stagedIds.filter((id) => !publishOrder.includes(id));
+  const publishSet = new Set(publishOrder);
+  const canReachSelf = (startId: string): boolean => {
+    const visited = new Set<string>();
+    const q: string[] = [];
+    for (const d of depsMap.get(startId) ?? []) {
+      if (d === startId) return true;
+      if (stagedById.has(d) && !visited.has(d)) {
+        visited.add(d);
+        q.push(d);
+      }
+    }
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const nxt of depsMap.get(cur) ?? []) {
+        if (nxt === startId) return true;
+        if (stagedById.has(nxt) && !visited.has(nxt)) {
+          visited.add(nxt);
+          q.push(nxt);
+        }
+      }
+    }
+    return false;
+  };
+  const cyclePackIds = stagedIds.filter((id) => !publishSet.has(id) && canReachSelf(id));
   const cycleSet = new Set(cyclePackIds);
 
   // Layer assignment: upstream roots at layer 0, dependents at max(dep.layer)+1
@@ -232,6 +255,7 @@ export function buildPackDependencyDag(
     const deps = depsMap.get(id) ?? [];
     let best = 0;
     for (const d of deps) {
+      if (d === id) continue;
       best = Math.max(best, computeLayer(d, visiting) + 1);
     }
     visiting.delete(id);

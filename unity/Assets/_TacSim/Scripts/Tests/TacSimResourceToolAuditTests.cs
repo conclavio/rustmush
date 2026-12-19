@@ -56,6 +56,43 @@ namespace TacSim.Tests
             var scanFixed = TacSimResourceToolAuditModel.NormalizeToolSortieParams(scan, out int sFix);
             Assert.That(sFix, Is.EqualTo(1));
             Assert.That(TacSimResourceToolAuditModel.AnalyzeToolSortie(scanFixed).ErrorCount, Is.EqualTo(0));
+            Assert.That(scanRep.SoundAreaKm2, Is.GreaterThan(0.0));
+
+            // >=10 colliding codes remain <=4 chars; negative drill yields, slow recharge, and negative scanner radii repair cleanly
+            var dupResArr = JsonNode.NewArray();
+            for (int i = 0; i < 12; i++)
+            {
+                var row = JsonNode.NewObject();
+                row["id"] = JsonNode.FromString("res_" + i);
+                row["family"] = JsonNode.FromString("metals");
+                row["code"] = JsonNode.FromString("MET");
+                row["label"] = JsonNode.FromString("Metal " + i);
+                row["scale"] = JsonNode.FromLong(1);
+                dupResArr.Add(row);
+            }
+            var dupResDoc = JsonNode.NewObject();
+            dupResDoc["version"] = JsonNode.FromLong(1);
+            dupResDoc["resources"] = dupResArr;
+            var normRes = TacSimResourceToolAuditModel.NormalizeResourceCodes(dupResDoc, out _);
+            var normAudit = TacSimResourceToolAuditModel.AuditResourceTable(normRes, new List<StudioGoodEntry> { new StudioGoodEntry { Id = "metals", Family = "metals", ReferenceMajor = 200 } });
+            Assert.That(normAudit.Findings.Count, Is.EqualTo(0));
+            Assert.That(normAudit.Rows[0].AvgRefPriceCr, Is.EqualTo(200));
+            Assert.That(normAudit.Rows[0].Scale, Is.EqualTo(1));
+
+            var negDrill = JsonNode.Parse(@"{""version"":1,""id"":""d"",""label"":""D"",""role"":{""drill"":{""cycle_s"":1800,""energy_cu"":2000,""yield_t"":{""lean"":-2,""fair"":0,""rich"":3}}}}");
+            var fixedDrill = TacSimResourceToolAuditModel.NormalizeToolSortieParams(negDrill, out int dFix);
+            Assert.That(dFix, Is.EqualTo(1));
+            Assert.That(fixedDrill["role"]["drill"]["yield_t"].Int("lean", 0), Is.EqualTo(1));
+
+            var slowBat = JsonNode.Parse(@"{""version"":1,""id"":""b"",""label"":""B"",""role"":{""battery"":{""capacity_cu"":100000,""bay_recharge_cu_per_ic_hour"":5000,""reserve_permille"":50}}}");
+            var fixedBat = TacSimResourceToolAuditModel.NormalizeToolSortieParams(slowBat, out int sbFix);
+            Assert.That(sbFix, Is.EqualTo(1));
+            Assert.That(TacSimResourceToolAuditModel.AnalyzeToolSortie(fixedBat).Findings.Count, Is.EqualTo(0));
+
+            var negScan = JsonNode.Parse(@"{""version"":1,""id"":""s"",""label"":""S"",""role"":{""scanner"":{""scan_radius_cells"":-4,""sound_radius_cells"":-2,""quiet_radius_cells"":-1}}}");
+            var fixedNegScan = TacSimResourceToolAuditModel.NormalizeToolSortieParams(negScan, out int nsFix);
+            Assert.That(nsFix, Is.EqualTo(3));
+            Assert.That(TacSimResourceToolAuditModel.AnalyzeToolSortie(fixedNegScan).ScanSideM, Is.EqualTo(90));
         }
     }
 }

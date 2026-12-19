@@ -139,6 +139,25 @@ describe("global-search & workspace snapshots", () => {
 
     const safeImpact = findEntityReferences("room.unused_closet", cat);
     expect(safeImpact.safeToRename).toBe(true);
+
+    // Search trade goods by resource family & reverse-reference bare port room bindings using full pack.room ref
+    cat.goods.push({
+      id: "water",
+      label: "Potable Water",
+      family: "ice_ore",
+      class: "consumable",
+      ledger_unit: "t",
+      quote_unit: "t",
+      stowage: "stow.tank",
+      measures: {},
+      reference_major: 40,
+    });
+    expect(searchCatalog(cat, "ice_ore", "good")[0]?.entityId).toBe("water");
+
+    cat.ports[0]!.rooms["dock"] = "room.c02_dock";
+    const fqImpact = findEntityReferences("neighborhood.ceres_freeport.room.c02_dock", cat);
+    expect(fqImpact.safeToRename).toBe(false);
+    expect(fqImpact.references.some((r) => r.sourceKind === "Port Room Binding")).toBe(true);
   });
 
   it("exports and restores portable multi-file workspace snapshots cleanly", () => {

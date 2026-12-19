@@ -59,11 +59,25 @@ function matchScore(queryLower: string, primary: string, secondary: string): num
 }
 
 function tabForPackFamily(family: string, id: string, repoPath: string): StudioSubTab {
-  if (id.startsWith("neighborhood.") || repoPath.startsWith("atlas/neighborhood.")) return "stations";
-  if (id.startsWith("region.") || repoPath.startsWith("atlas/region.")) return "corridor";
+  if (
+    id.startsWith("neighborhood.") ||
+    repoPath.startsWith("atlas/neighborhood.") ||
+    repoPath.includes("/atlas/neighborhood.")
+  ) {
+    return "stations";
+  }
+  if (
+    id.startsWith("region.") ||
+    repoPath.startsWith("atlas/region.") ||
+    repoPath.includes("/atlas/region.")
+  ) {
+    return "corridor";
+  }
   if (family === "npc") return "npcs";
   if (family === "quest") return "quests";
-  if (family === "unit" || repoPath.startsWith("units/")) return "units";
+  if (family === "unit" || repoPath.startsWith("units/") || repoPath.includes("/units/")) {
+    return "units";
+  }
   if (family === "look" || repoPath.startsWith("crates/mush-pixel/looks/")) return "looks";
   if (family === "corridor") return "corridor";
   return "components";
@@ -228,7 +242,7 @@ export function searchCatalog(
 
   if (allow("good")) {
     for (const g of catalog.goods) {
-      const sec = `${g.id} ${g.class} ${g.stowage} ${g.reference_major}cr`;
+      const sec = `${g.id} ${g.family ?? ""} ${g.class} ${g.stowage} ${g.reference_major}cr`;
       const sc = matchScore(q, g.label, sec);
       if (sc > 0) {
         hits.push({
@@ -295,7 +309,11 @@ export function findEntityReferences(
       });
     }
     for (const [role, roomRef] of Object.entries(p.rooms)) {
-      if (roomRef === id || roomRef.endsWith(`.${id}`)) {
+      if (
+        roomRef === id ||
+        roomRef.endsWith(`.${id}`) ||
+        (p.area && `${p.area}.${roomRef}` === id)
+      ) {
         refs.push({
           sourceKind: "Port Room Binding",
           sourcePackId: "tacsim.lane.ceres_phobos",
