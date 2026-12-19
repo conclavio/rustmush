@@ -199,9 +199,89 @@ namespace TacSim.Tests
                 modal.ComponentStudioView.TriggerAction(4);
                 Assert.AreEqual(6, modal.ActiveDocument["entries"]["fittings"]["def"].Int("work_units", 0));
                 Assert.AreEqual(1, modal.Workspace.Count);
+
+                // Single-entry removal is blocked; duplicating creates collision-free copy and selects it
+                Assert.IsFalse(modal.ComponentStudioView.TriggerRemoveActiveEntry());
+                string dupId = modal.ComponentStudioView.TriggerDuplicateActiveEntry();
+                Assert.AreEqual("fittings_copy", dupId);
+                Assert.AreEqual("fittings_copy", modal.SelectedEntryId);
+                Assert.AreEqual("Fittings batch (Copy)", modal.ActiveDocument["entries"]["fittings_copy"]["def"].Str("label", string.Empty));
+
+                // Removing duplicated recipe line & entry restores pack cleanly
+                modal.ComponentStudioView.TriggerRemoveRecipeLine("inputs", 0);
+                Assert.AreEqual(0, modal.ActiveDocument["entries"]["fittings_copy"]["def"]["inputs"].Count);
+                Assert.IsTrue(modal.ComponentStudioView.TriggerRemoveActiveEntry());
+                Assert.IsFalse(modal.ActiveDocument["entries"].ContainsKey("fittings_copy"));
+                Assert.AreEqual("fittings", modal.SelectedEntryId);
             }
 
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void ComponentModel_DuplicateRemoveLifecycleAndUniqueMountIdsMatchWebParity()
+        {
+            // Unique keys & mount IDs skip collisions
+            Assert.AreEqual("pdc_2", TacSimComponentStudioModel.NextUniqueMountId(new[] { "pdc_1", "pdc_3" }, "pdc"));
+            Assert.AreEqual("cannon_copy_2", TacSimComponentStudioModel.NextUniqueCatalogKey(new[] { "cannon", "cannon_copy" }, "cannon"));
+
+            // Weapon band removal preserves at least 1 band
+            var weaponPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.weapons"" },
+                ""entries"": {
+                    ""w1"": { ""kind"": ""weapon"", ""def"": { ""label"": ""Autocannon"", ""bands"": [{ ""max_range_cm"": 100000, ""dispersion_mrad"": 3 }] } }
+                }
+            }");
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.RemoveWeaponBand(weaponPack, "w1", 0));
+            var twoBands = TacSimComponentStudioModel.AddWeaponBand(weaponPack, "w1");
+            var oneBand = TacSimComponentStudioModel.RemoveWeaponBand(twoBands, "w1", 0);
+            Assert.AreEqual(1, oneBand["entries"]["w1"]["def"]["bands"].Count);
+
+            // Space fit mount removal & collision-free mount addition
+            var fitPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.fits"" },
+                ""entries"": {
+                    ""fit1"": { ""kind"": ""space_fit"", ""def"": { ""label"": ""Corvette"", ""mounts"": [
+                        { ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.rotary_pd"" },
+                        { ""id"": ""pdc_2"", ""mount"": ""tacsim.space_mount.rotary_pd"" }
+                    ] } }
+                }
+            }");
+            var removedMount = TacSimComponentStudioModel.RemoveSpaceFitMount(fitPack, "fit1", 0);
+            Assert.AreEqual(1, removedMount["entries"]["fit1"]["def"]["mounts"].Count);
+            Assert.AreEqual("pdc_2", removedMount["entries"]["fit1"]["def"]["mounts"][0].Str("id", string.Empty));
+
+            // Goods duplicate & single-good guard
+            var goodsDoc = JsonNode.Parse(@"{
+                ""goods"": [{ ""id"": ""iron_ore"", ""label"": ""Iron ore"", ""reference_major"": 95 }],
+                ""measures"": [""si.mass_kg""]
+            }");
+            Assert.AreSame(goodsDoc, TacSimComponentStudioModel.RemoveGoodRow(goodsDoc, "iron_ore", out bool remSingleGood, out _));
+            Assert.IsFalse(remSingleGood);
+            var dupGood = TacSimComponentStudioModel.DuplicateGoodRow(goodsDoc, "iron_ore", out string newGoodId);
+            Assert.AreEqual("iron_ore_copy", newGoodId);
+            Assert.AreEqual(2, dupGood["goods"].Count);
+            Assert.AreEqual("Iron ore (Copy)", dupGood["goods"][1].Str("label", string.Empty));
+            var afterRemGood = TacSimComponentStudioModel.RemoveGoodRow(dupGood, newGoodId, out bool remGood, out string nextGoodId);
+            Assert.IsTrue(remGood);
+            Assert.AreEqual("iron_ore", nextGoodId);
+            Assert.AreEqual(1, afterRemGood["goods"].Count);
+
+            // Cab template duplicate clears applies[] & single-template guard
+            var cabDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""templates"": { ""armour_cab"": { ""applies"": [""tacsim.unit.line_tank""], ""logistics"": { ""berths"": 1 } } }
+            }");
+            Assert.AreSame(cabDoc, TacSimComponentStudioModel.RemoveCabTemplate(cabDoc, "armour_cab", out bool remSingleCab, out _));
+            Assert.IsFalse(remSingleCab);
+            var dupCab = TacSimComponentStudioModel.DuplicateCabTemplate(cabDoc, "armour_cab", out string newCabKey);
+            Assert.AreEqual("armour_cab_copy", newCabKey);
+            Assert.AreEqual(0, dupCab["templates"][newCabKey]["applies"].Count);
+            Assert.AreEqual(1, dupCab["templates"][newCabKey]["logistics"].Int("berths", 0));
+            var afterRemCab = TacSimComponentStudioModel.RemoveCabTemplate(dupCab, newCabKey, out bool remCab, out string nextCabKey);
+            Assert.IsTrue(remCab);
+            Assert.AreEqual("armour_cab", nextCabKey);
+            Assert.AreEqual(1, afterRemCab["templates"].AsObject().Count);
         }
     }
 }

@@ -18,8 +18,11 @@ namespace TacSim.UI
         private readonly GameObject _root;
         private readonly Font _font;
         private readonly Action<JsonNode, string> _onCommitDoc;
+        private readonly Action<string> _onSelectEntry;
 
         private Text _headerText;
+        private Button _duplicateEntryBtn;
+        private Button _removeEntryBtn;
         private Text _telemetryText;
         private Text _chartTitleText;
         private Text _detailText;
@@ -80,10 +83,11 @@ namespace TacSim.UI
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
 
-        public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
+        public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc, Action<string> onSelectEntry = null)
         {
             _font = font;
             _onCommitDoc = onCommitDoc;
+            _onSelectEntry = onSelectEntry;
             _root = CreatePanel(parent, "ComponentStudioView", Vector2.zero, Vector2.one, new Vector2(8f, 8f), new Vector2(-8f, -8f), Color.clear);
             BuildUi();
             _root.SetActive(false);
@@ -107,6 +111,7 @@ namespace TacSim.UI
                 if (_headerText != null) _headerText.text = "Select a component, space mount/fit, recipe, tariff, or goods pack.";
                 if (_telemetryText != null) _telemetryText.text = string.Empty;
                 if (_detailText != null) _detailText.text = string.Empty;
+                UpdateLifecycleButtons();
                 RenderBars(bars);
                 return;
             }
@@ -163,6 +168,7 @@ namespace TacSim.UI
                     break;
             }
 
+            UpdateLifecycleButtons();
             RenderBars(bars);
         }
 
@@ -237,9 +243,15 @@ namespace TacSim.UI
                 }
                 if (kind == "space_fit")
                 {
-                    int curMounts = entry["def"]["mounts"].IsArray ? entry["def"]["mounts"].Count : 0;
-                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, $"pdc_{curMounts + 1}", "tacsim.space_mount.rotary_pd", 2000), $"Mounted rotary PD on {_entryId}.");
-                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, $"laser_{curMounts + 1}", "tacsim.space_mount.turret_laser", 0), $"Mounted turret laser on {_entryId}.");
+                    var existingMountIds = new List<string>();
+                    var existingMounts = entry["def"]["mounts"].AsArray();
+                    if (existingMounts != null)
+                    {
+                        for (int i = 0; i < existingMounts.Count; i++)
+                            if (existingMounts[i].IsObject) existingMountIds.Add(existingMounts[i].Str("id", string.Empty));
+                    }
+                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, TacSimComponentStudioModel.NextUniqueMountId(existingMountIds, "pdc"), "tacsim.space_mount.rotary_pd", 2000), $"Mounted rotary PD on {_entryId}.");
+                    else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, TacSimComponentStudioModel.NextUniqueMountId(existingMountIds, "laser"), "tacsim.space_mount.turret_laser", 0), $"Mounted turret laser on {_entryId}.");
                     else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, 2), $"Increased decoys on {_entryId}.");
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, -1), $"Reduced decoys on {_entryId}.");
                     return;
@@ -1062,10 +1074,147 @@ namespace TacSim.UI
             SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Inspect");
         }
 
+        public string TriggerDuplicateActiveEntry()
+        {
+            if (_doc == null || !_doc.IsObject || string.IsNullOrEmpty(_entryId)) return string.Empty;
+            if (_shape == ComponentDocShape.RulesPack)
+            {
+                var next = TacSimComponentStudioModel.DuplicateRulesPackEntry(_doc, _entryId, out string newId);
+                if (!string.IsNullOrEmpty(newId))
+                {
+                    _entryId = newId;
+                    _onCommitDoc?.Invoke(next, $"Duplicated rules-pack entry as {newId}.");
+                    _onSelectEntry?.Invoke(newId);
+                }
+                return newId;
+            }
+            if (_shape == ComponentDocShape.GoodsTable)
+            {
+                var next = TacSimComponentStudioModel.DuplicateGoodRow(_doc, _entryId, out string newId);
+                if (!string.IsNullOrEmpty(newId))
+                {
+                    _entryId = newId;
+                    _onCommitDoc?.Invoke(next, $"Duplicated commodity row as {newId}.");
+                    _onSelectEntry?.Invoke(newId);
+                }
+                return newId;
+            }
+            if (_shape == ComponentDocShape.CabTemplates)
+            {
+                var next = TacSimComponentStudioModel.DuplicateCabTemplate(_doc, _entryId, out string newKey);
+                if (!string.IsNullOrEmpty(newKey))
+                {
+                    _entryId = newKey;
+                    _onCommitDoc?.Invoke(next, $"Duplicated cab template as {newKey}.");
+                    _onSelectEntry?.Invoke(newKey);
+                }
+                return newKey;
+            }
+            return string.Empty;
+        }
+
+        public bool TriggerRemoveActiveEntry()
+        {
+            if (_doc == null || !_doc.IsObject || string.IsNullOrEmpty(_entryId)) return false;
+            string removedId = _entryId;
+            if (_shape == ComponentDocShape.RulesPack)
+            {
+                var next = TacSimComponentStudioModel.RemoveRulesPackEntry(_doc, _entryId, out bool removed, out string nextId);
+                if (removed)
+                {
+                    _entryId = nextId;
+                    _onCommitDoc?.Invoke(next, $"Removed rules-pack entry {removedId}.");
+                    _onSelectEntry?.Invoke(nextId);
+                }
+                return removed;
+            }
+            if (_shape == ComponentDocShape.GoodsTable)
+            {
+                var next = TacSimComponentStudioModel.RemoveGoodRow(_doc, _entryId, out bool removed, out string nextId);
+                if (removed)
+                {
+                    _entryId = nextId;
+                    _onCommitDoc?.Invoke(next, $"Removed commodity row {removedId}.");
+                    _onSelectEntry?.Invoke(nextId);
+                }
+                return removed;
+            }
+            if (_shape == ComponentDocShape.CabTemplates)
+            {
+                var next = TacSimComponentStudioModel.RemoveCabTemplate(_doc, _entryId, out bool removed, out string nextKey);
+                if (removed)
+                {
+                    _entryId = nextKey;
+                    _onCommitDoc?.Invoke(next, $"Removed cab template {removedId}.");
+                    _onSelectEntry?.Invoke(nextKey);
+                }
+                return removed;
+            }
+            return false;
+        }
+
+        public void TriggerRemoveWeaponBand(int bandIdx)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimComponentStudioModel.RemoveWeaponBand(_doc, _entryId, bandIdx);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed weapon range band #{bandIdx + 1} from {_entryId}.");
+        }
+
+        public void TriggerRemoveSpaceFitMount(int mountIndex)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimComponentStudioModel.RemoveSpaceFitMount(_doc, _entryId, mountIndex);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed space-fit mount #{mountIndex + 1} from {_entryId}.");
+        }
+
+        public void TriggerRemoveRecipeLine(string side, int lineIndex)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimComponentStudioModel.RemoveRecipeLine(_doc, _entryId, side, lineIndex);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed recipe {side} line #{lineIndex + 1} from {_entryId}.");
+        }
+
+        private void UpdateLifecycleButtons()
+        {
+            bool supportsLifecycle = _doc != null && _doc.IsObject && !string.IsNullOrEmpty(_entryId) &&
+                (_shape == ComponentDocShape.RulesPack || _shape == ComponentDocShape.GoodsTable || _shape == ComponentDocShape.CabTemplates);
+            int itemCount = 0;
+            if (supportsLifecycle)
+            {
+                if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject)
+                    itemCount = _doc["entries"].AsObject().Count;
+                else if (_shape == ComponentDocShape.GoodsTable && _doc["goods"].IsArray)
+                    itemCount = _doc["goods"].Count;
+                else if (_shape == ComponentDocShape.CabTemplates && _doc["templates"].IsObject)
+                    itemCount = _doc["templates"].AsObject().Count;
+            }
+            if (_duplicateEntryBtn != null)
+            {
+                _duplicateEntryBtn.gameObject.SetActive(supportsLifecycle);
+                _duplicateEntryBtn.interactable = supportsLifecycle && itemCount > 0;
+            }
+            if (_removeEntryBtn != null)
+            {
+                _removeEntryBtn.gameObject.SetActive(supportsLifecycle);
+                _removeEntryBtn.interactable = supportsLifecycle && itemCount > 1;
+            }
+        }
+
         private void BuildUi()
         {
             _headerText = CreateText(_root.transform, "Component & Industry Studio", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
-            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(0f, -24f), Vector2.zero);
+
+            _duplicateEntryBtn = CreateButton(_root.transform, "Duplicate", new Color(0.16f, 0.30f, 0.42f), () => TriggerDuplicateActiveEntry());
+            SetRect(_duplicateEntryBtn.GetComponent<RectTransform>(), new Vector2(0.73f, 1f), new Vector2(0.86f, 1f), new Vector2(0f, -24f), new Vector2(-2f, -2f));
+            _duplicateEntryBtn.gameObject.SetActive(false);
+
+            _removeEntryBtn = CreateButton(_root.transform, "Remove", new Color(0.42f, 0.16f, 0.18f), () => TriggerRemoveActiveEntry());
+            SetRect(_removeEntryBtn.GetComponent<RectTransform>(), new Vector2(0.87f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(0f, -2f));
+            _removeEntryBtn.gameObject.SetActive(false);
 
             var telBg = CreatePanel(_root.transform, "TelemetryBox", new Vector2(0f, 0.76f), new Vector2(1f, 1f), new Vector2(0f, 2f), new Vector2(0f, -28f), new Color(0.03f, 0.06f, 0.11f, 0.96f), TacSimUiTheme.ChromeKind.Input);
             _telemetryText = CreateText(telBg.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.92f, 0.96f));

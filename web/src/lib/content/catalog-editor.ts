@@ -965,6 +965,160 @@ export function updateToolRoleParams(
   return clone as JsonValue;
 }
 
+/** Generate a collision-free key/ID derived from `baseKey` and `suffix`. */
+export function nextUniqueCatalogKey(
+  existingKeys: Iterable<string>,
+  baseKey: string,
+  suffix = "_copy",
+): string {
+  const existing = new Set(existingKeys);
+  const cleanBase = baseKey.trim() || "entry";
+  const first = `${cleanBase}${suffix}`;
+  if (!existing.has(first)) return first;
+  let n = 2;
+  while (existing.has(`${first}_${n}`)) n += 1;
+  return `${first}_${n}`;
+}
+
+/** Generate a collision-free 1-based mount ID such as `mount_1`, `pdc_2`. */
+export function nextUniqueMountId(
+  existingIds: Iterable<string>,
+  prefix = "mount",
+): string {
+  const existing = new Set(existingIds);
+  const cleanPrefix = prefix.trim() || "mount";
+  let n = 1;
+  while (existing.has(`${cleanPrefix}_${n}`)) n += 1;
+  return `${cleanPrefix}_${n}`;
+}
+
+/** Duplicate an entry inside a `rules_definition` pack with a collision-free ID. */
+export function duplicateRulesPackEntry(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; entryId: string } {
+  if (!hasObjectEntry(doc, entryId)) return { doc, entryId: "" };
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  const newId = nextUniqueCatalogKey(Object.keys(entries), entryId, "_copy");
+  const clonedEntry = JSON.parse(JSON.stringify(entries[entryId])) as Record<string, unknown>;
+  const def = clonedEntry.def;
+  if (def && typeof def === "object" && !Array.isArray(def)) {
+    const defObj = def as Record<string, unknown>;
+    if (typeof defObj.label === "string" && defObj.label.trim().length > 0) {
+      defObj.label = `${defObj.label.trim()} (Copy)`;
+    }
+  }
+  entries[newId] = clonedEntry;
+  clone.entries = entries;
+  return { doc: clone as JsonValue, entryId: newId };
+}
+
+/** Remove an entry from a `rules_definition` pack (preserves at least 1 entry). */
+export function removeRulesPackEntry(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; removed: boolean; nextEntryId: string } {
+  if (!hasObjectEntry(doc, entryId)) return { doc, removed: false, nextEntryId: "" };
+  const rawEntries = asRecord(asRecord(doc).entries);
+  const keys = Object.keys(rawEntries);
+  if (keys.length <= 1) return { doc, removed: false, nextEntryId: entryId };
+  const idx = keys.indexOf(entryId);
+  const clone = cloneObj(doc);
+  const entries = asRecord(clone.entries);
+  delete entries[entryId];
+  clone.entries = entries;
+  const remaining = Object.keys(entries);
+  const nextEntryId = remaining[Math.min(idx, remaining.length - 1)] ?? "";
+  return { doc: clone as JsonValue, removed: true, nextEntryId };
+}
+
+/** Duplicate a good row inside `market/goods.json` with a collision-free ID. */
+export function duplicateGoodRow(
+  doc: JsonValue,
+  goodId: string,
+): { doc: JsonValue; goodId: string } {
+  const root = asRecord(doc);
+  const rawGoods = Array.isArray(root.goods) ? root.goods : null;
+  if (!rawGoods) return { doc, goodId: "" };
+  const idx = rawGoods.findIndex((item) => asRecord(item).id === goodId);
+  if (idx < 0) return { doc, goodId: "" };
+  const existingIds = rawGoods.map((item) => String(asRecord(item).id ?? ""));
+  const newId = nextUniqueCatalogKey(existingIds, goodId, "_copy");
+  const clone = cloneObj(doc);
+  const goods = Array.isArray(clone.goods) ? [...clone.goods] : [];
+  const clonedRow = JSON.parse(JSON.stringify(goods[idx])) as Record<string, unknown>;
+  clonedRow.id = newId;
+  if (typeof clonedRow.label === "string" && clonedRow.label.trim().length > 0) {
+    clonedRow.label = `${clonedRow.label.trim()} (Copy)`;
+  }
+  goods.splice(idx + 1, 0, clonedRow);
+  clone.goods = goods;
+  return { doc: clone as JsonValue, goodId: newId };
+}
+
+/** Remove a good row from `market/goods.json` (preserves at least 1 good). */
+export function removeGoodRow(
+  doc: JsonValue,
+  goodId: string,
+): { doc: JsonValue; removed: boolean; nextGoodId: string } {
+  const root = asRecord(doc);
+  const rawGoods = Array.isArray(root.goods) ? root.goods : null;
+  if (!rawGoods) return { doc, removed: false, nextGoodId: "" };
+  const idx = rawGoods.findIndex((item) => asRecord(item).id === goodId);
+  if (idx < 0) return { doc, removed: false, nextGoodId: "" };
+  if (rawGoods.length <= 1) return { doc, removed: false, nextGoodId: goodId };
+  const clone = cloneObj(doc);
+  const goods = Array.isArray(clone.goods) ? [...clone.goods] : [];
+  goods.splice(idx, 1);
+  clone.goods = goods;
+  const nextRow = goods[Math.min(idx, goods.length - 1)];
+  const nextGoodId = String(asRecord(nextRow).id ?? "");
+  return { doc: clone as JsonValue, removed: true, nextGoodId };
+}
+
+/** Duplicate a cab template inside `industry/cab_templates.json` (clears `applies` to avoid unit conflicts). */
+export function duplicateCabTemplate(
+  doc: JsonValue,
+  templateKey: string,
+): { doc: JsonValue; templateKey: string } {
+  const rawTemplates = asRecord(asRecord(doc).templates);
+  const rawTmpl = rawTemplates[templateKey];
+  if (!rawTmpl || typeof rawTmpl !== "object" || Array.isArray(rawTmpl)) {
+    return { doc, templateKey: "" };
+  }
+  const newKey = nextUniqueCatalogKey(Object.keys(rawTemplates), templateKey, "_copy");
+  const clone = cloneObj(doc);
+  const templates = asRecord(clone.templates);
+  const clonedTmpl = JSON.parse(JSON.stringify(templates[templateKey])) as Record<string, unknown>;
+  clonedTmpl.applies = [];
+  templates[newKey] = clonedTmpl;
+  clone.templates = templates;
+  return { doc: clone as JsonValue, templateKey: newKey };
+}
+
+/** Remove a cab template from `industry/cab_templates.json` (preserves at least 1 template). */
+export function removeCabTemplate(
+  doc: JsonValue,
+  templateKey: string,
+): { doc: JsonValue; removed: boolean; nextTemplateKey: string } {
+  const rawTemplates = asRecord(asRecord(doc).templates);
+  const rawTmpl = rawTemplates[templateKey];
+  if (!rawTmpl || typeof rawTmpl !== "object" || Array.isArray(rawTmpl)) {
+    return { doc, removed: false, nextTemplateKey: "" };
+  }
+  const keys = Object.keys(rawTemplates);
+  if (keys.length <= 1) return { doc, removed: false, nextTemplateKey: templateKey };
+  const idx = keys.indexOf(templateKey);
+  const clone = cloneObj(doc);
+  const templates = asRecord(clone.templates);
+  delete templates[templateKey];
+  clone.templates = templates;
+  const remaining = Object.keys(templates);
+  const nextTemplateKey = remaining[Math.min(idx, remaining.length - 1)] ?? "";
+  return { doc: clone as JsonValue, removed: true, nextTemplateKey };
+}
+
 /** Update a single good row inside `market/goods.json`. */
 export function updateGoodRow(
   doc: JsonValue,

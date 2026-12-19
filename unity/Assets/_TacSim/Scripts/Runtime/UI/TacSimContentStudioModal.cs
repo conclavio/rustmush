@@ -1567,6 +1567,13 @@ namespace TacSim.UI
                     break;
                 }
 
+                case ContentStudioTab.Components:
+                {
+                    if (_componentStudioView != null)
+                        _componentStudioView.TriggerDuplicateActiveEntry();
+                    return;
+                }
+
                 case ContentStudioTab.Corridor:
                 {
                     if (!string.IsNullOrEmpty(SelectedEntryId) && ActiveDocument["entries"].IsObject)
@@ -1794,6 +1801,12 @@ namespace TacSim.UI
                     ApplyDocumentEdit(updatedDoc);
                     StatusMessage = msg;
                     RefreshBanner();
+                },
+                (entryId) =>
+                {
+                    SelectedEntryId = entryId;
+                    RefreshEntryList();
+                    RefreshInspector();
                 });
 
             // Visual Quest DAG & NPC Station Roster Network View (Quests / NPCs tabs)
@@ -2074,6 +2087,7 @@ namespace TacSim.UI
                     case ContentStudioTab.Stations: _addEntryBtnLabel.text = "Add Room"; break;
                     case ContentStudioTab.Npcs: _addEntryBtnLabel.text = "Add NPC"; break;
                     case ContentStudioTab.Quests: _addEntryBtnLabel.text = "Add Quest"; break;
+                    case ContentStudioTab.Components: _addEntryBtnLabel.text = "Dup Entry"; break;
                     case ContentStudioTab.Corridor: _addEntryBtnLabel.text = "Add Org"; break;
                     default: _addEntryBtnLabel.text = "New Entry"; break;
                 }
