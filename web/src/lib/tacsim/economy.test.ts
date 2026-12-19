@@ -63,6 +63,15 @@ import {
   SIMULATOR_CHASSIS_IDS,
   SURVEY_OFFERS,
   WORKS_RECIPES,
+  YARD_RECIPES,
+  buildBayStowCommand,
+  buildIndustryBuyShortfallCommand,
+  buildWorksOrderCommand,
+  buildWorksQuoteCommand,
+  buildYardFundCommand,
+  buildYardOrderCommand,
+  foldIndustryOrderLines,
+  parseIndustryQuoteLine,
 } from "./economy";
 import {
   computeBestRoundTripBulletinLoops,
@@ -176,7 +185,64 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
     const ids = Object.keys(recipes.entries).filter((k) => recipes.entries[k]!.kind === "recipe");
     expect(WORKS_RECIPES.map((r) => r.id).sort()).toEqual(ids.sort());
-    for (const r of WORKS_RECIPES) expect(r.label).toBe(recipes.entries[r.id]!.def.label);
+    for (const r of WORKS_RECIPES) {
+      const def = recipes.entries[r.id]!.def as { label: string; work_units: number };
+      expect(r.label).toBe(def.label);
+      expect(r.workUnits).toBe(def.work_units);
+    }
+
+    // Wave NV: Pin every Shipyard hull recipe directly against crates/tacsim/content/industry/hulls-v2.json
+    const hulls = JSON.parse(readFileSync(resolve(content, "industry/hulls-v2.json"), "utf-8")) as {
+      entries: Record<string, { kind: string; def: { label: string; work_units: number; requires: string[] } }>;
+    };
+    const hullIds = Object.keys(hulls.entries).filter((k) => hulls.entries[k]!.kind === "recipe");
+    expect(YARD_RECIPES.map((h) => h.id).sort()).toEqual(hullIds.sort());
+    for (const h of YARD_RECIPES) {
+      const def = hulls.entries[h.id]!.def;
+      expect(h.label).toBe(def.label);
+      expect(h.workUnits).toBe(def.work_units);
+      expect(Boolean(h.heavyYardOnly)).toBe(def.requires.includes("tacsim.yard.heavy"));
+    }
+
+    // Wave NV: Verify BoM quote, hull commission, private ask listing, and command builders
+    const q = parseIndustryQuoteLine(
+      "tv_prospector x1: bill 5 structural_alloys, 2 industrial_parts, 1 tacsim.part.plant.light_mk1; 2 IC days (48 work units); fee 480.00cr; booking fee 50.00cr.",
+    );
+    expect(q).not.toBeNull();
+    expect(q!.facility).toBe("yard");
+    expect(q!.workUnits).toBe(48);
+    expect(q!.billItems).toEqual([
+      { goodSlug: "structural_alloys", requiredQty: 5, isPart: false },
+      { goodSlug: "industrial_parts", requiredQty: 2, isPart: false },
+      { goodSlug: "tacsim.part.plant.light_mk1", requiredQty: 1, isPart: true },
+    ]);
+    let folded = foldIndustryOrderLines([], "The yard here: 2 slots, 1 free.");
+    expect(folded).not.toBeNull();
+    folded = foldIndustryOrderLines(
+      folded!,
+      "Order 12: the yard commissions her as PROS-09; she is handed over when the work is done.",
+    );
+    folded = foldIndustryOrderLines(
+      folded!,
+      "Freeport Clerk lists you 2 industrial_parts at 120.00cr each for order 12; buy again to take it.",
+    );
+    const parsedBoard = parseIndustryOrderLines(folded!);
+    expect(parsedBoard.commissionedHull).toEqual({ orderId: "12", mark: "PROS-09" });
+    expect(parsedBoard.privateAskNotice).toEqual({
+      seller: "Freeport Clerk",
+      quantity: 2,
+      goodSlug: "industrial_parts",
+      priceText: "120.00cr",
+      orderId: "12",
+    });
+    expect(buildWorksOrderCommand("metals", 4, "HouseVane")).toBe("+works/order metals 4=HouseVane");
+    expect(buildWorksQuoteCommand("metals", 4)).toBe("+works/quote metals 4");
+    expect(buildYardOrderCommand("tv_prospector", "HouseVane")).toBe("+yard/order tv_prospector=HouseVane");
+    expect(buildYardFundCommand("line_tank", "HouseVane")).toBe("+yard/fund line_tank=HouseVane");
+    expect(buildIndustryBuyShortfallCommand("yard", "12", "tacsim.part.plant.light_mk1")).toBe(
+      "+yard/buy 12=tacsim.part.plant.light_mk1",
+    );
+    expect(buildBayStowCommand("PROS-09", "#10")).toBe("+bay/stow PROS-09=#10");
 
     const goods = JSON.parse(readFileSync(resolve(content, "market/goods.json"), "utf-8")) as {
       goods: Array<{ id: string }>;

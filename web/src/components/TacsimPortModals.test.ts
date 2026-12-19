@@ -7618,4 +7618,87 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+debts/pay 99");
     r.unmount();
   });
+
+  it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 35_000,
+      cargoMaxKg: 100_000,
+      cargoL: 35_000,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 60,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 30, unit: "t", massKg: 30_000 },
+        { good: "structural_alloys", label: "Structural Alloys", qty: 5, unit: "t", massKg: 5_000 },
+      ],
+    });
+    app.tacsim.trade.hullId = "#10";
+    app.tacsim.trade.venueId = "stickney";
+    app.tacsim.trade.portName = "Stickney Yards";
+    app.tacsim.industryOrderLines = [
+      "The yard here: 3 slots, 2 free.",
+      "Order 14: tv_prospector x1, short 5 structural_alloys, 2 industrial_parts.",
+      "tv_prospector x1: bill 5 structural_alloys, 2 industrial_parts, 1 tacsim.part.plant.light_mk1; 2 IC days (48 work units); fee 480.00cr; booking fee 50.00cr.",
+      "Order 11: the yard commissions her as PROS-09; she is handed over when the work is done.",
+      "Stickney Clerk lists you 2 industrial_parts at 120.00cr each for order 14; buy again to take it.",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    // 1. Ore-to-Goods Refining Value Chains visible with 30t Metal Ore = 3x batch
+    const chains = screen.getByLabelText("ore refining chains");
+    expect(chains.textContent).toContain("Metal Ore (10t batch)");
+    expect(chains.textContent).toContain("Hold 30t (3x)");
+    expect(chains.textContent).toContain("Smelted Alloys");
+
+    // 2. Post-commission Rig Stow handoff banner emits +bay/stow PROS-09=#10
+    const commBox = screen.getByLabelText("commissioned hull handoff");
+    expect(commBox.textContent).toContain("PROS-09");
+    await fireEvent.click(screen.getByRole("button", { name: "Stow to Carrier Bay" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/stow PROS-09=#10");
+
+    // 3. BoM Quote Inspector parses hull part bill and books quoted hull
+    const bomBox = screen.getByLabelText("industry bill of materials quote");
+    expect(bomBox.textContent).toContain("tv_prospector ×1");
+    expect(bomBox.textContent).toContain("[PART] tacsim.part.plant.light_mk1: 0/1");
+    expect(bomBox.textContent).toContain("structural_alloys: 5/5");
+
+    // 4. Per-good shortfall buy button emits +yard/buy 14=industrial_parts
+    const sfRow = screen.getByLabelText("shortfalls for order 14");
+    await fireEvent.click(sfRow.querySelectorAll("button")[1] as HTMLButtonElement);
+    expect(onCmd).toHaveBeenCalledWith("+yard/buy 14=industrial_parts");
+
+    // 5. Private Ask Listed notice emits +yard/buy 14=industrial_parts
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Take Listed Ask" }));
+    expect(onCmd).toHaveBeenCalledWith("+yard/buy 14=industrial_parts");
+
+    // 6. Category filter for Light Yard shows 6 hulls including Prospector hull
+    const yardFilters = screen.getByLabelText("shipyard category filters");
+    await fireEvent.click(yardFilters.querySelectorAll("button")[1] as HTMLButtonElement);
+    expect(document.body.textContent).toContain("Prospector hull");
+    expect(document.body.textContent).toContain("Wrecker hull");
+    expect(document.body.textContent).not.toContain("Tycho lifter hull");
+
+    // 7. Batch qty + Org beneficiary appends =HouseVane and arms Stickney +yard/fund
+    const orgInput = screen.getByLabelText("industry organization beneficiary") as HTMLInputElement;
+    await fireEvent.input(orgInput, { target: { value: "HouseVane" } });
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Book Quoted (HouseVane)" }));
+    expect(onCmd).toHaveBeenCalledWith("+yard/order tv_prospector=HouseVane");
+
+    const fundButtons = screen.getAllByRole("button", { name: "Fund Org" });
+    onCmd.mockClear();
+    await fireEvent.click(fundButtons[0]!);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Org Fund?" }));
+    expect(onCmd).toHaveBeenCalledWith("+yard/fund dray=HouseVane");
+
+    r.unmount();
+  });
 });

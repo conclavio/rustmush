@@ -6,11 +6,21 @@ export interface EconomyGoodOption {
   label: string;
 }
 
+export type IndustryRecipeCategory =
+  | "refining"
+  | "munitions"
+  | "parts"
+  | "modules"
+  | "light_yard"
+  | "heavy_yard";
+
 export interface IndustryRecipeOption {
   id: string;
   label: string;
   inputsSummary: string;
   outputSummary: string;
+  category: IndustryRecipeCategory;
+  workUnits: number;
   heavyYardOnly?: boolean;
 }
 
@@ -70,217 +80,377 @@ export const WORKS_RECIPES: readonly IndustryRecipeOption[] = [
     label: "30 mm AP rounds",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "500 ammo_ap_30",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "ball_762",
     label: "7.62 mm ball, boxed",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "240 ammo_ball_762",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "carbon_feedstock",
     label: "Carbon feedstock pressing",
     inputsSummary: "5 carbon_ore",
     outputSummary: "4 carbon_feedstock",
+    category: "refining",
+    workUnits: 4,
   },
   {
     id: "fittings",
     label: "Fittings batch",
     inputsSummary: "5 structural_alloys + 1 carbon_ore",
     outputSummary: "5 industrial_parts",
+    category: "refining",
+    workUnits: 6,
   },
   {
     id: "he_105",
     label: "105 mm HE rounds",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "40 ammo_he_105",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "metals",
     label: "Metal ore milling",
     inputsSummary: "10 metal_ore",
     outputSummary: "4 metals",
+    category: "refining",
+    workUnits: 2,
   },
   {
     id: "missile",
     label: "Anti-armor missiles",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "4 ammo_missile",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "module_command",
     label: "Command core module",
     inputsSummary: "4 instrument_boards + 2 strategic_ore",
     outputSummary: "1 \u00d7 Command core module",
+    category: "modules",
+    workUnits: 96,
   },
   {
     id: "module_doctrine",
     label: "Doctrine core module",
     inputsSummary: "1 instrument_boards + 1 strategic_ore",
     outputSummary: "1 \u00d7 Doctrine core module",
+    category: "modules",
+    workUnits: 24,
   },
   {
     id: "module_line",
     label: "Line core module",
     inputsSummary: "2 instrument_boards + 1 strategic_ore",
     outputSummary: "1 \u00d7 Line core module",
+    category: "modules",
+    workUnits: 48,
   },
   {
     id: "mount_105",
     label: "Main-gun mount",
     inputsSummary: "3 structural_alloys + 1 industrial_parts",
     outputSummary: "1 \u00d7 Main-gun mount",
+    category: "parts",
+    workUnits: 120,
   },
   {
     id: "mount_30",
     label: "Autocannon mount",
     inputsSummary: "1 structural_alloys + 1 industrial_parts",
     outputSummary: "1 \u00d7 Autocannon mount",
+    category: "parts",
+    workUnits: 60,
   },
   {
     id: "mount_laser",
     label: "Laser mount",
     inputsSummary: "2 structural_alloys + 2 industrial_parts + 1 instrument_boards",
     outputSummary: "1 \u00d7 Laser mount",
+    category: "parts",
+    workUnits: 160,
   },
   {
     id: "mount_mg",
     label: "Coaxial mounts",
     inputsSummary: "1 industrial_parts",
     outputSummary: "10 \u00d7 Coaxial mounts",
+    category: "parts",
+    workUnits: 24,
   },
   {
     id: "pd_box",
     label: "Point-defense rounds, boxed",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "24 pd_box",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "plant_hauler",
     label: "Hauler plant",
     inputsSummary: "25 structural_alloys + 8 industrial_parts + 2 carbon_ore",
     outputSummary: "1 \u00d7 Hauler plant",
+    category: "parts",
+    workUnits: 480,
   },
   {
     id: "plant_light",
     label: "Light plants",
     inputsSummary: "1 industrial_parts + 1 carbon_ore",
     outputSummary: "5 \u00d7 Light plants",
+    category: "parts",
+    workUnits: 60,
   },
   {
     id: "plant_vehicle",
     label: "Vehicle plant",
     inputsSummary: "2 structural_alloys + 1 industrial_parts + 1 carbon_ore",
     outputSummary: "1 \u00d7 Vehicle plant",
+    category: "parts",
+    workUnits: 96,
   },
   {
     id: "plant_walker",
     label: "Walker plant",
     inputsSummary: "3 structural_alloys + 1 industrial_parts + 1 carbon_ore",
     outputSummary: "1 \u00d7 Walker plant",
+    category: "parts",
+    workUnits: 120,
   },
   {
     id: "pod_eccm",
     label: "ECCM pods",
     inputsSummary: "3 strategic_ore + 2 instrument_boards + 2 industrial_parts",
     outputSummary: "10 \u00d7 ECCM pods",
+    category: "parts",
+    workUnits: 120,
   },
   {
     id: "pod_ecm",
     label: "ECM pods",
     inputsSummary: "3 strategic_ore + 2 instrument_boards + 2 industrial_parts",
     outputSummary: "10 \u00d7 ECM pods",
+    category: "parts",
+    workUnits: 120,
   },
   {
     id: "rack_lr",
     label: "Long-range rack",
     inputsSummary: "1 structural_alloys + 1 industrial_parts",
     outputSummary: "1 \u00d7 Long-range rack",
+    category: "parts",
+    workUnits: 72,
   },
   {
     id: "sight_thermal",
     label: "Thermal sights",
     inputsSummary: "3 strategic_ore + 2 instrument_boards + 3 industrial_parts",
     outputSummary: "10 \u00d7 Thermal sights",
+    category: "parts",
+    workUnits: 120,
   },
   {
     id: "sight_visual",
     label: "Visual sights",
     inputsSummary: "2 strategic_ore + 1 instrument_boards + 3 industrial_parts",
     outputSummary: "10 \u00d7 Visual sights",
+    category: "parts",
+    workUnits: 60,
   },
   {
     id: "spinal_round",
     label: "Spinal gun rounds",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "10 spinal_round",
+    category: "munitions",
+    workUnits: 122,
   },
   {
     id: "structural_alloys",
     label: "Alloy refining",
     inputsSummary: "5 metals",
     outputSummary: "4 structural_alloys",
+    category: "refining",
+    workUnits: 9,
   },
   {
     id: "torpedo",
     label: "Space torpedoes",
     inputsSummary: "1 structural_alloys + 1 carbon_ore + 1 volatiles",
     outputSummary: "2 torpedo",
+    category: "munitions",
+    workUnits: 168,
   },
   {
     id: "volatiles",
     label: "Ice ore milling",
     inputsSummary: "20 ice_ore",
     outputSummary: "8 volatiles",
+    category: "refining",
+    workUnits: 2,
   },
 ];
 
+/**
+ * Wave NV: Every shipyard hull recipe in `crates/tacsim/content/industry/hulls-v2.json`,
+ * id for id, pinned by `economy.test.ts`.
+ */
 export const YARD_RECIPES: readonly IndustryRecipeOption[] = [
   {
     id: "dray",
-    label: "Dray Bulk Hauler",
+    label: "Dray hull",
     inputsSummary: "163 structural_alloys + 55 industrial_parts",
     outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 288,
   },
   {
     id: "dray_p",
-    label: "Dray-P Prospector Carrier",
+    label: "Dray-P hull",
     inputsSummary: "163 structural_alloys + 55 industrial_parts",
     outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 288,
+  },
+  {
+    id: "tv_prospector",
+    label: "Prospector hull",
+    inputsSummary: "5 structural_alloys + 2 industrial_parts",
+    outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 48,
+  },
+  {
+    id: "tv_escort",
+    label: "Escort hull",
+    inputsSummary: "3 structural_alloys + 1 industrial_parts",
+    outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 48,
+  },
+  {
+    id: "tv_tender",
+    label: "Tender hull",
+    inputsSummary: "6 structural_alloys + 2 industrial_parts",
+    outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 48,
+  },
+  {
+    id: "tv_wrecker",
+    label: "Wrecker hull",
+    inputsSummary: "9 structural_alloys + 3 industrial_parts",
+    outputSummary: "Ceres & Stickney Yards",
+    category: "light_yard",
+    workUnits: 48,
+  },
+  {
+    id: "scout_mk1",
+    label: "Mk1 scout car hull",
+    inputsSummary: "12 structural_alloys + 4 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
+    heavyYardOnly: true,
   },
   {
     id: "line_tank",
-    label: "Line Tank Chassis",
+    label: "Line tank hull",
     inputsSummary: "20 structural_alloys + 7 industrial_parts",
     outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
+    heavyYardOnly: true,
+  },
+  {
+    id: "line_tank_eccm",
+    label: "Line tank (ECCM) hull",
+    inputsSummary: "20 structural_alloys + 7 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
+    heavyYardOnly: true,
+  },
+  {
+    id: "line_tank_ecm",
+    label: "Line tank (ECM) hull",
+    inputsSummary: "20 structural_alloys + 7 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
     heavyYardOnly: true,
   },
   {
     id: "line_tank_laser",
-    label: "Laser Line Tank Chassis",
+    label: "Line tank (laser) hull",
     inputsSummary: "19 structural_alloys + 7 industrial_parts",
     outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
+    heavyYardOnly: true,
+  },
+  {
+    id: "line_tank_thermal",
+    label: "Line tank (thermal) hull",
+    inputsSummary: "20 structural_alloys + 7 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 48,
     heavyYardOnly: true,
   },
   {
     id: "heavy_mk1",
-    label: "Heavy Tank Mk1 Chassis",
+    label: "Mk1 heavy tank hull",
     inputsSummary: "34 structural_alloys + 12 industrial_parts",
     outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 72,
     heavyYardOnly: true,
   },
   {
     id: "biped_mk1",
-    label: "Biped Mech Mk1 Chassis",
+    label: "Mk1 biped hull",
     inputsSummary: "34 structural_alloys + 15 industrial_parts",
     outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 72,
     heavyYardOnly: true,
   },
   {
     id: "biped_mk2",
-    label: "Biped Mech Mk2 Chassis",
+    label: "Mk2 biped hull",
     inputsSummary: "37 structural_alloys + 16 industrial_parts",
     outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 72,
+    heavyYardOnly: true,
+  },
+  {
+    id: "tycho_crawler",
+    label: "Tycho crawler hull",
+    inputsSummary: "100 structural_alloys + 34 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 168,
+    heavyYardOnly: true,
+  },
+  {
+    id: "tycho_lifter",
+    label: "Tycho lifter hull",
+    inputsSummary: "441 structural_alloys + 147 industrial_parts",
+    outputSummary: "Stickney Heavy Yard",
+    category: "heavy_yard",
+    workUnits: 720,
     heavyYardOnly: true,
   },
 ];
@@ -728,10 +898,44 @@ export interface ParsedIndustryOrderCard {
   shortfalls: IndustryOrderShortfall[];
 }
 
+export interface ParsedIndustryQuoteBillItem {
+  goodSlug: string;
+  requiredQty: number;
+  isPart: boolean;
+}
+
+export interface ParsedIndustryQuote {
+  recipe: string;
+  quantity: number;
+  facility: "works" | "yard";
+  billText: string;
+  billItems: ParsedIndustryQuoteBillItem[];
+  icDaysText: string;
+  workUnits: number;
+  feeText: string;
+  bookingFeeText: string;
+}
+
+export interface ParsedCommissionedHull {
+  orderId: string;
+  mark: string;
+}
+
+export interface ParsedPrivateAskNotice {
+  orderId: string;
+  seller: string;
+  quantity: number;
+  goodSlug: string;
+  priceText: string;
+}
+
 export interface ParsedIndustryBoard {
   facilityKind: "works" | "yard";
   slotsSummary: string | null;
   orders: ParsedIndustryOrderCard[];
+  latestQuote: ParsedIndustryQuote | null;
+  commissionedHull: ParsedCommissionedHull | null;
+  privateAskNotice: ParsedPrivateAskNotice | null;
 }
 
 export interface ParsedDebtCard {
@@ -1603,15 +1807,124 @@ export function evaluateAndRankJobBoardCards(params: {
 const FACILITY_HEAD_RE = /^The\s+(works|yard)\s+here:\s*(.+?)\.?$/i;
 const ORDER_LINE_RE = /^\s*Order\s+(\d+):\s*([A-Za-z0-9_.-]+)\s+x(\d+),\s*(.+?)\.?$/i;
 const ORDER_PROGRESS_RE = /running,\s*(\d+)\s+of\s+(\d+)\s+work units/i;
+// Wave NV: Matches `crates/tacsim/src/port/works.rs:1169` quote format:
+// `{word} x{quantity}: bill {bill}; {days} IC days ({units} work units); fee {fee}; booking fee {booking}.`
+const INDUSTRY_QUOTE_RE =
+  /^([A-Za-z0-9_.-]+)\s+x(\d+):\s*bill\s+(.+?);\s*([^;()]+?)\s+IC\s+days?\s*\((\d+)\s+work\s+units?\);\s*fee\s+([^;]+?);\s*booking\s+fee\s+([^;]+?)\.?$/i;
+// Wave NV: Matches `crates/tacsim/src/port/works.rs:1969` (`COMMISSIONS_AS`):
+// `Order {n}: the yard commissions her as {mark}; she is handed over when the work is done.`
+const YARD_COMMISSION_RE =
+  /^Order\s+(\d+):\s*the\s+yard\s+commissions\s+her\s+as\s+([^;]+?)(?:;|$)/i;
+// Wave NV: Matches `crates/tacsim/src/port/works.rs:180` (`LISTED_TO_YOU`):
+// `{seller} lists you {qty} {good} at {price} each for order {n}; buy again to take it.`
+const PRIVATE_ASK_LISTED_RE =
+  /^(.+?)\s+lists\s+you\s+(\d+)\s+([A-Za-z0-9_.:-]+)\s+at\s+(.+?)\s+each\s+for\s+order\s+(\d+);/i;
+const YARD_RECIPE_ID_SET = new Set(YARD_RECIPES.map((r) => r.id.toLowerCase()));
+
+function sanitizeIndustryToken(raw: string): string {
+  return raw.trim().replace(/[^A-Za-z0-9_.:#-]/g, "");
+}
+
+function sanitizeOrgName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\r\n;=]+/g, "")
+    .replace(/\s+/g, " ")
+    .slice(0, 48)
+    .trim();
+}
+
+export function buildWorksOrderCommand(recipeId: string, quantity = 1, orgName?: string): string {
+  const safeId = sanitizeIndustryToken(recipeId);
+  const qty = Math.max(1, Math.min(99, Math.trunc(Number(quantity) || 1)));
+  const org = orgName ? sanitizeOrgName(orgName) : "";
+  const base = qty > 1 ? `+works/order ${safeId} ${qty}` : `+works/order ${safeId}`;
+  return org ? `${base}=${org}` : base;
+}
+
+export function buildWorksQuoteCommand(recipeId: string, quantity = 1): string {
+  const safeId = sanitizeIndustryToken(recipeId);
+  const qty = Math.max(1, Math.min(99, Math.trunc(Number(quantity) || 1)));
+  return qty > 1 ? `+works/quote ${safeId} ${qty}` : `+works/quote ${safeId}`;
+}
+
+export function buildYardOrderCommand(recipeId: string, orgName?: string): string {
+  const safeId = sanitizeIndustryToken(recipeId);
+  const org = orgName ? sanitizeOrgName(orgName) : "";
+  return org ? `+yard/order ${safeId}=${org}` : `+yard/order ${safeId}`;
+}
+
+export function buildYardFundCommand(recipeId: string, orgName: string): string | null {
+  const safeId = sanitizeIndustryToken(recipeId);
+  const org = sanitizeOrgName(orgName);
+  if (!safeId || !org) return null;
+  return `+yard/fund ${safeId}=${org}`;
+}
+
+export function buildIndustryBuyShortfallCommand(
+  facility: "works" | "yard",
+  orderId: string,
+  goodSlug: string,
+): string | null {
+  const safeOrd = orderId.trim().replace(/[^0-9]/g, "");
+  const safeGood = sanitizeIndustryToken(goodSlug).toLowerCase().replace(/^tacsim:/, "");
+  if (!safeOrd || !safeGood) return null;
+  return `${facility === "yard" ? "+yard" : "+works"}/buy ${safeOrd}=${safeGood}`;
+}
+
+export function buildBayStowCommand(hullMark: string, carrierHullId?: string | null): string | null {
+  const safeHull = hullMark.trim().replace(/[\r\n;=]+/g, "").trim();
+  if (!safeHull) return null;
+  const safeCarrier = (carrierHullId ?? "").trim().replace(/[\r\n;=]+/g, "").trim();
+  return safeCarrier ? `+bay/stow ${safeHull}=${safeCarrier}` : `+bay/stow ${safeHull}`;
+}
+
+export function parseIndustryQuoteLine(rawLine: string): ParsedIndustryQuote | null {
+  const m = INDUSTRY_QUOTE_RE.exec((rawLine ?? "").trim());
+  if (!m || !m[1] || !m[2] || !m[3] || !m[4] || !m[5] || !m[6] || !m[7]) return null;
+  const recipe = m[1].trim();
+  const quantity = Math.max(1, Number.parseInt(m[2], 10) || 1);
+  const billText = m[3].trim();
+  const billItems: ParsedIndustryQuoteBillItem[] = [];
+  for (const part of billText.split(",")) {
+    const im = /^\s*(\d+)\s+([A-Za-z0-9_.:-]+)/.exec(part);
+    if (!im || !im[1] || !im[2]) continue;
+    const requiredQty = Number.parseInt(im[1], 10);
+    if (!Number.isFinite(requiredQty) || requiredQty <= 0) continue;
+    const goodSlug = im[2].trim().replace(/\.+$/, "").toLowerCase().replace(/^tacsim:/, "");
+    if (!goodSlug) continue;
+    billItems.push({
+      goodSlug,
+      requiredQty,
+      isPart: goodSlug.includes("part."),
+    });
+  }
+  const facility: "works" | "yard" = YARD_RECIPE_ID_SET.has(recipe.toLowerCase()) ? "yard" : "works";
+  return {
+    recipe,
+    quantity,
+    facility,
+    billText,
+    billItems,
+    icDaysText: m[4].trim(),
+    workUnits: Math.max(0, Number.parseInt(m[5], 10) || 0),
+    feeText: m[6].trim(),
+    bookingFeeText: m[7].trim(),
+  };
+}
 
 /**
- * Parses `+works` and `+yard` facility status + active order lines into interactive cards.
+ * Parses `+works` and `+yard` facility status, active order lines, BoM quotes,
+ * private-ask listings, and hull commission notices into interactive cards.
  */
 export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustryBoard {
   let facilityKind: "works" | "yard" = "works";
   let slotsSummary: string | null = null;
   const orders: ParsedIndustryOrderCard[] = [];
   const indexByKey = new Map<string, number>();
+  let latestQuote: ParsedIndustryQuote | null = null;
+  let commissionedHull: ParsedCommissionedHull | null = null;
+  let privateAskNotice: ParsedPrivateAskNotice | null = null;
 
   for (const rawBlock of lines) {
     for (const rawLine of rawBlock.split(/\r?\n/)) {
@@ -1625,6 +1938,33 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
         slotsSummary = `${facilityKind === "yard" ? "Shipyard" : "Works"}: ${head[2].trim()}`;
         orders.length = 0;
         indexByKey.clear();
+        continue;
+      }
+
+      const qParsed = parseIndustryQuoteLine(line);
+      if (qParsed) {
+        latestQuote = qParsed;
+        continue;
+      }
+
+      const comm = YARD_COMMISSION_RE.exec(line);
+      if (comm && comm[1] && comm[2]) {
+        commissionedHull = {
+          orderId: comm[1].trim(),
+          mark: comm[2].trim(),
+        };
+        continue;
+      }
+
+      const listed = PRIVATE_ASK_LISTED_RE.exec(line);
+      if (listed && listed[1] && listed[2] && listed[3] && listed[4] && listed[5]) {
+        privateAskNotice = {
+          seller: listed[1].trim(),
+          quantity: Math.max(1, Number.parseInt(listed[2], 10) || 1),
+          goodSlug: listed[3].trim().toLowerCase().replace(/^tacsim:/, ""),
+          priceText: listed[4].trim(),
+          orderId: listed[5].trim(),
+        };
         continue;
       }
 
@@ -1678,7 +2018,7 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
     }
   }
 
-  return { facilityKind, slotsSummary, orders };
+  return { facilityKind, slotsSummary, orders, latestQuote, commissionedHull, privateAskNotice };
 }
 
 const ORDER_SHORT_TAIL_RE = /\bshort\s+(.+)$/i;
@@ -2110,9 +2450,20 @@ export function foldIndustryOrderLines(current: readonly string[], rawLine: stri
   if (!trimmed) return null;
   const sublines = trimmed.split(/\r?\n/);
   if (sublines.some((l) => FACILITY_HEAD_RE.test(l.trim()))) {
+    // Keep latest quote/commission notices only if they appear in the same block; facility status refreshes board.
     return [trimmed];
   }
-  if (sublines.some((l) => ORDER_LINE_RE.test(l.trim()))) {
+  if (
+    sublines.some((l) => {
+      const s = l.trim();
+      return (
+        ORDER_LINE_RE.test(s) ||
+        INDUSTRY_QUOTE_RE.test(s) ||
+        YARD_COMMISSION_RE.test(s) ||
+        PRIVATE_ASK_LISTED_RE.test(s)
+      );
+    })
+  ) {
     const next = [...current, trimmed];
     if (next.length > 64) next.splice(0, next.length - 64);
     return next;
