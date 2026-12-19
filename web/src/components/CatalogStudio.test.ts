@@ -339,4 +339,53 @@ describe("CatalogStudio.svelte", () => {
     await fireEvent.click(screen.getByRole("button", { name: "+ Cannon Assembly" }));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("applies workshop tariff presets, renders fleet refit lance estimate, and auto-assigns uncovered cab units", async () => {
+    const onTariffChange = vi.fn();
+    const tariffDoc: JsonValue = {
+      version: 1,
+      tariff: {
+        cost_per_structural_point_repair: 100,
+        duration_ic_per_structural_point_repair: 36,
+        base_cost_reconstruct_section: 80000,
+        base_duration_ic_reconstruct_section: 28800,
+        cost_repair_component: 20000,
+        duration_ic_repair_component: 7200,
+        labor_cost_replace_component: 40000,
+        duration_ic_replace_component: 14400,
+        cost_per_ammo_round: 25,
+        duration_ic_rearm_component: 1800,
+        min_multiplier_permille: 500,
+        max_multiplier_permille: 2000,
+      },
+    };
+    const r1 = render(CatalogStudio, { documentJson: tariffDoc, onChange: onTariffChange });
+    expect(screen.getByTestId("fleet-refit-bill-summary").textContent).toContain("7,488 cr total");
+    await fireEvent.click(screen.getByRole("button", { name: "Co-op 75 cr/h" }));
+    expect(onTariffChange).toHaveBeenCalledTimes(1);
+    r1.unmount();
+
+    const onCabChange = vi.fn();
+    const catalog = emptyCatalog();
+    catalog.units = [
+      { unit_id: "tacsim.unit.line_tank", label: "Line tank", is_ship: false },
+      { unit_id: "tacsim.unit.heavy_mk1", label: "Heavy tank", is_ship: false },
+      { unit_id: "tacsim.unit.biped_mk2", label: "Biped Mk2", is_ship: false },
+    ] as unknown as typeof catalog.units;
+    const cabDoc: JsonValue = {
+      version: 1,
+      templates: {
+        armour_cab: { applies: ["tacsim.unit.line_tank"], logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 } },
+        walker_cab: { applies: [], logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 } },
+      },
+    };
+    render(CatalogStudio, { documentJson: cabDoc, catalog, onChange: onCabChange });
+    await fireEvent.click(screen.getByRole("button", { name: "Assign 2 Uncovered Unit(s)" }));
+    expect(onCabChange).toHaveBeenCalledTimes(1);
+    const updatedCab = onCabChange.mock.calls[0]?.[0] as {
+      templates: { armour_cab: { applies: string[] }; walker_cab: { applies: string[] } };
+    };
+    expect(updatedCab.templates.armour_cab.applies).toContain("tacsim.unit.heavy_mk1");
+    expect(updatedCab.templates.walker_cab.applies).toContain("tacsim.unit.biped_mk2");
+  });
 });

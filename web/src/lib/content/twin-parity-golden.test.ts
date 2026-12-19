@@ -105,7 +105,14 @@ import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkabili
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import type { UnitShipModel } from "./unit-ship-editor";
 import { compareWeaponDefs } from "./weapon-compare";
-import { auditCabTemplates, auditWorkshopTariff } from "./workshop-cab-audit";
+import {
+  applyWorkshopTariffPreset,
+  auditCabTemplates,
+  auditWorkshopTariff,
+  autoAssignUncoveredCabUnits,
+  estimateFleetRefitBill,
+  type WorkshopTariffPresetId,
+} from "./workshop-cab-audit";
 import { filterUnifiedDiffLines, type DiffLine } from "./workspace-pr";
 
 const FIXTURE_PATH = path.resolve(
@@ -1317,5 +1324,85 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(bnAfter.bottleneckCount).toBe(indSec.expectedBottleneckHeal.afterBottleneckCount);
     expect(bnAfter.balancedChainScore).toBe(indSec.expectedBottleneckHeal.afterChainScore);
     expect(bnAfter.intermediates[0]?.coveragePct).toBe(indSec.expectedBottleneckHeal.afterMetalsCoveragePct);
+
+    // Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (engine #34)
+    const wkSec = FIXTURE.workshopTariffPresetsAndRefitEstimator;
+    const baseTariffDoc: JsonValue = { version: 1, tariff: {} };
+    for (const tp of wkSec.tariffPresets as Array<{
+      id: WorkshopTariffPresetId;
+      refitMaxCr: number;
+      tankBaseBillCr: number;
+      tankDurationHours: number;
+    }>) {
+      const nextT = applyWorkshopTariffPreset(baseTariffDoc, tp.id);
+      const audT = auditWorkshopTariff(nextT);
+      expect(audT.errorCount, `tariff=${tp.id} errs`).toBe(0);
+      expect(audT.exceedsBayCeiling, `tariff=${tp.id} ceil`).toBe(false);
+      expect(audT.refitMaxCr, `tariff=${tp.id} refitMax`).toBe(tp.refitMaxCr);
+      expect(audT.estimates[0]?.baseBillCr, `tariff=${tp.id} tankBill`).toBe(tp.tankBaseBillCr);
+      expect(audT.estimates[0]?.baseDurationHours, `tariff=${tp.id} tankDur`).toBe(tp.tankDurationHours);
+    }
+
+    const freeportDoc = applyWorkshopTariffPreset(baseTariffDoc, "freeport_standard");
+    const lanceBill = estimateFleetRefitBill(freeportDoc, {
+      structuralPoints: 150,
+      rebuiltSections: 1,
+      repairedComponents: 1,
+      replacedComponents: 1,
+      ammoRounds: 40,
+      rearmOps: 1,
+      operatorMultiplierPermille: 1200,
+      fleetSize: 4,
+      berthCount: 2,
+    });
+    expect(lanceBill.baseUnitBillCr).toBe(wkSec.lanceEstimate.baseUnitBillCr);
+    expect(lanceBill.scaledUnitBillCr).toBe(wkSec.lanceEstimate.scaledUnitBillCr);
+    expect(lanceBill.clampedMultiplierPermille).toBe(wkSec.lanceEstimate.clampedMultiplierPermille);
+    expect(lanceBill.wasClamped).toBe(wkSec.lanceEstimate.wasClamped);
+    expect(lanceBill.unitDurationHours).toBe(wkSec.lanceEstimate.unitDurationHours);
+    expect(lanceBill.fleetTotalBillCr).toBe(wkSec.lanceEstimate.fleetTotalBillCr);
+    expect(lanceBill.fleetWallHours).toBe(wkSec.lanceEstimate.fleetWallHours);
+    expect(lanceBill.withinBayCeiling).toBe(true);
+
+    const overMultBill = estimateFleetRefitBill(freeportDoc, {
+      structuralPoints: 150,
+      rebuiltSections: 1,
+      repairedComponents: 1,
+      replacedComponents: 1,
+      ammoRounds: 40,
+      rearmOps: 1,
+      operatorMultiplierPermille: 3000,
+      fleetSize: 4,
+      berthCount: 2,
+    });
+    expect(overMultBill.wasClamped).toBe(true);
+    expect(overMultBill.clampedMultiplierPermille).toBe(2000);
+    expect(overMultBill.scaledUnitBillCr).toBe(wkSec.lanceEstimate.clampedOverMaxUnitBillCr);
+    expect(overMultBill.fleetTotalBillCr).toBe(wkSec.lanceEstimate.clampedOverMaxFleetBillCr);
+
+    const cabDoc: JsonValue = {
+      version: 1,
+      templates: {
+        armour_cab: { applies: ["tacsim.unit.line_tank"], logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 } },
+        walker_cab: { applies: ["tacsim.unit.biped_mk1"], logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 } },
+      },
+    };
+    const cabUnits = [
+      { unit_id: "tacsim.unit.line_tank", label: "Line tank", is_ship: false },
+      { unit_id: "tacsim.unit.heavy_mk1", label: "Heavy tank", is_ship: false },
+      { unit_id: "tacsim.unit.biped_mk1", label: "Biped Mk1", is_ship: false },
+      { unit_id: "tacsim.unit.biped_mk2", label: "Biped Mk2", is_ship: false },
+      { unit_id: "tacsim.unit.drone_mk1", label: "Drone Mk1", is_ship: false },
+    ] as unknown as ReturnType<typeof emptyCatalog>["units"];
+    const cabBefore = auditCabTemplates(cabDoc, cabUnits);
+    expect(cabBefore.uncoveredGroundUnits).toHaveLength(wkSec.cabAutoAssign.beforeUncovered);
+    const cabAssigned = autoAssignUncoveredCabUnits(cabDoc, cabUnits);
+    expect(cabAssigned.assignedCount).toBe(wkSec.cabAutoAssign.assignedCount);
+    const cabAfter = auditCabTemplates(cabAssigned.doc, cabUnits);
+    expect(cabAfter.uncoveredGroundUnits).toHaveLength(wkSec.cabAutoAssign.afterUncovered);
+    expect(cabAfter.errorCount).toBe(0);
+    expect(cabAfter.warnCount).toBe(0);
+    expect(cabAfter.rows.find((r) => r.templateKey === "armour_cab")?.unitCount).toBe(wkSec.cabAutoAssign.armourUnitCount);
+    expect(cabAfter.rows.find((r) => r.templateKey === "walker_cab")?.unitCount).toBe(wkSec.cabAutoAssign.walkerUnitCount);
   });
 });

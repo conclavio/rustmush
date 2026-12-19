@@ -1114,6 +1114,89 @@ namespace TacSim.Tests
             Assert.AreEqual(expBn.Int("afterBottleneckCount", -1), bnAfter.BottleneckCount);
             Assert.AreEqual(expBn.Int("afterChainScore", -1), bnAfter.BalancedChainScore);
             Assert.AreEqual(expBn.Int("afterMetalsCoveragePct", -1), bnAfter.Intermediates[0].CoveragePct);
+
+            // Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (engine #34)
+            var wkSec = fx["workshopTariffPresetsAndRefitEstimator"];
+            var baseTariff = JsonNode.Parse(@"{ ""version"": 1, ""tariff"": {} }");
+            var tpArr = wkSec["tariffPresets"].AsArray();
+            for (int i = 0; i < tpArr.Count; i++)
+            {
+                var tp = tpArr[i];
+                string tid = tp.Str("id", "");
+                var nextT = TacSimWorkshopCabAuditModel.ApplyWorkshopTariffPreset(baseTariff, tid);
+                var audT = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(nextT);
+                Assert.AreEqual(0, audT.ErrorCount, $"tariff={tid} errs");
+                Assert.IsFalse(audT.ExceedsBayCeiling, $"tariff={tid} ceil");
+                Assert.AreEqual(tp.Double("refitMaxCr", -1), audT.RefitMaxCr, 0.01, $"tariff={tid} refitMax");
+                Assert.AreEqual(tp.Long("tankBaseBillCr", -1), audT.Estimates[0].BaseBillCr, $"tariff={tid} tankBill");
+                Assert.AreEqual(tp.Double("tankDurationHours", -1), audT.Estimates[0].BaseDurationHours, 0.01, $"tariff={tid} tankDur");
+            }
+
+            var freeportT = TacSimWorkshopCabAuditModel.ApplyWorkshopTariffPreset(baseTariff, "freeport_standard");
+            var expLance = wkSec["lanceEstimate"];
+            var lanceBill = TacSimWorkshopCabAuditModel.EstimateFleetRefitBill(freeportT, new TacSimWorkshopCabAuditModel.StudioFleetRefitRequest
+            {
+                StructuralPoints = 150,
+                RebuiltSections = 1,
+                RepairedComponents = 1,
+                ReplacedComponents = 1,
+                AmmoRounds = 40,
+                RearmOps = 1,
+                OperatorMultiplierPermille = 1200,
+                FleetSize = 4,
+                BerthCount = 2,
+            });
+            Assert.AreEqual(expLance.Long("baseUnitBillCr", -1), lanceBill.BaseUnitBillCr);
+            Assert.AreEqual(expLance.Long("scaledUnitBillCr", -1), lanceBill.ScaledUnitBillCr);
+            Assert.AreEqual(expLance.Int("clampedMultiplierPermille", -1), lanceBill.ClampedMultiplierPermille);
+            Assert.AreEqual(expLance.Bool("wasClamped", true), lanceBill.WasClamped);
+            Assert.AreEqual(expLance.Double("unitDurationHours", -1), lanceBill.UnitDurationHours, 0.01);
+            Assert.AreEqual(expLance.Long("fleetTotalBillCr", -1), lanceBill.FleetTotalBillCr);
+            Assert.AreEqual(expLance.Double("fleetWallHours", -1), lanceBill.FleetWallHours, 0.01);
+            Assert.IsTrue(lanceBill.WithinBayCeiling);
+
+            var overMultBill = TacSimWorkshopCabAuditModel.EstimateFleetRefitBill(freeportT, new TacSimWorkshopCabAuditModel.StudioFleetRefitRequest
+            {
+                StructuralPoints = 150,
+                RebuiltSections = 1,
+                RepairedComponents = 1,
+                ReplacedComponents = 1,
+                AmmoRounds = 40,
+                RearmOps = 1,
+                OperatorMultiplierPermille = 3000,
+                FleetSize = 4,
+                BerthCount = 2,
+            });
+            Assert.IsTrue(overMultBill.WasClamped);
+            Assert.AreEqual(2000, overMultBill.ClampedMultiplierPermille);
+            Assert.AreEqual(expLance.Long("clampedOverMaxUnitBillCr", -1), overMultBill.ScaledUnitBillCr);
+            Assert.AreEqual(expLance.Long("clampedOverMaxFleetBillCr", -1), overMultBill.FleetTotalBillCr);
+
+            var cabSeed = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""templates"": {
+                    ""armour_cab"": { ""applies"": [""tacsim.unit.line_tank""], ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 } },
+                    ""walker_cab"": { ""applies"": [""tacsim.unit.biped_mk1""], ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 } }
+                }
+            }");
+            var cabUnits = new List<StudioUnitCatalogEntry>
+            {
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk2", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.drone_mk1", IsShip = false },
+            };
+            var expCab = wkSec["cabAutoAssign"];
+            Assert.AreEqual(expCab.Int("beforeUncovered", -1), TacSimWorkshopCabAuditModel.AuditCabTemplates(cabSeed, cabUnits).UncoveredGroundUnits.Count);
+            var cabAssigned = TacSimWorkshopCabAuditModel.AutoAssignUncoveredCabUnits(cabSeed, cabUnits, out int cabAssignedCount);
+            Assert.AreEqual(expCab.Int("assignedCount", -1), cabAssignedCount);
+            var cabAfter = TacSimWorkshopCabAuditModel.AuditCabTemplates(cabAssigned, cabUnits);
+            Assert.AreEqual(expCab.Int("afterUncovered", -1), cabAfter.UncoveredGroundUnits.Count);
+            Assert.AreEqual(0, cabAfter.ErrorCount);
+            Assert.AreEqual(0, cabAfter.WarningCount);
+            Assert.AreEqual(expCab.Int("armourUnitCount", -1), cabAfter.Rows.Find(r => r.TemplateKey == "armour_cab").UnitCount);
+            Assert.AreEqual(expCab.Int("walkerUnitCount", -1), cabAfter.Rows.Find(r => r.TemplateKey == "walker_cab").UnitCount);
         }
     }
 }

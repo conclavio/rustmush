@@ -1105,5 +1105,44 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_WorkshopTariffPresetsAndCabAutoAssign_UpdateLanceEstimateAndCoverFleet()
+        {
+            var host = new GameObject("WorkshopCabHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var tariffDoc = JsonNode.Parse(@"{ ""version"": 1, ""tariff"": { ""cost_per_structural_point_repair"": 100, ""duration_ic_per_structural_point_repair"": 36, ""base_cost_reconstruct_section"": 80000, ""base_duration_ic_reconstruct_section"": 28800, ""cost_repair_component"": 20000, ""duration_ic_repair_component"": 7200, ""labor_cost_replace_component"": 40000, ""duration_ic_replace_component"": 14400, ""cost_per_ammo_round"": 25, ""duration_ic_rearm_component"": 1800, ""min_multiplier_permille"": 500, ""max_multiplier_permille"": 2000 } }");
+                view.Refresh(tariffDoc, "", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastFleetRefitEstimate);
+                Assert.AreEqual(7488L, view.LastFleetRefitEstimate.FleetTotalBillCr);
+                StringAssert.Contains("4-Hull Lance (2 berths): 7488 cr (32h)", view.TelemetryText);
+
+                Assert.IsTrue(view.TriggerApplyWorkshopTariffPreset("coop_subsidized"));
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "", ContentStudioCatalog.Empty());
+                Assert.AreEqual(0, view.LastWorkshopAudit.ErrorCount);
+                Assert.AreEqual(450.0, view.LastWorkshopAudit.RefitMaxCr, 0.01);
+
+                committed = null;
+                var cat = ContentStudioCatalog.Empty();
+                cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", IsShip = false });
+                cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", IsShip = false });
+                cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk2", IsShip = false });
+                var cabDoc = JsonNode.Parse(@"{ ""version"": 1, ""templates"": { ""armour_cab"": { ""applies"": [""tacsim.unit.line_tank""], ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 } }, ""walker_cab"": { ""applies"": [], ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 } } } }");
+                view.Refresh(cabDoc, "armour_cab", cat);
+                Assert.AreEqual(2, view.LastCabTemplatesAudit.UncoveredGroundUnits.Count);
+                int assigned = view.TriggerAutoAssignUncoveredCabUnits();
+                Assert.AreEqual(2, assigned);
+                view.Refresh(committed, "armour_cab", cat);
+                Assert.AreEqual(0, view.LastCabTemplatesAudit.UncoveredGroundUnits.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

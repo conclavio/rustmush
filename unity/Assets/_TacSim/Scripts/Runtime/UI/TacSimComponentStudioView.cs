@@ -61,6 +61,7 @@ namespace TacSim.UI
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
+        public TacSimWorkshopCabAuditModel.StudioFleetRefitBill LastFleetRefitEstimate { get; private set; }
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
         public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
         public StudioToolSortieReport LastToolSortieAudit { get; private set; }
@@ -1090,6 +1091,19 @@ namespace TacSim.UI
             var prev = TacSimComponentStudioModel.ComputeWorkshopTariffPreview(_doc);
             var audit = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(_doc);
             LastWorkshopAudit = audit;
+            var lanceEst = TacSimWorkshopCabAuditModel.EstimateFleetRefitBill(_doc, new TacSimWorkshopCabAuditModel.StudioFleetRefitRequest
+            {
+                StructuralPoints = 150,
+                RebuiltSections = 1,
+                RepairedComponents = 1,
+                ReplacedComponents = 1,
+                AmmoRounds = 40,
+                RearmOps = 1,
+                OperatorMultiplierPermille = 1200,
+                FleetSize = 4,
+                BerthCount = 2,
+            });
+            LastFleetRefitEstimate = lanceEst;
             _headerText.text = prev.ExceedsBayCeiling
                 ? "Workshop Tariff Schedule  [EXCEEDS 1,000 cr BAY CEILING]"
                 : "Workshop Tariff Schedule  [Within 1,000 cr Bay Ceiling]";
@@ -1098,7 +1112,7 @@ namespace TacSim.UI
                 : string.Empty;
             _telemetryText.text =
                 $"Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr{tankLine}\n" +
-                $"Structural: {prev.RepairPointCr:0.##} cr/pt ({prev.RepairPointSec}s)  |  Rebuild: {prev.ReconstructSectionCr:0.#} cr  |  Ammo: {prev.AmmoRoundCr:0.##} cr/rd";
+                $"Structural: {prev.RepairPointCr:0.##} cr/pt ({prev.RepairPointSec}s)  |  Rebuild: {prev.ReconstructSectionCr:0.#} cr  |  4-Hull Lance (2 berths): {lanceEst.FleetTotalBillCr} cr ({lanceEst.FleetWallHours:0.#}h)";
             _chartTitleText.text = "WORKSHOP TARIFF SCHEDULE VS 1,000 CR CEILING";
             bars.Add(("Component Rep", (float)Math.Min(1.0, prev.RepairComponentCr / 1000.0), $"{prev.RepairComponentCr:0.#} cr ({prev.RepairComponentHours:0.#}h)", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Refit Base", (float)Math.Min(1.0, prev.ReplaceComponentCr / 1000.0), $"{prev.ReplaceComponentCr:0.#} cr ({prev.ReplaceComponentHours:0.#}h)", new Color(0.24f, 0.74f, 0.42f)));
@@ -1157,11 +1171,28 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Clamped workshop tariff to 1,000 cr bay ceiling ({fixedCount} field(s)).");
         }
 
+        public bool TriggerApplyWorkshopTariffPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return false;
+            var next = TacSimWorkshopCabAuditModel.ApplyWorkshopTariffPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied workshop tariff schedule preset '{presetId}'.");
+            return true;
+        }
+
         public void TriggerRepairCabTemplates()
         {
             if (_doc == null || _shape != ComponentDocShape.CabTemplates) return;
             var next = TacSimWorkshopCabAuditModel.RepairCabTemplateConflicts(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} cab template conflict(s).");
+        }
+
+        public int TriggerAutoAssignUncoveredCabUnits()
+        {
+            if (_doc == null || _shape != ComponentDocShape.CabTemplates) return 0;
+            var next = TacSimWorkshopCabAuditModel.AutoAssignUncoveredCabUnits(_doc, _catalog?.Units, out int assignedCount);
+            if (assignedCount > 0) _onCommitDoc?.Invoke(next, $"Assigned {assignedCount} uncovered ground unit(s) to canonical cab templates.");
+            return assignedCount;
         }
 
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)
