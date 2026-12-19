@@ -57,16 +57,26 @@ namespace TacSim.UI
         public string SourceSha256 = string.Empty;
         public long SourceBytes;
         public bool SourceShaValid = true;
+        public string EnvelopeSha256 = string.Empty;
+        public bool EnvelopeShaValid = true;
         public bool IsHouseOrAcceptance;
         public int ProfileCount;
         public int FunctionCount;
         public int MemoryKeyCount;
+        public List<string> Functions = new List<string>();
         public List<string> Warnings = new List<string>();
     }
 
     public static class TacSimMindEnvelopeModel
     {
         private static bool IsNumeric(JsonNode n) => n != null && (n.Kind == JsonKind.Int || n.Kind == JsonKind.Float);
+
+        private static bool IsOffStep(double v, double min, double step)
+        {
+            if (step <= 0.0) return false;
+            double rem = Math.Abs((v - min) % step);
+            return rem > 1e-6 && Math.Abs(rem - step) > 1e-6;
+        }
 
         public static StudioMindEnvelopeReport AnalyzeEnvelope(JsonNode doc)
         {
@@ -189,6 +199,8 @@ namespace TacSim.UI
                                 double v = kv.Value.AsDouble();
                                 if (v < spec.Min || v > spec.Max)
                                     AddFinding(report, "error", "PRESET_OUT_OF_RANGE", pName, kv.Key, $"Preset '{pName}.{kv.Key}' ({v}) outside [{spec.Min}, {spec.Max}].");
+                                else if (IsOffStep(v, spec.Min, spec.Step))
+                                    AddFinding(report, "warning", "PRESET_OFF_STEP", pName, kv.Key, $"Preset '{pName}.{kv.Key}' ({v}) is not aligned to step {spec.Step}.");
                             }
                         }
                         else if (spec.Kind == "choice")
@@ -208,11 +220,16 @@ namespace TacSim.UI
                 {
                     var pMap = pNode.AsObject();
                     var prMap = prNode.AsObject();
-                    foreach (var kv in pMap)
+                    var unionKeys = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var kv in pMap) unionKeys.Add(kv.Key);
+                    foreach (var kv in prMap) unionKeys.Add(kv.Key);
+                    foreach (var key in unionKeys)
                     {
-                        if (!prMap.TryGetValue(kv.Key, out JsonNode other) || !string.Equals(kv.Value.ToJson(), other.ToJson(), StringComparison.Ordinal))
+                        bool inP = pMap.TryGetValue(key, out JsonNode pv);
+                        bool inPr = prMap.TryGetValue(key, out JsonNode prv);
+                        if (!inP || !inPr || !string.Equals(pv.ToJson(), prv.ToJson(), StringComparison.Ordinal))
                         {
-                            AddFinding(report, "warning", "PRESET_PROFILE_DRIFT", pName, kv.Key, $"Preset '{pName}.{kv.Key}' drifted from profiles.");
+                            AddFinding(report, "warning", "PRESET_PROFILE_DRIFT", pName, key, $"Preset '{pName}.{key}' drifted from profiles.");
                         }
                     }
                 }
@@ -244,15 +261,155 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode UpdateWidgetField(
+            JsonNode doc,
+            string sectionId,
+            string fieldId,
+            double? min = null,
+            double? max = null,
+            double? step = null,
+            JsonNode defaultValue = null,
+            string unit = null,
+            string help = null)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            var sections = next["schema"].IsObject ? next["schema"]["sections"].AsArray() : null;
+            if (sections == null) return next;
+            for (int s = 0; s < sections.Count; s++)
+            {
+                var sec = sections[s];
+                if (!sec.IsObject || !string.Equals(sec.Str("id", string.Empty), sectionId, StringComparison.Ordinal))
+                    continue;
+                var fields = sec["fields"].AsArray();
+                if (fields == null) continue;
+                for (int f = 0; f < fields.Count; f++)
+                {
+                    var fo = fields[f];
+                    if (!fo.IsObject || !string.Equals(fo.Str("id", string.Empty), fieldId, StringComparison.Ordinal))
+                        continue;
+                    if (!fo["widget"].IsObject) fo["widget"] = JsonNode.NewObject();
+                    var w = fo["widget"];
+                    if (min.HasValue) w["min"] = FromNumber(min.Value);
+                    if (max.HasValue) w["max"] = FromNumber(max.Value);
+                    if (step.HasValue) w["step"] = FromNumber(step.Value);
+                    if (defaultValue != null) w["default"] = defaultValue.Clone();
+                    if (unit != null) w["unit"] = JsonNode.FromString(unit);
+                    if (help != null) w["help"] = JsonNode.FromString(help);
+                }
+            }
+            return next;
+        }
+
+        public static JsonNode AddPreset(JsonNode doc, string presetName)
+        {
+            string trimmed = presetName != null ? presetName.Trim() : string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(trimmed)) return doc;
+            var rep = AnalyzeEnvelope(doc);
+            var defaults = JsonNode.NewObject();
+            for (int i = 0; i < rep.Fields.Count; i++)
+            {
+                var f = rep.Fields[i];
+                defaults[f.Id] = f.DefaultValue != null && !f.DefaultValue.IsNull
+                    ? f.DefaultValue.Clone()
+                    : (f.Kind == "toggle" ? JsonNode.FromBool(false) : f.Kind == "choice" ? JsonNode.FromString(f.Choices.Count > 0 ? f.Choices[0] : string.Empty) : FromNumber(f.Min));
+            }
+            var next = doc.Clone();
+            bool hasPresets = next["presets"].IsObject && next["presets"].AsObject().Count > 0;
+            bool hasProfiles = next["profiles"].IsObject && next["profiles"].AsObject().Count > 0;
+            if (hasPresets || !hasProfiles)
+            {
+                if (!next["presets"].IsObject) next["presets"] = JsonNode.NewObject();
+                next["presets"][trimmed] = defaults.Clone();
+            }
+            if (hasProfiles)
+            {
+                if (!next["profiles"].IsObject) next["profiles"] = JsonNode.NewObject();
+                next["profiles"][trimmed] = defaults.Clone();
+            }
+            return next;
+        }
+
         public static JsonNode ClampAndSyncPresets(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
-            var rep = AnalyzeEnvelope(doc);
+            var next = doc.Clone();
+
+            // Step 1: Repair schema widget bounds & defaults before clamping presets
+            var sections = next["schema"].IsObject ? next["schema"]["sections"].AsArray() : null;
+            if (sections != null)
+            {
+                for (int s = 0; s < sections.Count; s++)
+                {
+                    var sec = sections[s];
+                    if (!sec.IsObject) continue;
+                    var fields = sec["fields"].AsArray();
+                    if (fields == null) continue;
+                    for (int f = 0; f < fields.Count; f++)
+                    {
+                        var fo = fields[f];
+                        if (!fo.IsObject || !fo["widget"].IsObject) continue;
+                        var w = fo["widget"];
+                        string kind = w.Str("kind", "slider");
+                        if (kind == "slider")
+                        {
+                            double min = w.Double("min", 0.0);
+                            double max = w.Double("max", 100.0);
+                            double step = w.Double("step", 1.0);
+                            if (min > max)
+                            {
+                                double tmp = min;
+                                min = max;
+                                max = tmp;
+                                w["min"] = FromNumber(min);
+                                w["max"] = FromNumber(max);
+                                fixedCount++;
+                            }
+                            if (step <= 0.0)
+                            {
+                                step = 1.0;
+                                w["step"] = FromNumber(step);
+                                fixedCount++;
+                            }
+                            var defNode = w["default"];
+                            double dv = IsNumeric(defNode) ? defNode.AsDouble() : min;
+                            if (!IsNumeric(defNode) || dv < min || dv > max)
+                            {
+                                double clamped = Math.Max(min, Math.Min(max, dv));
+                                double snapped = min + Math.Round((clamped - min) / step) * step;
+                                snapped = Math.Max(min, Math.Min(max, snapped));
+                                w["default"] = FromNumber(snapped);
+                                fixedCount++;
+                            }
+                        }
+                        else if (kind == "choice")
+                        {
+                            var choices = new List<string>();
+                            if (w["choices"].IsArray)
+                            {
+                                var arr = w["choices"].AsArray();
+                                for (int c = 0; c < arr.Count; c++)
+                                {
+                                    string opt = arr[c].AsString();
+                                    if (!string.IsNullOrEmpty(opt)) choices.Add(opt);
+                                }
+                            }
+                            string ds = w["default"].Kind == JsonKind.String ? w["default"].AsString() : string.Empty;
+                            if (choices.Count > 0 && !choices.Contains(ds))
+                            {
+                                w["default"] = JsonNode.FromString(choices[0]);
+                                fixedCount++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            var rep = AnalyzeEnvelope(next);
             var fieldMap = new Dictionary<string, StudioEnvelopeField>(StringComparer.Ordinal);
             for (int i = 0; i < rep.Fields.Count; i++) fieldMap[rep.Fields[i].Id] = rep.Fields[i];
 
-            var next = doc.Clone();
             fixedCount += RepairBucket(next["presets"], fieldMap);
             fixedCount += RepairBucket(next["profiles"], fieldMap);
 
@@ -273,6 +430,48 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode RepairDoctrineManifest(JsonNode doc, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var rep = AnalyzeDoctrineManifest(doc);
+            var next = doc.Clone();
+
+            long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
+            if (rep.OpsCeiling > cap || rep.OpsCeiling < 250L)
+            {
+                long clamped = Math.Max(250L, Math.Min(cap, rep.OpsCeiling));
+                if (next.ContainsKey("ops_ceiling") || !next["limits"].IsObject)
+                    next["ops_ceiling"] = JsonNode.FromLong(clamped);
+                else
+                    next["limits"]["ops"] = JsonNode.FromLong(clamped);
+                fixedCount++;
+            }
+
+            if (rep.IsHouseOrAcceptance && !rep.Functions.Contains("think"))
+            {
+                if (!next["functions"].IsArray) next["functions"] = JsonNode.NewArray();
+                next["functions"].AsArray().Add(JsonNode.FromString("think"));
+                fixedCount++;
+            }
+
+            string srcSha = next.Str("source_sha256", string.Empty);
+            if (!string.IsNullOrEmpty(srcSha) && !IsHex64(srcSha) && IsHex64CaseInsensitive(srcSha))
+            {
+                next["source_sha256"] = JsonNode.FromString(srcSha.ToLowerInvariant());
+                fixedCount++;
+            }
+
+            string envSha = next.Str("envelope_sha256", string.Empty);
+            if (!string.IsNullOrEmpty(envSha) && !IsHex64(envSha) && IsHex64CaseInsensitive(envSha))
+            {
+                next["envelope_sha256"] = JsonNode.FromString(envSha.ToLowerInvariant());
+                fixedCount++;
+            }
+
+            return next;
+        }
+
         public static StudioDoctrineManifestReport AnalyzeDoctrineManifest(JsonNode doc)
         {
             var rep = new StudioDoctrineManifestReport();
@@ -283,6 +482,7 @@ namespace TacSim.UI
             rep.MindAbi = doc.Str("mind_abi", string.Empty);
             rep.SourceSha256 = doc.Str("source_sha256", string.Empty);
             rep.SourceBytes = doc.Long("source_bytes", 0L);
+            rep.EnvelopeSha256 = doc.Str("envelope_sha256", string.Empty);
 
             string cls = doc.Str("declared_class", string.Empty);
             if (string.IsNullOrEmpty(cls)) cls = doc.Str("core", string.Empty);
@@ -296,17 +496,31 @@ namespace TacSim.UI
 
             if (doc["profiles"].IsArray) rep.ProfileCount += doc["profiles"].Count;
             if (doc["roles"].IsArray) rep.ProfileCount += doc["roles"].Count;
-            if (doc["functions"].IsArray) rep.FunctionCount = doc["functions"].Count;
+            if (doc["functions"].IsArray)
+            {
+                var arr = doc["functions"].AsArray();
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    string fn = arr[i].AsString();
+                    if (!string.IsNullOrEmpty(fn)) rep.Functions.Add(fn);
+                }
+                rep.FunctionCount = rep.Functions.Count;
+            }
             if (doc["memory_keys"].IsArray) rep.MemoryKeyCount = doc["memory_keys"].Count;
 
             rep.IsHouseOrAcceptance = !string.IsNullOrEmpty(rep.SourceSha256) || !string.IsNullOrEmpty(rep.ContentId) || rep.FunctionCount > 0;
             rep.SourceShaValid = string.IsNullOrEmpty(rep.SourceSha256) || IsHex64(rep.SourceSha256);
+            rep.EnvelopeShaValid = string.IsNullOrEmpty(rep.EnvelopeSha256) || IsHex64(rep.EnvelopeSha256);
             if (rep.IsHouseOrAcceptance && !rep.SourceShaValid)
                 rep.Warnings.Add("source_sha256 must be 64 lowercase hex characters.");
+            if (!string.IsNullOrEmpty(rep.EnvelopeSha256) && !rep.EnvelopeShaValid)
+                rep.Warnings.Add("envelope_sha256 must be 64 lowercase hex characters.");
 
             long cap = cls == "III" ? 4500L : cls == "II" ? 3000L : 1500L;
             if (rep.OpsCeiling > cap)
                 rep.Warnings.Add($"Ops ceiling ({rep.OpsCeiling}) exceeds Class {cls} cap ({cap}).");
+            if (rep.IsHouseOrAcceptance && !rep.Functions.Contains("think"))
+                rep.Warnings.Add("Declared functions list is missing entrypoint 'think'.");
 
             return rep;
         }
@@ -376,6 +590,11 @@ namespace TacSim.UI
             return fixes;
         }
 
+        private static JsonNode FromNumber(double v) =>
+            Math.Abs(v - Math.Round(v)) < 1e-6
+                ? JsonNode.FromLong((long)Math.Round(v))
+                : JsonNode.FromDouble(v);
+
         private static bool IsHex64(string s)
         {
             if (s == null || s.Length != 64) return false;
@@ -383,6 +602,17 @@ namespace TacSim.UI
             {
                 char c = s[i];
                 if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+            }
+            return true;
+        }
+
+        private static bool IsHex64CaseInsensitive(string s)
+        {
+            if (s == null || s.Length != 64) return false;
+            for (int i = 0; i < 64; i++)
+            {
+                char c = s[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
             }
             return true;
         }

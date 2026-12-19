@@ -305,9 +305,11 @@ namespace TacSim.UI
             }
             else if (_shape == ComponentDocShape.MindEnvelope && slot == 1)
             {
-                var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
-                if (count > 0)
-                    _onCommitDoc?.Invoke(fixedDoc, $"Clamped & synced {count} preset parameter(s).");
+                TriggerClampAndSyncEnvelope();
+            }
+            else if (_shape == ComponentDocShape.MindManifest && slot == 1)
+            {
+                TriggerRepairDoctrineManifest();
             }
         }
 
@@ -765,7 +767,23 @@ namespace TacSim.UI
             bars.Add(("Functions", (float)Math.Min(1.0, rep.FunctionCount / 20.0), $"{rep.FunctionCount} fn", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Memory Keys", (float)Math.Min(1.0, rep.MemoryKeyCount / 64.0), $"{rep.MemoryKeyCount} / 64 keys", new Color(0.56f, 0.44f, 0.92f)));
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : $"ABI: {rep.MindAbi}  |  Source: {rep.SourceBytes} B";
-            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Normalize Doc", "Inspect", "Inspect", "Inspect");
+        }
+
+        public int TriggerClampAndSyncEnvelope()
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return 0;
+            var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
+            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Repaired & synced {count} envelope field/preset item(s).");
+            return count;
+        }
+
+        public int TriggerRepairDoctrineManifest()
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindManifest) return 0;
+            var fixedDoc = TacSimMindEnvelopeModel.RepairDoctrineManifest(_doc, out int count);
+            if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Normalized {count} doctrine manifest field(s).");
+            return count;
         }
 
         private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)
@@ -980,7 +998,7 @@ namespace TacSim.UI
             LastMindAnalysis = analysis;
             _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)}]";
             _telemetryText.text =
-                $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Loops: {analysis.LoopCount}  |  Branches: {analysis.BranchCount}\n" +
+                $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
                 $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}";
             _chartTitleText.text = "CORE CLASS OP-BUDGET UTILIZATION";
             for (int i = 0; i < analysis.CoreFits.Count; i++)

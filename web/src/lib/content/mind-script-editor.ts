@@ -1,5 +1,5 @@
 // Static Rhai Mind Script analyzer, Class I / II / III core op-budget estimator,
-// and starter doctrine templates for `minds/*.rhai` (Content Studio PR 15).
+// D-UM-25/30 sandbox guardrail checker, and starter doctrine templates for `minds/*.rhai`.
 
 export interface CoreClassFit {
   coreClass: "I" | "II" | "III";
@@ -16,6 +16,10 @@ export interface MindScriptAnalysis {
   hasThinkFn: boolean;
   loopCount: number;
   branchCount: number;
+  functions: string[];
+  memoryKeys: string[];
+  cardParams: string[];
+  forbiddenSymbols: string[];
   apiCalls: string[];
   traceTags: string[];
   estimatedOps: number;
@@ -24,13 +28,40 @@ export interface MindScriptAnalysis {
   warnings: string[];
 }
 
+export const MIND_SANDBOX_MAX_FUNCTIONS = 32;
+export const MIND_SANDBOX_MAX_MEMORY_KEY_CHARS = 24;
+export const MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III = 128;
+
 const KNOWN_MIND_APIS = [
+  "space",
   "space_contact",
   "space_mount",
+  "arm",
+  "disarm",
+  "startup",
   "lock",
   "fire",
   "emcon",
   "hold",
+  "goto",
+  "helm",
+  "speed",
+  "slots",
+  "t_ms",
+  "lands_ms",
+  "ranges",
+  "health_permille",
+  "is_dry",
+  "contact",
+  "best_hostile",
+  "line_to",
+  "entry_cell",
+  "entry_interior_cell",
+  "stand_off_cell",
+  "would_overheat",
+  "arc",
+  "fall_back_to_waypoint",
+  "hold_advance_arrived",
   "trace",
   "move_to",
   "stop",
@@ -42,40 +73,136 @@ const KNOWN_MIND_APIS = [
   "hail",
 ];
 
-const CORE_TIERS: Array<{ coreClass: "I" | "II" | "III"; label: string; opsCeiling: number; tickIntervalS: number }> = [
+const FORBIDDEN_SANDBOX_CALLS = [
+  "eval",
+  "sleep",
+  "parse_json",
+  "Fn",
+  "call",
+  "curry",
+];
+
+const CARD_MAP_METHODS = new Set([
+  "get",
+  "len",
+  "keys",
+  "values",
+  "contains",
+  "is_empty",
+  "clear",
+]);
+
+const CORE_TIERS: Array<{
+  coreClass: "I" | "II" | "III";
+  label: string;
+  opsCeiling: number;
+  tickIntervalS: number;
+}> = [
   { coreClass: "I", label: "Class I (Doctrine)", opsCeiling: 1500, tickIntervalS: 1.0 },
   { coreClass: "II", label: "Class II (Line)", opsCeiling: 3000, tickIntervalS: 0.5 },
   { coreClass: "III", label: "Class III (Command)", opsCeiling: 4500, tickIntervalS: 0.25 },
 ];
 
-/** Analyze a Rhai mind script for entry points, tactical API usage, trace tags, and op-budget headroom. */
-export function analyzeMindScript(source: string): MindScriptAnalysis {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
-  const codeLines = lines.filter((l) => {
-    const t = l.trim();
-    return t.length > 0 && !t.startsWith("//");
-  });
-  const byteCount = new TextEncoder().encode(source).length;
-  const hasThinkFn = /\bfn\s+think\s*\(/.test(source);
+/** Strip `//` line comments while preserving string literals so regexes never match prose. */
+function stripLineComments(normalizedSource: string): string {
+  const outLines: string[] = [];
+  for (const line of normalizedSource.split("\n")) {
+    let inString = false;
+    let escaped = false;
+    let cut = line.length;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+      } else if (ch === '"') {
+        inString = true;
+      } else if (ch === "/" && line[i + 1] === "/") {
+        cut = i;
+        break;
+      }
+    }
+    outLines.push(line.slice(0, cut));
+  }
+  return outLines.join("\n");
+}
 
-  const loopMatches = source.match(/\b(for|while|loop)\b/g);
+/** Analyze a Rhai mind script for entry points, tactical APIs, functions, memory keys, card params, sandbox guardrails, and op-budget headroom. */
+export function analyzeMindScript(source: string): MindScriptAnalysis {
+  const normalized = source.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const codeOnly = stripLineComments(normalized);
+  const codeLines = codeOnly.split("\n").filter((l) => l.trim().length > 0);
+  const byteCount = new TextEncoder().encode(source).length;
+
+  const functions: string[] = [];
+  const fnRe = /\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  let m: RegExpExecArray | null = fnRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !functions.includes(m[1])) functions.push(m[1]);
+    m = fnRe.exec(codeOnly);
+  }
+  const hasThinkFn = functions.includes("think");
+
+  const memoryKeys: string[] = [];
+  const memRe = /\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|\+=|-=|\*=|\/=)/g;
+  m = memRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !memoryKeys.includes(m[1])) memoryKeys.push(m[1]);
+    m = memRe.exec(codeOnly);
+  }
+
+  const cardParams: string[] = [];
+  const cardGetRe = /\b(?:card|c)\.get\s*\(\s*"([^"]+)"\s*\)/g;
+  m = cardGetRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !cardParams.includes(m[1])) cardParams.push(m[1]);
+    m = cardGetRe.exec(codeOnly);
+  }
+  const cardDotRe = /\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()/g;
+  m = cardDotRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !CARD_MAP_METHODS.has(m[1]) && !cardParams.includes(m[1])) {
+      cardParams.push(m[1]);
+    }
+    m = cardDotRe.exec(codeOnly);
+  }
+
+  const forbiddenSymbols: string[] = [];
+  for (const sym of FORBIDDEN_SANDBOX_CALLS) {
+    const re = new RegExp(`\\b${sym}\\s*\\(`);
+    if (re.test(codeOnly)) forbiddenSymbols.push(sym);
+  }
+  if (/^\s*import\b/m.test(codeOnly) && !forbiddenSymbols.includes("import")) {
+    forbiddenSymbols.push("import");
+  }
+  if (/^\s*export\b/m.test(codeOnly) && !forbiddenSymbols.includes("export")) {
+    forbiddenSymbols.push("export");
+  }
+
+  const loopMatches = codeOnly.match(/\b(for|while|loop)\b/g);
   const loopCount = loopMatches ? loopMatches.length : 0;
 
-  const branchMatches = source.match(/\b(if|else\s+if|switch)\b/g);
+  const branchMatches = codeOnly.match(/\b(if|else\s+if|switch)\b/g);
   const branchCount = branchMatches ? branchMatches.length : 0;
 
   const apiCalls: string[] = [];
   for (const api of KNOWN_MIND_APIS) {
     const re = new RegExp(`\\b${api}\\s*\\(`);
-    if (re.test(source)) apiCalls.push(api);
+    if (re.test(codeOnly)) apiCalls.push(api);
   }
 
   const traceTags: string[] = [];
   const traceRe = /\btrace\s*\(\s*"([^"]+)"\s*\)/g;
-  let m: RegExpExecArray | null = traceRe.exec(source);
+  m = traceRe.exec(codeOnly);
   while (m !== null) {
     if (m[1] && !traceTags.includes(m[1])) traceTags.push(m[1]);
-    m = traceRe.exec(source);
+    m = traceRe.exec(codeOnly);
   }
 
   // Heuristic per-think op budget: base code lines * 8 + loop multiplier + API overhead
@@ -104,8 +231,29 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
   if (!hasThinkFn) {
     warnings.push("Missing required `fn think(v, c)` entry point.");
   }
-  if (/\bloop\s*\{/.test(source)) {
+  if (/\bloop\s*\{/.test(codeOnly)) {
     warnings.push("Unbounded `loop {}` detected; prefer bounded `for` iteration over contacts/weapons.");
+  }
+  if (forbiddenSymbols.length > 0) {
+    warnings.push(
+      `Sandbox-disabled symbol(s) detected (${forbiddenSymbols.join(", ")}); script will fail seal or fault at runtime.`,
+    );
+  }
+  if (functions.length > MIND_SANDBOX_MAX_FUNCTIONS) {
+    warnings.push(
+      `Script defines ${functions.length} functions, exceeding the D-UM-25 sandbox limit (${MIND_SANDBOX_MAX_FUNCTIONS}).`,
+    );
+  }
+  const longKeys = memoryKeys.filter((k) => k.length > MIND_SANDBOX_MAX_MEMORY_KEY_CHARS);
+  if (longKeys.length > 0) {
+    warnings.push(
+      `Memory key(s) exceed ${MIND_SANDBOX_MAX_MEMORY_KEY_CHARS} chars (D-UM-30): ${longKeys.join(", ")}.`,
+    );
+  }
+  if (memoryKeys.length > MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III) {
+    warnings.push(
+      `Script writes ${memoryKeys.length} memory keys, exceeding Class III cap (${MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III}).`,
+    );
   }
   if (estimatedOps > 4500) {
     warnings.push(`Estimated ${estimatedOps} ops/think exceeds Class III ceiling (4,500 ops).`);
@@ -120,6 +268,10 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     hasThinkFn,
     loopCount,
     branchCount,
+    functions,
+    memoryKeys,
+    cardParams,
+    forbiddenSymbols,
     apiCalls,
     traceTags,
     estimatedOps,

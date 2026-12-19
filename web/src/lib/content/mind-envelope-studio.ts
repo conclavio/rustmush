@@ -98,8 +98,18 @@ function cloneDoc(doc: JsonValue): Record<string, unknown> {
   return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
 }
 
+function isOffStep(v: number, min: number, step: number): boolean {
+  if (step <= 0) return false;
+  const rem = Math.abs((v - min) % step);
+  return rem > 1e-6 && Math.abs(rem - step) > 1e-6;
+}
+
 function isHex64(s: string): boolean {
   return /^[0-9a-f]{64}$/.test(s);
+}
+
+function isHex64CaseInsensitive(s: string): boolean {
+  return /^[0-9a-fA-F]{64}$/.test(s);
 }
 
 /** Format a widget scalar value with optional scale divisor and unit label. */
@@ -300,7 +310,7 @@ export function analyzeMindEnvelope(doc: JsonValue | null): MindEnvelopeReport {
               fieldId: k,
               message: `Preset '${name}.${k}' (${v}) is outside [${spec.min}, ${spec.max}].`,
             });
-          } else if (spec.step > 0 && Math.abs((v - spec.min) % spec.step) > 1e-6) {
+          } else if (isOffStep(v, spec.min, spec.step)) {
             findings.push({
               severity: "warning",
               code: "PRESET_OFF_STEP",
@@ -467,17 +477,70 @@ export function addEnvelopePreset(doc: JsonValue, presetName: string): JsonValue
 }
 
 /**
- * Auto-repair out-of-range slider values, invalid choices, undeclared keys,
- * and preset↔profile drift in one click.
+ * Auto-repair schema widget bounds/defaults (inverted min/max, step <= 0,
+ * out-of-range defaults, invalid choice defaults) plus out-of-range preset
+ * slider values, invalid choices, undeclared keys, and preset↔profile drift
+ * in one click.
  */
 export function clampAndSyncEnvelopePresets(doc: JsonValue): {
   updated: JsonValue;
   fixedCount: number;
 } {
-  const report = analyzeMindEnvelope(doc);
-  const fieldMap = new Map(report.fields.map((f) => [f.id, f]));
   const next = cloneDoc(doc);
   let fixedCount = 0;
+
+  // Step 1: Repair schema widget bounds & defaults so preset clamping targets valid ranges
+  const schema = asRecord(next.schema);
+  const rawSections = Array.isArray(schema.sections) ? schema.sections : [];
+  for (const rawSec of rawSections) {
+    const so = asRecord(rawSec);
+    const rawFields = Array.isArray(so.fields) ? so.fields : [];
+    for (const rawField of rawFields) {
+      const fo = asRecord(rawField);
+      if (!fo.widget || typeof fo.widget !== "object" || Array.isArray(fo.widget)) continue;
+      const w = fo.widget as Record<string, unknown>;
+      const kind = typeof w.kind === "string" ? w.kind : "slider";
+      if (kind === "slider") {
+        let min = typeof w.min === "number" ? w.min : 0;
+        let max = typeof w.max === "number" ? w.max : 100;
+        let step = typeof w.step === "number" ? w.step : 1;
+        if (min > max) {
+          const tmp = min;
+          min = max;
+          max = tmp;
+          w.min = min;
+          w.max = max;
+          fixedCount += 1;
+        }
+        if (step <= 0) {
+          step = 1;
+          w.step = step;
+          fixedCount += 1;
+        }
+        const defNum = typeof w.default === "number" ? w.default : min;
+        if (defNum < min || defNum > max || typeof w.default !== "number") {
+          const clamped = Math.max(min, Math.min(max, defNum));
+          const snapped = min + Math.round((clamped - min) / step) * step;
+          w.default = Math.max(min, Math.min(max, snapped));
+          fixedCount += 1;
+        }
+      } else if (kind === "choice") {
+        const choices = Array.isArray(w.choices)
+          ? w.choices.filter((c): c is string => typeof c === "string")
+          : [];
+        if (
+          choices.length > 0 &&
+          (typeof w.default !== "string" || !choices.includes(w.default))
+        ) {
+          w.default = choices[0];
+          fixedCount += 1;
+        }
+      }
+    }
+  }
+
+  const report = analyzeMindEnvelope(next as JsonValue);
+  const fieldMap = new Map(report.fields.map((f) => [f.id, f]));
 
   const repairBucket = (bucketKey: "presets" | "profiles") => {
     const rawBucket = next[bucketKey];
@@ -540,6 +603,61 @@ export function clampAndSyncEnvelopePresets(doc: JsonValue): {
       profiles[pName] = { ...pObj };
       fixedCount += 1;
     }
+  }
+
+  return { updated: next as JsonValue, fixedCount };
+}
+
+/**
+ * One-click normalizer for doctrine manifests: clamps `ops_ceiling` / `limits.ops`
+ * to the declared Core Class budget, ensures `"think"` is declared in `functions`
+ * on house/acceptance manifests, and lowercases valid 64-hex SHA-256 digests.
+ */
+export function repairDoctrineManifest(doc: JsonValue): {
+  updated: JsonValue;
+  fixedCount: number;
+} {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return { updated: doc, fixedCount: 0 };
+  }
+  const rep = analyzeDoctrineManifest(doc);
+  const next = cloneDoc(doc);
+  let fixedCount = 0;
+
+  const classCap =
+    rep.declaredClass === "III" ? 4500 : rep.declaredClass === "II" ? 3000 : 1500;
+  if (rep.opsCeiling > classCap || rep.opsCeiling < 250) {
+    const clamped = Math.max(250, Math.min(classCap, rep.opsCeiling));
+    if ("ops_ceiling" in next || !("limits" in next)) {
+      next.ops_ceiling = clamped;
+    } else {
+      const limits = asRecord(next.limits);
+      next.limits = { ...limits, ops: clamped };
+    }
+    fixedCount += 1;
+  }
+
+  if (rep.isHouseOrAcceptance && !rep.functions.includes("think")) {
+    next.functions = [...rep.functions, "think"];
+    fixedCount += 1;
+  }
+
+  if (
+    typeof next.source_sha256 === "string" &&
+    !isHex64(next.source_sha256) &&
+    isHex64CaseInsensitive(next.source_sha256)
+  ) {
+    next.source_sha256 = next.source_sha256.toLowerCase();
+    fixedCount += 1;
+  }
+
+  if (
+    typeof next.envelope_sha256 === "string" &&
+    !isHex64(next.envelope_sha256) &&
+    isHex64CaseInsensitive(next.envelope_sha256)
+  ) {
+    next.envelope_sha256 = next.envelope_sha256.toLowerCase();
+    fixedCount += 1;
   }
 
   return { updated: next as JsonValue, fixedCount };

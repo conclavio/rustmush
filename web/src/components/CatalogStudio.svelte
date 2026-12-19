@@ -2893,6 +2893,30 @@
           {/each}
         </div>
 
+        {#if analysis.functions.length > 0}
+          <div class="mind-chip-row">
+            <span class="card-sub">Functions ({analysis.functions.length}/32):</span>
+            {#each analysis.functions as fn (fn)}
+              <span class="band-pill">{fn}()</span>
+            {/each}
+          </div>
+        {/if}
+        {#if analysis.cardParams.length > 0}
+          <div class="mind-chip-row">
+            <span class="card-sub">Card params:</span>
+            {#each analysis.cardParams as param (param)}
+              <span class="band-pill">{param}</span>
+            {/each}
+          </div>
+        {/if}
+        {#if analysis.memoryKeys.length > 0}
+          <div class="mind-chip-row">
+            <span class="card-sub">Memory keys ({analysis.memoryKeys.length}):</span>
+            {#each analysis.memoryKeys as key (key)}
+              <span class="band-pill">this.{key}</span>
+            {/each}
+          </div>
+        {/if}
         {#if analysis.apiCalls.length > 0}
           <div class="mind-chip-row">
             <span class="card-sub">Host calls:</span>

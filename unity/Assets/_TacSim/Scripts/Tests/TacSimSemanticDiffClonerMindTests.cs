@@ -125,7 +125,38 @@ namespace TacSim.Tests
 
             var bad = TacSimMindScriptModel.Analyze("loop { let x = 1; }");
             Assert.IsFalse(bad.HasThinkFn);
-            Assert.GreaterOrEqual(bad.Warnings.Count, 2);
+            Assert.GreaterOrEqual(bad.Warnings.Count, 3);
+
+            string houseSrc =
+                "// Comment with sleep(10) and eval(\"x\") should be ignored\n" +
+                "fn march(view, goal) {\n" +
+                "    this.goal = goal;\n" +
+                "    goto(goal);\n" +
+                "}\n" +
+                "fn think(view, card) {\n" +
+                "    if view.power != \"online\" { startup(); return; }\n" +
+                "    let r = ranges(view, card.get(\"band_permille\"), true);\n" +
+                "    if health_permille(view) < card.withdraw_permille { this.march(view, entry_cell(view)); return; }\n" +
+                "    arm(1, 2, card.get(\"fire_min_permille\"), 15, 0, 0, 400);\n" +
+                "}";
+            var houseAnalysis = TacSimMindScriptModel.Analyze(houseSrc);
+            Assert.Contains("march", houseAnalysis.Functions);
+            Assert.Contains("think", houseAnalysis.Functions);
+            Assert.Contains("goal", houseAnalysis.MemoryKeys);
+            Assert.Contains("band_permille", houseAnalysis.CardParams);
+            Assert.Contains("withdraw_permille", houseAnalysis.CardParams);
+            Assert.Contains("arm", houseAnalysis.ApiCalls);
+            Assert.Contains("goto", houseAnalysis.ApiCalls);
+            Assert.AreEqual(0, houseAnalysis.ForbiddenSymbols.Count);
+            Assert.AreEqual(0, houseAnalysis.Warnings.Count);
+
+            var badSandbox = TacSimMindScriptModel.Analyze(
+                "import \"evil\" as e;\nfn think(v, c) { this.excessively_long_memory_key_name = 1; sleep(5); eval(\"1\"); hold(); }");
+            Assert.Contains("import", badSandbox.ForbiddenSymbols);
+            Assert.Contains("sleep", badSandbox.ForbiddenSymbols);
+            Assert.Contains("eval", badSandbox.ForbiddenSymbols);
+            Assert.IsTrue(badSandbox.Warnings.Exists(w => w.Contains("Sandbox-disabled")));
+            Assert.IsTrue(badSandbox.Warnings.Exists(w => w.Contains("24 chars")));
 
             var rootGo = new GameObject("TestMindViewRoot");
             try

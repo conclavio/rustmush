@@ -8,6 +8,7 @@
     analyzeMindEnvelope,
     clampAndSyncEnvelopePresets,
     formatEnvelopeValue,
+    repairDoctrineManifest,
     updateEnvelopePresetValue,
     updateEnvelopeWidgetField,
   } from "../lib/content/mind-envelope-studio";
@@ -300,6 +301,18 @@
       {/if}
       {#if manifest.sourceBytes > 0}
         <span class="pill">Source: <strong>{manifest.sourceBytes} B</strong></span>
+      {/if}
+      {#if manifest.warnings.length > 0}
+        <button
+          type="button"
+          class="fix-btn"
+          onclick={() => {
+            const { updated, fixedCount } = repairDoctrineManifest(documentJson);
+            if (fixedCount > 0) onChange(updated);
+          }}
+        >
+          Normalize Doctrine
+        </button>
       {/if}
     </div>
 
