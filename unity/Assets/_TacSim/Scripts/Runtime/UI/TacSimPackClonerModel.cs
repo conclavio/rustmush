@@ -28,9 +28,18 @@ namespace TacSim.UI
             ("weapons/", "tacsim.weapon."),
             ("sensors/", "tacsim.sensor."),
             ("ammunition/", "tacsim.ammunition."),
+            ("plants/", "tacsim.plant."),
             ("space/", "tacsim.space_mount."),
             ("arenas/", "tacsim.arena."),
         };
+
+        private static string NormalizeContentRepoPath(string raw)
+        {
+            string trimmed = (raw ?? string.Empty).Trim().Replace('\\', '/');
+            if (trimmed.StartsWith("crates/tacsim/content/", StringComparison.Ordinal))
+                return trimmed.Substring("crates/tacsim/content/".Length);
+            return trimmed;
+        }
 
         public static CloneTargetPreview PreviewCloneTarget(
             string originalId,
@@ -38,7 +47,7 @@ namespace TacSim.UI
             string rawNewSlug)
         {
             string slug = TacSimContentWizardModel.SanitizeSlug(rawNewSlug, "cloned_pack");
-            string cleanRepo = (originalRepoPath ?? string.Empty).Trim();
+            string cleanRepo = NormalizeContentRepoPath(originalRepoPath);
             string newRepoPath = DeriveNewRepoPath(cleanRepo, slug);
             string newId = DeriveNewPackId(originalId ?? string.Empty, cleanRepo, slug);
             var tab = InferTabForPath(newRepoPath);
@@ -60,7 +69,7 @@ namespace TacSim.UI
         {
             var preview = PreviewCloneTarget(originalId, originalRepoPath, rawNewSlug);
             string slug = preview.Slug;
-            string cleanRepo = (originalRepoPath ?? string.Empty).Trim();
+            string cleanRepo = NormalizeContentRepoPath(originalRepoPath);
             string newRepoPath = preview.NewRepoPath;
             string newId = preview.NewId;
             var tab = preview.Tab;
@@ -250,11 +259,40 @@ namespace TacSim.UI
                 cloned["units"] = units;
             }
 
-            // 5. Mind script wrapper
+            // 5. Mind script wrapper, mind envelope/manifest JSON, or flat tool JSON
             if (cleanRepo.EndsWith(".rhai", StringComparison.Ordinal) && cloned.IsObject)
             {
                 cloned["repo_path"] = JsonNode.FromString(newRepoPath);
                 cloned["sha256"] = JsonNode.FromString(ZeroDigest);
+            }
+            else if (cleanRepo.StartsWith("minds/", StringComparison.Ordinal) && cloned.IsObject)
+            {
+                if (!string.IsNullOrEmpty(label))
+                {
+                    if (cloned.ContainsKey("name") && cloned["name"].Kind == JsonKind.String)
+                        cloned["name"] = JsonNode.FromString(label);
+                    else if (cloned.ContainsKey("label") && cloned["label"].Kind == JsonKind.String)
+                        cloned["label"] = JsonNode.FromString(label);
+                }
+                if (cloned.ContainsKey("id") && cloned["id"].Kind == JsonKind.String)
+                {
+                    string oldMindId = cloned.Str("id", string.Empty);
+                    if (!string.IsNullOrWhiteSpace(oldMindId) && !string.Equals(oldMindId, slug, StringComparison.Ordinal))
+                    {
+                        cloned["id"] = JsonNode.FromString(slug);
+                        remappedNotes.Add($"{oldMindId} -> {slug}");
+                    }
+                }
+            }
+            else if (cleanRepo.StartsWith("tools/", StringComparison.Ordinal) && cloned.IsObject && !cloned["entries"].IsObject)
+            {
+                string oldToolId = cloned.Str("id", string.Empty);
+                string nextToolId = "tacsim.tool." + slug;
+                cloned["id"] = JsonNode.FromString(nextToolId);
+                if (!string.IsNullOrEmpty(oldToolId) && !string.Equals(oldToolId, nextToolId, StringComparison.Ordinal))
+                    remappedNotes.Add($"{oldToolId} -> {nextToolId}");
+                if (!string.IsNullOrEmpty(label))
+                    cloned["label"] = JsonNode.FromString(label);
             }
 
             // 6. Standard signed pack manifest reset (`id`, `version: 1`, `digest`) + single-entry label update
@@ -396,6 +434,18 @@ namespace TacSim.UI
                 string dir = slash >= 0 ? originalRepoPath.Substring(0, slash + 1) : "minds/";
                 return dir + slug + ".rhai";
             }
+            if (originalRepoPath.EndsWith(".envelope.json", StringComparison.OrdinalIgnoreCase))
+            {
+                int slash = originalRepoPath.LastIndexOf('/');
+                string dir = slash >= 0 ? originalRepoPath.Substring(0, slash + 1) : "minds/";
+                return dir + slug + ".envelope.json";
+            }
+            if (originalRepoPath.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase))
+            {
+                int slash = originalRepoPath.LastIndexOf('/');
+                string dir = slash >= 0 ? originalRepoPath.Substring(0, slash + 1) : "minds/";
+                return dir + slug + ".manifest.json";
+            }
             int idx = originalRepoPath.LastIndexOf('/');
             if (idx >= 0) return originalRepoPath.Substring(0, idx + 1) + slug + ".json";
             return slug + ".json";
@@ -407,6 +457,14 @@ namespace TacSim.UI
                 return $"crates/mush-pixel/looks/{slug}.json";
             if (originalRepoPath.EndsWith(".rhai", StringComparison.Ordinal))
                 return $"minds/{slug}.rhai";
+            if (originalRepoPath.EndsWith(".envelope.json", StringComparison.OrdinalIgnoreCase))
+                return $"minds/{slug}.envelope.json";
+            if (originalRepoPath.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase))
+                return $"minds/{slug}.manifest.json";
+            if (originalRepoPath.StartsWith("minds/", StringComparison.Ordinal))
+                return $"minds/{slug}.json";
+            if (originalRepoPath.StartsWith("tools/", StringComparison.Ordinal))
+                return "tacsim.tool." + slug;
             if (originalId.StartsWith("neighborhood.", StringComparison.Ordinal) ||
                 originalRepoPath.StartsWith("atlas/neighborhood.", StringComparison.Ordinal))
                 return "neighborhood." + slug;

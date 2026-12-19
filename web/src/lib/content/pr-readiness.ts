@@ -100,8 +100,18 @@ function validateWireFileContent(path: string, content: string): string | null {
   const trimmed = content.trim();
   if (path.endsWith(".rhai")) {
     if (!trimmed) return "empty Rhai script";
-    if (trimmed.startsWith("{") && trimmed.includes('"mind_script"')) {
-      return "contains serialized JSON wrapper instead of raw Rhai";
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const obj = parsed as Record<string, unknown>;
+          if (obj.kind === "mind_script" || ("source" in obj && "repo_path" in obj)) {
+            return "contains serialized JSON wrapper instead of raw Rhai";
+          }
+        }
+      } catch {
+        // Regular Rhai source that happens to open with `{` block
+      }
     }
     return null;
   }
@@ -112,10 +122,20 @@ function validateWireFileContent(path: string, content: string): string | null {
         return "JSON root must be an object";
       }
       const root = parsed as Record<string, unknown>;
-      if (root.manifest && typeof root.manifest === "object" && !Array.isArray(root.manifest)) {
-        const mid = (root.manifest as Record<string, unknown>).id;
+      if ("manifest" in root && root.manifest !== undefined) {
+        if (!root.manifest || typeof root.manifest !== "object" || Array.isArray(root.manifest)) {
+          return "manifest must be an object with a non-empty string id";
+        }
+        const manifest = root.manifest as Record<string, unknown>;
+        const mid = manifest.id;
         if (typeof mid !== "string" || !mid.trim()) {
           return "manifest.id must be a non-empty string";
+        }
+        if ("version" in manifest && manifest.version !== undefined) {
+          const ver = manifest.version;
+          if (typeof ver !== "number" || !Number.isInteger(ver) || ver < 1) {
+            return "manifest.version must be a positive integer";
+          }
         }
       }
     } catch {
@@ -127,15 +147,33 @@ function validateWireFileContent(path: string, content: string): string | null {
 
 function classifyRepoFamily(repoPath: string): string {
   const norm = repoPath.replace(/\\/g, "/");
-  if (norm.includes("world/")) return "station";
+  if (norm.includes("world/") || norm.includes("atlas/neighborhood.")) return "station";
   if (norm.includes("cast/") || norm.includes("crew/") || norm.includes("passengers/")) return "cast";
   if (norm.includes("quests/")) return "quest";
   if (norm.includes("units/")) return "unit";
   if (norm.includes("looks/")) return "look";
   if (norm.includes("minds/")) return "mind";
-  if (norm.includes("lane/") || norm.includes("atlas/")) return "corridor";
+  if (norm.includes("proving/") || norm.includes("field/")) return "encounter";
+  if (
+    norm.includes("lane/") ||
+    norm.includes("atlas/") ||
+    norm.includes("relays/") ||
+    norm.includes("sky/")
+  ) {
+    return "corridor";
+  }
   if (norm.includes("market/") || norm.includes("industry/")) return "economy";
-  if (norm.includes("weapons/") || norm.includes("sensors/") || norm.includes("space/")) return "component";
+  if (
+    norm.includes("weapons/") ||
+    norm.includes("sensors/") ||
+    norm.includes("space/") ||
+    norm.includes("ammunition/") ||
+    norm.includes("plants/") ||
+    norm.includes("tools/") ||
+    norm.includes("hardware/")
+  ) {
+    return "component";
+  }
   return "content";
 }
 
@@ -144,7 +182,7 @@ function cleanFileStem(repoPath: string): string {
   return base
     .replace(/\.(envelope|manifest)\.json$/i, "")
     .replace(/\.(json|rhai)$/i, "")
-    .replace(/^region\./i, "");
+    .replace(/^(neighborhood|region)\./i, "");
 }
 
 function sanitizeBranchSlug(raw: string): string {

@@ -160,4 +160,34 @@ describe("pack-cloner", () => {
     expect(castEntries["npc.pallas_hub_factor"]).toBeDefined();
     expect(castEntries["npc.vesta_outpost_dockmaster"]).toBeUndefined();
   });
+
+  it("handles full repo paths, flat tools, plants, and compound .envelope.json / .manifest.json mind suffixes", () => {
+    const toolDoc = { version: 1, id: "tacsim.tool.drill_core_mk1", label: "Mk1 core drill" };
+    const toolRes = cloneDocumentWithNewSlug(
+      toolDoc,
+      "tacsim.tool.drill_core_mk1",
+      "crates/tacsim/content/tools/drill_core_mk1.json",
+      "drill_core_mk2",
+      "Mk2 Core Drill",
+    );
+    expect(toolRes.primary.id).toBe("tacsim.tool.drill_core_mk2");
+    expect(toolRes.primary.repoPath).toBe("tools/drill_core_mk2.json");
+    const clonedTool = toolRes.primary.doc as { id: string; label: string };
+    expect(clonedTool.id).toBe("tacsim.tool.drill_core_mk2");
+    expect(clonedTool.label).toBe("Mk2 Core Drill");
+
+    const envDoc = { id: "line_tank", name: "Line Tank", rated_class: "I" };
+    const envRes = cloneDocumentWithNewSlug(
+      envDoc,
+      "minds/line_tank.envelope.json",
+      "minds/line_tank.envelope.json",
+      "heavy_escort",
+      "Heavy Escort Doctrine",
+    );
+    expect(envRes.primary.id).toBe("minds/heavy_escort.envelope.json");
+    expect(envRes.primary.repoPath).toBe("minds/heavy_escort.envelope.json");
+    const clonedEnv = envRes.primary.doc as { id: string; name: string };
+    expect(clonedEnv.id).toBe("heavy_escort");
+    expect(clonedEnv.name).toBe("Heavy Escort Doctrine");
+  });
 });
