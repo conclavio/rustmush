@@ -4850,12 +4850,29 @@ export interface ParsedCoreOffer {
   daysLeft: number;
   inspectCommand: string;
   acceptCommand: string;
+  /** Wave NZ: Withdraw command (`+core/offer #<coreId>=withdraw`) for seller's standing offers. */
+  withdrawCommand?: string;
 }
 
 export interface ParsedCoreBuyPreview {
   coreClass: string;
   priceText: string;
   hoursText: string;
+}
+
+export interface ParsedCoreSellQuote {
+  coreId: string;
+  priceText: string;
+  confirmCommand: string;
+}
+
+export type EndUserStandingState = "unlisted" | "preview" | "registered" | "suspended";
+
+export interface ParsedEndUserStatus {
+  state: EndUserStandingState;
+  accountId: string | null;
+  feeText: string | null;
+  detailText: string;
 }
 
 export interface ParsedCoreDesk {
@@ -4867,8 +4884,47 @@ export interface ParsedCoreDesk {
   noOffers: boolean;
   buyPreview: ParsedCoreBuyPreview | null;
   fitPreviewText: string | null;
+  /** Wave NZ: Latest `+core/sell <core>` buy-back quote ready for `=go` confirmation. */
+  sellQuote?: ParsedCoreSellQuote | null;
+  /** Wave NZ: Latest `+enduser` / `+enduser/apply` Class III end-user registry status. */
+  endUserStatus?: ParsedEndUserStatus | null;
+  /** Wave NZ: Latest `+core/offer` posted / withdrawn confirmation prose. */
+  offerStatusNotice?: string | null;
   coresInHand: ParsedCoreInHand[];
   offers: ParsedCoreOffer[];
+}
+
+/** Wave NZ: Formats `+core/sell <core>` (quote) or `+core/sell <core>=go` (execute buy-back). */
+export function formatCoreSellCommand(coreRef: string, confirm: boolean): string {
+  const clean = coreRef.trim();
+  if (!clean) return "";
+  return confirm ? `+core/sell ${clean}=go` : `+core/sell ${clean}`;
+}
+
+/**
+ * Wave NZ: Formats `+core/offer <core or ship>=<player> price=<minor>` where `price=`
+ * is expressed in centicredits (`Amount::from_minor`, matching `crates/tacsim/src/hardware/sale/resale.rs`).
+ */
+export function formatCoreOfferCommand(
+  targetRef: string,
+  buyer: string,
+  priceCredits: number,
+): string {
+  const cleanTarget = targetRef.trim();
+  const cleanBuyer = buyer.trim();
+  if (!cleanTarget || !cleanBuyer || !Number.isFinite(priceCredits) || priceCredits <= 0) {
+    return "";
+  }
+  const priceMinor = Math.max(1, Math.round(priceCredits * 100));
+  return `+core/offer ${cleanTarget}=${cleanBuyer} price=${priceMinor}`;
+}
+
+/** Wave NZ: Formats `+core/offer <core or ship>=withdraw` to retract a standing private offer. */
+export function formatCoreOfferWithdrawCommand(targetRef: string): string {
+  const clean = targetRef.trim();
+  if (!clean) return "";
+  const normalized = /^\d+$/.test(clean) ? `#${clean}` : clean;
+  return `+core/offer ${normalized}=withdraw`;
 }
 
 const CORE_SHOP_RE = /^The\s+(.+?)\s+stands\s+at\s+(.+?)\.?$/i;
@@ -4884,6 +4940,24 @@ const CORE_FIT_QUEUED_RE = /^The\s+counter\s+takes\s+the\s+(.+?)\s+in\s+hand\s+t
 const CORE_OFFER_ROW_RE =
   /^Core\s+#(\d+)([^:]*):\s*(.+?)\s+to\s+(.+?),\s*([^;]+);\s*(\d+)\s+days?\s+left\s+to\s+accept\s+it\.?$/i;
 const CORE_NO_OFFERS_RE = /^No\s+core\s+offers\s+stand\s+to\s+or\s+from\s+you\.?$/i;
+const CORE_SELL_QUOTE_RE =
+  /^The\s+fitting\s+shop\s+pays\s+(.+?)\s+for\s+core\s+#(\d+)\s+and\s+takes\s+its\s+title\./i;
+const CORE_SELL_SUBMITTED_RE = /^You\s+hand\s+core\s+#(\d+)\s+across\s+the\s+counter\.?$/i;
+const CORE_OFFER_POSTED_RE =
+  /^You\s+offer\s+(?:the\s+.+?\s+with\s+her\s+)?core\s+#(\d+)\s+to\s+(.+?)\s+for\s+([^;]+);/i;
+const CORE_OFFER_WITHDRAWN_RE = /^Your\s+offer\s+of\s+core\s+#(\d+)\s+is\s+withdrawn\.?$/i;
+const END_USER_UNLISTED_RE =
+  /^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser\/apply\s+registers\s+you:\s*([^,]+),/i;
+const END_USER_REQUIRED_RE =
+  /^A\s+Class\s+III\s+core\s+is\s+built\s+only\s+for\s+a\s+registered\s+end\s+user;\s*\+enduser\/apply\s+registers\s+you\.?$/i;
+const END_USER_PREVIEW_RE =
+  /^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+([^,]+),\s*once\./i;
+const END_USER_LISTED_RE =
+  /^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user,\s*account\s+#(\d+)\./i;
+const END_USER_DONE_RE =
+  /^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user:\s*([^\s]+)\s+paid,\s*account\s+#(\d+)\.?$/i;
+const END_USER_SUSPENDED_RE =
+  /^The\s+Registry\s+has\s+suspended\s+your\s+Class\s+III\s+end-user\s+registration,\s*account\s+#(\d+)\./i;
 
 function extractCoreRefToken(label: string): string {
   const m = /(#\d+)/.exec(label);
@@ -4900,11 +4974,23 @@ export function foldCoreLines(current: readonly string[], rawLine: string): stri
   if (sublines.length === 0) return null;
 
   if (sublines.some((l) => CORE_SHOP_RE.test(l) || CORE_SHOP_WIRE_RE.test(l))) {
-    // Keep any existing resale offers while resetting the counter snapshot.
-    const keptOffers = current.filter((line) =>
-      line.split(/\r?\n/).some((s) => CORE_OFFER_ROW_RE.test(s.trim())),
+    // Keep any existing resale offers & end-user status while resetting the counter snapshot.
+    const keptMeta = current.filter((line) =>
+      line
+        .split(/\r?\n/)
+        .some((s) => {
+          const t = s.trim();
+          return (
+            CORE_OFFER_ROW_RE.test(t) ||
+            END_USER_UNLISTED_RE.test(t) ||
+            END_USER_PREVIEW_RE.test(t) ||
+            END_USER_LISTED_RE.test(t) ||
+            END_USER_DONE_RE.test(t) ||
+            END_USER_SUSPENDED_RE.test(t)
+          );
+        }),
     );
-    return [...keptOffers, trimmed];
+    return [...keptMeta, trimmed];
   }
 
   if (sublines.some((l) => CORE_NO_OFFERS_RE.test(l))) {
@@ -4925,11 +5011,21 @@ export function foldCoreLines(current: readonly string[], rawLine: string): stri
         CORE_BUY_QUEUED_RE.test(l) ||
         CORE_FIT_PREVIEW_RE.test(l) ||
         CORE_FIT_QUEUED_RE.test(l) ||
-        CORE_OFFER_ROW_RE.test(l),
+        CORE_OFFER_ROW_RE.test(l) ||
+        CORE_SELL_QUOTE_RE.test(l) ||
+        CORE_SELL_SUBMITTED_RE.test(l) ||
+        CORE_OFFER_POSTED_RE.test(l) ||
+        CORE_OFFER_WITHDRAWN_RE.test(l) ||
+        END_USER_UNLISTED_RE.test(l) ||
+        END_USER_REQUIRED_RE.test(l) ||
+        END_USER_PREVIEW_RE.test(l) ||
+        END_USER_LISTED_RE.test(l) ||
+        END_USER_DONE_RE.test(l) ||
+        END_USER_SUSPENDED_RE.test(l),
     )
   ) {
     const next = [...current, trimmed];
-    if (next.length > 32) next.splice(0, next.length - 32);
+    if (next.length > 40) next.splice(0, next.length - 40);
     return next;
   }
 
@@ -4949,6 +5045,9 @@ export function parseCoreLines(lines: readonly string[]): ParsedCoreDesk {
     noOffers: false,
     buyPreview: null,
     fitPreviewText: null,
+    sellQuote: null,
+    endUserStatus: null,
+    offerStatusNotice: null,
     coresInHand: [],
     offers: [],
   };
@@ -5056,7 +5155,117 @@ export function parseCoreLines(lines: readonly string[]): ParsedCoreDesk {
           daysLeft: Number.parseInt(om[6], 10) || 0,
           inspectCommand: `+core/accept #${coreId}`,
           acceptCommand: `+core/accept #${coreId}=go`,
+          withdrawCommand: formatCoreOfferWithdrawCommand(coreId),
         });
+        continue;
+      }
+
+      const sq = CORE_SELL_QUOTE_RE.exec(line);
+      if (sq && sq[1] && sq[2]) {
+        desk.hasData = true;
+        const coreId = sq[2].trim();
+        desk.sellQuote = {
+          coreId,
+          priceText: sq[1].trim(),
+          confirmCommand: `+core/sell #${coreId}=go`,
+        };
+        continue;
+      }
+
+      const ss = CORE_SELL_SUBMITTED_RE.exec(line);
+      if (ss && ss[1]) {
+        desk.hasData = true;
+        const coreId = ss[1].trim();
+        desk.sellQuote = null;
+        desk.counterStatus = `Core #${coreId} handed across the counter for buy-back`;
+        handMap.delete(`#${coreId}`.toLowerCase());
+        continue;
+      }
+
+      const op = CORE_OFFER_POSTED_RE.exec(line);
+      if (op && op[1] && op[2] && op[3]) {
+        desk.hasData = true;
+        desk.offerStatusNotice = `Private offer posted: Core #${op[1].trim()} → ${op[2].trim()} for ${op[3].trim()} (stands 28 days)`;
+        continue;
+      }
+
+      const ow = CORE_OFFER_WITHDRAWN_RE.exec(line);
+      if (ow && ow[1]) {
+        desk.hasData = true;
+        const coreId = ow[1].trim();
+        offerMap.delete(coreId);
+        desk.offerStatusNotice = `Private offer on Core #${coreId} withdrawn.`;
+        continue;
+      }
+
+      const eud = END_USER_DONE_RE.exec(line);
+      if (eud && eud[1] && eud[2]) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "registered",
+          accountId: eud[2].trim(),
+          feeText: eud[1].trim(),
+          detailText: `Registered Class III end user (account #${eud[2].trim()}; ${eud[1].trim()} paid)`,
+        };
+        continue;
+      }
+
+      const eul = END_USER_LISTED_RE.exec(line);
+      if (eul && eul[1]) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "registered",
+          accountId: eul[1].trim(),
+          feeText: null,
+          detailText: `Registered Class III end user (account #${eul[1].trim()})`,
+        };
+        continue;
+      }
+
+      const eus = END_USER_SUSPENDED_RE.exec(line);
+      if (eus && eus[1]) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "suspended",
+          accountId: eus[1].trim(),
+          feeText: null,
+          detailText: `Class III end-user registration suspended (account #${eus[1].trim()})`,
+        };
+        continue;
+      }
+
+      const eup = END_USER_PREVIEW_RE.exec(line);
+      if (eup && eup[1]) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "preview",
+          accountId: null,
+          feeText: eup[1].trim(),
+          detailText: `Class III end-user registration: ${eup[1].trim()} once (+enduser/apply go)`,
+        };
+        continue;
+      }
+
+      const euu = END_USER_UNLISTED_RE.exec(line);
+      if (euu && euu[1]) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "unlisted",
+          accountId: null,
+          feeText: euu[1].trim(),
+          detailText: `Not registered as Class III end user (${euu[1].trim()} one-time Registry fee)`,
+        };
+        continue;
+      }
+
+      if (END_USER_REQUIRED_RE.test(line)) {
+        desk.hasData = true;
+        desk.endUserStatus = {
+          state: "unlisted",
+          accountId: null,
+          feeText: null,
+          detailText: "Class III core requires Registry end-user registration (+enduser/apply)",
+        };
       }
     }
   }

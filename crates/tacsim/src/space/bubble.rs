@@ -208,6 +208,42 @@ pub enum SubsystemCrit {
     SensorDegraded,
 }
 
+impl SubsystemCrit {
+    /// Canonical lowercase wire slug emitted in `space.cockpit.crits[]` and accepted by `+helm/repair`.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::RadiatorDamaged => "radiator",
+            Self::DriveDegraded => "drive",
+            Self::PdcOffline => "pdc",
+            Self::SensorDegraded => "sensor",
+        }
+    }
+
+    /// Human-readable label for damage-control feedback lines.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::RadiatorDamaged => "radiator",
+            Self::DriveDegraded => "main drive",
+            Self::PdcOffline => "point defense",
+            Self::SensorDegraded => "sensors",
+        }
+    }
+
+    /// Parse a player-supplied subsystem token for `+helm/repair`.
+    #[must_use]
+    pub fn parse(token: &str) -> Option<Self> {
+        match token.trim().to_ascii_lowercase().as_str() {
+            "radiator" | "rad" | "radiators" | "radiator_damaged" => Some(Self::RadiatorDamaged),
+            "drive" | "engine" | "thrust" | "drive_degraded" => Some(Self::DriveDegraded),
+            "pdc" | "point_defense" | "point_defence" | "pdc_offline" => Some(Self::PdcOffline),
+            "sensor" | "sensors" | "radar" | "sensor_degraded" => Some(Self::SensorDegraded),
+            _ => None,
+        }
+    }
+}
+
 /// Operational vs. open-epoch derelict state of a space hull (`D-35-12`, `FO-12`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HullStatus {
@@ -3424,6 +3460,8 @@ impl LocalSpaceBubble {
                 .collect()
         };
 
+        let crits_json: Vec<&'static str> = obs.crits.iter().map(|c| c.slug()).collect();
+
         json!({
             "callsign": obs.callsign,
             "yaw_deg": yaw_deg,
@@ -3433,12 +3471,16 @@ impl LocalSpaceBubble {
             "prograde_bearing_deg": prograde_b,
             "prograde_pitch_deg": prograde_p,
             "delta_v_mps": obs.delta_v_mps,
+            "propellant_kg": obs.propellant_kg,
             "heat_permille": obs.heat_permille,
             "hull_pct": obs.hull_integrity_pct(),
             "disabled": obs.status.is_disabled(),
             "hull_status": obs.status.feed_word(),
             "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
             "emcon": obs.emcon.code_str(),
+            "crits": crits_json,
+            "decoys_remaining": obs.decoys_remaining,
+            "active_decoy_ms": obs.active_decoy_ms,
             "bodies": bodies_json,
             "contacts": contacts,
         })

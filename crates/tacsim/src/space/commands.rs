@@ -52,7 +52,7 @@ use crate::arena::party::Relation;
 pub const HELM_VERB: &str = "+helm";
 
 /// All switches supported by `+helm`.
-pub const HELM_SWITCHES: [&str; 16] = [
+pub const HELM_SWITCHES: [&str; 18] = [
     "status",
     "station",
     "heading",
@@ -69,6 +69,8 @@ pub const HELM_SWITCHES: [&str; 16] = [
     "run",
     "dock",
     "tow",
+    "repair",
+    "coolant",
 ];
 
 /// Help text for `+helm`.
@@ -94,7 +96,10 @@ pub const HELM_HELP: &str = "\
 +helm/run                             Refuse customs inspection and run the picket (`D-35-11`).
 +helm/dock [<port|derelict> | tape <session_id> <rle> | abort]
                                       Initiate, step, or verify a 60 fps 6-DOF docking approach (`D-35-14`).
-+helm/tow [<derelict_id> | release]   Attach a salvage tow line to a hard-docked derelict, or let her go (`D-35-12`).";
++helm/tow [<derelict_id> | release]   Attach a salvage tow line to a hard-docked derelict, or let her go (`D-35-12`).
++helm/repair [<radiator|drive|pdc|sensor>]
+                                      Damage-control repair of an active subsystem critical hit (`damage_control`).
++helm/coolant                         Emergency coolant blowdown: spend 250 kg reaction mass to dump 450 permille heat.";
 
 /// The asteroid field mining command verb (`+mine`, `SF.R5`, `D-35-13`).
 pub const MINE_VERB: &str = "+mine";
@@ -118,8 +123,8 @@ pub const MINE_HELP: &str = "\
 pub const TAC_VERB: &str = "+tac";
 
 /// All switches supported by `+tac`.
-pub const TAC_SWITCHES: [&str; 8] = [
-    "status", "scan", "lock", "beam", "torp", "railgun", "pdc", "hail",
+pub const TAC_SWITCHES: [&str; 9] = [
+    "status", "scan", "lock", "beam", "torp", "railgun", "pdc", "hail", "decoy",
 ];
 
 /// Help text for `+tac`.
@@ -133,7 +138,8 @@ pub const TAC_HELP: &str = "\
 +tac/railgun [<contact>]              Fire spinal/turret railguns at a detected hostile contact.
 +tac/pdc <auto|manual|point|offense>  Configure point-defense autocannons or dual-mode laser mounts.
 +tac/pdc <laser>=<point|offense>      Switch one laser mount's mode, by its id.
-+tac/hail <contact|port>[=<message>]  Hail a detected contact, or an open port from free flight (`d / c`, `D-35-10`).";
++tac/hail <contact|port>[=<message>]  Hail a detected contact, or an open port from free flight (`d / c`, `D-35-10`).
++tac/decoy                            Deploy an active thermal/radar ECM decoy canister (15s active).";
 
 /// Feed identifier for the 3D holotank tactical display (`SF.2`, `SF.7`).
 pub const HOLOTANK_FEED: &str = "space.holotank";
@@ -1252,6 +1258,7 @@ pub(crate) fn build_tier1_space_panel_payloads(
         "prograde_bearing_deg": f64::from(cam_yaw_deg),
         "prograde_pitch_deg": f64::from(cam_pitch_deg),
         "delta_v_mps": tier1_dv_mps,
+        "propellant_kg": tier1_ship.propellant_kg,
         "heat_permille": heat_permille,
         "thrust_permille": thrust_permille,
         "hull_pct": hull_pct,
@@ -1259,6 +1266,9 @@ pub(crate) fn build_tier1_space_panel_payloads(
         "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
         "emcon": "STD",
+        "crits": [],
+        "decoys_remaining": tier1_ship.decoys_remaining,
+        "active_decoy_ms": tier1_ship.active_decoy_ms,
         "bodies": bodies_json,
         "contacts": [],
     });
@@ -1419,6 +1429,8 @@ pub fn helm_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some("run") => helm_run(ctx),
         Some("dock") => helm_dock(ctx),
         Some("tow") => helm_tow(ctx),
+        Some("repair") => helm_repair(ctx),
+        Some("coolant") => helm_coolant(ctx),
         Some(other) => Err(CmdError::msg(format!("Unknown +helm switch: /{other}."))),
     };
     if res.is_ok() {
@@ -4405,6 +4417,7 @@ pub fn tac_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some("railgun") => tac_railgun(ctx),
         Some("pdc") => tac_pdc(ctx),
         Some("hail") => tac_hail(ctx),
+        Some("decoy") => tac_decoy(ctx),
         Some(other) => Err(CmdError::msg(format!("Unknown +tac switch: /{other}."))),
     };
     if res.is_ok() {
@@ -4953,6 +4966,58 @@ fn tac_pdc(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
     }
     let _ = super::tick::submit_bubble_input(ctx, hull, "pdc", bubble_cmd);
+    push_space_panels(ctx, hull);
+    Ok(())
+}
+
+/// Deploy an active thermal/radar ECM decoy canister (`+tac/decoy`, `SF.15`, `D-35-8`).
+fn tac_decoy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, role) = require_aboard_and_seat(ctx, None)?;
+    if !role.grants_channel("fire") && !role.grants_channel("sensors") {
+        return Err(CmdError::msg(format!(
+            "Your bridge station ({}) does not control the fire or sensors channel.",
+            role.station_token()
+        )));
+    }
+    let ship_id = {
+        let Some(active) = ctx
+            .w
+            .module_state::<SpaceBubbleBook>()
+            .and_then(|b| b.active_for_hull(hull))
+        else {
+            return Err(CmdError::msg("No active space bubble for this ship."));
+        };
+        let ship_id = active.carrier_ship_id_for(hull).to_owned();
+        let Some(ship) = active.bubble.ships.get(&ship_id) else {
+            return Err(CmdError::msg("Ship not found in active space bubble."));
+        };
+        if ship.status != HullStatus::Operational {
+            return Err(CmdError::msg("Cannot deploy decoys while hull is disabled."));
+        }
+        if ship.decoys_remaining == 0 {
+            return Err(CmdError::msg("No ECM decoy canisters remaining."));
+        }
+        ship_id
+    };
+
+    let cmd = BubbleInputCommand::LaunchDecoy {
+        ship_id: ship_id.clone(),
+    };
+    let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
+    let _ = super::tick::submit_bubble_input(ctx, hull, "decoy", Some(cmd));
+
+    let remaining = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|b| b.active_for_hull(hull))
+        .and_then(|a| a.bubble.ships.get(&ship_id))
+        .map_or(0, |s| s.decoys_remaining);
+
+    ctx.out.sys_to_actor(
+        ctx.actor,
+        "tacsim.space",
+        format!("ECM decoy canister deployed (15s active; {remaining} remaining)."),
+    );
     push_space_panels(ctx, hull);
     Ok(())
 }
@@ -7091,6 +7156,150 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Damage-control repair of an active subsystem critical hit (`+helm/repair`, `SF.15`, `D-35-1`).
+fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, Some("damage_control"))?;
+    let raw = ctx.args.raw().trim();
+    let (ship_id, crit) = {
+        let Some(active) = ctx
+            .w
+            .module_state::<SpaceBubbleBook>()
+            .and_then(|b| b.active_for_hull(hull))
+        else {
+            return Err(CmdError::msg("No active space bubble for this ship."));
+        };
+        let ship_id = active.carrier_ship_id_for(hull).to_owned();
+        let Some(ship) = active.bubble.ships.get(&ship_id) else {
+            return Err(CmdError::msg("Ship not found in active space bubble."));
+        };
+        if ship.status != HullStatus::Operational {
+            return Err(CmdError::msg(
+                "Cannot execute underway damage control while hull is disabled.",
+            ));
+        }
+        let target = if raw.is_empty() {
+            let Some(&first) = ship.crits.first() else {
+                return Err(CmdError::msg(
+                    "No damaged subsystems require damage-control repair.",
+                ));
+            };
+            first
+        } else {
+            let parsed = SubsystemCrit::parse(raw).ok_or_else(|| {
+                CmdError::msg("Usage: +helm/repair [<radiator|drive|pdc|sensor>]")
+            })?;
+            if !ship.crits.contains(&parsed) {
+                return Err(CmdError::msg(format!(
+                    "Subsystem `{}` is not damaged.",
+                    parsed.slug()
+                )));
+            }
+            parsed
+        };
+        (ship_id, target)
+    };
+
+    let cmd = BubbleInputCommand::RepairCrit { ship_id, crit };
+    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
+    let _ = super::tick::submit_bubble_input(ctx, hull, "repair", Some(cmd));
+    let repaired = events
+        .iter()
+        .any(|e| matches!(e, super::bubble::SpaceCombatEvent::SubsystemRepaired { .. }));
+    if !repaired {
+        return Err(CmdError::msg(format!(
+            "Damage-control repair of {} did not complete.",
+            crit.label()
+        )));
+    }
+
+    ctx.out.sys_to_actor(
+        ctx.actor,
+        "tacsim.space",
+        format!(
+            "Damage control restored {} (`{}`).",
+            crit.label(),
+            crit.slug()
+        ),
+    );
+    push_space_panels(ctx, hull);
+    Ok(())
+}
+
+/// Emergency open-cycle coolant blowdown (`+helm/coolant`, `SF.15`, `D-35-1`):
+/// expends `250 kg` of reaction mass to immediately dump `450 permille` of hull heat.
+fn helm_coolant(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, role) = require_aboard_and_seat(ctx, None)?;
+    if !role.grants_channel("damage_control") && !role.grants_channel("movement") {
+        return Err(CmdError::msg(format!(
+            "Your bridge station ({}) does not control the damage_control or movement channel.",
+            role.station_token()
+        )));
+    }
+    let ship_id = {
+        let Some(active) = ctx
+            .w
+            .module_state::<SpaceBubbleBook>()
+            .and_then(|b| b.active_for_hull(hull))
+        else {
+            return Err(CmdError::msg("No active space bubble for this ship."));
+        };
+        let ship_id = active.carrier_ship_id_for(hull).to_owned();
+        let Some(ship) = active.bubble.ships.get(&ship_id) else {
+            return Err(CmdError::msg("Ship not found in active space bubble."));
+        };
+        if ship.status != HullStatus::Operational {
+            return Err(CmdError::msg(
+                "Cannot vent coolant while hull is disabled.",
+            ));
+        }
+        if ship.heat_permille == 0 {
+            return Err(CmdError::msg(
+                "Thermal load is already 0‰; coolant blowdown not needed.",
+            ));
+        }
+        if ship.propellant_kg < 250 {
+            return Err(CmdError::msg(format!(
+                "Insufficient coolant/propellant reserve ({} kg left; requires 250 kg).",
+                ship.propellant_kg
+            )));
+        }
+        ship_id
+    };
+
+    let cmd = BubbleInputCommand::BlowdownCoolant {
+        ship_id: ship_id.clone(),
+    };
+    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
+    let _ = super::tick::submit_bubble_input(ctx, hull, "coolant", Some(cmd));
+    let Some((spent_kg, new_heat)) = events.iter().find_map(|e| match e {
+        super::bubble::SpaceCombatEvent::CoolantBlowdown {
+            propellant_spent_kg,
+            new_heat_permille,
+            ..
+        } => Some((*propellant_spent_kg, *new_heat_permille)),
+        _ => None,
+    }) else {
+        return Err(CmdError::msg("Coolant blowdown did not engage."));
+    };
+
+    let remaining_kg = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|b| b.active_for_hull(hull))
+        .and_then(|a| a.bubble.ships.get(&ship_id))
+        .map_or(0, |s| s.propellant_kg);
+
+    ctx.out.sys_to_actor(
+        ctx.actor,
+        "tacsim.space",
+        format!(
+            "Emergency coolant blowdown: vented {spent_kg} kg propellant ({remaining_kg} kg left); hull heat now {new_heat}‰."
+        ),
+    );
+    push_space_panels(ctx, hull);
+    Ok(())
+}
+
 /// Top-level command handler for `+mine` (`SF.R5`, `doc 35` §7, `Q-35-3`, `D-35-13`).
 ///
 /// # Errors
@@ -8068,8 +8277,12 @@ mod thrust_permille_tests {
         check_eq!(ship_thrust_permille(&ship), 1_000);
 
         // Tier-1 free-flight cockpit payload emits live `thrust_permille`.
-        let mut tw =
-            mush_testkit::TestWorld::with_modules(vec![Box::new(crate::TacsimRuleset::default())]);
+        let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(
+            crate::TacsimRuleset::with_config(crate::TacsimConfig {
+                enabled: true,
+                ..crate::TacsimConfig::default()
+            }),
+        )]);
         let hull =
             tw.world_mut()
                 .create(mush_core::ObjKind::Thing, "M/V Test Dray", ObjId(1), None)?;
@@ -8182,5 +8395,255 @@ mod review_48e_tests {
         // Zero or negative journey duration clamps to 1 s and still caps <= route_burn_t.
         assert_eq!(prorated_prepaid_unflown_t(48, 0, 10), 0);
         assert_eq!(prorated_prepaid_unflown_t(48, -100, 0), 48);
+    }
+}
+
+#[cfg(test)]
+mod space_engineering_tests {
+    use super::*;
+    use crate::space::bubble::BubbleInputTape;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn has_cmd_error(out: &[(Audience, OutputEvent)]) -> bool {
+        out.iter().any(|(_, ev)| match ev {
+            OutputEvent::Sys(rt) => rt
+                .spans()
+                .iter()
+                .any(|s| s.tag.as_deref() == Some("error")),
+            _ => false,
+        })
+    }
+
+    fn sys_contains(out: &[(Audience, OutputEvent)], needle: &str) -> bool {
+        out.iter().any(|(_, ev)| match ev {
+            OutputEvent::Sys(rt) => rt.to_plain_text().contains(needle),
+            _ => false,
+        })
+    }
+
+    fn setup_active_bubble_world(
+        role_token: &str,
+    ) -> Result<(mush_testkit::TestWorld, ObjId, ObjId), Box<dyn std::error::Error>> {
+        let mut tw = mush_testkit::TestWorld::with_modules(vec![
+            Box::new(mush_sim::SimulationModule::default()),
+            Box::new(crate::TacsimRuleset::with_config(crate::TacsimConfig {
+                enabled: true,
+                ..crate::TacsimConfig::default()
+            })),
+        ]);
+        let hull =
+            tw.world_mut()
+                .create(mush_core::ObjKind::Thing, "M/V Engineering Dray", ObjId(1), None)?;
+        let bridge = tw.world_mut().create(
+            mush_core::ObjKind::Room,
+            "Engineering Dray Bridge",
+            ObjId(1),
+            None,
+        )?;
+        let actor = tw.world_mut().create(
+            mush_core::ObjKind::Player,
+            "ChiefEngineer",
+            ObjId(1),
+            Some(bridge),
+        )?;
+
+        // Anchor the bridge room aboard `hull` and seat actor at the requested bridge role via SpatialState.
+        if let Some(sim) = tw.world_mut().module_state_mut::<SpatialState>() {
+            sim.spaces.insert(
+                bridge,
+                mush_sim::InteriorSpaceRecord {
+                    object: bridge,
+                    anchor: mush_sim::SpaceAnchor::MovingObject { host: hull },
+                    compartments: BTreeMap::new(),
+                    rooms: BTreeSet::from([bridge]),
+                    egresses: BTreeMap::new(),
+                },
+            );
+            if let Some(sid) = StationId::new(role_token) {
+                let entry = sim.assignments.entry(hull).or_insert_with(|| {
+                    mush_sim::HostAssignments {
+                        host: hull,
+                        seats: BTreeMap::new(),
+                    }
+                });
+                entry.seats.insert(
+                    sid,
+                    mush_sim::StationAssignment {
+                        actor,
+                        assigned_at: 1,
+                        granted: None,
+                    },
+                );
+            }
+        }
+
+        let mut bubble = LocalSpaceBubble::new("bubble.eng.test", "domain.77", "Test", 1_000);
+        let mut dray = SpaceShipState::new_dray(
+            "hull.dray".to_owned(),
+            "M/V Engineering Dray".to_owned(),
+            crate::arena::party::PartyId::BLUE,
+            [0, 0, 0],
+            [0, 0, 0],
+        );
+        dray.heat_permille = 720;
+        dray.propellant_kg = 600;
+        dray.decoys_remaining = 2;
+        dray.crits = vec![SubsystemCrit::RadiatorDamaged, SubsystemCrit::PdcOffline];
+        for pdc in &mut dray.pdcs {
+            pdc.operational = false;
+        }
+        bubble.ships.insert(dray.id.clone(), dray);
+
+        let domain = DomainId(77);
+        let active = ActiveInterdictionBubble {
+            domain,
+            hull,
+            carrier_ship_id: "hull.dray".to_owned(),
+            interdictor_hull: ObjId(999),
+            interdictor_ship_id: "raider".to_owned(),
+            leg_cursor: 1,
+            opened_ic_s: 1_000,
+            last_stepped_wall_s: 1,
+            steps: 0,
+            approaching_derelict: false,
+            holding_for_salvage: false,
+            last_synced_propellant_kg: 600,
+            cleared: false,
+            bubble: bubble.clone(),
+            tape: BubbleInputTape::new(&bubble),
+            snapshots: Vec::new(),
+            picket: None,
+            interdictor_seal: None,
+            interdictor_memory: Vec::new(),
+            interdictor_think_seq: 0,
+            interdictor_contacts: super::super::view::ContactBook::default(),
+            thinks_owed: None,
+            carriers: BTreeMap::new(),
+            ship_hulls: BTreeMap::new(),
+            stood_down: BTreeSet::new(),
+        };
+        let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() else {
+            return crate::test_checks::failed("SpaceBubbleBook missing");
+        };
+        book.by_domain.insert(domain, active);
+        Ok((tw, hull, actor))
+    }
+
+    #[test]
+    fn subsystem_crit_slug_parse_and_cockpit_feed_emit_engineering_telemetry() -> TestResult {
+        for crit in [
+            SubsystemCrit::RadiatorDamaged,
+            SubsystemCrit::DriveDegraded,
+            SubsystemCrit::PdcOffline,
+            SubsystemCrit::SensorDegraded,
+        ] {
+            check_eq!(SubsystemCrit::parse(crit.slug()), Some(crit));
+            check!(!crit.label().is_empty());
+        }
+        check_eq!(SubsystemCrit::parse("unknown_part"), None);
+
+        let (tw, hull, _) = setup_active_bubble_world("command")?;
+        let Some(active) = tw
+            .world()
+            .module_state::<SpaceBubbleBook>()
+            .and_then(|b| b.active_for_hull(hull))
+        else {
+            return crate::test_checks::failed("missing active bubble");
+        };
+        let feed = active.bubble.cockpit_feed("hull.dray");
+        check_eq!(feed["propellant_kg"], serde_json::json!(600));
+        check_eq!(feed["decoys_remaining"], serde_json::json!(2));
+        check_eq!(feed["active_decoy_ms"], serde_json::json!(0));
+        check_eq!(feed["crits"], serde_json::json!(["radiator", "pdc"]));
+        Ok(())
+    }
+
+    #[test]
+    fn helm_repair_restores_named_and_default_crits_and_respects_seat_permissions() -> TestResult {
+        // Helm station lacks `damage_control` -> refused.
+        let (mut tw_helm, _hull, helm_actor) = setup_active_bubble_world("helm")?;
+        let denied = tw_helm.run(helm_actor, "+helm/repair pdc");
+        check!(has_cmd_error(&denied));
+
+        // Engineering station holds `damage_control` -> repairs named pdc (restoring PDC mounts) and then default radiator.
+        let (mut tw, hull, eng) = setup_active_bubble_world("engineering")?;
+        let out_pdc = tw.exec_ok(eng, "+helm/repair pdc");
+        check!(sys_contains(&out_pdc, "point defense"));
+        {
+            let ship = &tw
+                .world()
+                .module_state::<SpaceBubbleBook>()
+                .and_then(|b| b.active_for_hull(hull))
+                .ok_or("missing bubble")?
+                .bubble
+                .ships["hull.dray"];
+            check_eq!(ship.crits, vec![SubsystemCrit::RadiatorDamaged]);
+            check!(ship.pdcs.iter().all(|p| p.operational));
+        }
+
+        // Default arg repairs remaining first crit (`radiator`).
+        let out_rad = tw.exec_ok(eng, "+helm/repair");
+        check!(sys_contains(&out_rad, "radiator"));
+
+        // No crits left -> refused with error.
+        let none_left = tw.run(eng, "+helm/repair");
+        check!(has_cmd_error(&none_left));
+        Ok(())
+    }
+
+    #[test]
+    fn helm_coolant_vents_heat_spends_propellant_and_enforces_guards() -> TestResult {
+        // Tactical station controls neither damage_control nor movement -> refused.
+        let (mut tw_tac, _, tac_actor) = setup_active_bubble_world("tactical")?;
+        check!(has_cmd_error(&tw_tac.run(tac_actor, "+helm/coolant")));
+
+        // Engineering station vents 450 permille for 250 kg twice; third fails at 0‰ heat, then again for < 250 kg.
+        let (mut tw, hull, eng) = setup_active_bubble_world("engineering")?;
+        let out1 = tw.exec_ok(eng, "+helm/coolant");
+        check!(sys_contains(&out1, "270‰"));
+        let out2 = tw.exec_ok(eng, "+helm/coolant");
+        check!(sys_contains(&out2, "0‰"));
+        // At 0‰ heat -> refused before wasting reaction mass.
+        check!(has_cmd_error(&tw.run(eng, "+helm/coolant")));
+
+        // Raise heat back up, but only 100 kg propellant left -> refused for < 250 kg.
+        if let Some(ship) = tw
+            .world_mut()
+            .module_state_mut::<SpaceBubbleBook>()
+            .and_then(|b| b.active_for_hull_mut(hull))
+            .and_then(|a| a.bubble.ships.get_mut("hull.dray"))
+        {
+            ship.heat_permille = 500;
+        }
+        check!(has_cmd_error(&tw.run(eng, "+helm/coolant")));
+        Ok(())
+    }
+
+    #[test]
+    fn tac_decoy_deploys_canisters_and_enforces_seat_and_stock_guards() -> TestResult {
+        // Engineering station controls neither fire nor sensors -> refused.
+        let (mut tw_eng, _, eng_actor) = setup_active_bubble_world("engineering")?;
+        check!(has_cmd_error(&tw_eng.run(eng_actor, "+tac/decoy")));
+
+        // EW station grants `sensors` -> allowed; deploys 2 canisters, third fails with empty stock.
+        let (mut tw, hull, ew) = setup_active_bubble_world("ew")?;
+        let out1 = tw.exec_ok(ew, "+tac/decoy");
+        check!(sys_contains(&out1, "1 remaining"));
+        {
+            let ship = &tw
+                .world()
+                .module_state::<SpaceBubbleBook>()
+                .and_then(|b| b.active_for_hull(hull))
+                .ok_or("missing bubble")?
+                .bubble
+                .ships["hull.dray"];
+            check_eq!(ship.decoys_remaining, 1);
+            check_eq!(ship.active_decoy_ms, 15_000);
+        }
+        let out2 = tw.exec_ok(ew, "+tac/decoy");
+        check!(sys_contains(&out2, "0 remaining"));
+        check!(has_cmd_error(&tw.run(ew, "+tac/decoy")));
+        Ok(())
     }
 }

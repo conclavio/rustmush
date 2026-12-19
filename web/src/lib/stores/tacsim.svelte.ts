@@ -296,7 +296,13 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster");
   else if (head === "+haul" || head.startsWith("+haul/") || head === "+escort" || head.startsWith("+escort/") || head === "+survey" || head.startsWith("+survey/") || head === "+salvage" || head.startsWith("+salvage/")) out.push("activeContracts");
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
-  else if (head === "+core" || head.startsWith("+core/")) out.push("coreDesk");
+  else if (
+    head === "+core" ||
+    head.startsWith("+core/") ||
+    head === "+enduser" ||
+    head.startsWith("+enduser/")
+  )
+    out.push("coreDesk");
   else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (

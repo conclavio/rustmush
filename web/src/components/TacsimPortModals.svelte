@@ -50,6 +50,9 @@
     CORE_CATALOGUE_TIERS,
     evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
+    formatCoreOfferCommand,
+    formatCoreOfferWithdrawCommand,
+    formatCoreSellCommand,
     formatEscortPostCommand,
     formatHaulPostCommand,
     formatInvCrystallizeCommand,
@@ -296,6 +299,11 @@
   let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
   let armedCoreAction = $state<string>("");
+  // Wave NZ: Governed Core Shop fit target & private resale offer composer drafts.
+  let coreFitTargetDraft = $state<string>("");
+  let coreOfferTargetDraft = $state<string>("");
+  let coreOfferBuyerDraft = $state<string>("");
+  let coreOfferPriceCreditsDraft = $state<string>("");
 
   function confirmCoreAction(key: string, cmd: string): void {
     if (armedCoreAction !== key) {
@@ -1339,6 +1347,17 @@
   );
   const effectiveBayInspectTarget = $derived(
     bayTargetOverrideDraft.trim() || bayHullTarget,
+  );
+  const effectiveCoreFitTarget = $derived(
+    coreFitTargetDraft.trim() || effectiveBayInspectTarget,
+  );
+  const coreOfferDraftPriceNum = $derived(Number.parseFloat(coreOfferPriceCreditsDraft));
+  const coreOfferDraftCommand = $derived(
+    formatCoreOfferCommand(
+      coreOfferTargetDraft.trim() || effectiveCoreFitTarget,
+      coreOfferBuyerDraft,
+      coreOfferDraftPriceNum,
+    ),
   );
 
   const massPct = $derived(Math.min(100, Math.round((st.cargoKg / Math.max(1, st.cargoMaxKg)) * 100)));
@@ -5878,12 +5897,75 @@
                     {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery("+core")}>Refresh Shop</button>
                     <button type="button" class="ghost sm" onclick={() => runQuery("+core/offers")}>Check Offers</button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+enduser/show")}>End-User Status</button>
                   </div>
                 </div>
+
+                {#if parsedCoreDesk.endUserStatus}
+                  {@const eu = parsedCoreDesk.endUserStatus}
+                  <div class="bay-order-strip" class:ready={eu.state === "registered"} aria-label="class III end-user registration">
+                    <span>
+                      <span class="kind-pill" class:ready={eu.state === "registered"}>
+                        {eu.state === "registered"
+                          ? "Class III Registered"
+                          : eu.state === "suspended"
+                            ? "End-User Suspended"
+                            : "Class III Gate"}
+                      </span>
+                      {" "}{eu.detailText}
+                    </span>
+                    {#if eu.state === "unlisted" || eu.state === "preview"}
+                      <div class="act-row">
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => runQuery("+enduser/apply")}
+                        >
+                          Preview Fee
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => confirmCoreAction("enduser:apply", "+enduser/apply go")}
+                        >
+                          {armedCoreAction === "enduser:apply"
+                            ? "Confirm Register End-User"
+                            : "Register End-User"}
+                        </button>
+                      </div>
+                    {/if}
+                  </div>
+                {:else}
+                  <div class="bay-order-strip" aria-label="class III end-user registration">
+                    <span class="muted">
+                      Class III Command Cores require Registry end-user registration (one-time fee).
+                    </span>
+                    <div class="act-row">
+                      <button type="button" class="ghost sm" onclick={() => runQuery("+enduser/apply")}>
+                        Preview Registration
+                      </button>
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => confirmCoreAction("enduser:apply", "+enduser/apply go")}
+                      >
+                        {armedCoreAction === "enduser:apply"
+                          ? "Confirm Register End-User"
+                          : "Register Class III"}
+                      </button>
+                    </div>
+                  </div>
+                {/if}
 
                 {#if parsedCoreDesk.counterStatus}
                   <div class="bay-order-strip">
                     <span>Counter: <strong>{parsedCoreDesk.counterStatus}</strong></span>
+                  </div>
+                {/if}
+
+                {#if parsedCoreDesk.offerStatusNotice}
+                  <div class="bay-order-strip ready">
+                    <span>{parsedCoreDesk.offerStatusNotice}</span>
                   </div>
                 {/if}
 
@@ -5898,6 +5980,24 @@
                       onclick={() => onCmd(`+core/buy ${parsedCoreDesk.buyPreview!.coreClass} go`)}
                     >
                       Confirm Class {parsedCoreDesk.buyPreview.coreClass} Order
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedCoreDesk.sellQuote}
+                  {@const sq = parsedCoreDesk.sellQuote}
+                  <div class="bay-order-strip ready" aria-label="core buy-back quote">
+                    <span>
+                      Buy-Back Quote — Core #{sq.coreId}: <strong>{sq.priceText}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      onclick={() => confirmCoreAction(`sellquote:${sq.coreId}`, sq.confirmCommand)}
+                    >
+                      {armedCoreAction === `sellquote:${sq.coreId}`
+                        ? `Confirm Sell Core #${sq.coreId}`
+                        : `Sell Core #${sq.coreId}`}
                     </button>
                   </div>
                 {/if}
@@ -5939,21 +6039,33 @@
                 </div>
 
                 {#if parsedCoreDesk.coresInHand.length > 0}
+                  <div class="bay-order-strip" aria-label="core fit target">
+                    <span class="muted">Fit target hull or rig:</span>
+                    <input
+                      type="text"
+                      class="mini-input bay-target-mini"
+                      aria-label="core fit target hull"
+                      placeholder={`Hull (${effectiveBayInspectTarget})`}
+                      bind:value={coreFitTargetDraft}
+                    />
+                  </div>
                   <div class="action-cards" aria-label="governed cores in hand">
                     {#each parsedCoreDesk.coresInHand as core (core.coreRef)}
+                      {@const sellQuoteCmd = formatCoreSellCommand(core.coreRef, false)}
+                      {@const sellConfirmCmd = formatCoreSellCommand(core.coreRef, true)}
                       <div class="action-card ready-card">
                         <div class="ac-main">
                           <div class="ac-top">
                             <span class="kind-pill ready">Class {core.coreClass}</span>
                             <strong>{core.label}</strong>
                           </div>
-                          <span class="muted">In your hands · target hull {bayHullTarget}</span>
+                          <span class="muted">In your hands · target {effectiveCoreFitTarget}</span>
                         </div>
                         <div class="ac-btns">
                           <button
                             type="button"
                             class="ghost sm"
-                            onclick={() => runQuery(`+core/fit ${core.coreRef}=${bayHullTarget}`)}
+                            onclick={() => runQuery(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget}`)}
                           >
                             Quote Fit
                           </button>
@@ -5962,20 +6074,38 @@
                             class="buybtn sm"
                             onclick={() =>
                               confirmCoreAction(
-                                `fit:${core.coreRef}:${bayHullTarget}`,
-                                `+core/fit ${core.coreRef}=${bayHullTarget} go`,
+                                `fit:${core.coreRef}:${effectiveCoreFitTarget}`,
+                                `+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`,
                               )}
                           >
-                            {armedCoreAction === `fit:${core.coreRef}:${bayHullTarget}`
+                            {armedCoreAction === `fit:${core.coreRef}:${effectiveCoreFitTarget}`
                               ? "Confirm Fit to Hull"
                               : "Fit to Hull"}
                           </button>
                           <button
                             type="button"
-                            class="sellbtn sm"
-                            onclick={() => runQuery(`+core/sell ${core.coreRef}`)}
+                            class="ghost sm"
+                            onclick={() => runQuery(sellQuoteCmd)}
                           >
                             Quote Sell
+                          </button>
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => confirmCoreAction(`sell:${core.coreRef}`, sellConfirmCmd)}
+                          >
+                            {armedCoreAction === `sell:${core.coreRef}`
+                              ? "Confirm Sell Core"
+                              : "Sell Core"}
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              coreOfferTargetDraft = core.coreRef;
+                            }}
+                          >
+                            Offer
                           </button>
                         </div>
                       </div>
@@ -5983,9 +6113,58 @@
                   </div>
                 {/if}
 
+                <div class="bay-order-strip" aria-label="private core resale offer composer">
+                  <div class="act-row">
+                    <strong>Private Offer</strong>
+                    <input
+                      type="text"
+                      class="mini-input bay-target-mini"
+                      aria-label="core offer target"
+                      placeholder={`#core or ${effectiveCoreFitTarget}`}
+                      bind:value={coreOfferTargetDraft}
+                    />
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="core offer buyer"
+                      placeholder="Buyer name"
+                      bind:value={coreOfferBuyerDraft}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="mini-input"
+                      aria-label="core offer price credits"
+                      placeholder="Price (cr)"
+                      bind:value={coreOfferPriceCreditsDraft}
+                    />
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      disabled={!coreOfferDraftCommand}
+                      title={coreOfferDraftCommand || "Enter target #core/#hull, buyer name, and price in cr (3% venue + 1% Registry cut)"}
+                      onclick={() => {
+                        if (!coreOfferDraftCommand) return;
+                        confirmCoreAction(`offer:${coreOfferDraftCommand}`, coreOfferDraftCommand);
+                      }}
+                    >
+                      {armedCoreAction === `offer:${coreOfferDraftCommand}` && coreOfferDraftCommand
+                        ? "Confirm Post Offer"
+                        : "Post Private Offer"}
+                    </button>
+                  </div>
+                  {#if coreOfferDraftCommand && Number.isFinite(coreOfferDraftPriceNum) && coreOfferDraftPriceNum > 0}
+                    <span class="muted">
+                      28d standing offer · est. net ~{(coreOfferDraftPriceNum * 0.96).toFixed(2)}cr after 3% venue + 1% Registry
+                    </span>
+                  {/if}
+                </div>
+
                 {#if parsedCoreDesk.offers.length > 0}
                   <div class="action-cards" aria-label="private core resale offers">
                     {#each parsedCoreDesk.offers as offer (offer.coreId)}
+                      {@const withdrawCmd = offer.withdrawCommand ?? formatCoreOfferWithdrawCommand(offer.coreId)}
                       <div class="action-card">
                         <div class="ac-main">
                           <div class="ac-top">
@@ -6014,6 +6193,15 @@
                             {armedCoreAction === `accept:${offer.coreId}`
                               ? "Confirm Accept Offer"
                               : "Accept Offer"}
+                          </button>
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => confirmCoreAction(`withdraw:${offer.coreId}`, withdrawCmd)}
+                          >
+                            {armedCoreAction === `withdraw:${offer.coreId}`
+                              ? "Confirm Withdraw"
+                              : "Withdraw"}
                           </button>
                         </div>
                       </div>

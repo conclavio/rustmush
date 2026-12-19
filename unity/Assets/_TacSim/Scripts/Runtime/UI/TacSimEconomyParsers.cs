@@ -3452,7 +3452,77 @@ namespace TacSim.UI
             @"^No\s+core\s+offers\s+stand\s+to\s+or\s+from\s+you\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex RxCoreSellQuote = new Regex(
+            @"^The\s+fitting\s+shop\s+pays\s+(.+?)\s+for\s+core\s+#(\d+)\s+and\s+takes\s+its\s+title\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreSellSubmitted = new Regex(
+            @"^You\s+hand\s+core\s+#(\d+)\s+across\s+the\s+counter\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreOfferPosted = new Regex(
+            @"^You\s+offer\s+(?:the\s+.+?\s+with\s+her\s+)?core\s+#(\d+)\s+to\s+(.+?)\s+for\s+([^;]+);",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreOfferWithdrawn = new Regex(
+            @"^Your\s+offer\s+of\s+core\s+#(\d+)\s+is\s+withdrawn\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserUnlisted = new Regex(
+            @"^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser/apply\s+registers\s+you:\s*([^,]+),",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserRequired = new Regex(
+            @"^A\s+Class\s+III\s+core\s+is\s+built\s+only\s+for\s+a\s+registered\s+end\s+user;\s*\+enduser/apply\s+registers\s+you\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserPreview = new Regex(
+            @"^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+([^,]+),\s*once\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserListed = new Regex(
+            @"^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user,\s*account\s+#(\d+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserDone = new Regex(
+            @"^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user:\s*([^\s]+)\s+paid,\s*account\s+#(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEndUserSuspended = new Regex(
+            @"^The\s+Registry\s+has\s+suspended\s+your\s+Class\s+III\s+end-user\s+registration,\s*account\s+#(\d+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex RxCoreRefToken = new Regex(@"(#\d+)", RegexOptions.Compiled);
+
+        public static string FormatCoreSellCommand(string coreRef, bool confirm)
+        {
+            string clean = (coreRef ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            return confirm ? $"+core/sell {clean}=go" : $"+core/sell {clean}";
+        }
+
+        public static string FormatCoreOfferCommand(string targetRef, string buyer, decimal priceCredits)
+        {
+            string cleanTarget = (targetRef ?? string.Empty).Trim();
+            string cleanBuyer = (buyer ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cleanTarget) || string.IsNullOrEmpty(cleanBuyer) || priceCredits <= 0m)
+                return string.Empty;
+            long priceMinor = Math.Max(1L, (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero));
+            return $"+core/offer {cleanTarget}={cleanBuyer} price={priceMinor}";
+        }
+
+        public static string FormatCoreOfferWithdrawCommand(string targetRef)
+        {
+            string clean = (targetRef ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            bool allDigits = true;
+            for (int i = 0; i < clean.Length; i++)
+            {
+                if (!char.IsDigit(clean[i])) { allDigits = false; break; }
+            }
+            string normalized = allDigits ? $"#{clean}" : clean;
+            return $"+core/offer {normalized}=withdraw";
+        }
 
         public static ParsedCoreDesk ParseCoreLines(IReadOnlyList<string> rawLines)
         {
@@ -3585,10 +3655,144 @@ namespace TacSim.UI
                             PriceText = om.Groups[5].Value.Trim(),
                             DaysLeft = days,
                             InspectCommand = $"+core/accept #{id}",
-                            AcceptCommand = $"+core/accept #{id}=go"
+                            AcceptCommand = $"+core/accept #{id}=go",
+                            WithdrawCommand = FormatCoreOfferWithdrawCommand(id)
                         };
                         if (offerIdx.TryGetValue(id, out int idx)) desk.Offers[idx] = offer;
                         else { offerIdx[id] = desk.Offers.Count; desk.Offers.Add(offer); }
+                        continue;
+                    }
+
+                    var sq = RxCoreSellQuote.Match(line);
+                    if (sq.Success)
+                    {
+                        desk.HasData = true;
+                        string cid = sq.Groups[2].Value.Trim();
+                        desk.SellQuote = new ParsedCoreSellQuote
+                        {
+                            CoreId = cid,
+                            PriceText = sq.Groups[1].Value.Trim(),
+                            ConfirmCommand = $"+core/sell #{cid}=go"
+                        };
+                        continue;
+                    }
+
+                    var ss = RxCoreSellSubmitted.Match(line);
+                    if (ss.Success)
+                    {
+                        desk.HasData = true;
+                        string cid = ss.Groups[1].Value.Trim();
+                        desk.SellQuote = null;
+                        desk.CounterStatus = $"Core #{cid} handed across the counter for buy-back";
+                        string key = $"#{cid}";
+                        if (handIdx.TryGetValue(key, out int ridx))
+                        {
+                            desk.CoresInHand.RemoveAt(ridx);
+                            handIdx.Clear();
+                            for (int hi = 0; hi < desk.CoresInHand.Count; hi++)
+                                handIdx[desk.CoresInHand[hi].CoreRef] = hi;
+                        }
+                        continue;
+                    }
+
+                    var op = RxCoreOfferPosted.Match(line);
+                    if (op.Success)
+                    {
+                        desk.HasData = true;
+                        desk.OfferStatusNotice = $"Private offer posted: Core #{op.Groups[1].Value.Trim()} -> {op.Groups[2].Value.Trim()} for {op.Groups[3].Value.Trim()} (28d)";
+                        continue;
+                    }
+
+                    var ow = RxCoreOfferWithdrawn.Match(line);
+                    if (ow.Success)
+                    {
+                        desk.HasData = true;
+                        string cid = ow.Groups[1].Value.Trim();
+                        if (offerIdx.TryGetValue(cid, out int oidx))
+                        {
+                            desk.Offers.RemoveAt(oidx);
+                            offerIdx.Clear();
+                            for (int oi = 0; oi < desk.Offers.Count; oi++)
+                                offerIdx[desk.Offers[oi].CoreId] = oi;
+                        }
+                        desk.OfferStatusNotice = $"Private offer on Core #{cid} withdrawn.";
+                        continue;
+                    }
+
+                    var eud = RxEndUserDone.Match(line);
+                    if (eud.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Registered,
+                            FeeText = eud.Groups[1].Value.Trim(),
+                            AccountId = eud.Groups[2].Value.Trim(),
+                            DetailText = $"Registered Class III end user (account #{eud.Groups[2].Value.Trim()}; {eud.Groups[1].Value.Trim()} paid)"
+                        };
+                        continue;
+                    }
+
+                    var eul = RxEndUserListed.Match(line);
+                    if (eul.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Registered,
+                            AccountId = eul.Groups[1].Value.Trim(),
+                            DetailText = $"Registered Class III end user (account #{eul.Groups[1].Value.Trim()})"
+                        };
+                        continue;
+                    }
+
+                    var eus = RxEndUserSuspended.Match(line);
+                    if (eus.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Suspended,
+                            AccountId = eus.Groups[1].Value.Trim(),
+                            DetailText = $"Class III end-user registration suspended (account #{eus.Groups[1].Value.Trim()})"
+                        };
+                        continue;
+                    }
+
+                    var eup = RxEndUserPreview.Match(line);
+                    if (eup.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Preview,
+                            FeeText = eup.Groups[1].Value.Trim(),
+                            DetailText = $"Class III end-user registration: {eup.Groups[1].Value.Trim()} once (+enduser/apply go)"
+                        };
+                        continue;
+                    }
+
+                    var euu = RxEndUserUnlisted.Match(line);
+                    if (euu.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Unlisted,
+                            FeeText = euu.Groups[1].Value.Trim(),
+                            DetailText = $"Not registered as Class III end user ({euu.Groups[1].Value.Trim()} one-time fee)"
+                        };
+                        continue;
+                    }
+
+                    if (RxEndUserRequired.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.EndUserStatus = new ParsedEndUserStatus
+                        {
+                            State = EndUserStandingState.Unlisted,
+                            DetailText = "Class III core requires Registry end-user registration (+enduser/apply)"
+                        };
                     }
                 }
             }
@@ -3873,6 +4077,31 @@ namespace TacSim.UI
         public int DaysLeft;
         public string InspectCommand = string.Empty;
         public string AcceptCommand = string.Empty;
+        public string WithdrawCommand = string.Empty;
+    }
+
+    public sealed class ParsedCoreSellQuote
+    {
+        public string CoreId = string.Empty;
+        public string PriceText = string.Empty;
+        public string ConfirmCommand = string.Empty;
+    }
+
+    public enum EndUserStandingState
+    {
+        Unknown = 0,
+        Unlisted = 1,
+        Preview = 2,
+        Registered = 3,
+        Suspended = 4
+    }
+
+    public sealed class ParsedEndUserStatus
+    {
+        public EndUserStandingState State = EndUserStandingState.Unknown;
+        public string AccountId = string.Empty;
+        public string FeeText = string.Empty;
+        public string DetailText = string.Empty;
     }
 
     public sealed class ParsedCoreDesk
@@ -3887,6 +4116,9 @@ namespace TacSim.UI
         public string BuyPreviewPrice = string.Empty;
         public string BuyPreviewHours = string.Empty;
         public string FitPreviewText = string.Empty;
+        public ParsedCoreSellQuote SellQuote;
+        public ParsedEndUserStatus EndUserStatus;
+        public string OfferStatusNotice = string.Empty;
         public List<ParsedCoreInHand> CoresInHand { get; } = new List<ParsedCoreInHand>();
         public List<ParsedCoreOffer> Offers { get; } = new List<ParsedCoreOffer>();
     }

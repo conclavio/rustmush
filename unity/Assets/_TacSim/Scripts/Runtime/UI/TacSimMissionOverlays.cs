@@ -463,6 +463,19 @@ namespace TacSim.UI
         private string _spaceAutopilotDest = string.Empty;
         private string _spaceBridgeSeat = string.Empty;
         private bool _spaceDecoupled;
+        // Wave NZ: Space Engineering & Countermeasures strip (+helm/repair, +helm/coolant, +tac/decoy)
+        private GameObject _spaceEngineeringBar;
+        private RectTransform _spaceMountsAreaRect;
+        private Text _spaceEngineeringText;
+        private Button _spaceCritRepairBtn;
+        private Text _spaceCritRepairLabel;
+        private Button _spaceCoolantBtn;
+        private Text _spaceCoolantLabel;
+        private Image _spaceCoolantBg;
+        private Button _spaceDecoyBtn;
+        private Text _spaceDecoyLabel;
+        private Image _spaceDecoyBg;
+        private string _boundSpaceCritRepairCmd = string.Empty;
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
@@ -780,6 +793,54 @@ namespace TacSim.UI
         public string SpaceTowButtonLabelSnapshot => _spaceTowLabel != null ? _spaceTowLabel.text : string.Empty;
         public bool IsSpaceDecoupledSnapshot => _spaceDecoupled;
         public string SpaceDecoupleButtonLabelSnapshot => _spaceDecoupleLabel != null ? _spaceDecoupleLabel.text : string.Empty;
+        public string SpaceEngineeringSummarySnapshot => _spaceEngineeringText != null ? _spaceEngineeringText.text : string.Empty;
+        public string SpaceCritRepairCommandSnapshot => _boundSpaceCritRepairCmd;
+        public bool IsSpaceCritRepairInteractable => _spaceCritRepairBtn != null && _spaceCritRepairBtn.gameObject.activeSelf && _spaceCritRepairBtn.interactable;
+        public bool IsSpaceCoolantInteractable => _spaceCoolantBtn != null && _spaceCoolantBtn.gameObject.activeSelf && _spaceCoolantBtn.interactable;
+        public bool IsSpaceDecoyInteractable => _spaceDecoyBtn != null && _spaceDecoyBtn.gameObject.activeSelf && _spaceDecoyBtn.interactable;
+        public string SpaceDecoyButtonLabelSnapshot => _spaceDecoyLabel != null ? _spaceDecoyLabel.text : string.Empty;
+        public static string FormatSubsystemCritLabel(string slug)
+        {
+            switch ((slug ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "radiator": return "RADIATOR";
+                case "drive": return "DRIVE";
+                case "pdc": return "PDC";
+                case "sensor": return "SENSORS";
+                default: return string.IsNullOrWhiteSpace(slug) ? "SUBSYSTEM" : slug.Trim().ToUpperInvariant();
+            }
+        }
+        public bool TryTriggerSpaceCritRepair(string explicitSlug = null)
+        {
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
+            if (!TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control")) return false;
+            string slug = !string.IsNullOrWhiteSpace(explicitSlug)
+                ? explicitSlug.Trim().ToLowerInvariant()
+                : (_space.ActiveSubsystemCrits.Count > 0 ? _space.ActiveSubsystemCrits[0] : string.Empty);
+            if (string.IsNullOrEmpty(slug) || !MushProtocol.TryValidateSafeCommandToken(slug, out string safeSlug))
+                return false;
+            OnCommandRequested?.Invoke($"+helm/repair {safeSlug}");
+            return true;
+        }
+        public bool TryTriggerSpaceCoolant()
+        {
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
+            bool canCool = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") ||
+                           TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement");
+            if (!canCool || _space.HeatPermille <= 0) return false;
+            if (_space.HasPropellantKg && _space.PropellantKg < 250) return false;
+            OnCommandRequested?.Invoke("+helm/coolant");
+            return true;
+        }
+        public bool TryTriggerSpaceDecoy()
+        {
+            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
+            bool canDecoy = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") ||
+                            TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors");
+            if (!canDecoy || !_space.HasDecoysRemaining || _space.DecoysRemaining <= 0) return false;
+            OnCommandRequested?.Invoke("+tac/decoy");
+            return true;
+        }
         public bool IsAutoFireOddsArmedHighlight { get; private set; }
         public void ObserveSpaceSysLine(string plainLine, string selfActorName = null)
         {
@@ -4495,7 +4556,30 @@ namespace TacSim.UI
             _spacePdcToggleBtn.gameObject.SetActive(false);
             _spaceVitalsBar.SetActive(false);
 
+            // Wave NZ: Space Engineering & Countermeasures Strip (+helm/repair, +helm/coolant, +tac/decoy)
+            _spaceEngineeringBar = CreatePanel(_spaceFireCard.transform, "SpaceEngineeringBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -182f), new Vector2(-8f, -162f), new Color(0.06f, 0.10f, 0.18f, 0.94f));
+            _spaceEngineeringText = CreateTxt(_spaceEngineeringBar.transform, string.Empty, 8, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.92f, 1f));
+            _spaceEngineeringText.supportRichText = true;
+            SetRect(_spaceEngineeringText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 1f), new Vector2(-248f, -1f));
+            _spaceCritRepairBtn = CreateBtn(_spaceEngineeringBar.transform, "REPAIR", new Color(0.62f, 0.16f, 0.16f), () => TryTriggerSpaceCritRepair());
+            SetRect(_spaceCritRepairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-244f, 1f), new Vector2(-160f, -1f));
+            _spaceCritRepairLabel = _spaceCritRepairBtn.GetComponentInChildren<Text>();
+            if (_spaceCritRepairLabel != null) _spaceCritRepairLabel.fontSize = 8;
+            _spaceCritRepairBtn.gameObject.SetActive(false);
+            _spaceCoolantBtn = CreateBtn(_spaceEngineeringBar.transform, "COOLANT", new Color(0.16f, 0.36f, 0.50f), () => TryTriggerSpaceCoolant());
+            SetRect(_spaceCoolantBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-156f, 1f), new Vector2(-80f, -1f));
+            _spaceCoolantBg = _spaceCoolantBtn.GetComponent<Image>();
+            _spaceCoolantLabel = _spaceCoolantBtn.GetComponentInChildren<Text>();
+            if (_spaceCoolantLabel != null) _spaceCoolantLabel.fontSize = 8;
+            _spaceDecoyBtn = CreateBtn(_spaceEngineeringBar.transform, "DECOY (0)", new Color(0.24f, 0.30f, 0.48f), () => TryTriggerSpaceDecoy());
+            SetRect(_spaceDecoyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-76f, 1f), new Vector2(-3f, -1f));
+            _spaceDecoyBg = _spaceDecoyBtn.GetComponent<Image>();
+            _spaceDecoyLabel = _spaceDecoyBtn.GetComponentInChildren<Text>();
+            if (_spaceDecoyLabel != null) _spaceDecoyLabel.fontSize = 8;
+            _spaceEngineeringBar.SetActive(false);
+
             var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -162f), Color.clear);
+            _spaceMountsAreaRect = mountsArea.GetComponent<RectTransform>();
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
@@ -4712,7 +4796,7 @@ namespace TacSim.UI
                         !_space.IsDockingActive &&
                         (_surface == null || !_surface.IsExcursionActive) &&
                         (_arena == null || !_arena.IsArenaActive) &&
-                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _));
+                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _) || _space.ActiveSubsystemCrits.Count > 0 || _space.HasAuthoritativeFireBlock);
             _spaceFireCard.SetActive(show);
             if (!show)
             {
@@ -5135,6 +5219,96 @@ namespace TacSim.UI
                         _spaceHeatBarFill.color = _space.HeatPermille >= 850
                             ? new Color(0.95f, 0.30f, 0.28f, 0.95f)
                             : (_space.HeatPermille >= 650 ? new Color(0.96f, 0.66f, 0.18f, 0.95f) : new Color(0.24f, 0.78f, 0.96f, 0.95f));
+                }
+            }
+            if (_spaceEngineeringBar != null)
+            {
+                bool hasCrits = _space.ActiveSubsystemCrits.Count > 0;
+                bool showEng = _space.HasHullVitals && (hasCrits || _space.HasPropellantKg || _space.HasDecoysRemaining || _space.ActiveDecoyMs > 0 || _space.HeatPermille >= 400);
+                _spaceEngineeringBar.SetActive(showEng);
+                if (_spaceMountsAreaRect != null)
+                    _spaceMountsAreaRect.offsetMax = new Vector2(-8f, showEng ? -186f : -162f);
+                if (showEng)
+                {
+                    bool canDc = !hullWrecked && !dockingActiveEarly && TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control");
+                    bool canCoolSeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement"));
+                    bool canCoolNow = canCoolSeat && _space.HeatPermille > 0 && (!_space.HasPropellantKg || _space.PropellantKg >= 250);
+                    bool canDecoySeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors"));
+                    bool canDecoyNow = canDecoySeat && _space.HasDecoysRemaining && _space.DecoysRemaining > 0;
+                    int decoySec = _space.ActiveDecoyMs > 0 ? (_space.ActiveDecoyMs + 999) / 1000 : 0;
+
+                    var engParts = new List<string>();
+                    if (hasCrits)
+                    {
+                        var critNames = new List<string>();
+                        for (int ci = 0; ci < _space.ActiveSubsystemCrits.Count; ci++)
+                            critNames.Add(FormatSubsystemCritLabel(_space.ActiveSubsystemCrits[ci]));
+                        engParts.Add($"<color=#FF6655><b>CRITS: {string.Join(", ", critNames)}</b></color>");
+                    }
+                    else
+                    {
+                        engParts.Add("<color=#7EE787>SYS NOMINAL</color>");
+                    }
+                    if (_space.HasPropellantKg)
+                    {
+                        string propCol = _space.PropellantKg < 250 ? "#FF8855" : "#99DDFF";
+                        engParts.Add($"<color={propCol}>PROP {_space.PropellantKg} kg</color>");
+                    }
+                    if (decoySec > 0)
+                        engParts.Add($"<color=#66EEFF><b>ECM ACTIVE {decoySec}s</b></color>");
+                    if (_spaceEngineeringText != null)
+                        _spaceEngineeringText.text = string.Join("  ·  ", engParts);
+
+                    if (hasCrits)
+                    {
+                        string firstSlug = _space.ActiveSubsystemCrits[0];
+                        _boundSpaceCritRepairCmd = $"+helm/repair {firstSlug}";
+                        if (_spaceCritRepairBtn != null)
+                        {
+                            _spaceCritRepairBtn.gameObject.SetActive(true);
+                            _spaceCritRepairBtn.interactable = canDc;
+                        }
+                        if (_spaceCritRepairLabel != null)
+                            _spaceCritRepairLabel.text = _space.ActiveSubsystemCrits.Count > 1
+                                ? $"FIX {FormatSubsystemCritLabel(firstSlug)} (+{_space.ActiveSubsystemCrits.Count - 1})"
+                                : $"FIX {FormatSubsystemCritLabel(firstSlug)}";
+                    }
+                    else
+                    {
+                        _boundSpaceCritRepairCmd = string.Empty;
+                        if (_spaceCritRepairBtn != null)
+                            _spaceCritRepairBtn.gameObject.SetActive(false);
+                    }
+
+                    if (_spaceCoolantBtn != null)
+                    {
+                        _spaceCoolantBtn.gameObject.SetActive(true);
+                        _spaceCoolantBtn.interactable = canCoolNow;
+                    }
+                    if (_spaceCoolantLabel != null)
+                        _spaceCoolantLabel.text = _space.HeatPermille >= 750 ? "BLOWDOWN!" : "COOLANT";
+                    if (_spaceCoolantBg != null)
+                        _spaceCoolantBg.color = canCoolNow && _space.HeatPermille >= 750
+                            ? new Color(0.62f, 0.24f, 0.12f, 0.96f)
+                            : new Color(0.16f, 0.36f, 0.50f, 0.96f);
+
+                    if (_spaceDecoyBtn != null)
+                    {
+                        _spaceDecoyBtn.gameObject.SetActive(_space.HasDecoysRemaining || decoySec > 0);
+                        _spaceDecoyBtn.interactable = canDecoyNow;
+                    }
+                    if (_spaceDecoyLabel != null)
+                        _spaceDecoyLabel.text = decoySec > 0
+                            ? $"ECM {decoySec}s ({_space.DecoysRemaining})"
+                            : $"DECOY ({_space.DecoysRemaining})";
+                    if (_spaceDecoyBg != null)
+                        _spaceDecoyBg.color = decoySec > 0
+                            ? new Color(0.16f, 0.48f, 0.58f, 0.96f)
+                            : new Color(0.24f, 0.30f, 0.48f, 0.96f);
+                }
+                else
+                {
+                    _boundSpaceCritRepairCmd = string.Empty;
                 }
             }
             var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.IncomingTorpedoCount, mounts);
