@@ -142,6 +142,12 @@ namespace TacSim.UI
         private Transform _lockerHoldListRoot;
         private Transform _lockerVaultListRoot;
         private bool _lockerViewOpen;
+        private readonly List<string> _lockerBulkStowCmds = new List<string>();
+        private readonly List<string> _lockerBulkLoadCmds = new List<string>();
+        private Button _lockerStowAllBtn;
+        private Text _lockerStowAllBtnLbl;
+        private Button _lockerLoadAllBtn;
+        private Text _lockerLoadAllBtnLbl;
 
         private TacSimTradeAndShipState _trade;
         private SpaceFlightController _space;
@@ -241,6 +247,27 @@ namespace TacSim.UI
         public int VisibleLockerFilteredVaultCount { get; private set; }
         public bool HasLockerArrearsWarning { get; private set; }
         public string LockerVaultRowsSnapshot { get; private set; } = string.Empty;
+        public string LockerWeeklyRentSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsLockerStowAllVisible => _lockerStowAllBtn != null && _lockerStowAllBtn.gameObject.activeSelf;
+        public bool IsLockerStowAllInteractable => _lockerStowAllBtn != null && _lockerStowAllBtn.gameObject.activeSelf && _lockerStowAllBtn.interactable;
+        public string LockerStowAllLabelSnapshot => _lockerStowAllBtnLbl != null ? _lockerStowAllBtnLbl.text : string.Empty;
+        public bool IsLockerLoadAllVisible => _lockerLoadAllBtn != null && _lockerLoadAllBtn.gameObject.activeSelf;
+        public bool IsLockerLoadAllInteractable => _lockerLoadAllBtn != null && _lockerLoadAllBtn.gameObject.activeSelf && _lockerLoadAllBtn.interactable;
+        public string LockerLoadAllLabelSnapshot => _lockerLoadAllBtnLbl != null ? _lockerLoadAllBtnLbl.text : string.Empty;
+        public bool TriggerLockerStowAllForTests()
+        {
+            if (!IsLockerStowAllInteractable || _lockerBulkStowCmds.Count == 0) return false;
+            for (int i = 0; i < _lockerBulkStowCmds.Count; i++)
+                OnTransferCommandRequested?.Invoke(_lockerBulkStowCmds[i]);
+            return true;
+        }
+        public bool TriggerLockerLoadAllForTests()
+        {
+            if (!IsLockerLoadAllInteractable || _lockerBulkLoadCmds.Count == 0) return false;
+            for (int i = 0; i < _lockerBulkLoadCmds.Count; i++)
+                OnTransferCommandRequested?.Invoke(_lockerBulkLoadCmds[i]);
+            return true;
+        }
 
         public void SetLockerSearchQuery(string query)
         {
@@ -937,6 +964,13 @@ namespace TacSim.UI
             if (_lockerBodyGo == null || _trade == null) return;
             var lkVal = _trade.EvaluatePortLockerValuation();
             HasLockerArrearsWarning = _trade.PortLockerOpen && lkVal.HasArrears;
+            LockerWeeklyRentSummarySnapshot = string.Empty;
+            long dailyRentMinor = _trade.PortLockerRateMinor > 0L
+                ? _trade.PortLockerRateMinor
+                : (_trade.PortLockerMassKg > 0L ? (long)Math.Ceiling(_trade.PortLockerMassKg / 1000.0) * 100L : 0L);
+            long weeklyRentMinor = dailyRentMinor * 7L;
+            if (_trade.PortLockerOpen && weeklyRentMinor > 0L)
+                LockerWeeklyRentSummarySnapshot = $"7d Rent: ~{weeklyRentMinor / 100.0:0.00}cr";
             if (_openLockerBtn != null)
                 _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen);
             if (_lockerDebtsBtn != null)
@@ -956,13 +990,16 @@ namespace TacSim.UI
                         ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>" +
                           (!string.IsNullOrEmpty(lkVal.BestPortLabel) ? $" (Best: {MushProtocol.EscapeUnityRichText(lkVal.BestPortLabel)})" : string.Empty)
                         : string.Empty;
+                    string rent7Tag = weeklyRentMinor > 0L
+                        ? $" · <color=#AADDFF>7d Rent ~{weeklyRentMinor / 100.0:0.00}cr</color>"
+                        : string.Empty;
                     string arrearsTag = lkVal.HasArrears
                         ? $"  <color=#FF7777><b>[ARREARS DUE: {MushProtocol.EscapeUnityRichText(lkVal.ArrearsText)}]</b></color>"
                         : $" · Arrears {MushProtocol.EscapeUnityRichText(_trade.PortLockerArrearsText)}";
                     _lockerStatusText.text =
                         $"<color=#55FFAA><b>PORT LOCKER ({MushProtocol.EscapeUnityRichText(venueLbl)})</b></color>  ·  " +
                         $"{_trade.PortLockerMassKg / 1000f:0.0}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
-                        $"Rent {_trade.PortLockerRateText}/d{arrearsTag}{valTag}{lockTag}";
+                        $"Rent {_trade.PortLockerRateText}/d{rent7Tag}{arrearsTag}{valTag}{lockTag}";
                 }
                 else
                 {
@@ -972,6 +1009,12 @@ namespace TacSim.UI
 
             ClearChildren(_lockerHoldListRoot);
             ClearChildren(_lockerVaultListRoot);
+            _lockerBulkStowCmds.Clear();
+            _lockerBulkLoadCmds.Clear();
+            _lockerStowAllBtn = null;
+            _lockerStowAllBtnLbl = null;
+            _lockerLoadAllBtn = null;
+            _lockerLoadAllBtnLbl = null;
             VisibleLockerFilteredHoldCount = 0;
             VisibleLockerFilteredVaultCount = 0;
             var vaultSb = new System.Text.StringBuilder();
@@ -979,8 +1022,15 @@ namespace TacSim.UI
 
             if (_lockerHoldListRoot != null)
             {
-                var hTitle = CreateText(_lockerHoldListRoot, $"SHIP HOLD ({_trade.CargoLots.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
-                hTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+                var holdHeaderRow = CreatePanel(_lockerHoldListRoot, "HoldTransferHeaderRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+                holdHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
+                var hTitle = CreateText(holdHeaderRow.transform, $"SHIP HOLD ({_trade.CargoLots.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+                SetRect(hTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
+
+                long remLockerMassKg = _trade.PortLockerMassLimitKg > 0 ? Math.Max(0L, _trade.PortLockerMassLimitKg - _trade.PortLockerMassKg) : long.MaxValue;
+                long remLockerVolL = _trade.PortLockerVolumeLimitL > 0 ? Math.Max(0L, _trade.PortLockerVolumeLimitL - _trade.PortLockerVolumeL) : long.MaxValue;
+                int stowFitTonnes = 0;
+
                 for (int i = 0; i < _trade.CargoLots.Count; i++)
                 {
                     var lot = _trade.CargoLots[i];
@@ -991,12 +1041,33 @@ namespace TacSim.UI
                         continue;
                     }
                     VisibleLockerFilteredHoldCount++;
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.Quantity);
+                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
+
+                    if (!lot.IsSupply && lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
+                    {
+                        long unitMassKg = lot.TotalMassKg > 0 ? Math.Max(1L, lot.TotalMassKg / lot.Quantity) : 1000L;
+                        long unitVolL = lot.TotalVolumeL > 0 ? Math.Max(0L, lot.TotalVolumeL / lot.Quantity) : 0L;
+                        int fitByMass = remLockerMassKg == long.MaxValue ? lot.Quantity : (int)Math.Min(lot.Quantity, remLockerMassKg / unitMassKg);
+                        int fitByVol = (remLockerVolL == long.MaxValue || unitVolL <= 0) ? lot.Quantity : (int)Math.Min(lot.Quantity, remLockerVolL / unitVolL);
+                        int fitQty = Math.Max(0, Math.Min(fitByMass, fitByVol));
+                        if (fitQty > 0)
+                        {
+                            string bulkCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, fitQty);
+                            if (!string.IsNullOrEmpty(bulkCmd))
+                            {
+                                _lockerBulkStowCmds.Add(bulkCmd);
+                                if (remLockerMassKg != long.MaxValue) remLockerMassKg = Math.Max(0L, remLockerMassKg - unitMassKg * fitQty);
+                                if (remLockerVolL != long.MaxValue && unitVolL > 0) remLockerVolL = Math.Max(0L, remLockerVolL - unitVolL * fitQty);
+                                stowFitTonnes += (int)Math.Round((unitMassKg * fitQty) / 1000.0);
+                            }
+                        }
+                    }
+
                     var row = CreatePanel(_lockerHoldListRoot, $"HoldTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
-                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
                     var btn = CreateButton(row.transform, "STASH ->", canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
                         if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
@@ -1004,12 +1075,34 @@ namespace TacSim.UI
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
+
+                bool canBulkStow = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && _lockerBulkStowCmds.Count > 0;
+                string stowAllLabel = _trade.ShipHoldCharterLocked
+                    ? "CHARTER LOCKED"
+                    : (_lockerBulkStowCmds.Count > 0 ? $"STOW ALL ({_lockerBulkStowCmds.Count} · {stowFitTonnes}t) ->" : "LOCKER FULL");
+                _lockerStowAllBtn = CreateButton(holdHeaderRow.transform, stowAllLabel, canBulkStow ? new Color(0.14f, 0.52f, 0.38f) : new Color(0.24f, 0.26f, 0.30f), () =>
+                {
+                    TriggerLockerStowAllForTests();
+                });
+                _lockerStowAllBtn.interactable = canBulkStow;
+                _lockerStowAllBtnLbl = _lockerStowAllBtn.GetComponentInChildren<Text>();
+                if (_lockerStowAllBtnLbl != null) _lockerStowAllBtnLbl.fontSize = 9;
+                SetRect(_lockerStowAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 1f), new Vector2(-2f, -1f));
+                _lockerStowAllBtn.gameObject.SetActive(_trade.PortLockerOpen && VisibleLockerFilteredHoldCount > 0);
             }
 
             if (_lockerVaultListRoot != null)
             {
-                var lTitle = CreateText(_lockerVaultListRoot, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
-                lTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+                var vaultHeaderRow = CreatePanel(_lockerVaultListRoot, "LockerTransferHeaderRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
+                vaultHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
+                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
+                SetRect(lTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
+
+                long holdMaxKg = _trade.HoldMassLimitTonnes > 0 ? _trade.HoldMassLimitTonnes * 1000L : 0L;
+                long holdUsedKg = _trade.HoldMassTonnes * 1000L;
+                long remHoldMassKg = holdMaxKg > 0 ? Math.Max(0L, holdMaxKg - holdUsedKg) : long.MaxValue;
+                int loadFitTonnes = 0;
+
                 for (int i = 0; i < _trade.PortLockerItems.Count; i++)
                 {
                     var lot = _trade.PortLockerItems[i];
@@ -1029,12 +1122,30 @@ namespace TacSim.UI
                     string rowText = $"{lot.Label} · {lot.Quantity} {lot.Unit}{valSuffix}";
                     if (vaultSb.Length > 0) vaultSb.Append("\n");
                     vaultSb.Append(rowText);
+
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
+                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
+
+                    if (lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
+                    {
+                        long unitMassKg = lot.TotalMassKg > 0 ? Math.Max(1L, lot.TotalMassKg / lot.Quantity) : 1000L;
+                        int fitQty = remHoldMassKg == long.MaxValue ? lot.Quantity : (int)Math.Min(lot.Quantity, remHoldMassKg / unitMassKg);
+                        if (fitQty > 0)
+                        {
+                            string bulkCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, fitQty);
+                            if (!string.IsNullOrEmpty(bulkCmd))
+                            {
+                                _lockerBulkLoadCmds.Add(bulkCmd);
+                                if (remHoldMassKg != long.MaxValue) remHoldMassKg = Math.Max(0L, remHoldMassKg - unitMassKg * fitQty);
+                                loadFitTonnes += (int)Math.Round((unitMassKg * fitQty) / 1000.0);
+                            }
+                        }
+                    }
+
                     var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     var lbl = CreateText(row.transform, rowText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
-                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
                     var btn = CreateButton(row.transform, "<- LOAD", canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
                         if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
@@ -1042,6 +1153,18 @@ namespace TacSim.UI
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
+
+                bool canBulkLoad = !IsTurnaroundBlocked && _trade.PortLockerOpen && _lockerBulkLoadCmds.Count > 0;
+                string loadAllLabel = _lockerBulkLoadCmds.Count > 0 ? $"<- LOAD ALL ({_lockerBulkLoadCmds.Count} · {loadFitTonnes}t)" : "HOLD FULL";
+                _lockerLoadAllBtn = CreateButton(vaultHeaderRow.transform, loadAllLabel, canBulkLoad ? new Color(0.14f, 0.48f, 0.60f) : new Color(0.24f, 0.26f, 0.30f), () =>
+                {
+                    TriggerLockerLoadAllForTests();
+                });
+                _lockerLoadAllBtn.interactable = canBulkLoad;
+                _lockerLoadAllBtnLbl = _lockerLoadAllBtn.GetComponentInChildren<Text>();
+                if (_lockerLoadAllBtnLbl != null) _lockerLoadAllBtnLbl.fontSize = 9;
+                SetRect(_lockerLoadAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 1f), new Vector2(-2f, -1f));
+                _lockerLoadAllBtn.gameObject.SetActive(_trade.PortLockerOpen && VisibleLockerFilteredVaultCount > 0);
             }
             LockerVaultRowsSnapshot = vaultSb.ToString();
         }

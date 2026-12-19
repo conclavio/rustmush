@@ -4723,6 +4723,109 @@ export function evaluatePortLockerValuation(
   };
 }
 
+// ── Wave NE: Port Locker Bulk Staging & 7-Day Storage Rent Burn ──────────────
+
+export interface PortLockerBulkPlan {
+  dailyRentMinor: number;
+  weeklyRentMinor: number;
+  stowCommands: string[];
+  stowLotCount: number;
+  stowTonnes: number;
+  loadCommands: string[];
+  loadLotCount: number;
+  loadTonnes: number;
+}
+
+export function planPortLockerBulkMoves(
+  stowage: StowageSnapshot | null | undefined,
+  locker: PortLockerSnapshot | null | undefined,
+  holdItems: readonly CargoLine[],
+  lockerItems: readonly CargoLine[],
+): PortLockerBulkPlan {
+  if (!locker || !locker.open) {
+    return {
+      dailyRentMinor: 0,
+      weeklyRentMinor: 0,
+      stowCommands: [],
+      stowLotCount: 0,
+      stowTonnes: 0,
+      loadCommands: [],
+      loadLotCount: 0,
+      loadTonnes: 0,
+    };
+  }
+
+  const dailyRentMinor =
+    locker.rateMinor > 0
+      ? locker.rateMinor
+      : locker.massKg > 0
+        ? Math.ceil(locker.massKg / 1000) * 100
+        : 0;
+  const weeklyRentMinor = dailyRentMinor * 7;
+
+  const holdVaultId = stowage?.vaultId ?? null;
+  const lockerVaultId = locker.vaultId ?? null;
+
+  const stowCommands: string[] = [];
+  let stowTonnes = 0;
+  let remLkMassKg = locker.massLimitKg > 0 ? Math.max(0, locker.massLimitKg - locker.massKg) : Number.POSITIVE_INFINITY;
+  let remLkVolL = locker.volumeLimitL > 0 ? Math.max(0, locker.volumeLimitL - locker.volumeL) : Number.POSITIVE_INFINITY;
+
+  if (!stowage?.charterLocked && holdVaultId && lockerVaultId) {
+    for (const item of holdItems) {
+      if (!item || item.qty <= 0) continue;
+      const unitMassKg = item.massKg > 0 ? Math.max(1, Math.floor(item.massKg / item.qty)) : 1000;
+      const unitVolL = item.volumeL && item.volumeL > 0 ? Math.floor(item.volumeL / item.qty) : 0;
+      const fitMass = Number.isFinite(remLkMassKg) ? Math.min(item.qty, Math.floor(remLkMassKg / unitMassKg)) : item.qty;
+      const fitVol = Number.isFinite(remLkVolL) && unitVolL > 0 ? Math.min(item.qty, Math.floor(remLkVolL / unitVolL)) : item.qty;
+      const fitQty = Math.max(0, Math.min(fitMass, fitVol));
+      if (fitQty <= 0) continue;
+      const cmd = formatVaultMoveCommand(holdVaultId, lockerVaultId, item.good, fitQty);
+      if (!cmd) continue;
+      stowCommands.push(cmd);
+      if (Number.isFinite(remLkMassKg)) remLkMassKg = Math.max(0, remLkMassKg - unitMassKg * fitQty);
+      if (Number.isFinite(remLkVolL) && unitVolL > 0) remLkVolL = Math.max(0, remLkVolL - unitVolL * fitQty);
+      stowTonnes += Math.round((unitMassKg * fitQty) / 1000);
+    }
+  }
+
+  const loadCommands: string[] = [];
+  let loadTonnes = 0;
+  let remHoldMassKg =
+    stowage && stowage.cargoMaxKg > 0 ? Math.max(0, stowage.cargoMaxKg - stowage.cargoKg) : Number.POSITIVE_INFINITY;
+  let remHoldVolL =
+    stowage && stowage.cargoMaxL > 0 ? Math.max(0, stowage.cargoMaxL - stowage.cargoL) : Number.POSITIVE_INFINITY;
+
+  if (holdVaultId && lockerVaultId) {
+    for (const item of lockerItems) {
+      if (!item || item.qty <= 0) continue;
+      const unitMassKg = item.massKg > 0 ? Math.max(1, Math.floor(item.massKg / item.qty)) : 1000;
+      const unitVolL = item.volumeL && item.volumeL > 0 ? Math.floor(item.volumeL / item.qty) : 0;
+      const fitMass = Number.isFinite(remHoldMassKg) ? Math.min(item.qty, Math.floor(remHoldMassKg / unitMassKg)) : item.qty;
+      const fitVol = Number.isFinite(remHoldVolL) && unitVolL > 0 ? Math.min(item.qty, Math.floor(remHoldVolL / unitVolL)) : item.qty;
+      const fitQty = Math.max(0, Math.min(fitMass, fitVol));
+      if (fitQty <= 0) continue;
+      const cmd = formatVaultMoveCommand(lockerVaultId, holdVaultId, item.good, fitQty);
+      if (!cmd) continue;
+      loadCommands.push(cmd);
+      if (Number.isFinite(remHoldMassKg)) remHoldMassKg = Math.max(0, remHoldMassKg - unitMassKg * fitQty);
+      if (Number.isFinite(remHoldVolL) && unitVolL > 0) remHoldVolL = Math.max(0, remHoldVolL - unitVolL * fitQty);
+      loadTonnes += Math.round((unitMassKg * fitQty) / 1000);
+    }
+  }
+
+  return {
+    dailyRentMinor,
+    weeklyRentMinor,
+    stowCommands,
+    stowLotCount: stowCommands.length,
+    stowTonnes,
+    loadCommands,
+    loadLotCount: loadCommands.length,
+    loadTonnes,
+  };
+}
+
 // ── Wave MI: Surface Site & Reading Ore Market Valuation ─────────────────────
 
 export interface SurfaceReadingOreMarketQuote extends WashFamilyOreMarketQuote {

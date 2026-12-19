@@ -128,6 +128,7 @@
     matchesExchangeSearchAndFilter,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
+    planPortLockerBulkMoves,
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
@@ -7312,6 +7313,7 @@
                 )
               : lk.items
             : []}
+          {@const lkBulk = planPortLockerBulkMoves(st, lk, filteredHoldItems, filteredLockerItems)}
           <section class="locker-transfer-deck" aria-label="ship hold and port locker transfer">
             <div class="locker-head">
               <div class="locker-head-meta">
@@ -7359,7 +7361,7 @@
               </div>
             </div>
             {#if lk?.open}
-              {#if lkVal.totalEstValueMinor > 0 || lkVal.hasArrears}
+              {#if lkVal.totalEstValueMinor > 0 || lkVal.hasArrears || lkBulk.weeklyRentMinor > 0}
                 <div
                   class="locker-valuation-bar"
                   class:arrears={lkVal.hasArrears}
@@ -7374,6 +7376,11 @@
                       {#if lkVal.bestPortLabel}
                         <span class="muted">Best Sell: <strong>{lkVal.bestPortLabel}</strong></span>
                       {/if}
+                    {/if}
+                    {#if lkBulk.weeklyRentMinor > 0}
+                      <span class="locker-rent-pill">
+                        7d Rent: ~{formatMinorCredits(lkBulk.weeklyRentMinor)}
+                      </span>
                     {/if}
                     {#if lkVal.hasArrears}
                       <span class="locker-arrears-pill">Arrears Due: {lkVal.arrearsText}</span>
@@ -7397,7 +7404,34 @@
               {/if}
               <div class="locker-dual-panes">
                 <div class="locker-pane" aria-label="ship hold transfer list">
-                  <h4>Ship Hold ({filteredHoldItems.length} {filteredHoldItems.length === 1 ? "lot" : "lots"})</h4>
+                  <div class="locker-pane-head">
+                    <h4>Ship Hold ({filteredHoldItems.length} {filteredHoldItems.length === 1 ? "lot" : "lots"})</h4>
+                    {#if filteredHoldItems.length > 0}
+                      <button
+                        type="button"
+                        class="buybtn sm locker-bulk-btn"
+                        disabled={Boolean(st.charterLocked) || sailingPlanBlock !== null || lkBulk.stowCommands.length === 0}
+                        title={st.charterLocked
+                          ? "Chartered hold cargo cannot be moved to locker"
+                          : sailingPlanBlock
+                            ? sailingPlanBlock.reason
+                            : lkBulk.stowCommands.length === 0
+                              ? "Port locker has no remaining capacity for hold cargo"
+                              : `Stow ${lkBulk.stowLotCount} fitting lot(s) (${lkBulk.stowTonnes}t) into port locker`}
+                        onclick={() => {
+                          if (st.charterLocked || sailingPlanBlock || lkBulk.stowCommands.length === 0) return;
+                          for (const cmd of lkBulk.stowCommands) onCmd(cmd);
+                          app.tacsim.requestPortTrade();
+                        }}
+                      >
+                        {st.charterLocked
+                          ? "Charter Locked"
+                          : lkBulk.stowCommands.length > 0
+                            ? `Stow All (${lkBulk.stowLotCount} · ${lkBulk.stowTonnes}t) →`
+                            : "Locker Full"}
+                      </button>
+                    {/if}
+                  </div>
                   {#if filteredHoldItems.length === 0}
                     <p class="muted sailing-empty-hint">{lkQ ? "No matching hold lots." : "Cargo hold is empty."}</p>
                   {:else}
@@ -7428,7 +7462,30 @@
                   {/if}
                 </div>
                 <div class="locker-pane" aria-label="port locker transfer list">
-                  <h4>Port Locker ({filteredLockerItems.length} {filteredLockerItems.length === 1 ? "lot" : "lots"})</h4>
+                  <div class="locker-pane-head">
+                    <h4>Port Locker ({filteredLockerItems.length} {filteredLockerItems.length === 1 ? "lot" : "lots"})</h4>
+                    {#if filteredLockerItems.length > 0}
+                      <button
+                        type="button"
+                        class="buybtn sm locker-bulk-btn load"
+                        disabled={sailingPlanBlock !== null || lkBulk.loadCommands.length === 0}
+                        title={sailingPlanBlock
+                          ? sailingPlanBlock.reason
+                          : lkBulk.loadCommands.length === 0
+                            ? "Dock with free hold capacity to load locker cargo"
+                            : `Load ${lkBulk.loadLotCount} fitting lot(s) (${lkBulk.loadTonnes}t) into ship hold`}
+                        onclick={() => {
+                          if (sailingPlanBlock || lkBulk.loadCommands.length === 0) return;
+                          for (const cmd of lkBulk.loadCommands) onCmd(cmd);
+                          app.tacsim.requestPortTrade();
+                        }}
+                      >
+                        {lkBulk.loadCommands.length > 0
+                          ? `← Load All (${lkBulk.loadLotCount} · ${lkBulk.loadTonnes}t)`
+                          : "Hold Full"}
+                      </button>
+                    {/if}
+                  </div>
                   {#if filteredLockerItems.length === 0}
                     <p class="muted sailing-empty-hint">{lkQ ? "No matching locker lots." : "Port locker is empty."}</p>
                   {:else}
@@ -10672,9 +10729,33 @@
   }
 
   .locker-pane h4 {
-    margin: 0 0 0.2rem;
+    margin: 0;
     font-size: 0.82rem;
     color: #7dd3fc;
+  }
+
+  .locker-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .locker-rent-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: rgba(14, 74, 110, 0.56);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #bae6fd;
+  }
+
+  .locker-bulk-btn.load {
+    background: rgba(14, 116, 144, 0.85);
+    border-color: rgba(56, 189, 248, 0.72);
   }
 
   .locker-row {
