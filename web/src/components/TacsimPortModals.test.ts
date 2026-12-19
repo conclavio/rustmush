@@ -4385,9 +4385,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(corePanel.textContent).toContain("Governed Core #412");
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Class I Order" }));
     expect(onCmd).toHaveBeenCalledWith("+core/buy I go");
+    // Review B-28: Direct Fit to Hull and Accept Offer (`... go`) enforce 2-click confirm.
+    onCmd.mockClear();
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Fit to Hull" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Fit to Hull" }));
     expect(onCmd).toHaveBeenCalledWith("+core/fit #412=#99 go");
+    onCmd.mockClear();
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Accept Offer" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Accept Offer" }));
     expect(onCmd).toHaveBeenCalledWith("+core/accept #510=go");
     r1.unmount();
 
@@ -4537,6 +4544,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       sendCommand: () => {},
       selfCharacterId: () => null,
     });
+    realStore.recordOutboundCommand("sim history");
     realStore.observeSys("  #42  red wins  3m12s  3 v 3");
     realStore.observeSys("  #45  blue wins [hold]  2m40s  3 v 3");
     app.tacsim.recentSimReplays = realStore.recentSimReplays;

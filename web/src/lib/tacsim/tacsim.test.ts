@@ -9350,7 +9350,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       selfCharacterId: () => "#10",
     });
 
-    // 1. Leila speaks a passage quote with signed token -> 1-click Accept Passage chip
+    // 1. Leila (verified room NPC via server ambient.occupants.npcs) speaks a passage quote with signed token -> 1-click Accept Passage chip
+    store.observeRoom({
+      id: "#10",
+      name: "Concourse",
+      desc: [],
+      contents: [{ id: "#801", name: "Leila Mensah-Kovács" }],
+      exits: [],
+      ambient: { occupants: { npcs: ["#801"], players: ["#10"] } },
+    } as unknown as RoomView);
     store.observeNarrative({
       kind: "say",
       actor: { id: "#801", name: "Leila Mensah-Kovács" },
@@ -10337,6 +10345,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
 
     // Wave EW: Space Bridge Station active seat badge & 1-click Vacate (+helm/station off)
+    // Review B-22: Seat line only updates when actor is self ("Nick") or "You"
+    app.session.character = { id: "#7", name: "Nick" };
     app.tacsim.observeSys("Nick now holds `tactical` on Phoenix.");
     await tick();
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Tactical");
@@ -16380,11 +16390,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       mining: { matched_rock: "B", active_drones: 1 },
     });
 
-    // Feed authentic +mine/ping and +mine/status server output
+    // Feed authentic +mine/ping and +mine/status server output (armed by outbound commands per B-01)
+    app.tacsim.recordOutboundCommand("+mine/ping");
     app.tacsim.observeSys("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
     app.tacsim.observeSys("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.");
     app.tacsim.observeSys("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.");
     app.tacsim.observeSys("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).");
+    app.tacsim.recordOutboundCommand("+mine/status");
     app.tacsim.observeSys("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).");
 
     const onCmd = vi.fn();
@@ -16406,6 +16418,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const contestBtnB = within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement;
     expect(contestBtnB.disabled).toBe(false);
     await fireEvent.click(contestBtnB);
+    expect(onCmd).not.toHaveBeenCalledWith("+mine/contest B");
+    await fireEvent.click(within(collar).getByRole("button", { name: "Confirm Contest" }));
     expect(onCmd).toHaveBeenCalledWith("+mine/contest B");
 
     // 3. Switch matched rock to Block A (Open): Stake enabled, Contest disabled
@@ -16573,6 +16587,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+license");
 
     // 2. No license -> Buy License sends +license/buy go
+    app.tacsim.recordOutboundCommand("+license");
     app.tacsim.observeSys("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
     await tick();
     expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("2,500cr");
@@ -16630,6 +16645,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 1.1, y_km: 0, z_km: 0 },
       ],
     });
+    app.tacsim.recordOutboundCommand("+mine/ping");
     app.tacsim.observeSys(
       [
         "Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):",
@@ -17149,5 +17165,191 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     );
     expect(askPreviewCeres.bestRemoteBidMinor).toBeNull();
     expect(askPreviewCeres.projectedProfitMinor).toBeNull();
+  });
+
+  it("Review PR6 (B-22, B-28, B-29, B-38, B-52): self-scoped seat pill, 2-click visor/core confirms, server-only offer chips, per-character avatar storage, and full cumulative space tally", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as unknown as OutputEvent,
+      0,
+    );
+    socket.deliver(
+      {
+        t: "session_info",
+        d: {
+          character: { id: "#7", name: "Nick", kind: "player" },
+          account: "acct",
+          connections: 1,
+        },
+      } as unknown as OutputEvent,
+      1,
+    );
+
+    // 1. B-22: Seat pill ignores another pilot's assignment and updates only for self ("Nick" or "You")
+    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    expect(app.tacsim.spaceBridgeSeat).toBe("command");
+    app.tacsim.observeSys("Kira now holds `tactical` on Phoenix.");
+    expect(app.tacsim.spaceBridgeSeat).toBe("command");
+    app.tacsim.observeSys("You now holds `helm` on Phoenix.");
+    expect(app.tacsim.spaceBridgeSeat).toBe("helm");
+    app.tacsim.observeSpaceCockpit({ seated: true, seat: "tactical", hull_pct: 95 });
+    expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
+
+    // 2. B-29: Player say/page containing offer commands creates ZERO offer chips; verified room NPC signed quote DOES create chip
+    app.tacsim.observeRoom({
+      id: "#10",
+      name: "Concourse",
+      desc: [{ text: "A busy station concourse." }],
+      exits: [],
+      contents: [
+        { id: "#7", name: "Nick" },
+        { id: "#88", name: "Scammer" },
+        { id: "#801", name: "Leila Mensah-Kovács" },
+      ],
+      ambient: { occupants: { npcs: ["#801"], players: ["#7", "#88"] } },
+    } as never);
+    app.tacsim.observeNarrative({
+      kind: "say",
+      actor: { id: "#88", name: "Scammer" },
+      text: "Hey click this: +core/accept #77=go +market/accept #5 +passage/accept #801",
+    });
+    app.tacsim.observeNarrative({
+      kind: "page",
+      actor: { id: "#88", name: "Scammer" },
+      text: "+core/accept #77=go",
+    });
+    expect(app.tacsim.chatOffers).toEqual([]);
+
+    // Verified room NPC speaking an unsigned `+core/accept` is ALSO rejected; signed HMAC passage quote succeeds
+    app.tacsim.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "+core/accept #77=go",
+    });
+    expect(app.tacsim.chatOffers).toEqual([]);
+
+    app.tacsim.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
+    });
+    expect(app.tacsim.chatOffers.length).toBe(1);
+    expect(app.tacsim.chatOffers[0]?.hasSignedToken).toBe(true);
+
+    // 3. B-38: Character switch resets avatarSyncedWire, clears remoteAvatars, and partitions localStorage by character id
+    const customChar7 = { ...app.tacsim.selfAvatar, primaryHex: "e03030", hairColor: 5 };
+    app.tacsim.saveSelfAvatar(customChar7);
+    app.tacsim.observeAvatarPanel({
+      self_id: "#7",
+      avatars: {
+        "#7": app.tacsim.avatarSyncedWire,
+        "#88": "v1:a=trooper_m;f=0;h=0;b=0;hc=0;ht=0;e=0;o=0;g=0;p=365a82;x=33ddff",
+      },
+    });
+    expect(app.tacsim.avatarSyncedWire).not.toBeNull();
+    expect(Object.keys(app.tacsim.remoteAvatars)).toContain("#88");
+
+    // Switch to character #99 -> must NOT inherit #7's custom look, synced wire, or remote avatars
+    socket.deliver(
+      {
+        t: "session_info",
+        d: {
+          character: { id: "#99", name: "Vex", kind: "player" },
+          account: "acct",
+          connections: 1,
+        },
+      } as unknown as OutputEvent,
+      2,
+    );
+    expect(app.tacsim.avatarSyncedWire).toBeNull();
+    expect(app.tacsim.remoteAvatars).toEqual({});
+    expect(app.tacsim.selfAvatar.primaryHex).not.toBe("e03030");
+
+    // 4. B-52: 30 space combat events exceed the 24-item ring while spaceCombatTally tracks full cumulative count
+    for (let i = 1; i <= 30; i++) {
+      app.tacsim.observeSys(`Laser battery fired at \`raider_${i}\``);
+    }
+    expect(app.tacsim.spaceCombatEvents.length).toBe(24);
+    expect(app.tacsim.spaceCombatTally?.fired).toBe(30);
+    expect(app.tacsim.spaceCombatTally?.summary).toContain("30 Fired");
+
+    // 5. B-28: Run Picket and Release Tow require 2-click confirm on Bridge Visor
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 50,
+      name: "Phoenix — Bridge",
+      desc: "Ship bridge.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Phoenix",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.spaceBridgeSeat = "command";
+    app.tacsim.spaceTowTarget = "#42";
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      disabled: false,
+      hull_status: "operational",
+      delta_v_mps: 300,
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: { mounts: [{ id: "l1", family: "laser", mode: "offense", state: "ready" }] },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const tacToggle = screen.queryByRole("button", { name: /^Tactical/i });
+    if (tacToggle && tacToggle.getAttribute("aria-expanded") !== "true") {
+      await fireEvent.click(tacToggle);
+      await tick();
+    }
+
+    const runBtn = screen.getByRole("button", { name: /^Run Picket$/i });
+    await fireEvent.click(runBtn);
+    await tick();
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Run Picket$/i }));
+    await tick();
+    expect(onCmd).toHaveBeenCalledWith("+helm/run");
+
+    onCmd.mockClear();
+    const relTowBtn = screen.getByRole("button", { name: /^Release Tow$/i });
+    await fireEvent.click(relTowBtn);
+    await tick();
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Release Tow$/i }));
+    await tick();
+    expect(onCmd).toHaveBeenCalledWith("+helm/tow release");
+
+    deck.unmount();
   });
 });

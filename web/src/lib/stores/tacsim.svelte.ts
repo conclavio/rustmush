@@ -91,6 +91,7 @@ import {
   type TradeStateDelta,
 } from "../tacsim/trade";
 import {
+  accumulateSpaceCombatTally,
   decodeSpaceFireFeed,
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
@@ -98,6 +99,7 @@ import {
   parseSpaceCombatEvent,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
+  type SpaceCombatTally,
   type SpaceFireSnapshot,
 } from "../tacsim/space-fire";
 import {
@@ -113,6 +115,7 @@ import {
   emptySquadAndLogState,
   foldSquadAndLogOutput,
   prepareFreshBlackBox,
+  prepareFreshPartyQuery,
   type SquadAndLogState,
 } from "../tacsim/squadAndLog";
 import {
@@ -191,8 +194,90 @@ export interface TacsimTransportHooks {
   /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
   sendSilentQuery?: (line: string) => void;
   selfCharacterId: () => string | null;
+  /** Optional active character display name for self-scoped system parsers (B-22). */
+  selfCharacterName?: () => string | null;
   /** Optional session/server/character scope key to partition pack caches across switches. */
   sessionScopeKey?: () => string | null;
+}
+
+export type PendingSysParserFamily =
+  | "marketHistory"
+  | "marketDepth"
+  | "jobBoard"
+  | "industry"
+  | "debts"
+  | "sailingOrders"
+  | "coopStatement"
+  | "activeRoster"
+  | "activeContracts"
+  | "personalMarket"
+  | "bayReport"
+  | "coreDesk"
+  | "accountStanding"
+  | "sortieBoard"
+  | "pilotCondition"
+  | "miningClaims"
+  | "orbitalAssay"
+  | "worldAffairs"
+  | "squadAndLog"
+  | "quartersAndRelay"
+  | "complianceAndTickets"
+  | "travelSeatsOrders"
+  | "sceneAndNpcIntel"
+  | "relayFoundryAndMuster"
+  | "fieldAndRigs"
+  | "worldgenBuilder"
+  | "simHistory";
+
+export interface ObserveSysResult {
+  consumedBySilentQuery: boolean;
+}
+
+const PENDING_QUERY_WINDOW_MS = 6_000;
+const UI_QUERY_THROTTLE_MS = 2_500;
+const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
+const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
+const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
+
+/**
+ * Review B-01: Maps an outbound command sent by this client to the specific text-parser
+ * families authorized to consume its system reply lines.
+ */
+export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserFamily[] {
+  const trimmed = (rawCmd ?? "").trim();
+  if (!trimmed) return [];
+  const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
+  const out: PendingSysParserFamily[] = [];
+  if (head === "+market/history") out.push("marketHistory");
+  else if (head === "+market/depth") out.push("marketDepth");
+  else if (head === "+market/jobs") out.push("jobBoard");
+  else if (head === "+market/mine" || head === "+market/post" || head === "+market/withdraw") out.push("personalMarket");
+  else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
+  else if (head === "+debts" || head.startsWith("+debts/")) out.push("debts");
+  else if (head === "+ship/orders" || head === "+ship/order") out.push("sailingOrders");
+  else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
+  else if (head === "+sortie/crew") out.push("jobBoard", "sortieBoard");
+  else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
+  else if (head === "+sortie/contract" || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
+  else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster");
+  else if (head === "+haul" || head.startsWith("+haul/") || head === "+escort" || head.startsWith("+escort/") || head === "+survey" || head.startsWith("+survey/") || head === "+salvage" || head.startsWith("+salvage/")) out.push("activeContracts");
+  else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
+  else if (head === "+core" || head.startsWith("+core/")) out.push("coreDesk");
+  else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
+  else if (head === "+mine" || head.startsWith("+mine/")) out.push("miningClaims", "orbitalAssay");
+  else if (head === "+factions" || head === "+faction" || head.startsWith("+faction/") || head === "+clocks" || head === "+territory" || head === "+operation" || head.startsWith("+operation/") || head === "+chronicle" || head.startsWith("+chronicle/")) out.push("worldAffairs");
+  else if (head === "+standing" || head.startsWith("+standing/")) out.push("worldAffairs", "accountStanding");
+  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+hull/box" || head === "+notes" || head === "+note") out.push("squadAndLog");
+  else if (head === "+home" || head.startsWith("+home/") || head === "+stations" || head === "+relay" || head.startsWith("+relay/")) out.push("quartersAndRelay");
+  else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
+  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "accountStanding");
+  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head === "+order") out.push("travelSeatsOrders");
+  else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
+  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
+  else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) out.push("fieldAndRigs");
+  else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
+  else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
+  return out;
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
@@ -325,6 +410,8 @@ export class TacsimPortStore {
   orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
   /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
+  /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
+  spaceCombatTally = $state<SpaceCombatTally | null>(null);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
@@ -380,6 +467,11 @@ export class TacsimPortStore {
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
+  #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
+  #recentQuerySentAtMs = new Map<string, number>();
+  #mailReadState: "idle" | "header" | "body" = "idle";
+  #inRecapStream = false;
+  #avatarCharacterKey: string | null = null;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -549,6 +641,7 @@ export class TacsimPortStore {
     this.spaceFire = emptySpaceFireSnapshot();
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.spaceCombatEvents = [];
+    this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
     this.spaceTowTarget = null;
@@ -565,7 +658,96 @@ export class TacsimPortStore {
     this.#activeSessionScopeKey = null;
     this.#pendingQuote = null;
     this.#awaitingAppendTradePage = false;
+    this.#pendingSysQueries.clear();
+    this.#recentQuerySentAtMs.clear();
+    this.#mailReadState = "idle";
+    this.#inRecapStream = false;
+    // Review B-38: Never leak prior character's avatar or synced wire into the next session/character.
+    this.avatarSyncedWire = null;
+    this.remoteAvatars = {};
+    const charId = this.#hooks.selfCharacterId();
+    this.#avatarCharacterKey = charId;
+    this.selfAvatar = loadLocalAvatar(charId);
     this.#resetPackCaches();
+  }
+
+  /**
+   * Review B-38: Re-scopes local avatar storage & resets synced/remote avatar state whenever
+   * the connected character id changes.
+   */
+  syncCharacterAvatarScope(): void {
+    const charId = this.#hooks.selfCharacterId();
+    if (charId === this.#avatarCharacterKey) return;
+    this.#avatarCharacterKey = charId;
+    this.avatarSyncedWire = null;
+    this.remoteAvatars = {};
+    this.selfAvatar = loadLocalAvatar(charId);
+  }
+
+  /**
+   * Review B-01 / B-25: Authorizes the matching text-parser families for an outbound command
+   * sent by this client so unsolicited system lines (mail bodies, +recap emits, room prose)
+   * cannot inject rows or buttons into UI panels.
+   */
+  recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
+    const families = classifyPendingParserFamilies(rawCmd);
+    if (families.length === 0) return;
+    const trimmed = rawCmd.trim().toLowerCase();
+    if (trimmed === "+party" || trimmed.startsWith("+party ")) {
+      this.squadAndLog = prepareFreshPartyQuery(this.squadAndLog);
+    }
+    for (const fam of families) {
+      const existing = this.#pendingSysQueries.get(fam);
+      // If a visible user command runs while a silent query is pending for the same family,
+      // clear the silent flag so the user's visible command reply is never hidden.
+      const keepSilent = silent && (existing ? existing.silent : true);
+      this.#pendingSysQueries.set(fam, {
+        expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
+        silent: keepSilent,
+      });
+    }
+  }
+
+  #pendingQueryEntry(
+    fam: PendingSysParserFamily,
+    nowMs: number,
+  ): { expiresAtMs: number; silent: boolean } | null {
+    const entry = this.#pendingSysQueries.get(fam);
+    if (!entry) return null;
+    if (nowMs > entry.expiresAtMs) {
+      this.#pendingSysQueries.delete(fam);
+      return null;
+    }
+    return entry;
+  }
+
+  #dispatchUiQuery(cmd: string, force = false): boolean {
+    const trimmed = cmd.trim();
+    if (!trimmed) return false;
+    const key = trimmed.toLowerCase();
+    const now = Date.now();
+    // Review B-26: Deduplicate and throttle repeated silent modal hydration queries so
+    // switching between Squad and World modals never trips the server flood limit.
+    if (!force) {
+      const prevAt = this.#recentQuerySentAtMs.get(key);
+      if (prevAt !== undefined && now - prevAt < UI_QUERY_THROTTLE_MS) {
+        return false;
+      }
+    }
+    this.#recentQuerySentAtMs.set(key, now);
+    if (this.#hooks.sendSilentQuery) {
+      this.recordOutboundCommand(trimmed, true, now);
+      this.#hooks.sendSilentQuery(trimmed);
+    } else {
+      this.recordOutboundCommand(trimmed, false, now);
+      this.#hooks.sendCommand(trimmed);
+    }
+    return true;
+  }
+
+  #isVerifiedRoomNpc(actor: ObjRef | null | undefined): boolean {
+    if (!actor?.id) return false;
+    return this.ambient.npcIds.has(actor.id);
   }
 
   observeRoom(view: RoomView): void {
@@ -579,6 +761,13 @@ export class TacsimPortStore {
     if (prevRoomId !== null && prevRoomId !== view.id) {
       this.actorComposing = {};
       this.chatOffers = [];
+      // Review B-38: Prune stale remote avatars from prior rooms upon room transition.
+      const presentIds = new Set((view.contents ?? []).map((c) => c.id));
+      const kept: Record<string, AvatarProfile> = {};
+      for (const [id, prof] of Object.entries(this.remoteAvatars)) {
+        if (presentIds.has(id)) kept[id] = prof;
+      }
+      this.remoteAvatars = kept;
     }
     const dec = decodeTacsimRoomAmbient(view);
     this.ambient = dec;
@@ -716,11 +905,19 @@ export class TacsimPortStore {
       this.#pushModalLine(`${who}${displayPlain.trim()}`);
     }
     if (plain.trim().length > 0) {
+      // Review B-29: Never synthesize clickable offer chips from player say, page, pose, or ooc lines.
+      // Only allow server-signed HMAC offers when spoken by a verified room NPC.
+      const isDirectNpcSpeech =
+        (ev.kind === "say" || ev.kind === "emit") &&
+        ev.actor != null &&
+        this.#isVerifiedRoomNpc(ev.actor);
+      const source = isDirectNpcSpeech ? "npc_narrative" : "player_narrative";
       const nextOffers = foldChatOffersFromLine(
         this.chatOffers,
         this.#knownOfferActorNames,
         plain,
         ev.actor?.name ?? null,
+        source,
       );
       if (nextOffers !== this.chatOffers) {
         this.chatOffers = nextOffers;
@@ -738,69 +935,288 @@ export class TacsimPortStore {
     };
   }
 
-  observeSys(line: string): void {
-    const history = foldMarketHistoryLine(this.marketHistoryLines, line);
-    if (history !== null) this.marketHistoryLines = history;
-    const depth = foldMarketDepthLines(this.marketDepthLines, line);
-    if (depth !== null) this.marketDepthLines = depth;
-    const jobs = foldJobBoardLines(this.jobBoardLines, line);
-    if (jobs !== null) this.jobBoardLines = jobs;
-    const industry = foldIndustryOrderLines(this.industryOrderLines, line);
-    if (industry !== null) this.industryOrderLines = industry;
-    const debts = foldDebtLines(this.debtLines, line);
-    if (debts !== null) this.debtLines = debts;
-    const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
-    if (sailingOrders !== null) this.sailingOrderLines = sailingOrders;
-    const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
-    if (coopStmt !== null) this.coopStatementLines = coopStmt;
-    const roster = foldActiveRosterLines(this.activeRosterLines, line);
-    if (roster !== null) this.activeRosterLines = roster;
-    const contracts = foldActiveContractsLines(this.activeContractLines, line);
-    if (contracts !== null) this.activeContractLines = contracts;
-    const personal = foldPersonalMarketLines(this.personalMarketLines, line);
-    if (personal !== null) this.personalMarketLines = personal;
-    const bay = foldBayLines(this.bayReportLines, line);
-    if (bay !== null) this.bayReportLines = bay;
-    const coreDesk = foldCoreLines(this.coreDeskLines, line);
-    if (coreDesk !== null) this.coreDeskLines = coreDesk;
-    const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
-    if (acctStanding !== null) this.accountStandingLines = acctStanding;
-    const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
-    if (sortieBoard !== null) this.sortieBoardLines = sortieBoard;
-    const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
-    if (pilotCond !== null) this.pilotConditionLines = pilotCond;
-    const claims = foldMiningClaimsLines(this.miningClaimLines, line);
-    if (claims !== null) this.miningClaimLines = claims;
-    const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
-    if (nextAssay !== null) this.orbitalClusterAssay = nextAssay;
-    const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-    if (nextWorld !== null) this.worldAffairs = nextWorld;
-    const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
-    if (nextSquad !== null) this.squadAndLog = nextSquad;
-    const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-    if (nextQuarters !== null) this.quartersAndRelay = nextQuarters;
-    const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
-    if (nextComp !== null) this.complianceAndTickets = nextComp;
-    const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-    if (nextTso.changed) this.travelSeatsOrders = nextTso.next;
-    const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
-    if (nextSceneIntel.changed) this.sceneAndNpcIntel = nextSceneIntel.next;
-    const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-    if (nextRfm.changed) this.relayFoundryAndMuster = nextRfm.next;
-    const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
-    if (nextFieldRigs.changed) this.fieldAndRigs = nextFieldRigs.next;
-    const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-    if (nextBuilder.changed) this.worldgenBuilder = nextBuilder.next;
+  observeSys(line: string): ObserveSysResult {
+    const trimmed = line.trim();
+    const now = Date.now();
+
+    // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
+    // so arbitrary player-mailed text can NEVER fold into panel state or offer chips.
+    if (MAIL_HEADER_START_RE.test(trimmed)) {
+      this.#mailReadState = "header";
+      this.#inRecapStream = false;
+      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      return { consumedBySilentQuery: false };
+    }
+    if (this.#mailReadState === "header") {
+      if (trimmed === "----") {
+        this.#mailReadState = "body";
+        return { consumedBySilentQuery: false };
+      }
+      if (MAIL_HEADER_LINE_RE.test(trimmed) || trimmed.length === 0) {
+        return { consumedBySilentQuery: false };
+      }
+      this.#mailReadState = "idle";
+    } else if (this.#mailReadState === "body") {
+      if (trimmed === "----") {
+        this.#mailReadState = "idle";
+      }
+      return { consumedBySilentQuery: false };
+    }
+
+    // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
+    // replayed player emits go ONLY to `sceneAndNpcIntel` when pending and NEVER to any other panel.
+    if (RECAP_HEADER_RE.test(trimmed)) {
+      this.#inRecapStream = true;
+      const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
+      let consumedSilent = false;
+      if (pendingRecap) {
+        const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
+        if (nextSceneIntel.changed) {
+          this.sceneAndNpcIntel = nextSceneIntel.next;
+          consumedSilent = pendingRecap.silent;
+        }
+      }
+      return { consumedBySilentQuery: consumedSilent };
+    }
+    if (this.#inRecapStream) {
+      if (line.startsWith("  ") || trimmed.length === 0) {
+        const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
+        let consumedSilent = false;
+        if (pendingRecap) {
+          const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
+          if (nextSceneIntel.changed) {
+            this.sceneAndNpcIntel = nextSceneIntel.next;
+            consumedSilent = pendingRecap.silent;
+          }
+        }
+        return { consumedBySilentQuery: consumedSilent };
+      }
+      this.#inRecapStream = false;
+    }
+
+    let consumedBySilentQuery = false;
+    const markConsumed = (entry: { silent: boolean } | null): void => {
+      if (entry?.silent) consumedBySilentQuery = true;
+    };
+
+    const pHist = this.#pendingQueryEntry("marketHistory", now);
+    if (pHist) {
+      const history = foldMarketHistoryLine(this.marketHistoryLines, line);
+      if (history !== null) {
+        this.marketHistoryLines = history;
+        markConsumed(pHist);
+      }
+    }
+    const pDepth = this.#pendingQueryEntry("marketDepth", now);
+    if (pDepth) {
+      const depth = foldMarketDepthLines(this.marketDepthLines, line);
+      if (depth !== null) {
+        this.marketDepthLines = depth;
+        markConsumed(pDepth);
+      }
+    }
+    const pJobs = this.#pendingQueryEntry("jobBoard", now);
+    if (pJobs) {
+      const jobs = foldJobBoardLines(this.jobBoardLines, line);
+      if (jobs !== null) {
+        this.jobBoardLines = jobs;
+        markConsumed(pJobs);
+      }
+    }
+    const pInd = this.#pendingQueryEntry("industry", now);
+    if (pInd) {
+      const industry = foldIndustryOrderLines(this.industryOrderLines, line);
+      if (industry !== null) {
+        this.industryOrderLines = industry;
+        markConsumed(pInd);
+      }
+    }
+    const pDebts = this.#pendingQueryEntry("debts", now);
+    if (pDebts) {
+      const debts = foldDebtLines(this.debtLines, line);
+      if (debts !== null) {
+        this.debtLines = debts;
+        markConsumed(pDebts);
+      }
+    }
+    const pSail = this.#pendingQueryEntry("sailingOrders", now);
+    if (pSail) {
+      const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
+      if (sailingOrders !== null) {
+        this.sailingOrderLines = sailingOrders;
+        markConsumed(pSail);
+      }
+    }
+    const pCoop = this.#pendingQueryEntry("coopStatement", now);
+    if (pCoop) {
+      const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
+      if (coopStmt !== null) {
+        this.coopStatementLines = coopStmt;
+        markConsumed(pCoop);
+      }
+    }
+    const pRoster = this.#pendingQueryEntry("activeRoster", now);
+    if (pRoster) {
+      const roster = foldActiveRosterLines(this.activeRosterLines, line);
+      if (roster !== null) {
+        this.activeRosterLines = roster;
+        markConsumed(pRoster);
+      }
+    }
+    const pContracts = this.#pendingQueryEntry("activeContracts", now);
+    if (pContracts) {
+      const contracts = foldActiveContractsLines(this.activeContractLines, line);
+      if (contracts !== null) {
+        this.activeContractLines = contracts;
+        markConsumed(pContracts);
+      }
+    }
+    const pPersonal = this.#pendingQueryEntry("personalMarket", now);
+    if (pPersonal) {
+      const personal = foldPersonalMarketLines(this.personalMarketLines, line);
+      if (personal !== null) {
+        this.personalMarketLines = personal;
+        markConsumed(pPersonal);
+      }
+    }
+    const pBay = this.#pendingQueryEntry("bayReport", now);
+    if (pBay) {
+      const bay = foldBayLines(this.bayReportLines, line);
+      if (bay !== null) {
+        this.bayReportLines = bay;
+        markConsumed(pBay);
+      }
+    }
+    const pCore = this.#pendingQueryEntry("coreDesk", now);
+    if (pCore) {
+      const coreDesk = foldCoreLines(this.coreDeskLines, line);
+      if (coreDesk !== null) {
+        this.coreDeskLines = coreDesk;
+        markConsumed(pCore);
+      }
+    }
+    const pAcct = this.#pendingQueryEntry("accountStanding", now);
+    if (pAcct) {
+      const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
+      if (acctStanding !== null) {
+        this.accountStandingLines = acctStanding;
+        markConsumed(pAcct);
+      }
+    }
+    const pSortie = this.#pendingQueryEntry("sortieBoard", now);
+    if (pSortie) {
+      const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
+      if (sortieBoard !== null) {
+        this.sortieBoardLines = sortieBoard;
+        markConsumed(pSortie);
+      }
+    }
+    const pCond = this.#pendingQueryEntry("pilotCondition", now);
+    if (pCond) {
+      const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
+      if (pilotCond !== null) {
+        this.pilotConditionLines = pilotCond;
+        markConsumed(pCond);
+      }
+    }
+    const pClaims = this.#pendingQueryEntry("miningClaims", now);
+    if (pClaims) {
+      const claims = foldMiningClaimsLines(this.miningClaimLines, line);
+      if (claims !== null) {
+        this.miningClaimLines = claims;
+        markConsumed(pClaims);
+      }
+    }
+    const pAssay = this.#pendingQueryEntry("orbitalAssay", now);
+    if (pAssay) {
+      const nextAssay = foldOrbitalMiningAssayLine(this.orbitalClusterAssay, line);
+      if (nextAssay !== null) {
+        this.orbitalClusterAssay = nextAssay;
+        markConsumed(pAssay);
+      }
+    }
+    const pWorld = this.#pendingQueryEntry("worldAffairs", now);
+    if (pWorld) {
+      const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
+      if (nextWorld !== null) {
+        this.worldAffairs = nextWorld;
+        markConsumed(pWorld);
+      }
+    }
+    const pSquad = this.#pendingQueryEntry("squadAndLog", now);
+    if (pSquad) {
+      const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
+      if (nextSquad !== null) {
+        this.squadAndLog = nextSquad;
+        markConsumed(pSquad);
+      }
+    }
+    const pQuarters = this.#pendingQueryEntry("quartersAndRelay", now);
+    if (pQuarters) {
+      const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
+      if (nextQuarters !== null) {
+        this.quartersAndRelay = nextQuarters;
+        markConsumed(pQuarters);
+      }
+    }
+    const pComp = this.#pendingQueryEntry("complianceAndTickets", now);
+    if (pComp) {
+      const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
+      if (nextComp !== null) {
+        this.complianceAndTickets = nextComp;
+        markConsumed(pComp);
+      }
+    }
+    const pTso = this.#pendingQueryEntry("travelSeatsOrders", now);
+    if (pTso) {
+      const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
+      if (nextTso.changed) {
+        this.travelSeatsOrders = nextTso.next;
+        markConsumed(pTso);
+      }
+    }
+    const pSceneIntel = this.#pendingQueryEntry("sceneAndNpcIntel", now);
+    if (pSceneIntel) {
+      const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
+      if (nextSceneIntel.changed) {
+        this.sceneAndNpcIntel = nextSceneIntel.next;
+        markConsumed(pSceneIntel);
+      }
+    }
+    const pRfm = this.#pendingQueryEntry("relayFoundryAndMuster", now);
+    if (pRfm) {
+      const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
+      if (nextRfm.changed) {
+        this.relayFoundryAndMuster = nextRfm.next;
+        markConsumed(pRfm);
+      }
+    }
+    const pField = this.#pendingQueryEntry("fieldAndRigs", now);
+    if (pField) {
+      const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+      if (nextFieldRigs.changed) {
+        this.fieldAndRigs = nextFieldRigs.next;
+        markConsumed(pField);
+      }
+    }
+    const pBuild = this.#pendingQueryEntry("worldgenBuilder", now);
+    if (pBuild) {
+      const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
+      if (nextBuilder.changed) {
+        this.worldgenBuilder = nextBuilder.next;
+        markConsumed(pBuild);
+      }
+    }
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
       line,
       null,
+      "sys",
     );
     if (nextOffers !== this.chatOffers) {
       this.chatOffers = nextOffers;
     }
-    const trimmed = line.trim();
     const prevDocked = this.trade.hullDocked;
     const prevHasVoyage = this.trade.voyage !== null;
     const uwMatch = /under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?/i.exec(
@@ -886,6 +1302,7 @@ export class TacsimPortStore {
       this.spaceGuidanceMode = null;
       this.spaceAutopilotDest = null;
       this.spaceClampedDerelict = null;
+      this.spaceCombatTally = null;
     }
     const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
     const towLockMatch = /tow line locked to disabled derelict\s+(#\d+)/i.exec(trimmed);
@@ -894,7 +1311,8 @@ export class TacsimPortStore {
         trimmed,
       );
     const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
-    const seatMatch = /\bnow holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
+    // Review B-22: Only update our own bridge seat pill when the assigned actor is "You" or matches our own character name.
+    const seatMatch = /^(.+?)\s+now holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
     if (guidMatch?.[1]) {
       this.spaceGuidanceMode = guidMatch[1].toLowerCase();
     } else if (/^decoupled from corridor leg\b|already decoupled in free flight/i.test(trimmed)) {
@@ -902,8 +1320,12 @@ export class TacsimPortStore {
       this.spaceAutopilotDest = null;
     } else if (apMatch?.[1]) {
       this.spaceAutopilotDest = apMatch[1].trim();
-    } else if (seatMatch?.[1]) {
-      this.spaceBridgeSeat = seatMatch[1].toLowerCase();
+    } else if (seatMatch?.[1] && seatMatch?.[2]) {
+      const assignedWho = seatMatch[1].trim().toLowerCase();
+      const selfName = (this.#hooks.selfCharacterName?.() ?? "").trim().toLowerCase();
+      if (assignedWho === "you" || (selfName.length > 0 && assignedWho === selfName)) {
+        this.spaceBridgeSeat = seatMatch[2].toLowerCase();
+      }
     } else if (/vacate your bridge station/i.test(trimmed)) {
       this.spaceBridgeSeat = null;
     } else if (clampLockMatch?.[1] || clampLockMatch?.[2]) {
@@ -915,12 +1337,18 @@ export class TacsimPortStore {
       this.spaceTowTarget = null;
       this.spaceClampedDerelict = null;
     }
-    const simHist = parseSimHistoryMatchLines(line);
-    if (simHist.length > 0) {
-      this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
+    const pSimHist = this.#pendingQueryEntry("simHistory", now);
+    if (pSimHist) {
+      const simHist = parseSimHistoryMatchLines(line);
+      if (simHist.length > 0) {
+        this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
+        markConsumed(pSimHist);
+      }
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {
+      // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
+      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, spaceEv);
       this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-24);
       const isPdcConfigToggle =
         spaceEv.kind === "pdc" &&
@@ -942,6 +1370,7 @@ export class TacsimPortStore {
     if (this.activeModal !== null && trimmed.length > 0) {
       this.#pushModalLine(trimmed);
     }
+    return { consumedBySilentQuery };
   }
 
   observePortTrade(data: unknown): void {
@@ -1011,6 +1440,18 @@ export class TacsimPortStore {
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
+    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
+    const obj = asObj(data);
+    const rawSeat = obj
+      ? (typeof obj["seat"] === "string"
+          ? obj["seat"]
+          : typeof obj["bridge_seat"] === "string"
+            ? obj["bridge_seat"]
+            : null)
+      : null;
+    if (rawSeat && /^(command|helm|tactical|ew|engineering|flight_ops)$/i.test(rawSeat.trim())) {
+      this.spaceBridgeSeat = rawSeat.trim().toLowerCase();
+    }
   }
 
   observeContentFeed(data: unknown): void {
@@ -1225,180 +1666,163 @@ export class TacsimPortStore {
     } else if (kind === "trade" || kind === "inventory" || kind === "sailing" || kind === "sim") {
       this.requestPortTrade();
       if (kind === "sailing") {
-        (this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand)("+ship/orders");
+        this.#dispatchUiQuery("+ship/orders");
       }
     } else if (kind === "world") {
-      this.refreshWorldAffairs("all");
-      this.refreshComplianceAndTickets();
-      this.refreshSceneAndRecap();
-      this.refreshIntelLog();
-      this.refreshWorldgenBuilder();
+      // Review B-26: Query ONLY the default active tab on open instead of flooding 13 commands at once.
+      this.refreshWorldAffairs("factions");
     } else if (kind === "squad") {
-      this.refreshSquadAndLog("all");
-      this.refreshQuartersAndRelay("all");
-      this.refreshTravelSeatsOrders("all");
-      this.refreshFieldAndRigs();
+      // Review B-26: Query ONLY the default active tab on open instead of flooding 17 commands at once.
+      this.refreshSquadAndLog("party");
     }
   }
 
-  refreshFieldAndRigs(): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query("+field");
-    query("+tv");
+  refreshFieldAndRigs(force = false): void {
+    this.#dispatchUiQuery("+field", force);
+    this.#dispatchUiQuery("+tv", force);
   }
 
-  refreshTravelSeatsOrders(scope: "all" | "travel" | "command"): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+  refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
     if (scope === "all" || scope === "travel") {
-      query("+travel/status");
-      query("+travel");
-      query("+stakeout");
+      this.#dispatchUiQuery("+travel/status", force);
+      this.#dispatchUiQuery("+travel", force);
+      this.#dispatchUiQuery("+stakeout", force);
     }
     if (scope === "all" || scope === "command") {
-      query("+seat/list");
-      this.travelSeatsOrders = prepareFreshOrdersQuery(this.travelSeatsOrders);
-      query("+orders");
+      this.#dispatchUiQuery("+seat/list", force);
+      if (this.#dispatchUiQuery("+orders", force)) {
+        this.travelSeatsOrders = prepareFreshOrdersQuery(this.travelSeatsOrders);
+      }
     }
   }
 
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "billets" | "relay"): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+  refreshQuartersAndRelay(scope: "all" | "quarters" | "billets" | "relay", force = false): void {
     if (scope === "all" || scope === "quarters") {
-      this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
-      query("+home");
+      if (this.#dispatchUiQuery("+home", force)) {
+        this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
+      }
     }
     if (scope === "all" || scope === "billets") {
-      query("+stations");
+      this.#dispatchUiQuery("+stations", force);
     }
     if (scope === "all" || scope === "relay") {
-      this.quartersAndRelay = prepareFreshRelayReceipts(this.quartersAndRelay);
-      query("+relay");
-      query("+relay/receipts");
-      query("+relaypair");
-      query("+relayfleet");
+      if (this.#dispatchUiQuery("+relay", force)) {
+        this.quartersAndRelay = prepareFreshRelayReceipts(this.quartersAndRelay);
+      }
+      this.#dispatchUiQuery("+relay/receipts", force);
+      this.#dispatchUiQuery("+relaypair", force);
+      this.#dispatchUiQuery("+relayfleet", force);
     }
   }
 
   inspectOperationMuster(opId: string): void {
     const cmd = buildMusterCommand(opId, false);
     if (!cmd) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query(cmd);
+    this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshSquadAndLog(scope: "all" | "party" | "blackbox" | "law" | "notes"): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+  refreshSquadAndLog(scope: "all" | "party" | "blackbox" | "law" | "notes", force = false): void {
     if (scope === "all" || scope === "party") {
-      query("+party");
+      this.#dispatchUiQuery("+party", force);
     }
     if (scope === "all" || scope === "law") {
-      query("+law");
+      this.#dispatchUiQuery("+law", force);
     }
     if (scope === "all" || scope === "notes") {
-      query("+notes");
+      this.#dispatchUiQuery("+notes", force);
     }
     if (scope === "all" || scope === "blackbox") {
       const boxCmd = buildBlackBoxCommand(this.trade.hullId, 24);
-      if (boxCmd) {
+      if (boxCmd && this.#dispatchUiQuery(boxCmd, force)) {
         this.squadAndLog = prepareFreshBlackBox(this.squadAndLog);
-        query(boxCmd);
       }
     }
   }
 
-  refreshWorldAffairs(scope: "all" | "factions" | "clocks" | "territory" | "chronicle"): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+  refreshWorldAffairs(scope: "all" | "factions" | "clocks" | "territory" | "chronicle", force = false): void {
     if (scope === "all" || scope === "factions") {
-      query("+factions");
-      query("+standing");
+      this.#dispatchUiQuery("+factions", force);
+      this.#dispatchUiQuery("+standing", force);
     }
     if (scope === "all" || scope === "clocks") {
-      query("+clocks");
+      this.#dispatchUiQuery("+clocks", force);
     }
     if (scope === "all" || scope === "territory") {
-      query("+territory");
-      query("+operation");
+      this.#dispatchUiQuery("+territory", force);
+      this.#dispatchUiQuery("+operation", force);
     }
     if (scope === "all" || scope === "chronicle") {
-      query("+chronicle");
+      this.#dispatchUiQuery("+chronicle", force);
     }
   }
 
   inspectWorldFaction(factionName: string): void {
     this.worldAffairs = selectWorldFaction(this.worldAffairs, factionName);
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     const facCmd = buildFactionInspectCommand(factionName);
     const standCmd = buildStandingInspectCommand(factionName);
-    if (facCmd) query(facCmd);
-    if (standCmd) query(standCmd);
+    if (facCmd) this.#dispatchUiQuery(facCmd, true);
+    if (standCmd) this.#dispatchUiQuery(standCmd, true);
   }
 
   requestChronicleArchivePage(page: number): void {
     if (!Number.isInteger(page) || page < 0) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query(`+chronicle/archive ${page}`);
+    this.#dispatchUiQuery(`+chronicle/archive ${page}`, true);
   }
 
-  refreshComplianceAndTickets(): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    this.complianceAndTickets = prepareFreshRecord(this.complianceAndTickets);
-    query("+record");
-    query("+enduser");
-    query("+jobs");
+  refreshComplianceAndTickets(force = false): void {
+    if (this.#dispatchUiQuery("+record", force)) {
+      this.complianceAndTickets = prepareFreshRecord(this.complianceAndTickets);
+    }
+    this.#dispatchUiQuery("+enduser", force);
+    this.#dispatchUiQuery("+jobs", force);
   }
 
-  refreshSceneAndRecap(): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query("+scene");
-    this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, null);
-    query("+recap");
+  refreshSceneAndRecap(force = false): void {
+    this.#dispatchUiQuery("+scene", force);
+    if (this.#dispatchUiQuery("+recap", force)) {
+      this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, null);
+    }
   }
 
   requestRecapArchivePage(page: number): void {
     const safePage = Math.max(0, Math.floor(page));
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, safePage);
-    query(buildRecapCommand(safePage));
+    if (this.#dispatchUiQuery(buildRecapCommand(safePage), true)) {
+      this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, safePage);
+    }
   }
 
-  refreshIntelLog(subjectFilter?: string): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query(buildIntelQueryCommand(subjectFilter));
+  refreshIntelLog(subjectFilter?: string, force = false): void {
+    this.#dispatchUiQuery(buildIntelQueryCommand(subjectFilter), force);
   }
 
   queryNpcRelationship(npcName: string): void {
     const cmd = buildNpcRelationshipCommand(npcName);
     if (!cmd) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     this.sceneAndNpcIntel = prepareRelationshipQuery(this.sceneAndNpcIntel, npcName);
-    query(cmd);
+    this.#dispatchUiQuery(cmd, true);
   }
 
   queryNpcLore(npcName: string, topic: string): void {
     const cmd = buildNpcLoreCommand(npcName, topic);
     if (!cmd) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     this.sceneAndNpcIntel = prepareLoreQuery(this.sceneAndNpcIntel, npcName, topic);
-    query(cmd);
+    this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshWorldgenBuilder(): void {
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query("+build/status");
+  refreshWorldgenBuilder(force = false): void {
+    this.#dispatchUiQuery("+build/status", force);
   }
 
   inspectBuildProposal(id: string): void {
     const cmd = buildProposalShowCommand(id);
     if (!cmd) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query(cmd);
+    this.#dispatchUiQuery(cmd, true);
   }
 
   inspectSupportTicket(jobId: string): void {
     const cmd = buildTicketReadCommand(jobId);
     if (!cmd) return;
-    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
-    query(cmd);
+    this.#dispatchUiQuery(cmd, true);
   }
 
   openInventoryModal(goodId?: string): void {
@@ -1698,6 +2122,7 @@ export class TacsimPortStore {
       scope !== this.#activeSessionScopeKey
     ) {
       this.#resetPackCaches();
+      this.syncCharacterAvatarScope();
     }
     if (scope !== null) {
       this.#activeSessionScopeKey = scope;
@@ -1877,7 +2302,7 @@ export class TacsimPortStore {
   previewSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
     this.selfAvatar = clean;
-    saveLocalAvatar(clean);
+    saveLocalAvatar(clean, this.#hooks.selfCharacterId());
   }
 
   saveSelfAvatar(profile: AvatarProfile): void {
@@ -1885,7 +2310,7 @@ export class TacsimPortStore {
     const wire = encodeAvatarSpec(clean);
     this.selfAvatar = clean;
     this.avatarSyncedWire = wire;
-    saveLocalAvatar(clean);
+    saveLocalAvatar(clean, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
@@ -1893,7 +2318,7 @@ export class TacsimPortStore {
     const def = createDefaultAvatar(this.selfAvatar.archetype);
     this.selfAvatar = def;
     this.avatarSyncedWire = null;
-    saveLocalAvatar(def);
+    saveLocalAvatar(def, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
   }
 
@@ -1904,13 +2329,16 @@ export class TacsimPortStore {
       typeof obj["self_id"] === "string" && obj["self_id"].trim()
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
+    if (selfId) {
+      this.#avatarCharacterKey = selfId;
+    }
 
     if (typeof obj["self_avatar"] === "string") {
       const parsed = parseAvatarSpec(obj["self_avatar"]);
       if (parsed) {
         this.selfAvatar = parsed;
         this.avatarSyncedWire = encodeAvatarSpec(parsed);
-        saveLocalAvatar(parsed);
+        saveLocalAvatar(parsed, selfId);
       }
     }
 
@@ -1924,7 +2352,7 @@ export class TacsimPortStore {
         if (selfId && id === selfId) {
           this.selfAvatar = parsed;
           this.avatarSyncedWire = encodeAvatarSpec(parsed);
-          saveLocalAvatar(parsed);
+          saveLocalAvatar(parsed, selfId);
         } else {
           nextRemotes[id] = parsed;
         }
@@ -1942,7 +2370,7 @@ export class TacsimPortStore {
           if (parsed) {
             this.selfAvatar = parsed;
             this.avatarSyncedWire = encodeAvatarSpec(parsed);
-            saveLocalAvatar(parsed);
+            saveLocalAvatar(parsed, selfId);
           } else {
             this.avatarSyncedWire = null;
           }

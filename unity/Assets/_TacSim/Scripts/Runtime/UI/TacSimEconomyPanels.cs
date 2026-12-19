@@ -3152,9 +3152,23 @@ namespace TacSim.UI
                     var hc = CreateCardRow(_industryOrderCardsRoot, $"CoreHand_{c}", new Color(0.08f, 0.28f, 0.22f, 0.94f), 42f);
                     var hl = CreateText(hc.transform, $"[CLASS {item.CoreClass} CORE] {item.Label} (in hand -> {hull})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-198f, -2f));
-                    var fitBtn = CreateButton(hc.transform, "FIT HULL", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull} go"));
+                    var fitBtn = CreateConfirmButton(
+                        hc.transform,
+                        $"core_fit_{coreRef}_{hull}",
+                        "FIT HULL",
+                        "CONFIRM FIT",
+                        new Color(0.14f, 0.48f, 0.36f),
+                        onFirstClickPreview: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull}"),
+                        onConfirmed: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull} go"));
                     SetRect(fitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 5f), new Vector2(-98f, -5f));
-                    var sellBtn = CreateButton(hc.transform, "SELL", new Color(0.46f, 0.28f, 0.14f), () => _emitCommand?.Invoke($"+core/sell {coreRef}"));
+                    var sellBtn = CreateConfirmButton(
+                        hc.transform,
+                        $"core_sell_{coreRef}",
+                        "SELL",
+                        "CONFIRM SELL",
+                        new Color(0.46f, 0.28f, 0.14f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm($"Sell core {coreRef}"),
+                        onConfirmed: () => _emitCommand?.Invoke($"+core/sell {coreRef}"));
                     SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
                 }
 
@@ -3162,12 +3176,20 @@ namespace TacSim.UI
                 {
                     var off = core.Offers[o];
                     string acceptCmd = off.AcceptCommand;
-                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CoreOffer_{off.CoreId}", new Color(0.12f, 0.20f, 0.32f, 0.94f), 42f);
+                    string offerId = off.CoreId;
+                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CoreOffer_{offerId}", new Color(0.12f, 0.20f, 0.32f, 0.94f), 42f);
                     var ol = CreateText(oc.transform,
-                        $"[CORE OFFER #{off.CoreId}] {off.Seller} -> {off.Buyer} · {off.PriceText} ({off.DaysLeft}d left)",
+                        $"[CORE OFFER #{offerId}] {off.Seller} -> {off.Buyer} · {off.PriceText} ({off.DaysLeft}d left)",
                         11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
-                    var accBtn = CreateButton(oc.transform, "ACCEPT", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(acceptCmd));
+                    var accBtn = CreateConfirmButton(
+                        oc.transform,
+                        $"core_accept_{offerId}",
+                        "ACCEPT",
+                        "CONFIRM BUY",
+                        new Color(0.14f, 0.48f, 0.36f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm($"Accept core offer #{offerId}"),
+                        onConfirmed: () => _emitCommand?.Invoke(acceptCmd));
                     SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 5f), new Vector2(-8f, -5f));
                 }
             }
