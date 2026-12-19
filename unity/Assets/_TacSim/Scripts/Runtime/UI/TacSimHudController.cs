@@ -652,6 +652,7 @@ namespace TacSim.UI
         private Text _sailingBackhaulBtnLbl;
         private TacSimTradeAndShipState.DestinationBackhaulBrief _cachedDestBackhaul;
         private bool _hasDestBackhaul;
+        private string _armedDestBackhaulKey = string.Empty;
         private Transform _sailingOrderCardsContent;
         private ParsedSailingPlan _lastParsedSailingPlan;
 
@@ -843,6 +844,7 @@ namespace TacSim.UI
         private Text _bulletinRoundTripBtnLbl;
         private bool _hasBulletinRoundTrip;
         private TacSimTradeAndShipState.BulletinRoundTripLoop _boundBulletinRoundTrip;
+        private string _armedBulletinRoundTripKey = string.Empty;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -7938,6 +7940,22 @@ namespace TacSim.UI
                 return false;
 
             var lp = _boundBulletinRoundTrip;
+            if (!lp.StartsAtCurrentPort)
+                return false;
+
+            string rtKey = $"{lp.PortAId}:{lp.PortBId}:{lp.OutGoodSlug}:{lp.BackGoodSlug}:{lp.OutQty}:{lp.BackQty}";
+            if (!string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal))
+            {
+                _armedBulletinRoundTripKey = rtKey;
+                long totalCr = (long)Math.Round(lp.CombinedProfitMinor / 100.0, MidpointRounding.AwayFromZero);
+                if (_bulletinRoundTripBtnLbl != null)
+                    _bulletinRoundTripBtnLbl.text = $"CONFIRM ROUND-TRIP (+{totalCr}cr)";
+                if (_bulletinRoundTripBtnBg != null)
+                    _bulletinRoundTripBtnBg.color = new Color(0.72f, 0.28f, 0.14f);
+                return true;
+            }
+            _armedBulletinRoundTripKey = string.Empty;
+
             var outCmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 lp.OutGoodSlug,
                 lp.OutQty,
@@ -9126,11 +9144,29 @@ namespace TacSim.UI
                     }
                     if (_bulletinRoundTripBtn != null)
                     {
-                        _bulletinRoundTripBtn.interactable = !planBlocked;
+                        string rtKey = $"{lp.PortAId}:{lp.PortBId}:{lp.OutGoodSlug}:{lp.BackGoodSlug}:{lp.OutQty}:{lp.BackQty}";
+                        if (!lp.StartsAtCurrentPort || !string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal))
+                            _armedBulletinRoundTripKey = string.Empty;
+                        bool canQueueHere = !planBlocked && lp.StartsAtCurrentPort;
+                        _bulletinRoundTripBtn.interactable = canQueueHere;
                         if (_bulletinRoundTripBtnLbl != null)
-                            _bulletinRoundTripBtnLbl.text = planBlocked ? planBlockedLabel : $"QUEUE ROUND-TRIP (+{totalCr}cr)";
+                        {
+                            _bulletinRoundTripBtnLbl.text = planBlocked
+                                ? planBlockedLabel
+                                : (!lp.StartsAtCurrentPort
+                                    ? $"STARTS AT {lp.PortAName.ToUpperInvariant()}"
+                                    : (string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal)
+                                        ? $"CONFIRM ROUND-TRIP (+{totalCr}cr)"
+                                        : $"QUEUE ROUND-TRIP (+{totalCr}cr)"));
+                        }
                         if (_bulletinRoundTripBtnBg != null)
-                            _bulletinRoundTripBtnBg.color = planBlocked ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.56f, 0.42f, 0.10f);
+                        {
+                            _bulletinRoundTripBtnBg.color = !canQueueHere
+                                ? new Color(0.24f, 0.24f, 0.28f)
+                                : (string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal)
+                                    ? new Color(0.72f, 0.28f, 0.14f)
+                                    : new Color(0.56f, 0.42f, 0.10f));
+                        }
                     }
                     _bulletinRoundTripBanner.SetActive(true);
                 }
@@ -9929,14 +9965,23 @@ namespace TacSim.UI
                 _sailingBackhaulBtn.gameObject.SetActive(_hasDestBackhaul);
                 if (_hasDestBackhaul)
                 {
+                    string bhKey = $"{_cachedDestBackhaul.DestPortId}:{_cachedDestBackhaul.GoodSlug}:{_cachedDestBackhaul.SellPortId}:{_cachedDestBackhaul.LoadableQty}";
+                    if (!string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal))
+                        _armedDestBackhaulKey = string.Empty;
                     bool blocked = IsSailingUndockBlocked(out string blockedLbl);
                     _sailingBackhaulBtn.interactable = !blocked;
                     if (_sailingBackhaulBtnLbl != null)
                     {
                         _sailingBackhaulBtnLbl.text = blocked
                             ? blockedLbl
-                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0):0}cr)";
+                            : (string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal)
+                                ? $"Confirm Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)"
+                                : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)");
                     }
+                }
+                else
+                {
+                    _armedDestBackhaulKey = string.Empty;
                 }
             }
             if (_boundTradeState.SailingOrderLines.Count > 0)
@@ -9986,6 +10031,48 @@ namespace TacSim.UI
             var b = _cachedDestBackhaul;
             if (b.LoadableQty <= 0 || string.IsNullOrEmpty(b.GoodSlug) || string.IsNullOrEmpty(b.SellPortId))
                 return false;
+
+            // Review B-64: Determine whether a depart leg to `b.DestPortId` must be prepended so the
+            // backhaul buy leg executes at `b.DestPortId` rather than the current docked port.
+            var planLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
+            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.Orders != null)
+            {
+                for (int i = 0; i < _lastParsedSailingPlan.Orders.Count; i++)
+                {
+                    var o = _lastParsedSailingPlan.Orders[i];
+                    planLegs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                    {
+                        Summary = o.Summary,
+                        PortLabel = o.PortLabel,
+                        IsTerminal = o.IsTerminal
+                    });
+                }
+            }
+            string originPort = ResolveCurrentOriginPortForSailing();
+            string terminalPort = TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(planLegs, originPort);
+            bool needsPreDepart = !string.Equals(
+                TacSimTradeAndShipState.ResolveCanonicalVenuePortId(b.DestPortId),
+                terminalPort,
+                StringComparison.OrdinalIgnoreCase);
+
+            string bhKey = $"{b.DestPortId}:{b.GoodSlug}:{b.SellPortId}:{b.LoadableQty}";
+            if (!string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal))
+            {
+                _armedDestBackhaulKey = bhKey;
+                long cr = (long)Math.Round(b.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero);
+                if (_sailingBackhaulBtnLbl != null)
+                {
+                    _sailingBackhaulBtnLbl.text = needsPreDepart
+                        ? $"Confirm Depart + Backhaul (+{cr}cr)"
+                        : $"Confirm Backhaul (+{cr}cr)";
+                }
+                return true;
+            }
+            _armedDestBackhaulKey = string.Empty;
+
+            bool viaKirkwood = needsPreDepart &&
+                TacSimTradeAndShipState.SupportsKirkwoodViaOption(originPort, b.DestPortId) &&
+                _boundTradeState.PreferViaKirkwood;
             var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 b.GoodSlug,
                 b.LoadableQty,
@@ -9993,7 +10080,9 @@ namespace TacSim.UI
                 b.SellPortId,
                 b.SellBidMinor,
                 includeConsumableFill: false,
-                viaKirkwood: false);
+                viaKirkwood: false,
+                preDepartPortId: needsPreDepart ? b.DestPortId : null,
+                preDepartViaKirkwood: viaKirkwood);
             if (cmds.Count == 0) return false;
             for (int i = 0; i < cmds.Count; i++)
                 OnCommandSubmitted?.Invoke(cmds[i]);

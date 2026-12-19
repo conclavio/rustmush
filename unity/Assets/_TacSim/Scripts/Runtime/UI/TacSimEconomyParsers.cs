@@ -231,6 +231,7 @@ namespace TacSim.UI
     public sealed class ParsedPersonalMarketDesk
     {
         public string SlotSummary = string.Empty;
+        public string Notice = string.Empty;
         public bool EmptyListings;
         public bool EmptyOrders;
         public readonly List<ParsedPersonalListingCard> Listings = new List<ParsedPersonalListingCard>();
@@ -348,6 +349,13 @@ namespace TacSim.UI
         private static readonly Regex RxOpenQuoteRow = new Regex(
             @"^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // Review B-58: Server `+market/post` usage/refusal notices (`crates/mush-market/src/commands.rs:1255-1273`).
+        private static readonly Regex RxPersonalMarketNotice = new Regex(
+            @"^(?:Usage:\s*\+market/post\b|No such lot\.|That lot is\b|Only a titled object or inventory lot\b|You don't hold\b|Listing fee\b)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxValidPersonalPostTarget = new Regex(
+            @"^(?:(?:lot#)?[0-9a-f]{16}|#\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
         {
@@ -439,50 +447,146 @@ namespace TacSim.UI
         }
 
         private static readonly Regex RxJobPayNumber = new Regex(@"([\d,]+(?:\.\d+)?)", RegexOptions.Compiled);
+        // Review B-66: Real server haul subject (`crates/tacsim/src/services/haul.rs:1611-1615`):
+        // `carry {qty} {label} to {venue_name}[ (duty ...)][ [OP]]`
+        private static readonly Regex RxHaulCarrySubject = new Regex(@"\bcarry\s+(\d+)\s+(.+?)\s+to\s+([^([]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxHaulTonnesExplicit = new Regex(@"\b(\d+)\s*(?:t\b|tonnes?\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxHaulTonnesLeading = new Regex(@"^\s*(\d+)\s+[a-z]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJobDestTo = new Regex(@"\bto\s+([A-Za-z][A-Za-z0-9 _-]{2,32})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJobDestTo = new Regex(@"\bto\s+([^([]{2,48})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static string NormalizeJobPortToken(string raw, out string displayLabel)
+        private static readonly Dictionary<string, double> DefaultGoodUnitMassKg = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["metals"] = 1000.0, ["metal concentrate"] = 1000.0,
+            ["volatiles"] = 1000.0, ["water ice"] = 1000.0,
+            ["structural_alloys"] = 1000.0, ["structural alloy stock"] = 1000.0,
+            ["industrial_parts"] = 1000.0, ["yard fittings, crated"] = 1000.0, ["yard fittings"] = 1000.0,
+            ["propellant"] = 1000.0, ["reaction mass"] = 1000.0,
+            ["provisions"] = 4.0, ["voyage provisions"] = 4.0,
+            ["instrument_boards"] = 1000.0, ["instrument boards, crated"] = 1000.0, ["instrument boards"] = 1000.0,
+            ["carbon_feedstock"] = 1000.0, ["carbon billet, pressed"] = 1000.0, ["carbon billet"] = 1000.0,
+            ["metal_ore"] = 1000.0, ["metal ore, run-of-mine"] = 1000.0, ["metal ore"] = 1000.0,
+            ["ice_ore"] = 1000.0, ["ice ore, run-of-mine"] = 1000.0, ["ice ore"] = 1000.0,
+            ["carbon_ore"] = 1000.0, ["carbon ore, run-of-mine"] = 1000.0, ["carbon ore"] = 1000.0,
+            ["strategic_ore"] = 1000.0, ["strategic ore, run-of-mine"] = 1000.0, ["strategic ore"] = 1000.0,
+            ["ammo_ap_30"] = 1.0, ["30 mm ap rounds"] = 1.0,
+            ["ammo_ball_762"] = 3.0, ["7.62 mm ball, boxed"] = 3.0,
+            ["ammo_he_105"] = 21.0, ["105 mm he rounds"] = 21.0,
+            ["ammo_missile"] = 50.0, ["anti-armor missiles, canistered"] = 50.0,
+            ["torpedo"] = 400.0, ["space torpedoes, canistered"] = 400.0,
+            ["spinal_round"] = 120.0, ["spinal gun rounds"] = 120.0,
+            ["pd_box"] = 80.0, ["point-defense rounds, boxed"] = 80.0,
+            ["relay_blank"] = 1200.0, ["relay blanks, crated"] = 1200.0,
+            ["105 mm cannon mount"] = 2400.0, ["30 mm autocannon mount"] = 500.0,
+            ["laser mount, mark 1"] = 1200.0, ["long-range missile rack"] = 800.0,
+            ["coaxial machine gun"] = 40.0, ["visual sight, mark 1"] = 90.0,
+            ["thermal sight, mark 1"] = 130.0, ["jamming pod, mark 1"] = 160.0,
+            ["counter-jamming pod, mark 1"] = 120.0, ["light power plant"] = 300.0,
+            ["vehicle power plant"] = 1800.0, ["walker power plant"] = 2500.0,
+            ["hauler power plant"] = 30000.0, ["doctrine core module"] = 150.0,
+            ["line core module"] = 250.0, ["command core module"] = 500.0,
+        };
+
+        private static double ResolveHaulGoodUnitMassKg(string rawGoodText, Func<string, double> resolveGoodMassKg)
+        {
+            string clean = (rawGoodText ?? string.Empty).Trim().ToLowerInvariant();
+            if (clean.StartsWith("tacsim:", StringComparison.Ordinal)) clean = clean.Substring(7);
+            if (string.IsNullOrEmpty(clean)) return 1000.0;
+            int commaIdx = clean.IndexOf(',');
+            string slugGuess = (commaIdx >= 0 ? clean.Substring(0, commaIdx) : clean).Trim().Replace('-', '_').Replace(' ', '_');
+            while (slugGuess.Contains("__")) slugGuess = slugGuess.Replace("__", "_");
+
+            if (resolveGoodMassKg != null)
+            {
+                double m = resolveGoodMassKg(clean);
+                if (m > 0.0) return m;
+                m = resolveGoodMassKg(slugGuess);
+                if (m > 0.0) return m;
+            }
+            if (DefaultGoodUnitMassKg.TryGetValue(clean, out double byClean)) return byClean;
+            if (DefaultGoodUnitMassKg.TryGetValue(slugGuess, out double bySlug)) return bySlug;
+            return 1000.0;
+        }
+
+        /// <summary>
+        /// Review B-66: Canonical venue table matching shipped server ports and surface sites
+        /// (`crates/tacsim/content/lane/ceres_phobos.json`).
+        /// </summary>
+        public static string NormalizeJobPortToken(string raw, out string displayLabel)
         {
             displayLabel = string.Empty;
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
             string low = raw.Trim().ToLowerInvariant();
-            if (low.Contains("stickney") || low.Contains("phobos"))
+            if (low == "stickney" || low.Contains("stickney") || low == "phobos")
             {
                 displayLabel = "Stickney Yards";
                 return "stickney";
             }
-            if (low.Contains("ceres") || low.Contains("freeport"))
+            if (low == "ceres" || low.Contains("ceres") || low.Contains("ceres_freeport") ||
+                (low.Contains("freeport") && !low.Contains("commons")))
             {
                 displayLabel = "Ceres Freeport";
                 return "ceres";
             }
-            if (low.Contains("vesta"))
+            if (low == "luna" || low.Contains("aitken") || low.Contains("luna_port"))
             {
-                displayLabel = "Vesta";
-                return "vesta";
+                displayLabel = "Aitken Highport";
+                return "luna";
             }
-            if (low.Contains("lagrange"))
+            if (low == "deimos" || low.Contains("voltaire") || low.Contains("deimos_port"))
             {
-                displayLabel = "Lagrange";
-                return "lagrange";
+                displayLabel = "Voltaire Anchorage";
+                return "deimos";
             }
-            if (low.Contains("tycho"))
+            if (low == "isidis" || low.Contains("isidis") || low.Contains("mars_port"))
             {
-                displayLabel = "Tycho";
-                return "tycho";
+                displayLabel = "Isidis Concession";
+                return "isidis";
             }
-            if (low.Contains("kirkwood"))
+            if (low == "titan" || low.Contains("ligeia") || low.Contains("titan_port"))
             {
-                displayLabel = "Kirkwood";
-                return "kirkwood";
+                displayLabel = "Ligeia Terminal";
+                return "titan";
+            }
+            if (low == "commons" || low.Contains("freeport commons") || low.Contains("ceres_commons"))
+            {
+                displayLabel = "Freeport Commons";
+                return "commons";
+            }
+            if (low == "kerwan" || low.Contains("kerwan"))
+            {
+                displayLabel = "Kerwan Floor";
+                return "kerwan";
+            }
+            if (low == "ahuna" || low.Contains("ahuna"))
+            {
+                displayLabel = "Ahuna Flank";
+                return "ahuna";
+            }
+            if (low == "juling" || low.Contains("juling"))
+            {
+                displayLabel = "Juling Shadow";
+                return "juling";
+            }
+            if (low == "occator" || low.Contains("occator"))
+            {
+                displayLabel = "Occator Rim";
+                return "occator";
+            }
+            if (low == "rheasilvia" || low.Contains("rheasilvia"))
+            {
+                displayLabel = "Rheasilvia Commons";
+                return "rheasilvia";
+            }
+            if (low == "urvara" || low.Contains("urvara"))
+            {
+                displayLabel = "Urvara Reach";
+                return "urvara";
             }
             return string.Empty;
         }
 
         /// <summary>
-        /// Wave MG: Evaluates job contract unit yield (<c>cr/t</c>), route synergy against the
+        /// Wave MG / Review B-66: Evaluates job contract unit yield (<c>cr/t</c>), route synergy against the
         /// captain's selected route or stowed cargo destination, and ship hold capacity fit,
         /// ranking route-synergy contracts first and computing a stackable synergy payout summary.
         /// </summary>
@@ -501,7 +605,8 @@ namespace TacSim.UI
                 freeHoldTonnes,
                 hasHoldCapacity,
                 0L,
-                out synergySummary);
+                out synergySummary,
+                null);
         }
 
         public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
@@ -511,7 +616,8 @@ namespace TacSim.UI
             int freeHoldTonnes,
             bool hasHoldCapacity,
             long availCreditsMinor,
-            out string synergySummary)
+            out string synergySummary,
+            Func<string, double> resolveGoodMassKg = null)
         {
             synergySummary = string.Empty;
             var ranked = new List<RankedJobBoardCard>();
@@ -537,20 +643,43 @@ namespace TacSim.UI
 
                 bool isHaul = !string.IsNullOrEmpty(card.Kind) &&
                     card.Kind.IndexOf("haul", StringComparison.OrdinalIgnoreCase) >= 0;
+                double haulMassTonnesExact = 0.0;
+                string carryDestRaw = null;
                 if (isHaul && !string.IsNullOrEmpty(card.Subject))
                 {
-                    var tm = RxHaulTonnesExplicit.Match(card.Subject);
-                    if (!tm.Success) tm = RxHaulTonnesLeading.Match(card.Subject);
-                    if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) && t > 0)
-                        econ.HaulTonnes = t;
+                    var cm = RxHaulCarrySubject.Match(card.Subject);
+                    if (cm.Success &&
+                        int.TryParse(cm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qtyUnits) &&
+                        qtyUnits > 0)
+                    {
+                        double unitMassKg = ResolveHaulGoodUnitMassKg(cm.Groups[2].Value, resolveGoodMassKg);
+                        carryDestRaw = cm.Groups[3].Value;
+                        if (unitMassKg > 0.0)
+                        {
+                            haulMassTonnesExact = (qtyUnits * unitMassKg) / 1000.0;
+                            econ.HaulTonnes = Math.Max(1, (int)Math.Ceiling(haulMassTonnesExact));
+                        }
+                    }
+                    else
+                    {
+                        var tm = RxHaulTonnesExplicit.Match(card.Subject);
+                        if (!tm.Success) tm = RxHaulTonnesLeading.Match(card.Subject);
+                        if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) && t > 0)
+                        {
+                            econ.HaulTonnes = t;
+                            haulMassTonnesExact = t;
+                        }
+                    }
                 }
 
-                if (econ.PayMajor > 0.0 && econ.HaulTonnes > 0)
-                    econ.PayPerTonneCr = Math.Max(1, (int)Math.Round(econ.PayMajor / econ.HaulTonnes));
+                if (econ.PayMajor > 0.0 && haulMassTonnesExact > 0.0)
+                    econ.PayPerTonneCr = Math.Max(1, (int)Math.Round(econ.PayMajor / haulMassTonnesExact, MidpointRounding.AwayFromZero));
 
                 string destId = string.Empty;
                 string destLbl = string.Empty;
-                if (!string.IsNullOrEmpty(card.Subject))
+                if (!string.IsNullOrEmpty(carryDestRaw))
+                    destId = NormalizeJobPortToken(carryDestRaw, out destLbl);
+                if (string.IsNullOrEmpty(destId) && !string.IsNullOrEmpty(card.Subject))
                 {
                     var dm = RxJobDestTo.Match(card.Subject);
                     if (dm.Success)
@@ -1361,10 +1490,20 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// Review B-58: Server `+market/post` accepts only a 16-hex lot ID (with optional `lot#`)
+        /// or a titled `#object` ref (`crates/mush-market/src/commands.rs:1255-1273`).
+        /// </summary>
+        public static bool IsValidPersonalPostTarget(string targetLotOrHull)
+        {
+            string clean = (targetLotOrHull ?? string.Empty).Trim();
+            return !string.IsNullOrEmpty(clean) && RxValidPersonalPostTarget.IsMatch(clean);
+        }
+
         public static string FormatPersonalPostCommand(string targetLotOrHull, decimal priceCredits, int days = 0, string privateTo = null)
         {
             string cleanTarget = (targetLotOrHull ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(cleanTarget) || priceCredits <= 0m) return string.Empty;
+            if (!IsValidPersonalPostTarget(cleanTarget) || priceCredits <= 0m) return string.Empty;
             long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
             if (minor <= 0) return string.Empty;
             var sb = new System.Text.StringBuilder(64);
@@ -1447,7 +1586,26 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Wave I: Builds a full multi-leg trade loop (`buy -> [refuel/stores] -> depart -> sell all`)
+        /// Review B-64: Standing orders (`+ship/order`) refuse `GoodClass::Part` and `GoodClass::Kit`
+        /// (`crates/tacsim/src/port/orders.rs:1256-1263`).
+        /// </summary>
+        public static bool IsStandingOrderEligibleGood(string goodSlug)
+        {
+            string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (good.StartsWith("tacsim:", StringComparison.Ordinal)) good = good.Substring(7);
+            if (string.IsNullOrEmpty(good)) return false;
+            if (good.StartsWith("tacsim.part.", StringComparison.Ordinal) ||
+                good.StartsWith("part.", StringComparison.Ordinal) ||
+                good.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) ||
+                good.StartsWith("hull_kit.", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Wave I / Review B-64: Builds a full multi-leg trade loop (`[pre-depart] -> buy -> [refuel/stores] -> depart -> sell all`)
         /// from a Daily Bulletin Arbitrage plan with 5% buy ceiling &amp; 10% sell floor guards.
         /// </summary>
         public static List<string> BuildArbitrageLoopCommands(
@@ -1457,18 +1615,26 @@ namespace TacSim.UI
             string destPortId,
             long remoteUnitBidMinor,
             bool includeConsumableFill = false,
-            bool viaKirkwood = false)
+            bool viaKirkwood = false,
+            string preDepartPortId = null,
+            bool preDepartViaKirkwood = false)
         {
-            var cmds = new List<string>(5);
+            var cmds = new List<string>(6);
             string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (good.StartsWith("tacsim:", StringComparison.Ordinal)) good = good.Substring(7);
             string dest = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(good) || quantity <= 0 || string.IsNullOrEmpty(dest))
+            if (string.IsNullOrEmpty(good) || quantity <= 0 || string.IsNullOrEmpty(dest) || !IsStandingOrderEligibleGood(good))
                 return cmds;
 
             int maxMajor = askUnitPriceMinor > 0 ? Math.Max(1, (int)Math.Ceiling((askUnitPriceMinor / 100.0) * 1.05)) : 0;
             int minMajor = remoteUnitBidMinor > 0 ? Math.Max(1, (int)Math.Floor((remoteUnitBidMinor / 100.0) * 0.90)) : 0;
 
+            string preDepart = (preDepartPortId ?? string.Empty).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(preDepart))
+            {
+                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, viaKirkwood: preDepartViaKirkwood);
+                if (!string.IsNullOrEmpty(preCmd)) cmds.Add(preCmd);
+            }
             string buyCmd = FormatSailingOrderLegCommand("buy", good, quantity, "count", maxMajor, "partial");
             if (!string.IsNullOrEmpty(buyCmd)) cmds.Add(buyCmd);
             if (includeConsumableFill)
@@ -1680,6 +1846,12 @@ namespace TacSim.UI
                         desk.EmptyOrders = true;
                         desk.Quotes.Clear();
                         quotesById.Clear();
+                        continue;
+                    }
+                    if (RxPersonalMarketNotice.IsMatch(line))
+                    {
+                        inPersonalListings = false;
+                        desk.Notice = line;
                         continue;
                     }
 

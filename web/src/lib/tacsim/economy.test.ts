@@ -15,6 +15,7 @@ import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
 import {
   buildArbitrageLoopCommands,
+  evaluateAndRankJobBoardCards,
   formatEscortPostCommand,
   formatHaulPostCommand,
   formatJobCommand,
@@ -35,7 +36,10 @@ import {
   foldSailingOrderLines,
   foldSortieBoardLines,
   HISTORY_GOODS,
+  isStandingOrderEligibleGood,
   isValidHullDbref,
+  isValidPersonalPostTarget,
+  normalizeJobPortToken,
   parseAccountStandingLines,
   parseActiveContractsLines,
   parseActiveRosterLines,
@@ -43,6 +47,7 @@ import {
   parseCoopStatementLines,
   parseCoreLines,
   parseDebtLines,
+  parseJobBoardLines,
   parseMarketHistoryLines,
   parseMiningClaimsLines,
   parsePersonalMarketLines,
@@ -56,12 +61,16 @@ import {
   WORKS_RECIPES,
 } from "./economy";
 import {
+  computeBestRoundTripBulletinLoops,
   computeBulletinArbitrageOpportunities,
   computeDockedTurnaroundPlan,
   computeRouteSupplyTopUps,
   computeSmartVendorQuickBuy,
   emptyStowageSnapshot,
+  evaluateSailingPlanPnl,
+  findBestOutboundArbitrageForPort,
   PORT_TRADE_FEED,
+  resolveSailingPlanTerminalPortId,
   TACSIM_CONTENT_FEED,
 } from "./trade";
 
@@ -839,5 +848,225 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "stickney",
     );
     expect(brokeTopUps).toBeNull();
+  });
+
+  it("Review LQ-NR PR 1: server-authentic B-58 lot validation, B-63 bid_qty cap, B-64 order eligibility & pre-depart, B-65 real order rows, B-66 real haul subjects", () => {
+    // B-58: Reject bare goods slugs, accept 16-hex lot IDs and #hull refs, and parse server usage notice
+    expect(isValidPersonalPostTarget("metals")).toBe(false);
+    expect(formatPersonalPostCommand("metals", 240, 7)).toBeNull();
+    expect(isValidPersonalPostTarget("lot#0123456789abcdef")).toBe(true);
+    expect(isValidPersonalPostTarget("0123456789abcdef")).toBe(true);
+    expect(isValidPersonalPostTarget("#99")).toBe(true);
+    expect(formatPersonalPostCommand("lot#0123456789abcdef", 240, 7)).toBe(
+      "+market/post lot#0123456789abcdef price=24000 days=7",
+    );
+    const usageLines = foldPersonalMarketLines(
+      [],
+      "Usage: +market/post <lot|#object> price=<minor> [days=<N>] [to=<who>]",
+    );
+    expect(usageLines).not.toBeNull();
+    expect(parsePersonalMarketLines(usageLines!).notice).toContain("Usage: +market/post");
+
+    // B-63: No live bulletin -> null (no hardcoded Stickney/Ceres fallback bids); with bid_qty=12, loadableQty is capped at 12
+    const stow = {
+      ...emptyStowageSnapshot(),
+      cargoMaxKg: 100_000,
+      cargoMaxL: 120_000,
+      propellantMaxKg: 80_000,
+      provisionsMaxCrewDays: 120,
+    };
+    const oreAsk = {
+      listingId: 701,
+      side: "ask" as const,
+      goodId: "tacsim:strategic_ore",
+      itemName: "strategic ore, run-of-mine",
+      vendorName: "Exchange",
+      venue: "ceres",
+      quantity: 50,
+      unit: "t",
+      unitPriceMinor: 50_000,
+      unitPriceText: "500.00cr",
+      funded: true,
+    };
+    expect(
+      findBestOutboundArbitrageForPort({
+        destPort: "stickney",
+        asks: [oreAsk],
+        marketBulletins: null,
+        goodsById: new Map(),
+        stowage: stow,
+        creditsMinor: 5_000_000,
+      }),
+    ).toBeNull();
+    const capped = findBestOutboundArbitrageForPort({
+      destPort: "stickney",
+      asks: [oreAsk],
+      marketBulletins: {
+        publishedIcDay: 45,
+        publishedIcSecs: 3_888_000,
+        ageIcHours: 1,
+        cadence: "daily",
+        byGood: {
+          strategic_ore: [
+            {
+              venue: "stickney",
+              portId: "stickney",
+              portName: "Stickney Yards",
+              bestBidMinor: 70_000,
+              bestBidText: "700.00cr",
+              bidQty: 12,
+              bestAskMinor: null,
+              bestAskText: null,
+              askQty: 0,
+              isCurrentPort: false,
+            },
+          ],
+        },
+      },
+      goodsById: new Map(),
+      stowage: stow,
+      creditsMinor: 5_000_000,
+    });
+    expect(capped).not.toBeNull();
+    expect(capped!.loadableQty).toBe(12);
+    expect(capped!.destBidQty).toBe(12);
+    expect(capped!.totalCostMinor).toBe(600_000);
+    expect(capped!.buyCommand).toBe("+market/buy #701=12 go max=600000");
+
+    // B-64: Parts/kits rejected from standing orders & round-trip loops; preDepartPortId prepends depart leg
+    expect(isStandingOrderEligibleGood("tacsim.part.weapon.cannon_105")).toBe(false);
+    expect(isStandingOrderEligibleGood("tacsim.hull_kit.dray")).toBe(false);
+    expect(
+      buildArbitrageLoopCommands({
+        goodSlug: "tacsim.part.weapon.cannon_105",
+        quantity: 2,
+        askUnitPriceMinor: 10_000,
+        destPortId: "stickney",
+        remoteUnitBidMinor: 20_000,
+      }),
+    ).toEqual([]);
+    const withPreDepart = buildArbitrageLoopCommands({
+      goodSlug: "industrial_parts",
+      quantity: 10,
+      askUnitPriceMinor: 20_000,
+      destPortId: "ceres",
+      remoteUnitBidMinor: 32_000,
+      preDepartPortId: "stickney",
+    });
+    expect(withPreDepart[0]).toBe("+ship/order depart stickney");
+    expect(withPreDepart[1]).toMatch(/^\+ship\/order buy industrial_parts 10/);
+    expect(
+      computeBestRoundTripBulletinLoops([
+        {
+          goodSlug: "tacsim.part.weapon.cannon_105",
+          goodLabel: "105mm Cannon",
+          buyPortId: "ceres",
+          buyPortName: "Ceres Freeport",
+          buyAskMinor: 10_000,
+          buyAskQty: 5,
+          isBuyAtCurrentPort: true,
+          sellPortId: "stickney",
+          sellPortName: "Stickney Yards",
+          sellBidMinor: 25_000,
+          sellBidQty: 5,
+          unitSpreadMinor: 15_000,
+          roiPct: 150,
+          bookDepthQty: 5,
+          holdLoadQty: 5,
+          estLoadProfitMinor: 75_000,
+        },
+        {
+          goodSlug: "metals",
+          goodLabel: "Metals",
+          buyPortId: "stickney",
+          buyPortName: "Stickney Yards",
+          buyAskMinor: 10_000,
+          buyAskQty: 10,
+          isBuyAtCurrentPort: false,
+          sellPortId: "ceres",
+          sellPortName: "Ceres Freeport",
+          sellBidMinor: 20_000,
+          sellBidQty: 10,
+          unitSpreadMinor: 10_000,
+          roiPct: 100,
+          bookDepthQty: 10,
+          holdLoadQty: 10,
+          estLoadProfitMinor: 100_000,
+        },
+      ]),
+    ).toHaveLength(0);
+
+    // B-65: Server-rendered +ship/orders rows with comma labels & `depart for <Venue Name> now`
+    const realOrders = [
+      { summary: "buy metal concentrate, 20 t, not over 200.00cr/t" },
+      { summary: "depart for Stickney Yards now" },
+      { summary: "sell metal concentrate, all, not under 250.00cr/t" },
+      { summary: "buy yard fittings, crated, 10 t" },
+      { summary: "depart for Ceres Freeport daily at 08:00 UTC" },
+      { summary: "sell yard fittings, crated, all" },
+    ];
+    const planPnl = evaluateSailingPlanPnl(
+      realOrders,
+      {
+        venueId: "ceres",
+        hullPort: "ceres",
+        asks: [],
+        bids: [],
+        marketBulletins: {
+          publishedIcDay: 45,
+          publishedIcSecs: 3_888_000,
+          ageIcHours: 1,
+          cadence: "daily",
+          byGood: {
+            metals: [
+              { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestAskMinor: 18_000, bestAskText: "180.00cr", askQty: 50, bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: true },
+              { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: null, bestAskText: null, askQty: 0, bestBidMinor: 29_000, bestBidText: "290.00cr", bidQty: 50, isCurrentPort: false },
+            ],
+            industrial_parts: [
+              { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: 30_000, bestAskText: "300.00cr", askQty: 20, bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: false },
+              { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestAskMinor: null, bestAskText: null, askQty: 0, bestBidMinor: 42_000, bestBidText: "420.00cr", bidQty: 20, isCurrentPort: true },
+            ],
+          },
+        },
+      },
+      stow,
+    );
+    expect(planPnl).not.toBeNull();
+    expect(planPnl!.buyLegs).toBe(2);
+    expect(planPnl!.sellLegs).toBe(2);
+    expect(planPnl!.departLegs).toBe(2);
+    expect(planPnl!.estBuyOutlayMinor).toBe(660_000);
+    expect(planPnl!.estSellRevenueMinor).toBe(1_000_000);
+    expect(planPnl!.estNetMarginMinor).toBe(340_000);
+    expect(resolveSailingPlanTerminalPortId(realOrders, "ceres")).toBe("ceres");
+
+    // B-66: Real venue table (all 6 ports + 7 sites, no bogus non-venues) + unit-count-to-mass conversion
+    expect(normalizeJobPortToken("Aitken Highport")?.id).toBe("luna");
+    expect(normalizeJobPortToken("Voltaire Anchorage")?.id).toBe("deimos");
+    expect(normalizeJobPortToken("Isidis Concession")?.id).toBe("isidis");
+    expect(normalizeJobPortToken("Ligeia Terminal")?.id).toBe("titan");
+    expect(normalizeJobPortToken("Vesta")).toBeNull();
+    expect(normalizeJobPortToken("Kirkwood")).toBeNull();
+    const parsedHauls = parseJobBoardLines([
+      "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
+      "  3d left; posted by Station. Take it: +haul/take 11 go",
+      "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
+      "  5d left; posted by Guild. Take it: +haul/take 12 go",
+    ]);
+    const rankedHauls = evaluateAndRankJobBoardCards({
+      cards: parsedHauls,
+      selectedDestPort: "deimos",
+      bestCargoDestPort: null,
+      freeHoldTonnes: 8,
+      hasHoldCapacity: true,
+      availCreditsMinor: 100_000,
+    });
+    expect(rankedHauls.cards[0]!.economics.destinationPortId).toBe("deimos");
+    expect(rankedHauls.cards[0]!.economics.haulTonnes).toBe(2);
+    expect(rankedHauls.cards[0]!.economics.payPerTonneCr).toBe(600);
+    expect(rankedHauls.cards[0]!.economics.fitsHold).toBe(true);
+    expect(rankedHauls.cards[1]!.economics.destinationPortId).toBe("luna");
+    expect(rankedHauls.cards[1]!.economics.haulTonnes).toBe(10);
+    expect(rankedHauls.cards[1]!.economics.fitsHold).toBe(false);
   });
 });

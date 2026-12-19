@@ -1206,6 +1206,9 @@ describe("ChartScreen quest destination guidance", () => {
     expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
+    expect(ok.submit).not.toHaveBeenCalled();
+    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1000cr)" });
+    await fireEvent.click(confirmLoadBtn);
     expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
     const passageText = document.querySelector("ul.passage-list")?.textContent ?? "";
@@ -1226,6 +1229,19 @@ describe("ChartScreen quest destination guidance", () => {
       expect(screen.queryByLabelText("outbound trade arbitrage")).toBeNull();
       rB.unmount();
     }
+
+    // 4. Review B-63: bid_qty=12 caps Load qty at 12 even with large ask, hold, and credits; missing bulletin hides bar
+    const capped = makeApp({ emptyHold: true });
+    capped.app.tacsim!.trade.creditsMinor = 5_000_000;
+    capped.app.tacsim!.trade.asks[0]!.quantity = 50;
+    capped.app.tacsim!.trade.marketBulletins!.byGood["metals"]![0]!.bidQty = 12;
+    const rCap = render(ChartScreen, { props: { app: capped.app } });
+    const capBtn = screen.getByRole("button", { name: "Load 12t Metal Concentrate" });
+    await fireEvent.click(capBtn);
+    expect(capped.submit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2400cr)" }));
+    expect(capped.submit).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
+    rCap.unmount();
   });
 
   it("Wave MR: Solar Chart renders Orbital Asteroid Mining Clusters ranked by live ore bids with guarded +helm/autopilot launch", async () => {

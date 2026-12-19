@@ -968,24 +968,171 @@ export interface JobBoardRankingResult {
 }
 
 const JOB_PAY_NUMBER_RE = /([\d,]+(?:\.\d+)?)/;
+// Review B-66: Real server haul subject (`crates/tacsim/src/services/haul.rs:1611-1615`):
+// `carry {qty} {label} to {venue_name}[ (duty ...)][ [OP]]`
+const HAUL_CARRY_SUBJECT_RE = /\bcarry\s+(\d+)\s+(.+?)\s+to\s+([^([]+)/i;
 const HAUL_TONNES_EXPLICIT_RE = /\b(\d+)\s*(?:t\b|tonnes?\b)/i;
 const HAUL_TONNES_LEADING_RE = /^\s*(\d+)\s+[a-z]/i;
-const JOB_DEST_TO_RE = /\bto\s+([A-Za-z][A-Za-z0-9 _-]{2,32})/i;
+const JOB_DEST_TO_RE = /\bto\s+([^([]{2,48})/i;
 
-function normalizeJobPortToken(raw: string | null | undefined): { id: string; label: string } | null {
+/**
+ * Review B-66: Shipped `si.mass_kg` per unit (`crates/tacsim/content/market/goods.json`)
+ * used to convert unit-counted haul subjects (`carry {qty} {label} to {port}`) to mass
+ * when `goodsById` has not yet been hydrated.
+ */
+const DEFAULT_GOOD_UNIT_MASS_KG: Readonly<Record<string, number>> = {
+  metals: 1000,
+  "metal concentrate": 1000,
+  volatiles: 1000,
+  "water ice": 1000,
+  structural_alloys: 1000,
+  "structural alloy stock": 1000,
+  industrial_parts: 1000,
+  "yard fittings, crated": 1000,
+  "yard fittings": 1000,
+  propellant: 1000,
+  "reaction mass": 1000,
+  provisions: 4,
+  "voyage provisions": 4,
+  instrument_boards: 1000,
+  "instrument boards, crated": 1000,
+  "instrument boards": 1000,
+  carbon_feedstock: 1000,
+  "carbon billet, pressed": 1000,
+  "carbon billet": 1000,
+  metal_ore: 1000,
+  "metal ore, run-of-mine": 1000,
+  "metal ore": 1000,
+  ice_ore: 1000,
+  "ice ore, run-of-mine": 1000,
+  "ice ore": 1000,
+  carbon_ore: 1000,
+  "carbon ore, run-of-mine": 1000,
+  "carbon ore": 1000,
+  strategic_ore: 1000,
+  "strategic ore, run-of-mine": 1000,
+  "strategic ore": 1000,
+  ammo_ap_30: 1,
+  "30 mm ap rounds": 1,
+  ammo_ball_762: 3,
+  "7.62 mm ball, boxed": 3,
+  ammo_he_105: 21,
+  "105 mm he rounds": 21,
+  ammo_missile: 50,
+  "anti-armor missiles, canistered": 50,
+  torpedo: 400,
+  "space torpedoes, canistered": 400,
+  spinal_round: 120,
+  "spinal gun rounds": 120,
+  pd_box: 80,
+  "point-defense rounds, boxed": 80,
+  relay_blank: 1200,
+  "relay blanks, crated": 1200,
+  "105 mm cannon mount": 2400,
+  "30 mm autocannon mount": 500,
+  "laser mount, mark 1": 1200,
+  "long-range missile rack": 800,
+  "coaxial machine gun": 40,
+  "visual sight, mark 1": 90,
+  "thermal sight, mark 1": 130,
+  "jamming pod, mark 1": 160,
+  "counter-jamming pod, mark 1": 120,
+  "light power plant": 300,
+  "vehicle power plant": 1800,
+  "walker power plant": 2500,
+  "hauler power plant": 30000,
+  "doctrine core module": 150,
+  "line core module": 250,
+  "command core module": 500,
+};
+
+type JobBoardGoodMassRef = { id?: string; label?: string; massKgPerUnit?: number; massKg?: number };
+
+function extractGoodMassKg(def: JobBoardGoodMassRef | undefined): number {
+  if (!def) return 0;
+  const val =
+    typeof def.massKgPerUnit === "number" && Number.isFinite(def.massKgPerUnit) && def.massKgPerUnit > 0
+      ? def.massKgPerUnit
+      : typeof def.massKg === "number" && Number.isFinite(def.massKg) && def.massKg > 0
+        ? def.massKg
+        : 0;
+  return val;
+}
+
+function resolveHaulGoodUnitMassKg(
+  rawGoodText: string,
+  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
+): number {
+  const clean = rawGoodText.trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!clean) return 1000;
+  const slugGuess = clean.replace(/,.*$/, "").replace(/[\s-]+/g, "_");
+  if (goodsById) {
+    const direct = goodsById.get(clean) ?? goodsById.get(slugGuess);
+    const directMass = extractGoodMassKg(direct);
+    if (directMass > 0) return directMass;
+    for (const def of goodsById.values()) {
+      const lbl = (def.label ?? "").trim().toLowerCase();
+      const id = (def.id ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (lbl === clean || id === clean || id === slugGuess) {
+        const mass = extractGoodMassKg(def);
+        if (mass > 0) return mass;
+      }
+    }
+  }
+  const byClean = DEFAULT_GOOD_UNIT_MASS_KG[clean];
+  if (typeof byClean === "number") return byClean;
+  const bySlug = DEFAULT_GOOD_UNIT_MASS_KG[slugGuess];
+  if (typeof bySlug === "number") return bySlug;
+  return 1000;
+}
+
+/**
+ * Review B-66: Canonical venue table built directly from shipped server ports and sites
+ * (`crates/tacsim/content/lane/ceres_phobos.json`).
+ */
+export function normalizeJobPortToken(raw: string | null | undefined): { id: string; label: string } | null {
   if (!raw) return null;
   const low = raw.trim().toLowerCase();
   if (!low) return null;
-  if (low.includes("stickney") || low.includes("phobos")) {
+  if (low === "stickney" || low.includes("stickney") || low === "phobos") {
     return { id: "stickney", label: "Stickney Yards" };
   }
-  if (low.includes("ceres") || low.includes("freeport")) {
+  if (low === "ceres" || low.includes("ceres") || low.includes("ceres_freeport") || (low.includes("freeport") && !low.includes("commons"))) {
     return { id: "ceres", label: "Ceres Freeport" };
   }
-  if (low.includes("vesta")) return { id: "vesta", label: "Vesta" };
-  if (low.includes("lagrange")) return { id: "lagrange", label: "Lagrange" };
-  if (low.includes("tycho")) return { id: "tycho", label: "Tycho" };
-  if (low.includes("kirkwood")) return { id: "kirkwood", label: "Kirkwood" };
+  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) {
+    return { id: "luna", label: "Aitken Highport" };
+  }
+  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) {
+    return { id: "deimos", label: "Voltaire Anchorage" };
+  }
+  if (low === "isidis" || low.includes("isidis")) {
+    return { id: "isidis", label: "Isidis Concession" };
+  }
+  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) {
+    return { id: "titan", label: "Ligeia Terminal" };
+  }
+  if (low === "commons" || low.includes("commons")) {
+    return { id: "commons", label: "Freeport Commons" };
+  }
+  if (low === "kerwan" || low.includes("kerwan")) {
+    return { id: "kerwan", label: "Kerwan Floor" };
+  }
+  if (low === "ahuna" || low.includes("ahuna")) {
+    return { id: "ahuna", label: "Ahuna Flank" };
+  }
+  if (low === "juling" || low.includes("juling")) {
+    return { id: "juling", label: "Juling Shadow" };
+  }
+  if (low === "occator" || low.includes("occator")) {
+    return { id: "occator", label: "Occator Rim" };
+  }
+  if (low === "rheasilvia" || low.includes("rheasilvia")) {
+    return { id: "rheasilvia", label: "Rheasilvia Commons" };
+  }
+  if (low === "urvara" || low.includes("urvara")) {
+    return { id: "urvara", label: "Urvara Reach" };
+  }
   return null;
 }
 
@@ -1001,8 +1148,9 @@ export function evaluateAndRankJobBoardCards(params: {
   freeHoldTonnes?: number | null;
   hasHoldCapacity?: boolean;
   availCreditsMinor?: number | null;
+  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>;
 }): JobBoardRankingResult {
-  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity, availCreditsMinor } = params;
+  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity, availCreditsMinor, goodsById } = params;
   const safeAvailCredits =
     typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor > 0
       ? Math.trunc(availCreditsMinor)
@@ -1033,16 +1181,38 @@ export function evaluateAndRankJobBoardCards(params: {
 
     const isHaul = (card.kind || "").toLowerCase().includes("haul");
     let haulTonnes = 0;
+    let haulMassTonnesExact = 0;
+    let carryDestRaw: string | null = null;
     if (isHaul && card.subject) {
-      const tm = HAUL_TONNES_EXPLICIT_RE.exec(card.subject) ?? HAUL_TONNES_LEADING_RE.exec(card.subject);
-      const parsedT = tm ? Number(tm[1]) : 0;
-      if (Number.isFinite(parsedT) && parsedT > 0) haulTonnes = Math.trunc(parsedT);
+      const cm = HAUL_CARRY_SUBJECT_RE.exec(card.subject);
+      if (cm && cm[1] && cm[2]) {
+        const qtyUnits = Number(cm[1]);
+        const unitMassKg = resolveHaulGoodUnitMassKg(cm[2], goodsById);
+        carryDestRaw = cm[3] ?? null;
+        if (Number.isFinite(qtyUnits) && qtyUnits > 0 && unitMassKg > 0) {
+          haulMassTonnesExact = (qtyUnits * unitMassKg) / 1000;
+          haulTonnes = Math.max(1, Math.ceil(haulMassTonnesExact));
+        }
+      } else {
+        const tm = HAUL_TONNES_EXPLICIT_RE.exec(card.subject) ?? HAUL_TONNES_LEADING_RE.exec(card.subject);
+        const parsedT = tm ? Number(tm[1]) : 0;
+        if (Number.isFinite(parsedT) && parsedT > 0) {
+          haulTonnes = Math.trunc(parsedT);
+          haulMassTonnesExact = haulTonnes;
+        }
+      }
     }
 
-    const payPerTonneCr = payMajor > 0 && haulTonnes > 0 ? Math.max(1, Math.round(payMajor / haulTonnes)) : 0;
+    const payPerTonneCr =
+      payMajor > 0 && haulMassTonnesExact > 0
+        ? Math.max(1, Math.round(payMajor / haulMassTonnesExact))
+        : 0;
 
     let dest: { id: string; label: string } | null = null;
-    if (card.subject) {
+    if (carryDestRaw) {
+      dest = normalizeJobPortToken(carryDestRaw);
+    }
+    if (!dest && card.subject) {
       const dm = JOB_DEST_TO_RE.exec(card.subject);
       if (dm && dm[1]) dest = normalizeJobPortToken(dm[1]);
       if (!dest) dest = normalizeJobPortToken(card.subject);
@@ -2483,6 +2653,7 @@ export interface ParsedOpenQuoteCard {
 
 export interface ParsedPersonalMarketDesk {
   slotSummary: string | null;
+  notice?: string | null;
   emptyListings: boolean;
   emptyOrders: boolean;
   listings: ParsedPersonalListingCard[];
@@ -2494,10 +2665,20 @@ const MINE_ASK_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(\d+)\s+[×x]\s+(.+?)\s+\[([
 const MINE_COUNT_RE = /^You\s+hold\s+(\d+)\s+of\s+the\s+(\d+)\s+listings/i;
 const OPEN_QUOTE_ROW_RE = /^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$/i;
 const LISTING_WITHDRAWN_RE = /^(?:Withdrew\s+#(\d+)|Bid\s+#(\d+)\s+withdrawn)/i;
+const PERSONAL_MARKET_NOTICE_RE = /^(?:Usage:\s*\+market\/post\b|No such lot\.|That lot is held\b|Listed for sale as #\d+|Bid #\d+:)/i;
+// Review B-58: Server `+market/post` (`crates/mush-market/src/commands.rs:1258-1266`,
+// `crates/mush-inventory/src/record.rs:231-240`) accepts ONLY a 16-hex lot id (`lot#<16hex>` or `<16hex>`)
+// or a titled `#<object>` id — never a bare commodity slug such as `metals`.
+const VALID_PERSONAL_POST_TARGET_RE = /^(?:(?:lot#)?[0-9a-f]{16}|#\d+)$/i;
+
+export function isValidPersonalPostTarget(targetLotOrHull: string | null | undefined): boolean {
+  const clean = (targetLotOrHull ?? "").trim();
+  return clean.length > 0 && VALID_PERSONAL_POST_TARGET_RE.test(clean);
+}
 
 /**
  * Formats `+market/post <lot|#object> price=<minor>` converting human-readable credits into
- * server minor units (e.g. 250.00 -> price=25000).
+ * server minor units (e.g. 250.00 -> price=25000). Rejects bare goods slugs (Review B-58).
  */
 export function formatPersonalPostCommand(
   targetLotOrHull: string,
@@ -2506,7 +2687,7 @@ export function formatPersonalPostCommand(
   privateTo?: string | null,
 ): string | null {
   const cleanTarget = (targetLotOrHull ?? "").trim();
-  if (!cleanTarget || !Number.isFinite(priceCredits) || priceCredits <= 0) return null;
+  if (!isValidPersonalPostTarget(cleanTarget) || !Number.isFinite(priceCredits) || priceCredits <= 0) return null;
   const minor = Math.round(priceCredits * 100);
   if (minor <= 0) return null;
   let cmd = `+market/post ${cleanTarget} price=${minor}`;
@@ -2588,7 +2769,7 @@ export function foldPersonalMarketLines(
     MINE_BID_ROW_RE.test(lastLine);
 
   const isCountOrQuote = sublines.some(
-    (l) => MINE_COUNT_RE.test(l) || OPEN_QUOTE_ROW_RE.test(l),
+    (l) => MINE_COUNT_RE.test(l) || OPEN_QUOTE_ROW_RE.test(l) || PERSONAL_MARKET_NOTICE_RE.test(l),
   );
   const isListingRow =
     inPersonalListingsBlock &&
@@ -2613,6 +2794,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
   const listingsById = new Map<string, ParsedPersonalListingCard>();
   const quotesById = new Map<string, ParsedOpenQuoteCard>();
   let slotSummary: string | null = null;
+  let notice: string | null = null;
   let emptyListings = false;
   let emptyOrders = false;
   // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` block.
@@ -2644,6 +2826,11 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
         inPersonalListings = false;
         emptyOrders = true;
         quotesById.clear();
+        continue;
+      }
+      if (PERSONAL_MARKET_NOTICE_RE.test(line)) {
+        inPersonalListings = false;
+        notice = line;
         continue;
       }
 
@@ -2718,6 +2905,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
 
   return {
     slotSummary,
+    notice,
     emptyListings: emptyListings && listingsById.size === 0,
     emptyOrders: emptyOrders && quotesById.size === 0,
     listings: [...listingsById.values()],
@@ -2806,6 +2994,16 @@ export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): strin
  * Wave I: Builds a full multi-leg trade loop (`buy -> [fill consumables] -> depart -> sell all`)
  * from a Daily Bulletin Arbitrage opportunity with a +5% buy cap & -10% sell floor.
  */
+export function isStandingOrderEligibleGood(goodSlug: string | null | undefined): boolean {
+  const g = (goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!g) return false;
+  // Review B-64: Server standing orders refuse Parts and Hull Kits (`crates/tacsim/src/port/orders.rs:1256-1263`).
+  if (g.startsWith("tacsim.part.") || g.startsWith("part.") || g.startsWith("tacsim.hull_kit.") || g.startsWith("hull_kit.")) {
+    return false;
+  }
+  return true;
+}
+
 export function buildArbitrageLoopCommands(opts: {
   goodSlug: string;
   quantity: number;
@@ -2814,11 +3012,14 @@ export function buildArbitrageLoopCommands(opts: {
   remoteUnitBidMinor: number;
   includeConsumableFill?: boolean;
   viaKirkwood?: boolean;
+  /** Review B-64: Optional port to depart to BEFORE executing the buy leg (e.g. Backhaul from destination). */
+  preDepartPortId?: string | null;
+  preDepartViaKirkwood?: boolean;
 }): string[] {
   const good = (opts.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
   const dest = (opts.destPortId ?? "").trim().toLowerCase();
   const qty = Math.trunc(opts.quantity);
-  if (!good || !dest || !Number.isFinite(qty) || qty <= 0) return [];
+  if (!good || !dest || !Number.isFinite(qty) || qty <= 0 || !isStandingOrderEligibleGood(good)) return [];
 
   const maxMajor =
     opts.askUnitPriceMinor > 0 ? Math.max(1, Math.ceil((opts.askUnitPriceMinor / 100) * 1.05)) : null;
@@ -2828,6 +3029,15 @@ export function buildArbitrageLoopCommands(opts: {
       : null;
 
   const out: string[] = [];
+  const preDepart = (opts.preDepartPortId ?? "").trim().toLowerCase();
+  if (preDepart) {
+    const preCmd = formatSailingOrderLegCommand({
+      action: "depart",
+      destPortId: preDepart,
+      viaKirkwood: Boolean(opts.preDepartViaKirkwood),
+    });
+    if (preCmd) out.push(preCmd);
+  }
   const buyCmd = formatSailingOrderLegCommand({
     action: "buy",
     goodSlug: good,

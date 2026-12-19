@@ -427,6 +427,8 @@
     }
   }
 
+  let armedArbBuyCmd = $state<string | null>(null);
+
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
     if (typeof app.submit === "function") {
@@ -457,6 +459,13 @@
       if (found) return found;
     }
     return orderedRouteItems[0] ?? null;
+  });
+
+  $effect(() => {
+    const curCmd = activeDrawerItem?.outboundArb?.buyCommand ?? null;
+    if (armedArbBuyCmd !== null && armedArbBuyCmd !== curCmd) {
+      armedArbBuyCmd = null;
+    }
   });
 
   const activeDrawerPreflight = $derived.by(() => {
@@ -818,13 +827,26 @@
                   Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
+                  {@const arbArmed = armedArbBuyCmd === arb.buyCommand}
                   <button
                     type="button"
                     class="drawer-fix-btn arb"
-                    title={arb.buyCommand}
-                    onclick={() => dispatchMapCommand(arb.buyCommand!)}
+                    class:armed={arbArmed}
+                    title={arbArmed
+                      ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
+                      : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
+                    onclick={() => {
+                      if (!arbArmed) {
+                        armedArbBuyCmd = arb.buyCommand!;
+                        return;
+                      }
+                      armedArbBuyCmd = null;
+                      dispatchMapCommand(arb.buyCommand!);
+                    }}
                   >
-                    Load {arb.loadableQty}t {arb.itemLabel}
+                    {arbArmed
+                      ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
+                      : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
                   </button>
                 {/if}
               </div>
