@@ -765,6 +765,8 @@
         : p.grade.grade === "rich" || p.grade.grade === "fair",
     );
   });
+  let armedReleaseKey = $state<string | null>(null);
+  let renewCycleIndex = $state(0);
   const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
@@ -772,7 +774,27 @@
       return b.workedPct - a.workedPct;
     }),
   );
-  const firstRenewableClaim = $derived(orderedClaims.find((c) => c.canRenew) ?? null);
+  const renewableClaims = $derived(orderedClaims.filter((c) => c.canRenew && Boolean(c.renewCommand)));
+  const activeRenewClaim = $derived(
+    renewableClaims.length > 0 ? renewableClaims[renewCycleIndex % renewableClaims.length] : null,
+  );
+  const priorityUnworkedClaim = $derived.by(() => {
+    let best: (typeof orderedClaims)[number] | null = null;
+    let bestNeed = -1;
+    for (const c of orderedClaims) {
+      if (c.canRenew || c.floorT <= c.workedT || !c.plotCommand) continue;
+      const need = c.floorT - c.workedT;
+      if (
+        best === null ||
+        need > bestNeed ||
+        (need === bestNeed && c.workedPct < best.workedPct)
+      ) {
+        best = c;
+        bestNeed = need;
+      }
+    }
+    return best;
+  });
   const claimsWorkSummary = $derived.by(() => {
     if (orderedClaims.length === 0) return null;
     let renewableCount = 0;
@@ -1781,14 +1803,37 @@
           >
             Registry
           </button>
-          {#if firstRenewableClaim}
+          {#if activeRenewClaim}
             <button
               type="button"
               class="mini-pin-btn mine"
-              title={`Prefill ${firstRenewableClaim.renewCommand}`}
-              onclick={() => prefill(firstRenewableClaim.renewCommand)}
+              title={`Prefill ${activeRenewClaim.renewCommand}`}
+              onclick={() => {
+                prefill(activeRenewClaim.renewCommand);
+                if (renewableClaims.length >= 2) {
+                  renewCycleIndex = (renewCycleIndex + 1) % renewableClaims.length;
+                }
+              }}
             >
-              Renew Ready (Blk {firstRenewableClaim.block})
+              {#if renewableClaims.length >= 2}
+                Renew Ready ({(renewCycleIndex % renewableClaims.length) + 1}/{renewableClaims.length}: Blk {activeRenewClaim.block})
+              {:else}
+                Renew Ready (Blk {activeRenewClaim.block})
+              {/if}
+            </button>
+          {/if}
+          {#if priorityUnworkedClaim}
+            <button
+              type="button"
+              class="mini-pin-btn"
+              disabled={quarryPlanBlock !== null || quarryUnderWay}
+              title={quarryPlanBlock?.reason ??
+                (quarryUnderWay ? "Ship is already under way" : `Prefill ${priorityUnworkedClaim.plotCommand}`)}
+              onclick={() => {
+                if (!quarryPlanBlock && !quarryUnderWay) prefill(priorityUnworkedClaim.plotCommand);
+              }}
+            >
+              Work Floor (Blk {priorityUnworkedClaim.block} · -{priorityUnworkedClaim.floorT - priorityUnworkedClaim.workedT}t)
             </button>
           {/if}
           {#if q.mode !== "ground" && block}
@@ -1808,6 +1853,8 @@
       {#if orderedClaims.length > 0}
         <ul class="claims-list">
           {#each orderedClaims as c (`${c.site}:${c.block}`)}
+            {@const releaseKey = `${c.site}:${c.block}`}
+            {@const isReleaseArmed = armedReleaseKey === releaseKey}
             <li class="claim-card" class:renew-ready={c.canRenew}>
               <div class="claim-top">
                 <strong>
@@ -1843,8 +1890,23 @@
                   >
                     Renew
                   </button>
-                  <button type="button" class="mini-pin-btn warn" onclick={() => prefill(c.releaseCommand)}>
-                    Release
+                  <button
+                    type="button"
+                    class="mini-pin-btn warn"
+                    class:armed={isReleaseArmed}
+                    title={isReleaseArmed
+                      ? `Click again to prefill ${c.releaseCommand}`
+                      : "Click twice to confirm releasing this claim"}
+                    onclick={() => {
+                      if (!isReleaseArmed) {
+                        armedReleaseKey = releaseKey;
+                        return;
+                      }
+                      armedReleaseKey = null;
+                      prefill(c.releaseCommand);
+                    }}
+                  >
+                    {isReleaseArmed ? "Confirm Release" : "Release"}
                   </button>
                 </div>
               </div>
@@ -2898,5 +2960,11 @@
     font-family: var(--font-mono);
     font-size: 0.71rem;
     font-weight: 700;
+  }
+  .mini-pin-btn.warn.armed {
+    border-color: rgba(248, 113, 113, 0.9);
+    background: rgba(153, 27, 27, 0.92);
+    color: #fee2e2;
+    font-weight: 800;
   }
 </style>

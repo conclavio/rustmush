@@ -1998,4 +1998,86 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 plan C,D family=strategic go");
     r.unmount();
   });
+
+  it("Wave NN: Claims portfolio steps multi-claim Renew Ready, adds Work Floor navigator guarded while under way, and requires 2-click Release confirmation", async () => {
+    const makeClaimsApp = (underWay: boolean) => {
+      const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+      rawSite.site.family = "carbon";
+      rawSite.site.addressed = 1;
+      rawSite.site.rigs = [
+        { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+      ];
+      rawSite.site.readings = [];
+      const quarry = new QuarryStore();
+      quarry.applySite(rawSite, Date.now());
+      const focusComposer = vi.fn();
+      const app = {
+        quarry,
+        focusComposer,
+        refreshQuarry: vi.fn(),
+        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        picture: { spaceMode: null, spaceDockingData: null },
+        tacsim: {
+          isAboardShip: false,
+          spaceFire: { hullPct: 100 },
+          ambient: { docked: !underWay, settledPad: !underWay },
+          trade: {
+            venueId: "ceres",
+            voyage: underWay
+              ? { status: "under_way", destination: "stickney", leg: 1, legs: 1, etaIcDays: "1.5", etaUtc: null, summary: "under way" }
+              : null,
+          },
+          miningClaimLines: [
+            "Your claims (3 of 3):",
+            "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
+            "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+            "  Occator Rim block B: term to Day 198; worked 45 of 40 t.",
+          ],
+        },
+      } as unknown as GameApp;
+      return { app, focusComposer };
+    };
+
+    // 1. Multi-claim Renew Ready steps through both renewable claims (1/2 -> 2/2)
+    const s1 = makeClaimsApp(false);
+    const r1 = render(QuarryScreen, { props: { app: s1.app } });
+    const claims = screen.getByLabelText("mining claims portfolio");
+
+    const renewBtn1 = within(claims).getByRole("button", { name: "Renew Ready (1/2: Blk C)" });
+    await fireEvent.click(renewBtn1);
+    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+
+    const renewBtn2 = within(claims).getByRole("button", { name: "Renew Ready (2/2: Blk B)" });
+    await fireEvent.click(renewBtn2);
+    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew occator_rim B go");
+
+    // 2. Work Floor navigator targets Kerwan Floor block A (-25t) and prefills +ship/plan kerwan_floor
+    s1.focusComposer.mockClear();
+    const workBtn = within(claims).getByRole("button", { name: "Work Floor (Blk A · -25t)" }) as HTMLButtonElement;
+    expect(workBtn.disabled).toBe(false);
+    await fireEvent.click(workBtn);
+    expect(s1.focusComposer).toHaveBeenCalledWith("+ship/plan kerwan_floor");
+
+    // 3. 2-click Release confirmation guard on Kerwan Floor block A: click 1 arms Confirm Release without prefilling; click 2 prefills +claim/release
+    s1.focusComposer.mockClear();
+    const cards = claims.querySelectorAll("li.claim-card");
+    const kerwanCard = Array.from(cards).find((el) => el.textContent?.includes("Kerwan Floor")) as HTMLElement;
+    expect(kerwanCard).toBeTruthy();
+    const relBtn = within(kerwanCard).getByRole("button", { name: "Release" });
+    await fireEvent.click(relBtn);
+    expect(s1.focusComposer).not.toHaveBeenCalled();
+    expect(relBtn.textContent?.trim()).toBe("Confirm Release");
+    await fireEvent.click(relBtn);
+    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/release kerwan_floor A");
+    expect(relBtn.textContent?.trim()).toBe("Release");
+    r1.unmount();
+
+    // 4. Under way voyage disables Work Floor navigator cleanly
+    const s2 = makeClaimsApp(true);
+    const r2 = render(QuarryScreen, { props: { app: s2.app } });
+    const claims2 = screen.getByLabelText("mining claims portfolio");
+    const workBtn2 = within(claims2).getByRole("button", { name: "Work Floor (Blk A · -25t)" }) as HTMLButtonElement;
+    expect(workBtn2.disabled).toBe(true);
+    r2.unmount();
+  });
 });
