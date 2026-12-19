@@ -97,11 +97,13 @@ namespace TacSim.UI
             float originX = 0f;
             float originY = 0f;
             bool anyOnDeck = false;
+            bool hasExistingDock = false;
             float maxX = float.MinValue;
             float minY = float.MaxValue;
             for (int i = 0; i < bp.Rooms.Count; i++)
             {
                 var r = bp.Rooms[i];
+                if (r.Markers.Contains("port.dock")) hasExistingDock = true;
                 if (r.FloorIndex != deckIndex) continue;
                 anyOnDeck = true;
                 if (r.X1 > maxX) maxX = r.X1;
@@ -113,9 +115,91 @@ namespace TacSim.UI
                 originY = Snap(minY, 5f);
             }
 
+            if (kind == "vertical_core")
+            {
+                JsonNode curV = doc;
+                int upperDeckIndex = -1;
+                for (int i = 0; i < bp.Decks.Count; i++)
+                {
+                    if (bp.Decks[i].Index > deckIndex && (upperDeckIndex < 0 || bp.Decks[i].Index < upperDeckIndex))
+                        upperDeckIndex = bp.Decks[i].Index;
+                }
+                if (upperDeckIndex < 0)
+                {
+                    curV = TacSimStationLayoutModel.AddDeck(curV, "Upper Mezzanine", 4.5f);
+                    var nextBp = TacSimStationLayoutModel.ParseBlueprint(curV);
+                    if (nextBp != null)
+                    {
+                        for (int i = 0; i < nextBp.Decks.Count; i++)
+                        {
+                            if (nextBp.Decks[i].Index > deckIndex && (upperDeckIndex < 0 || nextBp.Decks[i].Index < upperDeckIndex))
+                                upperDeckIndex = nextBp.Decks[i].Index;
+                        }
+                    }
+                    if (upperDeckIndex < 0) upperDeckIndex = deckIndex + 1;
+                }
+                var postBp = TacSimStationLayoutModel.ParseBlueprint(curV);
+                float uOriginX = originX;
+                float uOriginY = originY;
+                bool anyUpper = false;
+                float uMaxX = float.MinValue;
+                float uMinY = float.MaxValue;
+                if (postBp != null)
+                {
+                    for (int i = 0; i < postBp.Rooms.Count; i++)
+                    {
+                        var ur = postBp.Rooms[i];
+                        if (ur.FloorIndex != upperDeckIndex) continue;
+                        anyUpper = true;
+                        if (ur.X1 > uMaxX) uMaxX = ur.X1;
+                        if (ur.Y0 < uMinY) uMinY = ur.Y0;
+                    }
+                }
+                if (anyUpper)
+                {
+                    uOriginX = Snap(uMaxX + 10f, 5f);
+                    uOriginY = Snap(uMinY, 5f);
+                }
+
+                curV = TacSimStationLayoutModel.AddRoom(curV, "Lower Lift Lobby", deckIndex, originX, originY, originX + 20f, originY + 15f, out string r0, "indoor", "public");
+                curV = TacSimStationLayoutModel.UpdateRoomMeta(curV, r0, "Lower Lift Lobby", "Vertical transit core landing.", "Brushed steel lift doors and deck call indicators anchor the lower transit shaft.");
+                SetRoomDetails(curV, r0, new[] { ("lift", "Twin counterweighted cabin doors framed in caution striping."), ("directory", "Illuminated deck directory listing concourse levels.") });
+
+                curV = TacSimStationLayoutModel.AddRoom(curV, "Upper Lift Mezzanine", upperDeckIndex, uOriginX, uOriginY, uOriginX + 20f, uOriginY + 15f, out string r1, "indoor", "public");
+                curV = TacSimStationLayoutModel.UpdateRoomMeta(curV, r1, "Upper Lift Mezzanine", "Upper deck lift landing.", "A cantilevered steel mezzanine opens out from the upper lift bulkhead.");
+                SetRoomDetails(curV, r1, new[] { ("balcony", "Waist-high guard rails overlooking the lower shaft indicator."), ("lift", "Reinforced pressure-rated lift doors with manual crank override.") });
+
+                curV = TacSimStationLayoutModel.AddRoom(curV, "Observation Gallery", upperDeckIndex, uOriginX + 20f, uOriginY, uOriginX + 45f, uOriginY + 15f, out string r2, "indoor", "public");
+                curV = TacSimStationLayoutModel.UpdateRoomMeta(curV, r2, "Observation Gallery", "Upper promenade overlooking the yard.", "Thick armored viewports and bolted benches line the upper station gallery.");
+                SetRoomDetails(curV, r2, new[] { ("viewports", "Multi-layered quartz panes looking out over the docking ring."), ("benches", "Riveted alloy benches bolted along the inner bulkhead.") });
+
+                result.CreatedRoomIds.Add(r0);
+                result.CreatedRoomIds.Add(r1);
+                result.CreatedRoomIds.Add(r2);
+
+                curV = TacSimStationLayoutModel.AddExit(curV, r0, r1, out _, mode: "lift", forwardName: "up", reverseName: "down");
+                curV = TacSimStationLayoutModel.AddExit(curV, r1, r2, out _, forwardName: "gallery", reverseName: "mezzanine");
+                result.CreatedExitCount = 2;
+
+                if (!string.IsNullOrEmpty(anchorRoomId))
+                {
+                    bool hasAnchor = false;
+                    for (int i = 0; i < bp.Rooms.Count; i++)
+                        if (string.Equals(bp.Rooms[i].Id, anchorRoomId, StringComparison.Ordinal)) hasAnchor = true;
+                    if (hasAnchor)
+                    {
+                        curV = TacSimStationLayoutModel.AddExit(curV, anchorRoomId, r0, out _, forwardName: "lifts", reverseName: "main");
+                        result.CreatedExitCount += 1;
+                    }
+                }
+                result.Doc = curV;
+                return result;
+            }
+
             (string name, string shortDesc, string desc, float dx, float dy, float w, float h, string access, string marker, (string k, string v)[] details)[] specs;
             (int a, int b, string fwd, string rev)[] edges;
             int manifoldIdx = -1;
+            string manifoldName = "Exchange Cargo Manifold";
 
             if (kind == "dock_airlock")
             {
@@ -156,6 +240,47 @@ namespace TacSim.UI
                 };
                 edges = new[] { (0, 1, "cabins", "corridor"), (0, 2, "galley", "corridor") };
             }
+            else if (kind == "mining_outpost")
+            {
+                specs = new[]
+                {
+                    ("Assay Office", "Ore grade testing and claim ledger desk.", "Spectrometer hoods and core-tray scales track mineral yields across local claims.", 0f, 0f, 25f, 15f, "public", string.Empty,
+                        new[] { ("spectrometer", "A shielded laser-assay bench stained with silicate dust."), ("ledger", "Claim yield charts pinned beneath plastic sleeves.") }),
+                    ("Core Sample Vault", "Sealed geological sample archive.", "Climate-locked drawers store numbered drill cores and certified assay seals.", 25f, 0f, 25f, 15f, "restricted", string.Empty,
+                        new[] { ("drawers", "Heavy steel core cabinets stamped with claim block coordinates."), ("seals", "Lead-wired wax stamps authenticating assayed ore lots.") }),
+                    ("Ore Loading Lock", "Bulk hopper and freight chute bay.", "Dust curtains and conveyor hoppers transfer bulk ore pods toward docked haulers.", 0f, 15f, 25f, 15f, "public", string.Empty,
+                        new[] { ("hopper", "An armored transfer chute fitted with strain-gauge weight cells."), ("curtains", "Weighted vinyl strips trapping loose regolith dust.") }),
+                };
+                edges = new[] { (0, 1, "vault", "assay"), (0, 2, "loading", "assay") };
+                manifoldIdx = 2;
+                manifoldName = "Ore Assay Manifold";
+            }
+            else if (kind == "relay_ops")
+            {
+                specs = new[]
+                {
+                    ("Comms Concourse", "Public message dispatch lobby.", "Acoustic booths and relay tariff boards serve captains filing corridor traffic.", 0f, 0f, 25f, 15f, "public", string.Empty,
+                        new[] { ("booths", "Sound-baffled message terminals lined with copper mesh."), ("board", "Current entanglement burst tariffs and queue estimates.") }),
+                    ("Relay Vault", "Shielded entanglement core chamber.", "Cryogenic waveguides and optical isolators protect the station's paired relay crystals.", 25f, 0f, 25f, 15f, "restricted", string.Empty,
+                        new[] { ("waveguides", "Frost-rimmed cryolines humming softly around the shielded core."), ("isolators", "Gold-plated Faraday baffles guarding the transceiver rack.") }),
+                    ("Signal Ops Deck", "Relay routing and SLA watch floor.", "Watch officers monitor packet latencies, bandwidth shares, and link health across the Belt.", 0f, 15f, 25f, 15f, "staff", string.Empty,
+                        new[] { ("consoles", "Stacked oscilloscope waterfalls tracing active relay links."), ("logs", "Shift handover binders recording outage windows.") }),
+                };
+                edges = new[] { (0, 1, "vault", "comms"), (0, 2, "ops", "comms") };
+            }
+            else if (kind == "medical_triage")
+            {
+                specs = new[]
+                {
+                    ("Triage Reception", "Clean clinic intake desk.", "White composite bulkheads and pressure-sealed curtain bays receive injured dockhands.", 0f, 0f, 25f, 15f, "public", string.Empty,
+                        new[] { ("desk", "A sanitized intake counter stocked with dosimeter badges."), ("cabinet", "Glass-fronted trauma kits sealed with tamper tape.") }),
+                    ("Medbay Ward", "Pressurized diagnostic treatment bay.", "Stabilized exam frames and overhead biometric monitors line the quiet ward.", 25f, 0f, 25f, 15f, "public", string.Empty,
+                        new[] { ("monitors", "Low-glare vital telemetry screens tracking oxygen saturation."), ("frames", "Gyrostabilized medical berths bolted to shock mounts.") }),
+                    ("Cryo Recovery", "Zero-g trauma and decompression recovery room.", "Reinforced hyperbaric chambers stand ready for vacuum exposure incidents.", 0f, 15f, 25f, 15f, "public", string.Empty,
+                        new[] { ("chambers", "Cylindrical hyperbaric pods with heavy brass pressure valves."), ("tanks", "Color-coded oxygen and nitrogen breathing gas manifolds.") }),
+                };
+                edges = new[] { (0, 1, "ward", "triage"), (0, 2, "recovery", "triage") };
+            }
             else
             {
                 specs = new[]
@@ -187,15 +312,9 @@ namespace TacSim.UI
                     "indoor",
                     s.access);
                 cur = TacSimStationLayoutModel.UpdateRoomMeta(cur, roomId, s.name, s.shortDesc, s.desc);
-                if (!string.IsNullOrEmpty(s.marker))
+                if (!string.IsNullOrEmpty(s.marker) && !(s.marker == "port.dock" && hasExistingDock))
                     cur = TacSimStationLayoutModel.ToggleRoomMarker(cur, roomId, s.marker);
-                if (s.details != null && s.details.Length > 0 && cur["entries"][roomId]["def"].IsObject)
-                {
-                    var det = JsonNode.NewObject();
-                    for (int d = 0; d < s.details.Length; d++)
-                        det[s.details[d].k] = JsonNode.FromString(s.details[d].v);
-                    cur["entries"][roomId]["def"]["details"] = det;
-                }
+                SetRoomDetails(cur, roomId, s.details);
                 result.CreatedRoomIds.Add(roomId);
             }
 
@@ -214,7 +333,13 @@ namespace TacSim.UI
                     if (string.Equals(bp.Rooms[i].Id, anchorRoomId, StringComparison.Ordinal)) hasAnchor = true;
                 if (hasAnchor)
                 {
-                    string wingLabel = kind == "dock_airlock" ? "gantry" : kind == "repair_bay" ? "maintenance" : kind == "hab_quarters" ? "quarters" : "arcade";
+                    string wingLabel = kind == "dock_airlock" ? "gantry"
+                        : kind == "repair_bay" ? "maintenance"
+                        : kind == "hab_quarters" ? "quarters"
+                        : kind == "mining_outpost" ? "assay"
+                        : kind == "relay_ops" ? "comms"
+                        : kind == "medical_triage" ? "triage"
+                        : "arcade";
                     cur = TacSimStationLayoutModel.AddExit(cur, anchorRoomId, result.CreatedRoomIds[0], out _, forwardName: wingLabel, reverseName: "main");
                     result.CreatedExitCount += 1;
                 }
@@ -224,7 +349,7 @@ namespace TacSim.UI
             {
                 cur = TacSimStationLayoutModel.AddStorefrontItem(
                     cur,
-                    "Exchange Cargo Manifold",
+                    manifoldName,
                     "Metered freight manifold linking station storage to the trade counter.",
                     result.CreatedRoomIds[manifoldIdx],
                     out string mfId);
@@ -233,6 +358,15 @@ namespace TacSim.UI
 
             result.Doc = cur;
             return result;
+        }
+
+        private static void SetRoomDetails(JsonNode doc, string roomId, (string k, string v)[] details)
+        {
+            if (details == null || details.Length == 0 || doc == null || !doc["entries"][roomId]["def"].IsObject) return;
+            var det = JsonNode.NewObject();
+            for (int d = 0; d < details.Length; d++)
+                det[details[d].k] = JsonNode.FromString(details[d].v);
+            doc["entries"][roomId]["def"]["details"] = det;
         }
 
         public static string RenderDeckBlueprintSvg(StationBlueprint bp, int deckIndex)

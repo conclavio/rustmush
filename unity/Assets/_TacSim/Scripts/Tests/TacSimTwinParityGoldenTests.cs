@@ -536,6 +536,39 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimLookStudioModel.MirrorLeftToRight(brokenTank));
             Assert.AreEqual(100, TacSimLookStudioModel.AnalyzeDollCoverage(brokenTank).SemanticSymmetryPct);
             Assert.AreEqual('r', brokenTank.Rows[0][13]);
+
+            // Station wing templates (all 8 wings including single port.dock guard & vertical_core multi-deck shaft)
+            var baseStation = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.twin_station"", ""kind"": ""neighborhood"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Main Deck"", ""height_m"": 4.5, ""z_offset_m"": 0 }] } },
+                    ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Main Dock"", ""short_desc"": ""Dock"", ""desc"": ""Dock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[100, 100], [130, 120]] }, ""details"": {} } }
+                }
+            }");
+            var wingsArr = fx["stationWingStamps"]["wings"].AsArray();
+            for (int i = 0; i < wingsArr.Count; i++)
+            {
+                var w = wingsArr[i];
+                string kind = w.Str("kind", "");
+                var stamped = TacSimStationAutoLayoutModel.StampWingTemplate(baseStation, 0, kind, "room.dock");
+                Assert.AreEqual(w.Int("rooms", 0), stamped.CreatedRoomIds.Count, $"wing={kind}");
+                Assert.AreEqual(w.Int("exits", 0), stamped.CreatedExitCount, $"wing={kind}");
+                Assert.AreEqual(w.Bool("hasManifold", false), !string.IsNullOrEmpty(stamped.CreatedManifoldId), $"wing={kind}");
+                var wBp = TacSimStationLayoutModel.ParseBlueprint(stamped.Doc);
+                var issues = TacSimStationLayoutModel.Validate(wBp);
+                int errCnt = 0;
+                for (int j = 0; j < issues.Count; j++) if (issues[j].IsError) errCnt++;
+                Assert.AreEqual(0, errCnt, $"wing={kind} errors");
+                int dockCnt = 0;
+                for (int j = 0; j < wBp.Rooms.Count; j++) if (wBp.Rooms[j].Markers.Contains("port.dock")) dockCnt++;
+                Assert.AreEqual(1, dockCnt, $"wing={kind} single port.dock");
+                if (kind == "vertical_core")
+                {
+                    var vStack = TacSimStationWalkabilityModel.ExtractMultiDeckStack(wBp);
+                    Assert.AreEqual(2, vStack.Layers.Count);
+                    Assert.AreEqual(1, vStack.Shafts.Count);
+                }
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ import type { JsonValue } from "../proto";
 import {
   type Rect2D,
   type StationBlueprint,
+  addStationDeck,
   addStationExit,
   addStationRoom,
   addStationStorefrontItem,
@@ -12,7 +13,31 @@ import {
   updateStationRoomRect,
 } from "./station-layout-editor";
 
-export type StationWingKind = "market_wing" | "dock_airlock" | "repair_bay" | "hab_quarters";
+export type StationWingKind =
+  | "market_wing"
+  | "dock_airlock"
+  | "repair_bay"
+  | "hab_quarters"
+  | "mining_outpost"
+  | "relay_ops"
+  | "medical_triage"
+  | "vertical_core";
+
+export interface StationWingPresetMeta {
+  id: StationWingKind;
+  label: string;
+}
+
+export const STATION_WING_PRESETS: readonly StationWingPresetMeta[] = [
+  { id: "market_wing", label: "Market Wing" },
+  { id: "dock_airlock", label: "Dock Airlock" },
+  { id: "repair_bay", label: "Repair Bay" },
+  { id: "hab_quarters", label: "Hab Quarters" },
+  { id: "mining_outpost", label: "Mining Assay Wing" },
+  { id: "relay_ops", label: "Entanglement Relay Wing" },
+  { id: "medical_triage", label: "Medical & Triage Wing" },
+  { id: "vertical_core", label: "Multi-Deck Lift Core" },
+] as const;
 
 export interface WingStampResult {
   doc: JsonValue;
@@ -123,11 +148,113 @@ export function stampStationWingTemplate(
   }
 
   const deckRooms = bp.rooms.filter((r) => r.floorIndex === deckIndex);
+  const hasExistingDock = bp.rooms.some((r) => r.markers.includes("port.dock"));
   const originX =
     deckRooms.length > 0
       ? snapToGrid(Math.max(...deckRooms.map((r) => r.rect[2])) + 10, 5)
       : 0;
   const originY = deckRooms.length > 0 ? snapToGrid(Math.min(...deckRooms.map((r) => r.rect[1])), 5) : 0;
+
+  if (kind === "vertical_core") {
+    let curDoc = doc;
+    const upperDecks = bp.decks
+      .filter((d) => d.index > deckIndex)
+      .sort((a, b) => a.index - b.index);
+    let upperDeckIndex: number;
+    if (upperDecks.length > 0) {
+      upperDeckIndex = upperDecks[0]!.index;
+    } else {
+      curDoc = addStationDeck(curDoc, { name: "Upper Mezzanine", heightM: 4.5 });
+      const nextBp = extractStationBlueprint(curDoc);
+      const addedDeck = nextBp?.decks
+        .filter((d) => d.index > deckIndex)
+        .sort((a, b) => a.index - b.index)[0];
+      upperDeckIndex = addedDeck ? addedDeck.index : deckIndex + 1;
+    }
+    const postDeckBp = extractStationBlueprint(curDoc);
+    const upperRooms = (postDeckBp?.rooms ?? []).filter((r) => r.floorIndex === upperDeckIndex);
+    const upperOriginX =
+      upperRooms.length > 0
+        ? snapToGrid(Math.max(...upperRooms.map((r) => r.rect[2])) + 10, 5)
+        : originX;
+    const upperOriginY =
+      upperRooms.length > 0
+        ? snapToGrid(Math.min(...upperRooms.map((r) => r.rect[1])), 5)
+        : originY;
+
+    const r0 = addStationRoom(curDoc, {
+      name: "Lower Lift Lobby",
+      shortDesc: "Vertical transit core landing.",
+      desc: "Brushed steel lift doors and deck call indicators anchor the lower transit shaft.",
+      access: "public",
+      floorIndex: deckIndex,
+      rect: [originX, originY, originX + 20, originY + 15],
+      details: {
+        lift: "Twin counterweighted cabin doors framed in caution striping.",
+        directory: "Illuminated deck directory listing concourse levels.",
+      },
+    });
+    curDoc = r0.doc;
+    const r1 = addStationRoom(curDoc, {
+      name: "Upper Lift Mezzanine",
+      shortDesc: "Upper deck lift landing.",
+      desc: "A cantilevered steel mezzanine opens out from the upper lift bulkhead.",
+      access: "public",
+      floorIndex: upperDeckIndex,
+      rect: [upperOriginX, upperOriginY, upperOriginX + 20, upperOriginY + 15],
+      details: {
+        balcony: "Waist-high guard rails overlooking the lower shaft indicator.",
+        lift: "Reinforced pressure-rated lift doors with manual crank override.",
+      },
+    });
+    curDoc = r1.doc;
+    const r2 = addStationRoom(curDoc, {
+      name: "Observation Gallery",
+      shortDesc: "Upper promenade overlooking the yard.",
+      desc: "Thick armored viewports and bolted benches line the upper station gallery.",
+      access: "public",
+      floorIndex: upperDeckIndex,
+      rect: [upperOriginX + 20, upperOriginY, upperOriginX + 45, upperOriginY + 15],
+      details: {
+        viewports: "Multi-layered quartz panes looking out over the docking ring.",
+        benches: "Riveted alloy benches bolted along the inner bulkhead.",
+      },
+    });
+    curDoc = r2.doc;
+
+    let createdExitCount = 0;
+    curDoc = addStationExit(curDoc, {
+      from: r0.roomId,
+      to: r1.roomId,
+      forwardName: "up",
+      reverseName: "down",
+      mode: "lift",
+    }).doc;
+    createdExitCount++;
+    curDoc = addStationExit(curDoc, {
+      from: r1.roomId,
+      to: r2.roomId,
+      forwardName: "gallery",
+      reverseName: "mezzanine",
+    }).doc;
+    createdExitCount++;
+
+    if (anchorRoomId && bp.rooms.some((r) => r.id === anchorRoomId)) {
+      curDoc = addStationExit(curDoc, {
+        from: anchorRoomId,
+        to: r0.roomId,
+        forwardName: "lifts",
+        reverseName: "main",
+      }).doc;
+      createdExitCount++;
+    }
+    return {
+      doc: curDoc,
+      createdRoomIds: [r0.roomId, r1.roomId, r2.roomId],
+      createdExitCount,
+      createdManifoldId: null,
+    };
+  }
 
   let specs: WingRoomSpec[] = [];
   let edges: Array<[number, number, string, string]> = [];
@@ -144,7 +271,7 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 25,
         h: 15,
-        markers: ["port.dock"],
+        markers: hasExistingDock ? undefined : ["port.dock"],
         details: {
           clamps: "Hydraulic mooring jaws scarred by repeated freighter berthings.",
           collar: "A ribbed pressure sleeve bolted to the outer station flange.",
@@ -274,6 +401,149 @@ export function stampStationWingTemplate(
       [0, 1, "cabins", "corridor"],
       [0, 2, "galley", "corridor"],
     ];
+  } else if (kind === "mining_outpost") {
+    specs = [
+      {
+        name: "Assay Office",
+        shortDesc: "Ore grade testing and claim ledger desk.",
+        desc: "Spectrometer hoods and core-tray scales track mineral yields across local claims.",
+        dx: 0,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          spectrometer: "A shielded laser-assay bench stained with silicate dust.",
+          ledger: "Claim yield charts pinned beneath plastic sleeves.",
+        },
+      },
+      {
+        name: "Core Sample Vault",
+        shortDesc: "Sealed geological sample archive.",
+        desc: "Climate-locked drawers store numbered drill cores and certified assay seals.",
+        dx: 25,
+        dy: 0,
+        w: 25,
+        h: 15,
+        access: "restricted",
+        details: {
+          drawers: "Heavy steel core cabinets stamped with claim block coordinates.",
+          seals: "Lead-wired wax stamps authenticating assayed ore lots.",
+        },
+      },
+      {
+        name: "Ore Loading Lock",
+        shortDesc: "Bulk hopper and freight chute bay.",
+        desc: "Dust curtains and conveyor hoppers transfer bulk ore pods toward docked haulers.",
+        dx: 0,
+        dy: 15,
+        w: 25,
+        h: 15,
+        details: {
+          hopper: "An armored transfer chute fitted with strain-gauge weight cells.",
+          curtains: "Weighted vinyl strips trapping loose regolith dust.",
+        },
+      },
+    ];
+    edges = [
+      [0, 1, "vault", "assay"],
+      [0, 2, "loading", "assay"],
+    ];
+    manifoldRoomIdx = 2;
+    manifoldName = "Ore Assay Manifold";
+  } else if (kind === "relay_ops") {
+    specs = [
+      {
+        name: "Comms Concourse",
+        shortDesc: "Public message dispatch lobby.",
+        desc: "Acoustic booths and relay tariff boards serve captains filing corridor traffic.",
+        dx: 0,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          booths: "Sound-baffled message terminals lined with copper mesh.",
+          board: "Current entanglement burst tariffs and queue estimates.",
+        },
+      },
+      {
+        name: "Relay Vault",
+        shortDesc: "Shielded entanglement core chamber.",
+        desc: "Cryogenic waveguides and optical isolators protect the station's paired relay crystals.",
+        dx: 25,
+        dy: 0,
+        w: 25,
+        h: 15,
+        access: "restricted",
+        details: {
+          waveguides: "Frost-rimmed cryolines humming softly around the shielded core.",
+          isolators: "Gold-plated Faraday baffles guarding the transceiver rack.",
+        },
+      },
+      {
+        name: "Signal Ops Deck",
+        shortDesc: "Relay routing and SLA watch floor.",
+        desc: "Watch officers monitor packet latencies, bandwidth shares, and link health across the Belt.",
+        dx: 0,
+        dy: 15,
+        w: 25,
+        h: 15,
+        access: "staff",
+        details: {
+          consoles: "Stacked oscilloscope waterfalls tracing active relay links.",
+          logs: "Shift handover binders recording outage windows.",
+        },
+      },
+    ];
+    edges = [
+      [0, 1, "vault", "comms"],
+      [0, 2, "ops", "comms"],
+    ];
+  } else if (kind === "medical_triage") {
+    specs = [
+      {
+        name: "Triage Reception",
+        shortDesc: "Clean clinic intake desk.",
+        desc: "White composite bulkheads and pressure-sealed curtain bays receive injured dockhands.",
+        dx: 0,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          desk: "A sanitized intake counter stocked with dosimeter badges.",
+          cabinet: "Glass-fronted trauma kits sealed with tamper tape.",
+        },
+      },
+      {
+        name: "Medbay Ward",
+        shortDesc: "Pressurized diagnostic treatment bay.",
+        desc: "Stabilized exam frames and overhead biometric monitors line the quiet ward.",
+        dx: 25,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          monitors: "Low-glare vital telemetry screens tracking oxygen saturation.",
+          frames: "Gyrostabilized medical berths bolted to shock mounts.",
+        },
+      },
+      {
+        name: "Cryo Recovery",
+        shortDesc: "Zero-g trauma and decompression recovery room.",
+        desc: "Reinforced hyperbaric chambers stand ready for vacuum exposure incidents.",
+        dx: 0,
+        dy: 15,
+        w: 25,
+        h: 15,
+        details: {
+          chambers: "Cylindrical hyperbaric pods with heavy brass pressure valves.",
+          tanks: "Color-coded oxygen and nitrogen breathing gas manifolds.",
+        },
+      },
+    ];
+    edges = [
+      [0, 1, "ward", "triage"],
+      [0, 2, "recovery", "triage"],
+    ];
   } else {
     // market_wing
     specs = [
@@ -366,7 +636,13 @@ export function stampStationWingTemplate(
           ? "maintenance"
           : kind === "hab_quarters"
             ? "quarters"
-            : "arcade";
+            : kind === "mining_outpost"
+              ? "assay"
+              : kind === "relay_ops"
+                ? "comms"
+                : kind === "medical_triage"
+                  ? "triage"
+                  : "arcade";
     curDoc = addStationExit(curDoc, {
       from: anchorRoomId,
       to: createdRoomIds[0],

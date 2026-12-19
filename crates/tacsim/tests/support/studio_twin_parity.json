@@ -639,5 +639,17 @@
       { "id": "gunship_corvette", "filledCells": 68, "semanticSymmetryPct": 100 },
       { "id": "fixed_turret", "filledCells": 68, "semanticSymmetryPct": 100 }
     ]
+  },
+  "stationWingStamps": {
+    "wings": [
+      { "kind": "market_wing", "rooms": 3, "exits": 3, "hasManifold": true },
+      { "kind": "dock_airlock", "rooms": 3, "exits": 3, "hasManifold": false },
+      { "kind": "repair_bay", "rooms": 3, "exits": 3, "hasManifold": false },
+      { "kind": "hab_quarters", "rooms": 3, "exits": 3, "hasManifold": false },
+      { "kind": "mining_outpost", "rooms": 3, "exits": 3, "hasManifold": true },
+      { "kind": "relay_ops", "rooms": 3, "exits": 3, "hasManifold": false },
+      { "kind": "medical_triage", "rooms": 3, "exits": 3, "hasManifold": false },
+      { "kind": "vertical_core", "rooms": 3, "exits": 3, "hasManifold": false }
+    ]
   }
 }

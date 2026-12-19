@@ -54,6 +54,7 @@
     type StationProseLintReport,
   } from "$lib/content/station-prose-linter";
   import {
+    STATION_WING_PRESETS,
     type StationWingKind,
     autoArrangeStationDeck,
     renderDeckBlueprintSvg,
@@ -1000,10 +1001,9 @@
         <button type="button" onclick={() => (zoom = 1)}>Fit</button>
         <button type="button" onclick={handleAutoTidyDeck}>Auto-Tidy Deck</button>
         <select aria-label="Wing template" bind:value={wingTemplateKind}>
-          <option value="market_wing">Market Wing</option>
-          <option value="dock_airlock">Dock Airlock</option>
-          <option value="repair_bay">Repair Bay</option>
-          <option value="hab_quarters">Hab Quarters</option>
+          {#each STATION_WING_PRESETS as wing (wing.id)}
+            <option value={wing.id}>{wing.label}</option>
+          {/each}
         </select>
         <button type="button" onclick={handleStampWing}>Stamp Wing</button>
         <button type="button" onclick={handleExportDeckSvg}>Export SVG</button>
