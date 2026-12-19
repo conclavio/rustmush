@@ -1659,7 +1659,11 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     owe(ctx, &mut c, by, (from, escrow), moved, Then::Supplied)?;
     let line = if summary.len() == 1 {
         let (good, units) = &summary[0];
-        format!("{units} {} moves into order {}{INTO_ESCROW}", good.as_str(), c.id)
+        format!(
+            "{units} {} moves into order {}{INTO_ESCROW}",
+            good.as_str(),
+            c.id
+        )
     } else {
         let list = summary
             .iter()

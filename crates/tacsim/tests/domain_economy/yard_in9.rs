@@ -2019,9 +2019,16 @@ async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
         &format!("+yard/deliver {escort_order}=all"),
         1,
     );
-    assert!(out.contains("move into order") && out.contains("'s escrow."), "{out}");
+    assert!(
+        out.contains("move into order") && out.contains("'s escrow."),
+        "{out}"
+    );
     assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0, "bulk alloys moved");
-    assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 0, "bulk fittings moved");
+    assert_eq!(
+        hold_pool(&mut rig.tw, hold, FITTINGS),
+        0,
+        "bulk fittings moved"
+    );
     assert_eq!(hold_pool(&mut rig.tw, VaultId(escort_order), ALLOYS), 3);
     assert_eq!(hold_pool(&mut rig.tw, VaultId(escort_order), FITTINGS), 1);
     for i in 0..parts.len() {
@@ -2034,8 +2041,7 @@ async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
     settle(&mut rig, 2);
     let yard_status = run(&mut rig.tw, captain, "+yard");
     assert!(
-        yard_status.contains(&format!("Order {escort_order}:"))
-            && yard_status.contains("running"),
+        yard_status.contains(&format!("Order {escort_order}:")) && yard_status.contains("running"),
         "fully covered yard order starts running after single atomic deliver=all: {yard_status}"
     );
 }

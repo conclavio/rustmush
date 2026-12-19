@@ -727,8 +727,14 @@ async fn b153_works_deliver_all_and_multi_item_move_in_one_action() {
             && out_a.contains("'s escrow."),
         "{out_a}"
     );
-    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), ALLOYS), 24);
-    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), FITTINGS), 6);
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), ALLOYS),
+        24
+    );
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_a), FITTINGS),
+        6
+    );
 
     // (2) `=all` moves every held shortfall in one atomic action and starts the order.
     let order_b = booked(&mut rig, captain, "+works/order hauler_plant");
@@ -745,15 +751,31 @@ async fn b153_works_deliver_all_and_multi_item_move_in_one_action() {
     );
     assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0);
     assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 0);
-    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), ALLOYS), 24);
-    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), FITTINGS), 6);
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), ALLOYS),
+        24
+    );
+    assert_eq!(
+        hold_pool(&mut rig.tw, mush_economy::VaultId(order_b), FITTINGS),
+        6
+    );
     settle(&mut rig, 2);
-    assert_eq!(*order_of(&mut rig, order_a).state(), WorkOrderState::Running);
-    assert_eq!(*order_of(&mut rig, order_b).state(), WorkOrderState::Running);
+    assert_eq!(
+        *order_of(&mut rig, order_a).state(),
+        WorkOrderState::Running
+    );
+    assert_eq!(
+        *order_of(&mut rig, order_b).state(),
+        WorkOrderState::Running
+    );
 
     // (3) `=all` on an empty hold refuses cleanly without staging an owed move.
     let order_c = booked(&mut rig, captain, "+works/order hauler_plant");
-    let empty = run(&mut rig.tw, captain, &format!("+works/deliver {order_c}=all"));
+    let empty = run(
+        &mut rig.tw,
+        captain,
+        &format!("+works/deliver {order_c}=all"),
+    );
     assert!(empty.contains("carries none of order"), "{empty}");
     assert!(contract(&rig, order_c).owed.is_none());
 }

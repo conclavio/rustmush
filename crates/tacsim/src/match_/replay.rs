@@ -870,11 +870,7 @@ impl Replay {
                 let at = small(row.get(1))?;
                 let t_ms = row.first()?.as_i64()?;
                 let by = small(row.get(2)).filter(|killer| on_roster(*killer));
-                on_roster(at).then_some(ReplayWreck {
-                    t_ms,
-                    unit: at,
-                    by,
-                })
+                on_roster(at).then_some(ReplayWreck { t_ms, unit: at, by })
             })
             .collect();
         // The causes, each once and in order; a `truncated` document that
@@ -3022,7 +3018,10 @@ mod tests {
     #[test]
     fn b192_replay_wreck_preserves_authoritative_killer_and_reads_legacy_rows() {
         let mut fold = yard_fold();
-        fold.absorb(&summary(5_000, &[(RA, 6, 4), (RB, 2, 9), (BA, 36, 14), (BB, 14, 7)]));
+        fold.absorb(&summary(
+            5_000,
+            &[(RA, 6, 4), (RB, 2, 9), (BA, 36, 14), (BB, 14, 7)],
+        ));
         fold.absorb(&event(
             1,
             6_000,
@@ -3034,10 +3033,7 @@ mod tests {
         fold.absorb(&event(
             2,
             7_000,
-            EventKind::UnitDestroyed {
-                unit: BA,
-                by: None,
-            },
+            EventKind::UnitDestroyed { unit: BA, by: None },
         ));
         fold.absorb(&event(
             3,

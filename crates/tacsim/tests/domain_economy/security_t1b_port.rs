@@ -503,11 +503,9 @@ fn high53_works_collect_rejects_multi_good_hold_capacity_overflow() {
         99_002,
     );
     ashore(&mut rig, captain);
-    // Clear any leftover voyage propellant/provisions mass before seeding exact 95 t.
-    let used_mass_t = |rig: &mut Rig| {
-        hold_pool(&mut rig.tw, hold, "propellant") + hold_pool(&mut rig.tw, hold, "provisions")
-    };
-    let fill_metals = 95_u64.saturating_sub(used_mass_t(&mut rig));
+    // Fill the Dray's 100 t `cargo` compartment (`stow.bulk`) to 95 t (5 t free).
+    // Propellant and provisions live in separate compartments and do not share `cargo`'s limit.
+    let fill_metals = 95_u64.saturating_sub(hold_pool(&mut rig.tw, hold, METALS));
     if fill_metals > 0 {
         seed_hold(&mut rig, &row, METALS, fill_metals, 99_400);
     }
