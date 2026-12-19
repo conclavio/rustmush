@@ -8,7 +8,8 @@ export type BatchMacroKind =
   | "scale_unit_armor"
   | "scale_weapon_cycle_heat"
   | "scale_vendor_spreads"
-  | "scale_recipe_work_units";
+  | "scale_recipe_work_units"
+  | "scale_ship_payload_drive";
 
 export interface BatchMacroSpec {
   kind: BatchMacroKind;
@@ -71,15 +72,23 @@ export const BATCH_MACRO_OPTIONS: readonly BatchMacroOption[] = [
     filterPlaceholder: "recipe id/label filter (optional, e.g. alloy)",
     description: "Scales work_units across recipe & hardware_recipe entries.",
   },
+  {
+    kind: "scale_ship_payload_drive",
+    label: "Scale Ship Cargo Hold & Drive Thrust",
+    filterPlaceholder: "ship class/id filter (optional, e.g. hauler or corvette)",
+    description:
+      "Scales cargo bay mass/volume and flip-drive accel_mg while keeping payload_ceiling_kg above stowage + crew rail.",
+  },
 ];
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
-function scaleInt(value: number, deltaPct: number, minVal = 1): number {
+function scaleInt(value: number, deltaPct: number, minVal = 1, maxVal?: number): number {
   const scaled = Math.round(value * (1 + deltaPct / 100));
-  return Math.max(minVal, scaled);
+  const floored = Math.max(minVal, scaled);
+  return maxVal !== undefined ? Math.min(maxVal, floored) : floored;
 }
 
 function matchesFilter(filterLower: string, ...haystacks: Array<string | undefined>): boolean {
@@ -131,6 +140,14 @@ function applyMacroToSingleDoc(
       for (const sec of sections) {
         if (!isRecord(sec)) continue;
         const secId = String(sec.id ?? "section");
+        if (typeof sec.internals === "number") {
+          const before = sec.internals;
+          const after = scaleInt(before, spec.deltaPct, 1);
+          if (after !== before) {
+            sec.internals = after;
+            pushSample(`${entryId}.${secId}.internals: ${before} -> ${after}`);
+          }
+        }
         if (Array.isArray(sec.facets)) {
           for (const fac of sec.facets) {
             if (!isRecord(fac)) continue;
@@ -163,7 +180,8 @@ function applyMacroToSingleDoc(
       if (!matchesFilter(filterLower, entryId, label)) continue;
       if (typeof def.cycle_ms === "number") {
         const before = def.cycle_ms;
-        const after = scaleInt(before, spec.deltaPct, 500);
+        // Doc 49 CC.2 floor: ground weapon cycle_ms must stay within 5,000..3,600,000 ms
+        const after = scaleInt(before, spec.deltaPct, 5_000, 3_600_000);
         if (after !== before) {
           def.cycle_ms = after;
           pushSample(`${entryId}.cycle_ms: ${before} -> ${after}`);
@@ -171,7 +189,7 @@ function applyMacroToSingleDoc(
       }
       if (typeof def.heat_per_shot === "number") {
         const before = def.heat_per_shot;
-        const after = scaleInt(before, spec.deltaPct, 0);
+        const after = scaleInt(before, spec.deltaPct, 0, 100_000);
         if (after !== before) {
           def.heat_per_shot = after;
           pushSample(`${entryId}.heat_per_shot: ${before} -> ${after}`);
@@ -223,6 +241,70 @@ function applyMacroToSingleDoc(
           const beforeStr = (def.work_units as unknown[]).join("/");
           def.work_units = nextArr;
           pushSample(`${entryId}.work_units: [${beforeStr}] -> [${nextArr.join("/")}]`);
+        }
+      }
+    }
+  } else if (spec.kind === "scale_ship_payload_drive" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "unit" || !isRecord(rawEntry.def)) continue;
+      const def = rawEntry.def;
+      const log = isRecord(def.logistics) ? def.logistics : null;
+      if (!log) continue;
+      const cls = String(def.class ?? "");
+      const label = String(def.label ?? "");
+      if (!matchesFilter(filterLower, entryId, label, cls)) continue;
+
+      const stow = isRecord(log.stowage) ? log.stowage : null;
+      const cargo = stow && isRecord(stow.cargo) ? stow.cargo : null;
+      const cargoLimits = cargo && isRecord(cargo.limits) ? cargo.limits : null;
+      if (cargoLimits) {
+        if (typeof cargoLimits["si.mass_kg"] === "number") {
+          const before = cargoLimits["si.mass_kg"];
+          const after = scaleInt(before, spec.deltaPct, 1_000);
+          if (after !== before) {
+            cargoLimits["si.mass_kg"] = after;
+            pushSample(`${entryId}.cargo.mass_kg: ${before} -> ${after}`);
+          }
+        }
+        if (typeof cargoLimits["si.volume_l"] === "number") {
+          const before = cargoLimits["si.volume_l"];
+          const after = scaleInt(before, spec.deltaPct, 1_000);
+          if (after !== before) {
+            cargoLimits["si.volume_l"] = after;
+            pushSample(`${entryId}.cargo.volume_l: ${before} -> ${after}`);
+          }
+        }
+      }
+
+      const flip = isRecord(log.drive) && isRecord(log.drive.law) && isRecord(log.drive.law.flip)
+        ? log.drive.law.flip
+        : null;
+      if (flip && typeof flip.accel_mg === "number") {
+        const before = flip.accel_mg;
+        const after = scaleInt(before, spec.deltaPct, 50);
+        if (after !== before) {
+          flip.accel_mg = after;
+          pushSample(`${entryId}.flip.accel_mg: ${before} -> ${after}`);
+        }
+      }
+
+      // Preserve Doc 18 §4.2 rail invariant: payload_ceiling_kg >= stowage + berths * occupant_allowance_kg
+      if (stow && typeof log.payload_ceiling_kg === "number") {
+        let totalStowKg = 0;
+        for (const rawBay of Object.values(stow)) {
+          const lim = isRecord(rawBay) && isRecord(rawBay.limits) ? rawBay.limits : null;
+          if (lim && typeof lim["si.mass_kg"] === "number") {
+            totalStowKg += Math.max(0, lim["si.mass_kg"]);
+          }
+        }
+        const berths = typeof log.berths === "number" ? Math.max(0, log.berths) : 0;
+        const occ = typeof log.occupant_allowance_kg === "number" ? Math.max(0, log.occupant_allowance_kg) : 100;
+        const floorKg = totalStowKg + berths * occ;
+        if (log.payload_ceiling_kg < floorKg) {
+          const beforeRail = log.payload_ceiling_kg;
+          const nextRail = Math.ceil(floorKg / 1000) * 1000;
+          log.payload_ceiling_kg = nextRail;
+          pushSample(`${entryId}.payload_ceiling_kg: ${beforeRail} -> ${nextRail}`);
         }
       }
     }

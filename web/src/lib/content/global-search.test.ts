@@ -97,6 +97,32 @@ describe("global-search & workspace snapshots", () => {
     const npcHits = searchCatalog(cat, "oduya", "npc");
     expect(npcHits.length).toBe(1);
     expect(npcHits[0]?.badge).toBe("Code-Bound");
+
+    // Region biome packs route to corridor tab and relay compound stations show category badge
+    cat.stations.push({
+      pack_id: "neighborhood.phobos_exchange",
+      name: "Phobos Exchange Compound",
+      category: "relay_compound",
+      repo_path: "atlas/neighborhood.phobos_exchange.json",
+      version: 1,
+      latched_version: null,
+      rooms: [],
+    });
+    cat.packs.push({
+      id: "region.ceres_freeport",
+      repo_path: "atlas/region.ceres_freeport.json",
+      family: "corridor",
+      kind: "region",
+      version: 1,
+      entry_count: 2,
+      latched_version: null,
+      retired: false,
+    });
+    const relayHit = searchCatalog(cat, "phobos exchange", "station")[0];
+    expect(relayHit?.title).toBe("Phobos Exchange Compound");
+    expect(relayHit?.badge).toBe("Relay Compound");
+    const regionHit = searchCatalog(cat, "region.ceres_freeport", "pack")[0];
+    expect(regionHit?.tab).toBe("corridor");
   });
 
   it("traces reverse references and code-bound warnings for rooms and units", () => {

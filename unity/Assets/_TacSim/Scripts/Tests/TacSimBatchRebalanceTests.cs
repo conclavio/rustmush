@@ -49,6 +49,25 @@ namespace TacSim.Tests
                 ws.GetAllFiles(),
                 new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleRecipeWorkUnits, DeltaPct = 50 });
             Assert.AreEqual(1, recipePrev.TotalFieldsChanged);
+
+            // Doc 49 CC.2 floor clamp + internals + ship payload rail macro
+            var ws2 = new ContentWorkspaceChangeSet();
+            ws2.StageEdit("weapons.fast", "weapons/fast.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.weapon.fast"":{""kind"":""weapon"",""def"":{""label"":""Fast Gun"",""cycle_ms"":8000,""heat_per_shot"":10}}}}"));
+            ws2.StageEdit("units.tank", "units/tank.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.unit.tank"":{""kind"":""unit"",""def"":{""label"":""Tank"",""class"":""armour"",""sections"":[{""id"":""hull"",""internals"":200,""facets"":[{""id"":""front"",""armor"":400}]}]}}}}"));
+            ws2.StageEdit("units.hauler", "units/hauler.json", null, TacSimContentWizardModel.BuildNewUnitDraft("test_hauler", "Test Hauler", "bulk_hauler").Primary.Doc);
+
+            var wpnFloor = TacSimBatchRebalanceModel.PreviewBatchMacro(ws2.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleWeaponCycleHeat, DeltaPct = -60, FilterText = "fast" });
+            Assert.AreEqual(5000L, wpnFloor.AffectedFiles[0].NextDoc["entries"]["tacsim.weapon.fast"]["def"].Long("cycle_ms", 0));
+
+            var tankInt = TacSimBatchRebalanceModel.PreviewBatchMacro(ws2.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleUnitArmor, DeltaPct = 25, FilterText = "tank" });
+            Assert.AreEqual(2, tankInt.TotalFieldsChanged);
+            Assert.AreEqual(250L, tankInt.AffectedFiles[0].NextDoc["entries"]["tacsim.unit.tank"]["def"]["sections"][0].Long("internals", 0));
+
+            var shipUp = TacSimBatchRebalanceModel.PreviewBatchMacro(ws2.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleShipPayloadDrive, DeltaPct = 20, FilterText = "hauler" });
+            Assert.AreEqual(1, shipUp.AffectedFiles.Count);
+            var rail = TacSimShipLogisticsRailAuditModel.Analyze(shipUp.AffectedFiles[0].NextDoc);
+            Assert.AreEqual(100, rail.RailHealthScore);
+            Assert.GreaterOrEqual(rail.PayloadCeilingKg, rail.PayloadFloorKg);
         }
     }
 }

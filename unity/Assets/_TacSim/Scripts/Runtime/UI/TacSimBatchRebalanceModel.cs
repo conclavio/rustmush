@@ -11,6 +11,7 @@ namespace TacSim.UI
         ScaleWeaponCycleHeat = 2,
         ScaleVendorSpreads = 3,
         ScaleRecipeWorkUnits = 4,
+        ScaleShipPayloadDrive = 5,
     }
 
     public sealed class StudioBatchMacroSpec
@@ -163,9 +164,19 @@ namespace TacSim.UI
                     for (int s = 0; s < sections.Count; s++)
                     {
                         var sec = sections[s];
+                        string secId = sec.Str("id", "sec");
+                        if (sec.ContainsKey("internals"))
+                        {
+                            long beforeInt = sec.Long("internals", 0);
+                            long afterInt = ScaleLong(beforeInt, deltaPct, 1);
+                            if (afterInt != beforeInt)
+                            {
+                                sec["internals"] = JsonNode.FromLong(afterInt);
+                                Record($"{kv.Key}.{secId}.internals: {beforeInt} -> {afterInt}");
+                            }
+                        }
                         var facets = sec["facets"].AsArray();
                         if (facets == null) continue;
-                        string secId = sec.Str("id", "sec");
                         for (int f = 0; f < facets.Count; f++)
                         {
                             var fac = facets[f];
@@ -192,7 +203,8 @@ namespace TacSim.UI
                     if (def.ContainsKey("cycle_ms"))
                     {
                         long before = def.Long("cycle_ms", 0);
-                        long after = ScaleLong(before, deltaPct, 500);
+                        // Doc 49 CC.2 floor: ground weapon cycle_ms must stay within 5,000..3,600,000 ms
+                        long after = ScaleLong(before, deltaPct, 5000, 3600000);
                         if (after != before)
                         {
                             def["cycle_ms"] = JsonNode.FromLong(after);
@@ -202,7 +214,7 @@ namespace TacSim.UI
                     if (def.ContainsKey("heat_per_shot"))
                     {
                         long before = def.Long("heat_per_shot", 0);
-                        long after = ScaleLong(before, deltaPct, 0);
+                        long after = ScaleLong(before, deltaPct, 0, 100000);
                         if (after != before)
                         {
                             def["heat_per_shot"] = JsonNode.FromLong(after);
@@ -283,14 +295,86 @@ namespace TacSim.UI
                     }
                 }
             }
+            else if (kind == StudioBatchMacroKind.ScaleShipPayloadDrive && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "unit" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    var log = def["logistics"];
+                    if (!log.IsObject) continue;
+                    if (!Matches(filterLower, kv.Key, def.Str("label", string.Empty), def.Str("class", string.Empty))) continue;
+
+                    var stow = log["stowage"];
+                    if (stow.IsObject && stow["cargo"].IsObject && stow["cargo"]["limits"].IsObject)
+                    {
+                        var lim = stow["cargo"]["limits"];
+                        if (lim.ContainsKey("si.mass_kg"))
+                        {
+                            long before = lim.Long("si.mass_kg", 0);
+                            long after = ScaleLong(before, deltaPct, 1000);
+                            if (after != before)
+                            {
+                                lim["si.mass_kg"] = JsonNode.FromLong(after);
+                                Record($"{kv.Key}.cargo.mass_kg: {before} -> {after}");
+                            }
+                        }
+                        if (lim.ContainsKey("si.volume_l"))
+                        {
+                            long before = lim.Long("si.volume_l", 0);
+                            long after = ScaleLong(before, deltaPct, 1000);
+                            if (after != before)
+                            {
+                                lim["si.volume_l"] = JsonNode.FromLong(after);
+                                Record($"{kv.Key}.cargo.volume_l: {before} -> {after}");
+                            }
+                        }
+                    }
+
+                    var flip = log["drive"].IsObject && log["drive"]["law"].IsObject ? log["drive"]["law"]["flip"] : null;
+                    if (flip != null && flip.IsObject && flip.ContainsKey("accel_mg"))
+                    {
+                        long before = flip.Long("accel_mg", 0);
+                        long after = ScaleLong(before, deltaPct, 50);
+                        if (after != before)
+                        {
+                            flip["accel_mg"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.flip.accel_mg: {before} -> {after}");
+                        }
+                    }
+
+                    // Preserve Doc 18 §4.2 rail invariant: payload_ceiling_kg >= stowage + berths * occupant_allowance_kg
+                    if (stow.IsObject && log.ContainsKey("payload_ceiling_kg"))
+                    {
+                        long totalStowKg = 0;
+                        foreach (var bayKv in stow.AsObject())
+                        {
+                            var lim = bayKv.Value.IsObject ? bayKv.Value["limits"] : null;
+                            if (lim != null && lim.IsObject && lim.ContainsKey("si.mass_kg"))
+                                totalStowKg += Math.Max(0L, lim.Long("si.mass_kg", 0));
+                        }
+                        long berths = Math.Max(0L, log.Long("berths", 0));
+                        long occ = Math.Max(0L, log.Long("occupant_allowance_kg", 100));
+                        long floorKg = totalStowKg + berths * occ;
+                        long curRail = log.Long("payload_ceiling_kg", 0);
+                        if (curRail < floorKg)
+                        {
+                            long nextRail = ((floorKg + 999L) / 1000L) * 1000L;
+                            log["payload_ceiling_kg"] = JsonNode.FromLong(nextRail);
+                            Record($"{kv.Key}.payload_ceiling_kg: {curRail} -> {nextRail}");
+                        }
+                    }
+                }
+            }
 
             return changed;
         }
 
-        private static long ScaleLong(long val, double deltaPct, long minVal)
+        private static long ScaleLong(long val, double deltaPct, long minVal, long? maxVal = null)
         {
             long scaled = (long)Math.Round(val * (1.0 + deltaPct / 100.0));
-            return Math.Max(minVal, scaled);
+            long floored = Math.Max(minVal, scaled);
+            return maxVal.HasValue ? Math.Min(maxVal.Value, floored) : floored;
         }
 
         private static bool Matches(string filterLower, params string[] fields)
