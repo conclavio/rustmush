@@ -2,6 +2,105 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import StudioWizardModal from "./StudioWizardModal.svelte";
+import { emptyCatalog, type CatalogData } from "$lib/content/store";
+
+function sampleCatalog(): CatalogData {
+  return {
+    ...emptyCatalog(),
+    packs: [
+      {
+        id: "neighborhood.phobos_station",
+        repo_path: "atlas/neighborhood.phobos_station.json",
+        family: "stations",
+        kind: "neighborhood",
+        version: 1,
+        entry_count: 4,
+        latched_version: null,
+        retired: false,
+      },
+      {
+        id: "tacsim.lane.ceres_phobos",
+        repo_path: "lane/ceres_phobos.json",
+        family: "corridor",
+        kind: "campaign_seed",
+        version: 1,
+        entry_count: 2,
+        latched_version: null,
+        retired: false,
+      },
+    ],
+    stations: [
+      {
+        pack_id: "neighborhood.phobos_station",
+        name: "Phobos Station",
+        version: 1,
+        latched_version: null,
+        rooms: [
+          {
+            id: "room.phobos_exchange",
+            name: "Phobos Exchange",
+            zone: "public",
+            tags: [],
+            details: [],
+          },
+        ],
+      },
+    ],
+    ports: [
+      {
+        id: "phobos_port",
+        venue: "phobos_station",
+        location: "phobos_station",
+        area: "neighborhood.phobos_station",
+        rooms: {},
+        orgs: [],
+        vendors: [],
+      },
+    ],
+    goods: [
+      {
+        id: "structural_alloys",
+        label: "Structural Alloys",
+        family: "metals",
+        class: "manufactured",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: {},
+        reference_major: 720,
+      },
+      {
+        id: "water",
+        label: "Water Ice",
+        family: "volatiles",
+        class: "raw",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: {},
+        reference_major: 140,
+      },
+    ],
+    units: [
+      {
+        pack_id: "tacsim.pack.strider_mk2",
+        repo_path: "units/strider_mk2.json",
+        unit_id: "tacsim.unit.strider_mk2",
+        label: "Strider Walker",
+        class: "walker",
+        is_ship: false,
+        total_armor: 800,
+        total_internals: 300,
+        section_count: 6,
+        sections: ["head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"],
+        weapon_count: 2,
+        weapon_slots: ["laser_arm", "missile_pod"],
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+    ],
+  };
+}
 
 describe("StudioWizardModal.svelte", () => {
   it("generates a new station + companion cast bundle on submit", async () => {
@@ -56,5 +155,70 @@ describe("StudioWizardModal.svelte", () => {
     expect((res.primary.doc as { units?: string[] }).units).toEqual([
       "tacsim.unit.vanguard_tank",
     ]);
+  });
+
+  it("supports multi-good storefront bundles, live catalog station sync, and duplicate-good guards", async () => {
+    const onGenerate = vi.fn();
+    const onSubmitStorefront = vi.fn();
+    render(StudioWizardModal, {
+      initialDomain: "storefront",
+      catalog: sampleCatalog(),
+      onGenerate,
+      onSubmitStorefront,
+      onClose: vi.fn(),
+    });
+
+    // Syncing station slug to phobos_station auto-fills port + room from live catalog
+    const stationInput = screen.getByLabelText("Station Slug") as HTMLInputElement;
+    await fireEvent.input(stationInput, { target: { value: "phobos_station" } });
+    expect((screen.getByLabelText("Port Entry ID") as HTMLInputElement).value).toBe("phobos_port");
+    expect((screen.getByLabelText("Room Entry ID") as HTMLInputElement).value).toBe(
+      "room.phobos_exchange",
+    );
+
+    // Add a second commodity row (picks unstocked catalog commodity "water" with ref price 140)
+    await fireEvent.click(screen.getByRole("button", { name: "+ Add Commodity" }));
+    const good2 = screen.getByLabelText("Commodity ID 2") as HTMLInputElement;
+    expect(good2.value).toBe("water");
+
+    // Duplicate commodity disables Generate button
+    await fireEvent.input(good2, { target: { value: "structural_alloys" } });
+    const submitBtn = screen.getByRole("button", { name: /Generate & Stage/i }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+
+    // Fix commodity #2 back to water and submit via onSubmitStorefront
+    await fireEvent.input(good2, { target: { value: "water" } });
+    expect(submitBtn.disabled).toBe(false);
+    await fireEvent.click(submitBtn);
+    expect(onSubmitStorefront).toHaveBeenCalledTimes(1);
+    const spec = onSubmitStorefront.mock.calls[0]![0];
+    expect(spec.stationSlug).toBe("phobos_station");
+    expect(spec.portId).toBe("phobos_port");
+    expect(spec.goods).toHaveLength(2);
+    expect(spec.goods.map((g: { good: string }) => g.good)).toEqual([
+      "structural_alloys",
+      "water",
+    ]);
+  });
+
+  it("prefills Unit Look fields from a selected live catalog unit", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      initialDomain: "look",
+      catalog: sampleCatalog(),
+      onGenerate,
+      onClose: vi.fn(),
+    });
+
+    const picker = screen.getByLabelText("Prefill from Catalog Unit") as HTMLSelectElement;
+    await fireEvent.change(picker, { target: { value: "tacsim.unit.strider_mk2" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.repoPath).toBe("crates/mush-pixel/looks/strider_mk2.json");
+    const doc = res.primary.doc as { units?: string[]; doll?: { view?: string } };
+    expect(doc.units).toEqual(["tacsim.unit.strider_mk2"]);
+    expect(doc.doll?.view).toBe("upright");
   });
 });

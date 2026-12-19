@@ -429,19 +429,45 @@ namespace TacSim.UI
         public void ApplyWizardResult(WizardResult result)
         {
             if (result == null || result.Primary == null || result.Primary.Doc == null) return;
-            Workspace.StageEdit(result.Primary.Id, result.Primary.RepoPath, null, result.Primary.Doc);
+            var prevPrimary = Workspace.Get(result.Primary.Id);
+            JsonNode primaryBase = prevPrimary != null
+                ? (!string.IsNullOrEmpty(prevPrimary.BaselinePrettyJson) ? JsonNode.Parse(prevPrimary.BaselinePrettyJson) : null)
+                : (string.Equals(SelectedDocumentId, result.Primary.Id, StringComparison.Ordinal) ? BaselineDocument : null);
+            int? primaryLatch = prevPrimary != null
+                ? prevPrimary.LatchedVersion
+                : (string.Equals(SelectedDocumentId, result.Primary.Id, StringComparison.Ordinal) ? LatchedVersion : null);
+            Workspace.StageEdit(
+                result.Primary.Id,
+                result.Primary.RepoPath,
+                primaryBase,
+                result.Primary.Doc,
+                primaryLatch);
             for (int i = 0; i < result.Companions.Count; i++)
             {
                 var c = result.Companions[i];
                 if (c != null && c.Doc != null)
-                    Workspace.StageEdit(c.Id, c.RepoPath, null, c.Doc);
+                {
+                    var prevComp = Workspace.Get(c.Id);
+                    JsonNode compBase = prevComp != null
+                        ? (!string.IsNullOrEmpty(prevComp.BaselinePrettyJson) ? JsonNode.Parse(prevComp.BaselinePrettyJson) : null)
+                        : (string.Equals(SelectedDocumentId, c.Id, StringComparison.Ordinal) ? BaselineDocument : null);
+                    int? compLatch = prevComp != null
+                        ? prevComp.LatchedVersion
+                        : (string.Equals(SelectedDocumentId, c.Id, StringComparison.Ordinal) ? LatchedVersion : null);
+                    Workspace.StageEdit(
+                        c.Id,
+                        c.RepoPath,
+                        compBase,
+                        c.Doc,
+                        compLatch);
+                }
             }
             ActiveTab = result.Primary.Tab;
             SelectedDocumentId = result.Primary.Id;
             SelectedRepoPath = result.Primary.RepoPath;
-            LatchedVersion = null;
+            LatchedVersion = primaryLatch;
             IsRetired = false;
-            BaselineDocument = null;
+            BaselineDocument = primaryBase != null ? primaryBase.Clone() : null;
             ActiveDocument = result.Primary.Doc.Clone();
             SelectedEntryId = string.Empty;
             History.Clear();
@@ -507,7 +533,7 @@ namespace TacSim.UI
                     StockQty = stockQty,
                 }
             };
-            ApplyWizardResult(TacSimStorefrontBundleModel.BuildBundle(
+            CreateStorefrontBundleFromWizard(
                 stationSlug,
                 portId,
                 roomId,
@@ -516,7 +542,67 @@ namespace TacSim.UI
                 clerkName,
                 capitalMajor,
                 "company",
-                goods));
+                goods);
+        }
+
+        public bool CreateStorefrontBundleFromWizard(
+            string stationSlug,
+            string portId,
+            string roomId,
+            string vendorSlug,
+            string orgName,
+            string clerkName,
+            int capitalMajor,
+            string faction,
+            IReadOnlyList<StorefrontGoodSpec> goods)
+        {
+            var validation = TacSimStorefrontBundleModel.Validate(
+                stationSlug,
+                roomId,
+                vendorSlug,
+                orgName,
+                clerkName,
+                capitalMajor,
+                goods);
+            if (!validation.Ok)
+            {
+                ErrorMessage = string.Join("; ", validation.Errors);
+                RefreshBanner();
+                return false;
+            }
+
+            string st = TacSimContentWizardModel.SanitizeSlug(stationSlug, "ceres_freeport");
+            string stationPackId = "neighborhood." + st;
+            string castPackId = "tacsim.cast." + st;
+            const string lanePackId = "tacsim.lane.ceres_phobos";
+
+            JsonNode existingStation = ResolveExistingDocForBundle(stationPackId);
+            JsonNode existingCast = ResolveExistingDocForBundle(castPackId);
+            JsonNode existingLane = ResolveExistingDocForBundle(lanePackId);
+
+            ApplyWizardResult(TacSimStorefrontBundleModel.BuildBundle(
+                stationSlug,
+                portId,
+                roomId,
+                vendorSlug,
+                orgName,
+                clerkName,
+                capitalMajor,
+                faction,
+                goods,
+                existingStation,
+                existingCast,
+                existingLane));
+            return true;
+        }
+
+        private JsonNode ResolveExistingDocForBundle(string packId)
+        {
+            var staged = Workspace.Get(packId);
+            if (staged != null && staged.CurrentDoc != null) return staged.CurrentDoc;
+            if (string.Equals(SelectedDocumentId, packId, StringComparison.Ordinal) && ActiveDocument != null)
+                return ActiveDocument;
+            return null;
         }
 
         public bool CloneActiveDocument(string newSlug, string newLabel = "")
@@ -649,6 +735,45 @@ namespace TacSim.UI
                 CreateNewLookFromWizard("custom_look_" + n, "Custom Look " + n);
             else if (ActiveTab == ContentStudioTab.Components)
                 CreateNewComponentFromWizard("custom_weapon_" + n, "Custom Weapon " + n, "weapon");
+            else if (ActiveTab == ContentStudioTab.Corridor)
+            {
+                string stationSlug = "ceres_freeport";
+                string portId = "ceres_port";
+                string roomId = "room.c10_slack_line";
+                if (Catalog != null && Catalog.Ports.Count > 0)
+                {
+                    var firstPort = Catalog.Ports[0];
+                    if (!string.IsNullOrEmpty(firstPort.Id)) portId = firstPort.Id;
+                    if (!string.IsNullOrEmpty(firstPort.Area) && firstPort.Area.StartsWith("neighborhood.", StringComparison.Ordinal))
+                        stationSlug = firstPort.Area.Substring("neighborhood.".Length);
+                    else if (!string.IsNullOrEmpty(firstPort.Location))
+                        stationSlug = firstPort.Location;
+                }
+                if (Catalog != null)
+                {
+                    string targetPack = "neighborhood." + stationSlug;
+                    for (int i = 0; i < Catalog.Stations.Count; i++)
+                    {
+                        var st = Catalog.Stations[i];
+                        if (string.Equals(st.PackId, targetPack, StringComparison.Ordinal) && st.Rooms.Count > 0)
+                        {
+                            roomId = st.Rooms[0].Id;
+                            break;
+                        }
+                    }
+                }
+                CreateStorefrontBundleFromWizard(
+                    stationSlug,
+                    portId,
+                    roomId,
+                    "custom_factor_" + n,
+                    "Custom Factor " + n,
+                    "Factor Clerk " + n,
+                    60000,
+                    "structural_alloys",
+                    720,
+                    240);
+            }
             else
                 CreateNewStationFromWizard("custom_station_" + n, "Custom Station " + n, "orbital_hub", 2);
         }

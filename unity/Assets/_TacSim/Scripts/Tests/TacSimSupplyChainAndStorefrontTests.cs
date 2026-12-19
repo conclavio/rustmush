@@ -83,9 +83,12 @@ namespace TacSim.Tests
             Assert.IsFalse(badVal.Ok);
             Assert.IsTrue(badVal.Errors.Exists(e => e.Contains("strictly below ask")));
 
-            // BuildBundle populates complete clerk profile + bid boards/refresh and deduplicates existing orgs
+            // BuildBundle populates complete clerk profile + bid boards/refresh + registration snippets and deduplicates existing orgs
             var bundle1 = TacSimStorefrontBundleModel.BuildBundle(
                 "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "company", goods);
+            Assert.IsFalse(string.IsNullOrEmpty(bundle1.Primary.RegistrationSnippet));
+            Assert.IsFalse(string.IsNullOrEmpty(bundle1.Companions[0].RegistrationSnippet));
+            Assert.IsFalse(string.IsNullOrEmpty(bundle1.Companions[1].RegistrationSnippet));
             var clerkProf = bundle1.Companions[0].Doc["entries"]["npc.belt_alloys_clerk"]["def"]["profile"];
             Assert.IsTrue(clerkProf["goals"].IsArray && clerkProf["goals"].AsArray().Count >= 1);
             Assert.IsTrue(clerkProf["fallback"].IsArray && clerkProf["fallback"].AsArray().Count >= 1);
@@ -97,16 +100,51 @@ namespace TacSim.Tests
                 existingLaneDoc: bundle1.Companions[1].Doc);
             Assert.AreEqual(1, bundle2.Companions[1].Doc["entries"]["ceres_port"]["def"]["orgs"].AsArray().Count);
 
+            // Rejects duplicate commodity IDs and non-positive bid intake
+            var dupGoods = new List<StorefrontGoodSpec>
+            {
+                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 50, BidPriceMajor = 60, IntakeQty = 0 },
+                new StorefrontGoodSpec { Good = "WATER", AskPriceMajor = 120, StockQty = 20 },
+            };
+            var dupVal = TacSimStorefrontBundleModel.Validate(
+                "ceres_freeport", "room.c10_slack_line", "dup_factor", "Dup Factor", "Clerk", 50000, dupGoods);
+            Assert.IsFalse(dupVal.Ok);
+            Assert.IsTrue(dupVal.Errors.Exists(e => e.Contains("Duplicate commodity id")));
+            Assert.IsTrue(dupVal.Errors.Exists(e => e.Contains("Intake quantity")));
+
             var modalGo = new GameObject("TestModalStorefront");
             try
             {
                 var modal = modalGo.AddComponent<TacSimContentStudioModal>();
-                modal.CreateStorefrontBundleFromWizard(
-                    "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "structural_alloys", 720, 240);
+                // Pre-stage an existing station pack with a room + baseline to verify non-destructive patching
+                var existingStation = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":1,""kind"":""neighborhood""},""entries"":{""room.c10_slack_line"":{""kind"":""room"",""def"":{""name"":""Slack Line""}}}}");
+                modal.Workspace.StageEdit("neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", existingStation, existingStation);
+
+                // Invalid multi-good bundle returns false without staging broken JSON
+                bool invalidOk = modal.CreateStorefrontBundleFromWizard(
+                    "ceres_freeport", "ceres_port", "room.c10_slack_line", "dup_factor", "Dup Factor", "Clerk", 50000, "syndicate", dupGoods);
+                Assert.IsFalse(invalidOk);
+                Assert.IsTrue(modal.ErrorMessage.Contains("Duplicate commodity id"));
+
+                // Valid multi-good bundle patches existing station while preserving pre-existing room & baseline
+                var multiGoods = new List<StorefrontGoodSpec>
+                {
+                    new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240, BidPriceMajor = 540, IntakeQty = 120 },
+                    new StorefrontGoodSpec { Good = "water", AskPriceMajor = 140, StockQty = 300 },
+                };
+                bool validOk = modal.CreateStorefrontBundleFromWizard(
+                    "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "syndicate", multiGoods);
+                Assert.IsTrue(validOk);
                 Assert.AreEqual(3, modal.Workspace.Count);
-                Assert.IsNotNull(modal.Workspace.Get("neighborhood.ceres_freeport"));
-                Assert.IsNotNull(modal.Workspace.Get("tacsim.cast.ceres_freeport"));
-                Assert.IsNotNull(modal.Workspace.Get("tacsim.lane.ceres_phobos"));
+                var stagedStation = modal.Workspace.Get("neighborhood.ceres_freeport");
+                Assert.IsNotNull(stagedStation);
+                Assert.IsFalse(string.IsNullOrEmpty(stagedStation.BaselinePrettyJson));
+                Assert.IsTrue(stagedStation.CurrentDoc["entries"]["room.c10_slack_line"].IsObject);
+                Assert.IsTrue(stagedStation.CurrentDoc["entries"]["item.belt_alloys_manifold"].IsObject);
+                var stagedLane = modal.Workspace.Get("tacsim.lane.ceres_phobos");
+                Assert.IsNotNull(stagedLane);
+                Assert.AreEqual(2, stagedLane.CurrentDoc["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].AsArray().Count);
+                Assert.AreEqual("syndicate", stagedLane.CurrentDoc["entries"]["ceres_port"]["def"]["orgs"][0].Str("faction", string.Empty));
             }
             finally
             {

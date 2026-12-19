@@ -63,16 +63,27 @@ namespace TacSim.UI
             }
             else
             {
+                var seenGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 0; i < goods.Count; i++)
                 {
                     var g = goods[i];
-                    if (string.IsNullOrWhiteSpace(g.Good)) val.Errors.Add("Commodity id cannot be empty.");
+                    string goodId = (g.Good ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(goodId))
+                    {
+                        val.Errors.Add("Commodity id cannot be empty.");
+                    }
+                    else if (!seenGoods.Add(goodId))
+                    {
+                        val.Errors.Add($"Duplicate commodity id \"{goodId}\".");
+                    }
                     if (g.AskPriceMajor <= 0) val.Errors.Add($"Ask price for {g.Good} must be positive.");
                     if (g.StockQty <= 0) val.Errors.Add($"Initial stock for {g.Good} must be positive.");
                     if (g.BidPriceMajor < 0)
                         val.Errors.Add($"Bid price for {g.Good} cannot be negative.");
                     else if (g.BidPriceMajor > 0 && g.BidPriceMajor >= g.AskPriceMajor)
                         val.Errors.Add($"Bid price ({g.BidPriceMajor}) for {g.Good} must be strictly below ask price ({g.AskPriceMajor}).");
+                    else if (g.BidPriceMajor > 0 && g.IntakeQty <= 0)
+                        val.Errors.Add($"Intake quantity for {g.Good} must be positive.");
                 }
             }
             return val;
@@ -280,6 +291,7 @@ namespace TacSim.UI
                     RepoPath = $"atlas/{stationPackId}.json",
                     Tab = ContentStudioTab.Stations,
                     Doc = stationDoc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(stationPackId, $"atlas/{stationPackId}.json"),
                 },
                 Summary = $"Staged 3-file Storefront Bundle for '{orgDisplay}' ({storefrontRef} + {signatoryRef} + {pid}).",
             };
@@ -289,6 +301,7 @@ namespace TacSim.UI
                 RepoPath = $"cast/{st}.json",
                 Tab = ContentStudioTab.Npcs,
                 Doc = castDoc,
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(castPackId, $"cast/{st}.json"),
             });
             result.Companions.Add(new WizardGeneratedFile
             {
@@ -296,6 +309,7 @@ namespace TacSim.UI
                 RepoPath = "lane/ceres_phobos.json",
                 Tab = ContentStudioTab.Corridor,
                 Doc = laneDoc,
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json"),
             });
             return result;
         }
