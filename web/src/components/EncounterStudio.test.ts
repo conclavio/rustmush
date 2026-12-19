@@ -94,4 +94,90 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(screen.getByLabelText("Orbital picket intercept radar")).toBeTruthy();
     expect(screen.getByText(/Closing: 33\.8 m\/s/)).toBeTruthy();
   });
+
+  it("duplicates and removes raider parties and proving scenarios, edits ramp coordinates, and removes scenario spawns", async () => {
+    let raiderDoc: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "tacsim.raider.ahuna_skulks",
+          label: "Skulk raiders",
+          leader: "Varga Teodor",
+          organization: "Skulk Syndicate",
+          resolve_permille: 400,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Skulk Barge", cell: [28, -2], heading_mdeg: 90000, ramp: [31, -2] },
+          units: [{ unit: "tacsim.unit.line_tank", name: "Skulk One", heading_mdeg: 90000 }],
+          director: { presence_flights: 3, ore_kg: 1000, cooldown_ic_s: 43200, threat: 2 },
+        },
+      ],
+    };
+
+    const { rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: raiderDoc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          raiderDoc = next;
+        },
+      },
+    });
+
+    // Single raider party cannot be removed; duplicating creates unique copy and allows removal
+    expect((screen.getByRole("button", { name: "Remove Party" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Party" }));
+    const dupParties = (raiderDoc as { raiders: Array<{ id: string; label: string }> }).raiders;
+    expect(dupParties).toHaveLength(2);
+    expect(dupParties[1]!.id).toBe("tacsim.raider.ahuna_skulks_copy");
+    expect(dupParties[1]!.label).toBe("Skulk raiders (Copy)");
+
+    await rerender({
+      documentJson: raiderDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        raiderDoc = next;
+      },
+    });
+    await fireEvent.input(screen.getByLabelText("Ramp cell X"), { target: { value: "30" } });
+    expect((raiderDoc as { raiders: Array<{ carrier: { ramp: number[] } }> }).raiders[1]!.carrier.ramp[0]).toBe(30);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Party" }));
+    expect((raiderDoc as { raiders: unknown[] }).raiders).toHaveLength(1);
+
+    // Proving scenarios duplicate/remove & spawn cell editing/deletion
+    let scDoc: JsonValue = {
+      format: 1,
+      ground: "tacsim.arena.proving_ground",
+      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
+      scenarios: [
+        { name: "duel", mode: "skirmish", red: [[100, 97], [102, 99]], blue: [[150, 97]] },
+      ],
+    };
+    await rerender({
+      documentJson: scDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        scDoc = next;
+      },
+    });
+    expect((screen.getByRole("button", { name: "Remove Scenario" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Remove Blue spawn 1" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Red spawn 2" }));
+    expect((scDoc as { scenarios: Array<{ red: unknown[] }> }).scenarios[0]!.red).toHaveLength(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Scenario" }));
+    const dupSc = (scDoc as { scenarios: Array<{ name: string }> }).scenarios;
+    expect(dupSc.map((s) => s.name)).toEqual(["duel", "duel_copy"]);
+
+    await rerender({
+      documentJson: scDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        scDoc = next;
+      },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Scenario" }));
+    expect((scDoc as { scenarios: Array<{ name: string }> }).scenarios.map((s) => s.name)).toEqual(["duel"]);
+  });
 });
