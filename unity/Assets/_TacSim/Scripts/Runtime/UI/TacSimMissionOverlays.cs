@@ -118,6 +118,83 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("surface:mine_stop");
             return true;
         }
+        // Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan, Mind Launch & Field Recovery helpers
+        private string _surfPostureMode = "return";
+        private bool _surfScrapArmed;
+        private Button _surfQuietSoundBtn;
+        private Button _surfPostureBtn;
+        private Text _surfPostureBtnLbl;
+        private Button _surfScrapBtn;
+        private Text _surfScrapBtnLbl;
+        public string SurfacePostureModeSnapshot => _surfPostureMode;
+        public bool IsSurfaceQuietSoundInteractable => _surfQuietSoundBtn != null && _surfQuietSoundBtn.interactable;
+        public bool TriggerSurfaceQuietSoundForTests()
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            OnCommandRequested?.Invoke("surface:sound_quiet");
+            return true;
+        }
+        public bool TriggerSurfaceQuietAlertsForTests(bool mute)
+        {
+            OnCommandRequested?.Invoke(mute ? "surface:quiet_on" : "surface:quiet_off");
+            return true;
+        }
+        public bool TriggerSurfaceTargetedMineForTests(string family, int? cycles)
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            string fam = (family ?? string.Empty).Trim().ToLowerInvariant();
+            string cyc = cycles.HasValue && cycles.Value > 0 ? cycles.Value.ToString() : string.Empty;
+            OnCommandRequested?.Invoke($"surface:mine_targeted:{fam}:{cyc}");
+            return true;
+        }
+        public bool TriggerSurfaceMindLaunchForTests(string mindRef, string orgName = "")
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            OnCommandRequested?.Invoke($"surface:launch_mind:{mindRef ?? string.Empty}|{orgName ?? string.Empty}");
+            return true;
+        }
+        public bool TriggerSurfacePostureCycleForTests()
+        {
+            _surfPostureMode = _surfPostureMode switch
+            {
+                "return" => "guard",
+                "guard" => "hold",
+                _ => "return"
+            };
+            if (_surfPostureBtnLbl != null)
+                _surfPostureBtnLbl.text = $"POST: {_surfPostureMode.ToUpperInvariant()}";
+            OnCommandRequested?.Invoke($"surface:posture:{_surfPostureMode}");
+            return true;
+        }
+        public bool TriggerSurfaceFieldRecoveryForTests(string action, string targetRef = "")
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (act == "tow" || act == "pickup" || act == "scrap")
+            {
+                string t = (targetRef ?? string.Empty).Trim();
+                OnCommandRequested?.Invoke(string.IsNullOrEmpty(t) ? $"surface:{act}" : $"surface:{act}:{t}");
+                return true;
+            }
+            if (act == "release" || act == "load")
+            {
+                OnCommandRequested?.Invoke($"surface:{act}");
+                return true;
+            }
+            return false;
+        }
+        public bool TriggerSurfacePlanShowForTests()
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            OnCommandRequested?.Invoke("surface:plan_show");
+            return true;
+        }
+        public bool TriggerSurfacePermissionsForTests()
+        {
+            if (_surface == null || !_surface.IsExcursionActive) return false;
+            OnCommandRequested?.Invoke("surface:permissions");
+            return true;
+        }
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
@@ -6049,6 +6126,38 @@ namespace TacSim.UI
             _surfReadingFilterBtn.gameObject.SetActive(false);
 
             _surfAutoOpsRow.SetActive(false);
+
+            // Wave OB: Stealth Sounding, Plan Inspection, Autonomy Posture & Surface Field Recovery Strip
+            var fieldDepthRow = CreatePanel(card.transform, "SurfaceFieldDepthRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -230f), new Vector2(-10f, -208f), Color.clear);
+            var fdHlg = fieldDepthRow.AddComponent<HorizontalLayoutGroup>();
+            fdHlg.spacing = 4f; fdHlg.childControlWidth = true; fdHlg.childControlHeight = true; fdHlg.childForceExpandWidth = true;
+            _surfQuietSoundBtn = CreateBtn(fieldDepthRow.transform, "QUIET SND", new Color(0.24f, 0.32f, 0.44f), () => OnCommandRequested?.Invoke("surface:sound_quiet"));
+            if (_surfQuietSoundBtn.GetComponentInChildren<Text>() != null) _surfQuietSoundBtn.GetComponentInChildren<Text>().fontSize = 9;
+            var planShowBtn = CreateBtn(fieldDepthRow.transform, "PLAN", new Color(0.18f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("surface:plan_show"));
+            if (planShowBtn.GetComponentInChildren<Text>() != null) planShowBtn.GetComponentInChildren<Text>().fontSize = 9;
+            _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST: RETURN", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
+            _surfPostureBtnLbl = _surfPostureBtn.GetComponentInChildren<Text>();
+            if (_surfPostureBtnLbl != null) _surfPostureBtnLbl.fontSize = 9;
+            var towBtn = CreateBtn(fieldDepthRow.transform, "TOW", new Color(0.32f, 0.34f, 0.18f), () => OnCommandRequested?.Invoke("surface:tow"));
+            if (towBtn.GetComponentInChildren<Text>() != null) towBtn.GetComponentInChildren<Text>().fontSize = 9;
+            var loadBtn = CreateBtn(fieldDepthRow.transform, "LOAD", new Color(0.16f, 0.44f, 0.36f), () => OnCommandRequested?.Invoke("surface:load"));
+            if (loadBtn.GetComponentInChildren<Text>() != null) loadBtn.GetComponentInChildren<Text>().fontSize = 9;
+            var pickupBtn = CreateBtn(fieldDepthRow.transform, "PICKUP", new Color(0.22f, 0.38f, 0.46f), () => OnCommandRequested?.Invoke("surface:pickup"));
+            if (pickupBtn.GetComponentInChildren<Text>() != null) pickupBtn.GetComponentInChildren<Text>().fontSize = 9;
+            _surfScrapBtn = CreateBtn(fieldDepthRow.transform, "SCRAP", new Color(0.50f, 0.22f, 0.16f), () =>
+            {
+                if (!_surfScrapArmed)
+                {
+                    _surfScrapArmed = true;
+                    if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.text = "CONFIRM";
+                    return;
+                }
+                _surfScrapArmed = false;
+                if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.text = "SCRAP";
+                OnCommandRequested?.Invoke("surface:scrap");
+            });
+            _surfScrapBtnLbl = _surfScrapBtn.GetComponentInChildren<Text>();
+            if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.fontSize = 9;
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;

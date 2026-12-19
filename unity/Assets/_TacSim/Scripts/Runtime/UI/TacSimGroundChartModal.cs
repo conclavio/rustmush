@@ -1443,6 +1443,23 @@ namespace TacSim.UI
 
         public void DispatchStakeBlock() => OnCommandRequested?.Invoke("+claim/stake");
 
+        public bool TriggerContestRegistryBlockForTests(string block, bool confirm = false)
+        {
+            string cmd = TacSimEconomyParsers.FormatClaimContestCommand(block, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerForgetSiteChartForTests(bool confirm = false)
+        {
+            if (!TryResolveSelectedVenue(out string venue)) return false;
+            string cmd = TacSimEconomyParsers.FormatSurfaceForgetCommand(venue, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
         public bool TriggerRenewClaimForTests(int index = 0)
         {
             if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
@@ -2131,6 +2148,16 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(portfolio.RegistrySite),
                         portfolio.RegistryBlocks.Count,
                         MushProtocol.EscapeUnityRichText(portfolio.RegistryOpenSummary));
+                    for (int rbIdx = 0; rbIdx < portfolio.RegistryBlocks.Count; rbIdx++)
+                    {
+                        var rb = portfolio.RegistryBlocks[rbIdx];
+                        string cTag = rb.Contestable ? " <color=#FFCC66>[CONTESTABLE]</color>" : string.Empty;
+                        sb.AppendFormat("  Blk <b>{0}</b> ({1}): {2}{3}\n",
+                            MushProtocol.EscapeUnityRichText(rb.Block),
+                            MushProtocol.EscapeUnityRichText(rb.HolderOrIssuer),
+                            MushProtocol.EscapeUnityRichText(rb.DetailText),
+                            cTag);
+                    }
                 }
             }
             if (_renewClaimBtn != null)

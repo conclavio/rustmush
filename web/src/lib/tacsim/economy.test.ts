@@ -46,6 +46,17 @@ import {
   formatSalvageRegistryLogCommand,
   formatSalvageReportCommand,
   formatSalvageRetrieveCommand,
+  formatClaimContestCommand,
+  formatSurfaceFieldRecoveryCommand,
+  formatSurfaceForgetCommand,
+  formatSurfaceMindLaunchCommand,
+  formatSurfacePermissionsCommand,
+  formatSurfacePlanShowCommand,
+  formatSurfacePostureCommand,
+  formatSurfaceQuietAlertsCommand,
+  formatSurfaceQuietSoundCommand,
+  formatSurfaceRoutePlanCommand,
+  formatSurfaceTargetedMineCommand,
   formatSurveyAcceptCommand,
   foldAccountStandingLines,
   foldActiveContractsLines,
@@ -1630,5 +1641,58 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(afterEmpty.noForSale).toBe(true);
     expect(afterEmpty.forSaleHulls).toHaveLength(0);
     expect(afterEmpty.claims).toHaveLength(2);
+  });
+
+  it("Wave OB: formats stealth sounding, targeted mining, custom route plans, mind-sealed launch, field recovery & claim contestation", () => {
+    expect(formatSurfaceQuietSoundCommand(2, false)).toBe("+tv/2 sound quiet");
+    expect(formatSurfaceQuietSoundCommand(2, true)).toBe("+tv/2 sound quiet go");
+    expect(formatSurfaceQuietAlertsCommand(true)).toBe("+tv/quiet on");
+    expect(formatSurfaceQuietAlertsCommand(false)).toBe("+tv/quiet off");
+    expect(formatSurfaceTargetedMineCommand(1, "metals", 4, true)).toBe("+tv/1 mine metals 4 go");
+    expect(formatSurfaceTargetedMineCommand(1, "auto", 12, false)).toBe("+tv/1 mine 8");
+    expect(formatSurfaceRoutePlanCommand(2, ["c117", "C118", "c117", "b"], "volatiles", true)).toBe(
+      "+tv/2 plan C117,C118,B family=volatiles go",
+    );
+    expect(formatSurfaceRoutePlanCommand(1, [], "metals", true)).toBe("");
+    expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
+    expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
+      "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",
+    );
+    expect(formatSurfaceMindLaunchCommand(1, "draft:prospector_v2", "", false)).toBe(
+      "+tv/1 launch mind=draft:prospector_v2",
+    );
+    expect(formatSurfacePostureCommand(2, "guard")).toBe("+tv/2 posture guard");
+    expect(formatSurfacePostureCommand(2, "")).toBe("+tv/2 posture");
+    expect(formatSurfacePermissionsCommand(1, true)).toBe("+tv/1/permissions go");
+    expect(formatSurfaceForgetCommand("occator", true)).toBe("+tv/forget occator go");
+    expect(formatSurfaceFieldRecoveryCommand(1, "tow", "801", true)).toBe("+tv/1 tow #801 go");
+    expect(formatSurfaceFieldRecoveryCommand(1, "release", "", true)).toBe("+tv/1 release go");
+    expect(formatSurfaceFieldRecoveryCommand(1, "load", "", true)).toBe("+tv/1 load go");
+    expect(formatSurfaceFieldRecoveryCommand(1, "pickup", "#44", true)).toBe("+tv/1 pickup 44 go");
+    expect(formatSurfaceFieldRecoveryCommand(1, "scrap", "44", true)).toBe("+tv/1 scrap 44 go");
+    expect(formatClaimContestCommand("c", false)).toBe("+claim/contest C");
+    expect(formatClaimContestCommand("C", true)).toBe("+claim/contest C go");
+    expect(formatClaimContestCommand("Z", true)).toBe("");
+
+    // Registry block parsing flags contestable player claims and omits org-held or closed claims.
+    let claimLines: string[] = [];
+    for (const raw of [
+      "The Freeport Registry's claims at Occator Rim:",
+      "  Block C: Maren; term to 2027-01-15; epoch 2; metals; first reading 04-10; worked 4 of 10 t; contestable until 2026-12-28.",
+      "  Block D: Vex; term to 2027-01-01; epoch 1; volatiles; first reading 04-01; worked 10 of 10 t; contest window closed.",
+      "  Block E: held by Occator Mining.",
+    ]) {
+      claimLines = foldMiningClaimsLines(claimLines, raw) ?? claimLines;
+    }
+    const parsed = parseMiningClaimsLines(claimLines);
+    expect(parsed.registryBlocks).toHaveLength(3);
+    expect(parsed.registryBlocks[0]).toMatchObject({
+      block: "C",
+      contestable: true,
+      contestCommand: "+claim/contest C",
+      contestGoCommand: "+claim/contest C go",
+    });
+    expect(parsed.registryBlocks[1]?.contestable).toBe(false);
+    expect(parsed.registryBlocks[2]?.contestable).toBeUndefined();
   });
 });

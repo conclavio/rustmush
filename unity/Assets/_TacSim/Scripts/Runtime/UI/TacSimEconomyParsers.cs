@@ -4785,6 +4785,9 @@ namespace TacSim.UI
         public string StatusKind = string.Empty;
         public string HolderOrIssuer = string.Empty;
         public string DetailText = string.Empty;
+        public bool Contestable;
+        public string ContestCommand = string.Empty;
+        public string ContestGoCommand = string.Empty;
     }
 
     public sealed class ParsedClaimsPortfolio
@@ -4971,12 +4974,18 @@ namespace TacSim.UI
                     if (rc.Success)
                     {
                         res.HasData = true;
+                        string blk = rc.Groups[1].Value.ToUpperInvariant();
+                        string contestRaw = rc.Groups[9].Value.Trim();
+                        bool contestable = !Regex.IsMatch(contestRaw, @"\b(?:closed|shut|past|uncontestable)\b", RegexOptions.IgnoreCase);
                         res.RegistryBlocks.Add(new ParsedRegistryBlock
                         {
-                            Block = rc.Groups[1].Value.ToUpperInvariant(),
+                            Block = blk,
                             StatusKind = "player",
                             HolderOrIssuer = rc.Groups[2].Value.Trim(),
-                            DetailText = $"{rc.Groups[5].Value.Trim()} · to {rc.Groups[3].Value.Trim()} · {rc.Groups[7].Value}/{rc.Groups[8].Value}t"
+                            DetailText = $"{rc.Groups[5].Value.Trim()} · to {rc.Groups[3].Value.Trim()} · {rc.Groups[7].Value}/{rc.Groups[8].Value}t · {contestRaw}",
+                            Contestable = contestable,
+                            ContestCommand = $"+claim/contest {blk}",
+                            ContestGoCommand = $"+claim/contest {blk} go"
                         });
                         continue;
                     }
@@ -6009,6 +6018,113 @@ namespace TacSim.UI
             }
 
             return desk;
+        }
+
+        // ── Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan Builder, Mind-Sealed Launch, Field Recovery & Claim Contestation ──
+
+        private static int NormalizeRigSlot(int slot) => slot >= 1 ? slot : 1;
+
+        public static string FormatSurfaceQuietSoundCommand(int rigSlot, bool confirm)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            return confirm ? $"+tv/{n} sound quiet go" : $"+tv/{n} sound quiet";
+        }
+
+        public static string FormatSurfaceQuietAlertsCommand(bool mute) => mute ? "+tv/quiet on" : "+tv/quiet off";
+
+        public static string FormatSurfaceTargetedMineCommand(int rigSlot, string family, int? cycles, bool confirm)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            var parts = new List<string>(4) { $"+tv/{n} mine" };
+            string fam = Regex.Replace((family ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_]", string.Empty);
+            if (!string.IsNullOrEmpty(fam) && fam != "auto" && fam != "all") parts.Add(fam);
+            if (cycles.HasValue) parts.Add(Math.Max(1, Math.Min(8, cycles.Value)).ToString(CultureInfo.InvariantCulture));
+            if (confirm) parts.Add("go");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatSurfaceRoutePlanCommand(int rigSlot, IReadOnlyList<string> targets, string family, bool confirm)
+        {
+            if (targets == null || targets.Count == 0) return string.Empty;
+            int n = NormalizeRigSlot(rigSlot);
+            var clean = new List<string>(targets.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string tok = Regex.Replace((targets[i] ?? string.Empty).Trim().ToUpperInvariant(), @"[^A-Z0-9-]", string.Empty);
+                if (!string.IsNullOrEmpty(tok) && seen.Add(tok)) clean.Add(tok);
+            }
+            if (clean.Count == 0) return string.Empty;
+            var parts = new List<string>(4) { $"+tv/{n} plan", string.Join(",", clean) };
+            string fam = Regex.Replace((family ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_]", string.Empty);
+            if (!string.IsNullOrEmpty(fam) && fam != "auto" && fam != "all") parts.Add($"family={fam}");
+            if (confirm) parts.Add("go");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatSurfacePlanShowCommand(int rigSlot) => $"+tv/{NormalizeRigSlot(rigSlot)} plan show";
+
+        public static string FormatSurfaceMindLaunchCommand(int rigSlot, string mindRef, string orgName, bool confirm)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            var parts = new List<string>(4) { $"+tv/{n} launch" };
+            string m = Regex.Replace((mindRef ?? string.Empty).Trim(), @"\s+", string.Empty);
+            if (!string.IsNullOrEmpty(m)) parts.Add($"mind={m}");
+            string o = Regex.Replace((orgName ?? string.Empty).Trim(), @"\s+", string.Empty);
+            if (!string.IsNullOrEmpty(o)) parts.Add($"org={o}");
+            if (confirm) parts.Add("go");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatSurfacePostureCommand(int rigSlot, string posture)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            string p = (posture ?? string.Empty).Trim().ToLowerInvariant();
+            if (p == "return" || p == "guard" || p == "hold") return $"+tv/{n} posture {p}";
+            return $"+tv/{n} posture";
+        }
+
+        public static string FormatSurfacePermissionsCommand(int rigSlot, bool confirm)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            return confirm ? $"+tv/{n}/permissions go" : $"+tv/{n}/permissions";
+        }
+
+        public static string FormatSurfaceForgetCommand(string siteOrBody, bool confirm)
+        {
+            string clean = (siteOrBody ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            return confirm ? $"+tv/forget {clean} go" : $"+tv/forget {clean}";
+        }
+
+        public static string FormatSurfaceFieldRecoveryCommand(int rigSlot, string action, string targetRef, bool confirm)
+        {
+            int n = NormalizeRigSlot(rigSlot);
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (act != "tow" && act != "release" && act != "load" && act != "pickup" && act != "scrap")
+                return string.Empty;
+            string rawT = (targetRef ?? string.Empty).Trim();
+            var parts = new List<string>(3) { $"+tv/{n} {act}" };
+            if (act == "tow" && !string.IsNullOrEmpty(rawT))
+            {
+                parts.Add(NormalizeSalvageHullRef(rawT));
+            }
+            else if ((act == "pickup" || act == "scrap") && !string.IsNullOrEmpty(rawT))
+            {
+                string digits = rawT.TrimStart('#');
+                bool allDigits = digits.Length > 0;
+                for (int i = 0; i < digits.Length; i++) { if (!char.IsDigit(digits[i])) { allDigits = false; break; } }
+                if (allDigits) parts.Add(digits);
+            }
+            if (confirm) parts.Add("go");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatClaimContestCommand(string block, bool confirm)
+        {
+            string clean = Regex.Replace((block ?? string.Empty).Trim().ToUpperInvariant(), @"[^A-P]", string.Empty);
+            if (clean.Length != 1) return string.Empty;
+            return confirm ? $"+claim/contest {clean} go" : $"+claim/contest {clean}";
         }
     }
 
