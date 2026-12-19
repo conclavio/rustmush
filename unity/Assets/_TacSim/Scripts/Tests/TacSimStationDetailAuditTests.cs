@@ -77,6 +77,8 @@ namespace TacSim.Tests
             var seededShop = TacSimStationDetailAuditModel.SeedMissingDetails(badAtlas, badBp, out int sCount, out _);
             Assert.AreEqual(1, sCount);
             Assert.IsTrue(seededShop["entries"]["room.shop"]["def"]["details"].ContainsKey("work bench"));
+            Assert.AreEqual(2, TacSimStationDetailAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(seededShop)).Rooms.Count);
+            Assert.AreEqual("standard", after.Rooms[0].Tier);
         }
     }
 }

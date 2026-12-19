@@ -41,8 +41,10 @@ namespace TacSim.UI
             for (int i = 0; i < bp.Exits.Count; i++)
             {
                 var e = bp.Exits[i];
-                degree[e.From] = degree.TryGetValue(e.From, out int df) ? df + 1 : 1;
-                degree[e.To] = degree.TryGetValue(e.To, out int dt) ? dt + 1 : 1;
+                string f = StripPackRoomRef(e.From, bp.PackId);
+                string t = StripPackRoomRef(e.To, bp.PackId);
+                degree[f] = degree.TryGetValue(f, out int df) ? df + 1 : 1;
+                degree[t] = degree.TryGetValue(t, out int dt) ? dt + 1 : 1;
             }
             deckRooms.Sort((a, b) =>
             {
@@ -268,7 +270,9 @@ namespace TacSim.UI
             for (int e = 0; e < bp.Exits.Count; e++)
             {
                 var ex = bp.Exits[e];
-                if (!roomMap.TryGetValue(ex.From, out var a) || !roomMap.TryGetValue(ex.To, out var b)) continue;
+                string f = StripPackRoomRef(ex.From, bp.PackId);
+                string t = StripPackRoomRef(ex.To, bp.PackId);
+                if (!roomMap.TryGetValue(f, out var a) || !roomMap.TryGetValue(t, out var b)) continue;
                 int x1 = Tx((a.X0 + a.X1) * 0.5f);
                 int y1 = Ty((a.Y0 + a.Y1) * 0.5f);
                 int x2 = Tx((b.X0 + b.X1) * 0.5f);
@@ -292,6 +296,16 @@ namespace TacSim.UI
             }
             sb.Append("</svg>");
             return sb.ToString();
+        }
+
+        private static string StripPackRoomRef(string raw, string packId)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            string prefix = !string.IsNullOrEmpty(packId) ? packId + "." : string.Empty;
+            if (!string.IsNullOrEmpty(prefix) && raw.StartsWith(prefix, StringComparison.Ordinal))
+                return raw.Substring(prefix.Length);
+            int idx = raw.LastIndexOf(".room.", StringComparison.Ordinal);
+            return idx >= 0 ? raw.Substring(idx + 1) : raw;
         }
 
         private static float Snap(float v, float grid)

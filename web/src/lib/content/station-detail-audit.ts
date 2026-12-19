@@ -305,7 +305,7 @@ export function seedMissingStationDetails(
 
   next.entries = entries;
   return {
-    updated: next as JsonValue,
+    updated: seededRoomCount > 0 ? (next as JsonValue) : doc,
     seededRoomCount,
     addedDetailCount,
   };

@@ -132,6 +132,13 @@ namespace TacSim.Tests
             var longLint = TacSimStationProseLinterModel.LintStationProse(TacSimStationLayoutModel.ParseBlueprint(longDoc));
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "short_desc"));
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "desc"));
+
+            // Non-aligned grid extent is snapped up cleanly to multiples of ground_resolution_cm
+            var unaligned = JsonNode.Parse(@"{""name"":""U"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[123,255]],""ground_resolution_cm"":1000,""background"":{""surface"":""regolith"",""relief_cm"":20,""relief_period_cm"":1000},""theme"":{""name"":""TacSim 2350"",""banned"":[""you see""],""pov_rules"":""Present tense.""}}");
+            Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(unaligned).Findings.Exists(f => f.Code == "NON_ALIGNED_GRID"));
+            var normUnaligned = TacSimStationProseLinterModel.NormalizeRegionBiomeBounds(unaligned, out int alignFixes);
+            Assert.AreEqual(1, alignFixes);
+            Assert.AreEqual(0, TacSimStationProseLinterModel.AuditRegionBiome(normUnaligned).Findings.Count);
         }
     }
 }

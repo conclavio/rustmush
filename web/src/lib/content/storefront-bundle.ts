@@ -58,6 +58,15 @@ export function validateStorefrontBundle(
     if (!g.good.trim()) errors.push("Commodity id cannot be empty.");
     if (g.askPriceMajor <= 0) errors.push(`Ask price for ${g.good} must be positive.`);
     if (g.stockQty <= 0) errors.push(`Initial stock for ${g.good} must be positive.`);
+    if (g.bidPriceMajor !== undefined) {
+      if (!Number.isFinite(g.bidPriceMajor) || g.bidPriceMajor < 0) {
+        errors.push(`Bid price for ${g.good} cannot be negative.`);
+      } else if (g.bidPriceMajor > 0 && g.bidPriceMajor >= g.askPriceMajor) {
+        errors.push(
+          `Bid price (${g.bidPriceMajor}) for ${g.good} must be strictly below ask price (${g.askPriceMajor}).`,
+        );
+      }
+    }
   }
 
   return {

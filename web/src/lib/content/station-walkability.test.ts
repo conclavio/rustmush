@@ -169,4 +169,49 @@ describe("station-walkability", () => {
     expect(backPath.roomIds).toEqual(["room.c03_exchange", "room.c02_arrivals", "room.c01_berth"]);
     expect(backPath.steps[0]?.exitName).toContain("Arrivals");
   });
+
+  it("parses mush-atlas <TAG>;alias direction names and bridges a 2-room island with one single exit", () => {
+    const islandStation = {
+      manifest: { id: "neighborhood.island_hub", version: 1, kind: "neighborhood" },
+      entries: {
+        "struct.main": {
+          kind: "structure",
+          def: { floors: [{ index: 0, name: "Main", z_offset_m: 0, height_m: 4 }] },
+        },
+        "room.berth": {
+          kind: "room",
+          def: { name: "Berth", markers: ["port.dock"], surface: { floor: ["struct.main", 0] }, footprint: { rect: [[0, 0], [20, 20]] } },
+        },
+        "room.trap": {
+          kind: "room",
+          def: { name: "North Wing", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[25, 0], [45, 20]] } },
+        },
+        "room.iso_a": {
+          kind: "room",
+          def: { name: "Iso A", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[50, 0], [70, 20]] } },
+        },
+        "room.iso_b": {
+          kind: "room",
+          def: { name: "Iso B", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[75, 0], [95, 20]] } },
+        },
+        "exit.berth_to_trap": {
+          kind: "exit",
+          def: { from: "room.berth", to: "room.trap", names: ["North <N>;n;north"] },
+        },
+        "exit.iso_pair": {
+          kind: "exit",
+          def: { from: "room.iso_a", to: "room.iso_b", names: ["East;e", "West;w"] },
+        },
+      },
+    };
+    const before = analyzeStationWalkability(extractStationBlueprint(islandStation)!);
+    expect(before.asymmetricExits[0]?.suggestedReturnName).toBe("south");
+    expect(before.unreachableRoomIds).toEqual(["room.iso_a", "room.iso_b"]);
+
+    const healed = repairAllWalkabilityIssues(islandStation);
+    expect(healed.fixedCount).toBe(2); // 1 return exit + 1 single bridge for the 2-room island
+    const after = analyzeStationWalkability(extractStationBlueprint(healed.doc)!);
+    expect(after.walkabilityScore).toBe(100);
+    expect(after.unreachableRoomIds).toEqual([]);
+  });
 });

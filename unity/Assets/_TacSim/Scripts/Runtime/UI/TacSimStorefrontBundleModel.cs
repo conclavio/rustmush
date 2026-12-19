@@ -69,6 +69,10 @@ namespace TacSim.UI
                     if (string.IsNullOrWhiteSpace(g.Good)) val.Errors.Add("Commodity id cannot be empty.");
                     if (g.AskPriceMajor <= 0) val.Errors.Add($"Ask price for {g.Good} must be positive.");
                     if (g.StockQty <= 0) val.Errors.Add($"Initial stock for {g.Good} must be positive.");
+                    if (g.BidPriceMajor < 0)
+                        val.Errors.Add($"Bid price for {g.Good} cannot be negative.");
+                    else if (g.BidPriceMajor > 0 && g.BidPriceMajor >= g.AskPriceMajor)
+                        val.Errors.Add($"Bid price ({g.BidPriceMajor}) for {g.Good} must be strictly below ask price ({g.AskPriceMajor}).");
                 }
             }
             return val;
@@ -139,9 +143,23 @@ namespace TacSim.UI
             npcTags.Add(JsonNode.FromString("org_" + vs));
             npcDef["tags"] = npcTags;
             var profile = JsonNode.NewObject();
-            profile["persona"] = JsonNode.FromString($"{clerkDisplay} is the bonded signatory for {orgDisplay}, keeping transfer chits and spot quotes squared.");
+            profile["persona"] = JsonNode.FromString($"{clerkDisplay} is the bonded signatory for {orgDisplay}, keeping transfer chits, warehouse seals, and spot quotes squared to the half-ton.");
             profile["background"] = JsonNode.FromString($"Worked corridor brokerage counters before taking the signatory stamp for {orgDisplay} at {st}.");
             profile["speech_style"] = JsonNode.FromString("Crisp, ledger-minded, and attentive to cargo manifests.");
+            var goals = JsonNode.NewArray();
+            goals.Add(JsonNode.FromString($"Maintain stocked inventory at {orgDisplay}'s counter."));
+            goals.Add(JsonNode.FromString("Verify bills of lading and issue timely settlement chits."));
+            profile["goals"] = goals;
+            var knows = JsonNode.NewArray();
+            knows.Add(JsonNode.FromString($"Current {orgDisplay} spot asks and warehouse intake quotas."));
+            knows.Add(JsonNode.FromString("Station berth schedules and transfer manifold procedures."));
+            profile["knows"] = knows;
+            var dnk = JsonNode.NewArray();
+            dnk.Add(JsonNode.FromString("Confidential fleet patrol orders."));
+            profile["does_not_know"] = dnk;
+            var fb = JsonNode.NewArray();
+            fb.Add(JsonNode.FromString("Show your manifest at the manifold and I will quote a firm rate."));
+            profile["fallback"] = fb;
             var ifaces = JsonNode.NewArray();
             ifaces.Add(JsonNode.FromString("help"));
             ifaces.Add(JsonNode.FromString("coop"));
@@ -172,15 +190,31 @@ namespace TacSim.UI
             if (!portDef["orgs"].IsArray) portDef["orgs"] = JsonNode.NewArray();
             if (!portDef["vendors"].IsArray) portDef["vendors"] = JsonNode.NewArray();
 
-            var orgObj = JsonNode.NewObject();
-            orgObj["id"] = JsonNode.FromString(vs);
-            orgObj["name"] = JsonNode.FromString(orgDisplay);
-            orgObj["capital_major"] = JsonNode.FromLong(cap);
-            orgObj["faction"] = JsonNode.FromString(fac);
-            var roles = JsonNode.NewArray();
-            roles.Add(JsonNode.FromString("acceptor"));
-            orgObj["roles"] = roles;
-            portDef["orgs"].Add(orgObj);
+            bool orgExists = false;
+            var existingOrgs = portDef["orgs"].AsArray();
+            if (existingOrgs != null)
+            {
+                for (int i = 0; i < existingOrgs.Count; i++)
+                {
+                    if (existingOrgs[i].IsObject && string.Equals(existingOrgs[i].Str("id", string.Empty), vs, StringComparison.Ordinal))
+                    {
+                        orgExists = true;
+                        break;
+                    }
+                }
+            }
+            if (!orgExists)
+            {
+                var orgObj = JsonNode.NewObject();
+                orgObj["id"] = JsonNode.FromString(vs);
+                orgObj["name"] = JsonNode.FromString(orgDisplay);
+                orgObj["capital_major"] = JsonNode.FromLong(cap);
+                orgObj["faction"] = JsonNode.FromString(fac);
+                var roles = JsonNode.NewArray();
+                roles.Add(JsonNode.FromString("acceptor"));
+                orgObj["roles"] = roles;
+                portDef["orgs"].Add(orgObj);
+            }
 
             var vendorObj = JsonNode.NewObject();
             vendorObj["org"] = JsonNode.FromString(vs);
@@ -213,10 +247,19 @@ namespace TacSim.UI
 
                     if (g.BidPriceMajor > 0)
                     {
+                        int intake = Math.Max(10, g.IntakeQty);
                         var b = JsonNode.NewObject();
                         b["good"] = JsonNode.FromString(g.Good);
                         b["price_major"] = JsonNode.FromLong(g.BidPriceMajor);
-                        b["intake"] = JsonNode.FromLong(Math.Max(10, g.IntakeQty));
+                        b["intake"] = JsonNode.FromLong(intake);
+                        var bb = JsonNode.NewArray();
+                        bb.Add(JsonNode.FromString("receiving"));
+                        bb.Add(JsonNode.FromString("exchange"));
+                        b["boards"] = bb;
+                        var refr = JsonNode.NewObject();
+                        refr["per_ic_day"] = JsonNode.FromLong(20);
+                        refr["cap"] = JsonNode.FromLong(Math.Max(20, intake));
+                        b["refresh"] = refr;
                         bidsArr.Add(b);
                     }
                 }

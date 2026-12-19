@@ -138,4 +138,25 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
       }
     }
   });
+
+  it("renders SVG exit lines and sorts hub connectivity correctly for pack-prefixed exit room refs", () => {
+    const qualifiedDoc = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "struct.main": { kind: "structure", def: { name: "Ceres", floors: [{ index: 0, name: "Main", z_offset_m: 0 }] } },
+        "room.a": { kind: "room", def: { name: "Alpha", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[0, 0], [20, 15]] } } },
+        "room.b": { kind: "room", def: { name: "Beta", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[25, 0], [45, 15]] } } },
+        "exit.ab": {
+          kind: "exit",
+          def: {
+            from: "neighborhood.ceres_freeport.room.a",
+            to: "neighborhood.ceres_freeport.room.b",
+            names: ["East;e", "West;w"],
+          },
+        },
+      },
+    };
+    const svg = renderDeckBlueprintSvg(extractStationBlueprint(qualifiedDoc)!, 0);
+    expect(svg).toContain("<line ");
+  });
 });
