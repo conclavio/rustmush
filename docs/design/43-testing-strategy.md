@@ -687,6 +687,10 @@ Ruled by the owner on 2026-11-03.
   (TS.16) and the clock seam (TS.10); the house rule of 2.3 #4 stands.
 - **D-43-13** TS.17's TLS leg uses a self-signed certificate generated in the job, never committed.
 - **D-43-14** Cancellation applies to superseded pull-request runs only; every run on main is kept.
+  **Amended 2026-12-19 (owner):** pushes to main share one concurrency group, without `cancel-in-progress`:
+  the run in progress finishes and only the newest push waits behind it, so a push superseded while it
+  waits leaves no run. Sixty-nine pushes in one hour had queued about 1,800 hosted jobs (26 a run) and held every
+  pull request and the nightly's report for close to two hours. Dispatches still keep every run.
 
 ## 10. The fit with the programme map (Draft 0.4)
 

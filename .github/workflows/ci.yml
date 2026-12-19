@@ -73,15 +73,26 @@ permissions:
   contents: read
 
 # Doc 43 cut TS.15: a newer push to a pull request's branch cancels the run it
-# supersedes (18 of the last 100 PR runs finished superseded). Everything else
-# keeps every run: the bisect and the shard rebalances read main's JUnit run by
-# run. That is why the group is per-ref only for pull requests and per-run for
-# push and dispatch (the nightly and the weekly are dispatches). GitHub keeps at most one running and one pending
-# run in a group, and a newer queued run cancels the pending one even with
-# `cancel-in-progress: false`, so one shared main group would still drop runs
-# whenever three pushes landed inside one run's hour (Q-43-14).
+# supersedes (18 of the last 100 PR runs finished superseded).
+#
+# Pushes to main share one group too (owner, 2026-12-19; D-43-14 as amended).
+# It is NOT cancel-in-progress: the run that has started finishes, and of the
+# pushes that land while it runs only the newest waits behind it. GitHub keeps
+# one running and one pending run in a group and a newer push replaces the
+# pending one. So a batch of merges costs two runs, the first and the last,
+# and a steady stream of merges still gets a finished run on main every run's
+# length, which cancel-in-progress would not give it. Until this, every push
+# kept its own run: 69 pushes in one hour of 2026-12-19 queued about 1,800
+# hosted jobs (26 a run), a pull request's jobs waited an hour and three
+# quarters for a runner, and the nightly's report waited behind them.
+#
+# What it costs: a push that is superseded while it waits leaves no run, so
+# the bisect and the shard rebalances, which read main's JUnit run by run, see
+# fewer commits (Q-43-14's alternative, taken).
+#
+# A dispatch keeps every run (the nightly and the weekly are dispatches).
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.event_name }}-${{ github.event_name != 'workflow_dispatch' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
