@@ -28,6 +28,7 @@
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
   import {
+    compareGroundWashFamilies,
     estimateBestDestinationCargoPayout,
     evaluateGroundChartSites,
     formatMinorCredits,
@@ -407,6 +408,21 @@
       liveStowage,
     );
   });
+  const washFamilyComparison = $derived.by(() => {
+    if (q.mode !== "ground" || !groundBlock) return null;
+    return compareGroundWashFamilies(
+      groundBlock.families,
+      groundBlock.family_word || groundBlock.family || q.family,
+      app.tacsim?.trade,
+      liveStowage,
+    );
+  });
+  function selectGroundWashFamily(family: string): void {
+    const fam = family.trim().toLowerCase();
+    if (!fam) return;
+    app.quarry.family = fam;
+    app.refreshQuarry();
+  }
   const siteOreMarket = $derived.by(() => {
     if (q.mode === "ground" || !block) return null;
     return resolveSurfaceReadingOreMarket(
@@ -1116,6 +1132,25 @@
             </div>
           </div>
         {/if}
+        {#if washFamilyComparison && washFamilyComparison.options.length > 0}
+          <div class="wash-family-strip" role="group" aria-label="mineral wash families">
+            {#each washFamilyComparison.options as opt (opt.family)}
+              <button
+                type="button"
+                class="wash-fam-pill"
+                class:active={opt.isActive}
+                class:best={opt.isBest && !opt.isActive}
+                aria-pressed={opt.isActive}
+                title={`${opt.quote.oreLabel} · Best bid ${formatMinorCredits(opt.quote.bestBidMinor)}/t at ${opt.quote.bestPortLabel}`}
+                onclick={() => selectGroundWashFamily(opt.family)}
+              >
+                <span>{opt.label}</span>
+                <span class="wf-price">{Math.round(opt.quote.bestBidMinor / 100)}cr/t</span>
+                {#if opt.isBest}<span class="wf-best-tag">Best</span>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if washFamilyOreMarket}
           <div class="wash-market-bar" role="status" aria-label="wash family ore market">
             <span class="wm-tag">{washFamilyOreMarket.oreLabel}</span>
@@ -1126,6 +1161,18 @@
               <span class="wm-hold">
                 · Free Hold ({washFamilyOreMarket.freeHoldTonnes}t) ≈ <strong>{formatMinorCredits(washFamilyOreMarket.estFullHoldMinor)}</strong>
               </span>
+            {/if}
+            {#if washFamilyComparison?.bestBeatsActive && washFamilyComparison.best}
+              <button
+                type="button"
+                class="wash-best-btn"
+                title={`Switch ground survey wash to ${washFamilyComparison.best.label} (${formatMinorCredits(washFamilyComparison.best.quote.bestBidMinor)}/t @ ${washFamilyComparison.best.quote.bestPortLabel})`}
+                onclick={() => selectGroundWashFamily(washFamilyComparison.best!.family)}
+              >
+                Best Wash: {washFamilyComparison.best.label} (+{Math.round(washFamilyComparison.deltaOverActiveMinor / 100)}cr/t)
+              </button>
+            {:else if washFamilyComparison?.best && washFamilyComparison.options.length > 1}
+              <span class="wm-top-pill">Top Paying Wash</span>
             {/if}
           </div>
         {/if}
@@ -2283,6 +2330,78 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
+  }
+  .wash-family-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0 0 0.35rem;
+  }
+  .wash-fam-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 5px;
+    border: 1px solid rgba(100, 116, 139, 0.42);
+    background: rgba(15, 23, 42, 0.85);
+    color: #cbd5e1;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .wash-fam-pill:hover {
+    border-color: rgba(56, 189, 248, 0.72);
+    color: #f8fafc;
+  }
+  .wash-fam-pill.active {
+    border-color: rgba(56, 189, 248, 0.9);
+    background: rgba(14, 74, 110, 0.9);
+    color: #f0f9ff;
+  }
+  .wash-fam-pill.best {
+    border-color: rgba(250, 204, 21, 0.75);
+    background: rgba(66, 48, 12, 0.78);
+    color: #fef3c7;
+  }
+  .wf-price {
+    color: #86efac;
+    font-weight: 600;
+  }
+  .wf-best-tag {
+    font-size: 0.62rem;
+    font-weight: 800;
+    padding: 0.02rem 0.3rem;
+    border-radius: 3px;
+    background: rgba(234, 179, 8, 0.26);
+    color: #fde047;
+    text-transform: uppercase;
+  }
+  .wash-best-btn {
+    margin-left: auto;
+    padding: 0.16rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid rgba(250, 204, 21, 0.72);
+    background: rgba(113, 63, 18, 0.86);
+    color: #fef3c7;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .wash-best-btn:hover {
+    background: rgba(146, 64, 14, 0.95);
+  }
+  .wm-top-pill {
+    margin-left: auto;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    background: rgba(20, 83, 45, 0.78);
+    color: #86efac;
   }
   .wash-market-bar {
     display: flex;

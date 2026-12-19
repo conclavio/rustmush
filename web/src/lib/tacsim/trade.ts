@@ -3584,6 +3584,82 @@ export function resolveWashFamilyOreMarket(
   };
 }
 
+// ── Wave MZ: Ground Chart Multi-Family Wash Price Matrix & Best-Wash Recommender ─
+
+export interface GroundWashFamilyOption {
+  family: string;
+  label: string;
+  quote: WashFamilyOreMarketQuote;
+  isActive: boolean;
+  isBest: boolean;
+}
+
+export interface GroundWashFamilyComparison {
+  options: GroundWashFamilyOption[];
+  active: GroundWashFamilyOption | null;
+  best: GroundWashFamilyOption | null;
+  bestBeatsActive: boolean;
+  deltaOverActiveMinor: number;
+}
+
+const DEFAULT_GROUND_WASH_FAMILIES = ["volatiles", "metals", "carbon", "strategic"] as const;
+
+export function compareGroundWashFamilies(
+  families: readonly string[] | null | undefined,
+  activeFamily: string | null | undefined,
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): GroundWashFamilyComparison | null {
+  const source = families && families.length > 0 ? families : DEFAULT_GROUND_WASH_FAMILIES;
+  const activeKey = (activeFamily ?? "").trim().toLowerCase();
+  const seen = new Set<string>();
+  const rawOptions: GroundWashFamilyOption[] = [];
+
+  for (const rawFam of source) {
+    const fam = (rawFam ?? "").trim().toLowerCase();
+    if (!fam || seen.has(fam)) continue;
+    const quote = resolveWashFamilyOreMarket(fam, trade, stowage);
+    if (!quote || quote.bestBidMinor <= 0) continue;
+    seen.add(fam);
+    rawOptions.push({
+      family: fam,
+      label: fam.charAt(0).toUpperCase() + fam.slice(1),
+      quote,
+      isActive: fam === activeKey,
+      isBest: false,
+    });
+  }
+
+  if (rawOptions.length === 0) return null;
+
+  let best: GroundWashFamilyOption | null = null;
+  let active: GroundWashFamilyOption | null = null;
+  for (const opt of rawOptions) {
+    if (opt.isActive) active = opt;
+    if (!best || opt.quote.bestBidMinor > best.quote.bestBidMinor) {
+      best = opt;
+    }
+  }
+  if (best && rawOptions.length > 1) {
+    best.isBest = true;
+  }
+
+  const activeBid = active ? active.quote.bestBidMinor : 0;
+  const deltaOverActiveMinor =
+    best && (!active || (best.family !== active.family && best.quote.bestBidMinor > activeBid))
+      ? Math.max(0, best.quote.bestBidMinor - activeBid)
+      : 0;
+  const bestBeatsActive = Boolean(best && deltaOverActiveMinor > 0 && best.family !== active?.family);
+
+  return {
+    options: rawOptions,
+    active,
+    best,
+    bestBeatsActive,
+    deltaOverActiveMinor,
+  };
+}
+
 // ── Wave LZ: Solar Map Destination Net Cargo P/L & Outbound Bulletin Arbitrage ─
 
 function resolveDestinationRefBidMinor(

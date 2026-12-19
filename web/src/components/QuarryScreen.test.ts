@@ -1771,4 +1771,92 @@ describe("QuarryScreen's side pane", () => {
     expect(ground.focusComposer).toHaveBeenCalledWith("+tv/1 dump go");
     r2.unmount();
   });
+
+  it("Wave MZ: Ground Chart shows multi-family wash price matrix and 1-click Best Wash switcher", async () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: {
+        family: string;
+        family_word: string;
+        families: string[];
+        sites: Array<{ venue: string; site: string; letter: string; best: string | null; best_line: string; here?: boolean }>;
+      };
+    };
+    rawGround.ground.family = "volatiles";
+    rawGround.ground.family_word = "volatiles";
+    rawGround.ground.families = ["volatiles", "metals", "carbon", "strategic"];
+
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.family = "volatiles";
+    quarry.applyGround(rawGround);
+
+    const refreshQuarry = vi.fn();
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      focusComposer,
+      refreshQuarry,
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: false },
+        trade: {
+          venueId: "ceres",
+          voyage: null,
+          stowage: {
+            cargoKg: 20000,
+            cargoMaxKg: 100000,
+            cargoL: 10000,
+            cargoMaxL: 80000,
+            propellantKg: 60000,
+            propellantMaxKg: 80000,
+            provisionsCrewDays: 40,
+            provisionsMaxCrewDays: 120,
+            cargoLines: [],
+          },
+          marketBulletins: {
+            byGood: {
+              ice_ore: [{ portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 4500, bestBidText: "45.00cr", bidQty: 200 }],
+              metal_ore: [{ portId: "ceres", portName: "Ceres Freeport", bestBidMinor: 18000, bestBidText: "180.00cr", bidQty: 150 }],
+              carbon_ore: [{ portId: "stickney", portName: "Stickney Yards", bestBidMinor: 12000, bestBidText: "120.00cr", bidQty: 180 }],
+              strategic_ore: [{ portId: "stickney", portName: "Stickney Yards", bestBidMinor: 84000, bestBidText: "840.00cr", bidQty: 60 }],
+            },
+          },
+        },
+        miningClaimLines: [],
+      },
+    } as unknown as GameApp;
+
+    const r1 = render(QuarryScreen, { props: { app } });
+
+    // 1. Wash family price matrix strip renders all 4 families with live bids and marks Strategic as Best
+    const famGroup = screen.getByRole("group", { name: "mineral wash families" });
+    expect(famGroup.textContent).toContain("Volatiles");
+    expect(famGroup.textContent).toContain("45cr/t");
+    expect(famGroup.textContent).toContain("Metals");
+    expect(famGroup.textContent).toContain("180cr/t");
+    expect(famGroup.textContent).toContain("Carbon");
+    expect(famGroup.textContent).toContain("120cr/t");
+    expect(famGroup.textContent).toContain("Strategic");
+    expect(famGroup.textContent).toContain("840cr/t");
+    expect(famGroup.textContent).toContain("Best");
+
+    // 2. Wash market bar offers 1-click Best Wash switcher (+795cr/t over volatiles)
+    const bestWashBtn = screen.getByRole("button", { name: /Best Wash: Strategic \(\+795cr\/t\)/i });
+    await fireEvent.click(bestWashBtn);
+    expect(quarry.family).toBe("strategic");
+    expect(refreshQuarry).toHaveBeenCalledTimes(1);
+    r1.unmount();
+
+    // 3. Once switched to Strategic, wash market bar confirms Top Paying Wash and hides Best Wash button
+    rawGround.ground.family = "strategic";
+    rawGround.ground.family_word = "strategic";
+    quarry.applyGround(rawGround);
+    const r2 = render(QuarryScreen, { props: { app } });
+    expect(screen.queryByRole("button", { name: /Best Wash:/i })).toBeNull();
+    expect(screen.getByRole("status", { name: "wash family ore market" }).textContent).toContain("Top Paying Wash");
+    r2.unmount();
+  });
 });

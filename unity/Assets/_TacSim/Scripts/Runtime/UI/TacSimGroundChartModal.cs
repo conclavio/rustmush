@@ -345,6 +345,9 @@ namespace TacSim.UI
         private Button _sortBestYieldBtn;
         private Image _sortBestYieldBg;
         private Text _washMarketBannerText;
+        private Button _bestWashBtn;
+        private Text _bestWashBtnLbl;
+        private string _bestWashFamily = string.Empty;
         private Button _bestSitePlanBtn;
         private Text _bestSitePlanBtnLbl;
         private string _bestSitePlanVenue = string.Empty;
@@ -358,6 +361,31 @@ namespace TacSim.UI
         public bool SortByBestYield => _sortByBestYield;
         public int VisibleSiteRowCountForTests { get; private set; }
         public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
+        public string BestWashFamilySnapshot { get; private set; } = string.Empty;
+        public string BestWashSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsBestWashButtonVisible => _bestWashBtn != null && _bestWashBtn.gameObject.activeSelf;
+        public string BestWashButtonLabelSnapshot => _bestWashBtnLbl != null ? _bestWashBtnLbl.text : string.Empty;
+        public string GetFamilyButtonLabelForTests(string family)
+        {
+            if (string.IsNullOrWhiteSpace(family)) return string.Empty;
+            string needle = family.Trim().ToLowerInvariant();
+            for (int i = 0; i < _familyPool.Count; i++)
+            {
+                if (_familyPool[i].Root != null && _familyPool[i].Root.activeSelf &&
+                    string.Equals(_familyPool[i].BoundFamily, needle, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _familyPool[i].Label != null ? _familyPool[i].Label.text : string.Empty;
+                }
+            }
+            return string.Empty;
+        }
+        public bool TriggerBestWashForTests()
+        {
+            if (!IsBestWashButtonVisible || string.IsNullOrEmpty(_bestWashFamily))
+                return false;
+            SelectFamily(_bestWashFamily);
+            return true;
+        }
         public string BestGroundSiteSummarySnapshot { get; private set; } = string.Empty;
         public string ClaimsWorkSummarySnapshot { get; private set; } = string.Empty;
         public bool IsBestSitePlanButtonVisible => _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf;
@@ -534,6 +562,14 @@ namespace TacSim.UI
             _washMarketBannerText = CreateText(washMarketBox.transform, "ORE MARKET: Select a mineral wash family to view live port bids", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.96f, 0.80f));
             _washMarketBannerText.supportRichText = true;
             SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+            _bestWashBtn = CreateButton(washMarketBox.transform, "BEST WASH", new Color(0.16f, 0.48f, 0.44f), () =>
+            {
+                TriggerBestWashForTests();
+            });
+            _bestWashBtnLbl = _bestWashBtn.GetComponentInChildren<Text>();
+            if (_bestWashBtnLbl != null) _bestWashBtnLbl.fontSize = 9;
+            SetRect(_bestWashBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-152f, 2f), new Vector2(-4f, -2f));
+            _bestWashBtn.gameObject.SetActive(false);
             _bestSitePlanBtn = CreateButton(washMarketBox.transform, "PLAN BEST", new Color(0.56f, 0.42f, 0.10f), () =>
             {
                 TriggerPlanBestSiteForTests();
@@ -641,6 +677,8 @@ namespace TacSim.UI
         private void HandleTradeStateChanged()
         {
             RefreshQuestMiningBanner();
+            RefreshFamilyButtons();
+            RefreshWashMarketBanner();
             RefreshSiteRowsAndDossier();
         }
 
@@ -1098,6 +1136,7 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(family)) return;
             ActiveFamily = family.Trim().ToLowerInvariant();
             RefreshFamilyButtons();
+            RefreshWashMarketBanner();
             OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
         }
 
@@ -1253,39 +1292,158 @@ namespace TacSim.UI
             RedrawMapTexture();
         }
 
+        private IReadOnlyList<string> ResolveAvailableFamilies()
+        {
+            return (CurrentFrame != null && CurrentFrame.Families.Count > 0)
+                ? (IReadOnlyList<string>)CurrentFrame.Families
+                : DefaultFamilies;
+        }
+
+        private bool TryFindBestWashFamily(
+            IReadOnlyList<string> families,
+            out string bestFamily,
+            out TacSimTradeAndShipState.WashFamilyOreMarketQuote bestQuote,
+            out long deltaOverActiveMinor)
+        {
+            bestFamily = string.Empty;
+            bestQuote = default;
+            deltaOverActiveMinor = 0L;
+            if (_tradeState == null || families == null || families.Count == 0)
+                return false;
+
+            long activeBidMinor = 0L;
+            if (_tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var activeQ))
+                activeBidMinor = activeQ.BestBidMinor;
+
+            bool found = false;
+            for (int i = 0; i < families.Count; i++)
+            {
+                string fam = (families[i] ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(fam)) continue;
+                if (!_tradeState.TryResolveWashFamilyOreMarket(fam, out var q) || q.BestBidMinor <= 0L)
+                    continue;
+                if (!found || q.BestBidMinor > bestQuote.BestBidMinor)
+                {
+                    found = true;
+                    bestFamily = fam;
+                    bestQuote = q;
+                }
+            }
+
+            if (!found) return false;
+            if (!string.Equals(bestFamily, ActiveFamily, StringComparison.OrdinalIgnoreCase) && bestQuote.BestBidMinor > activeBidMinor)
+                deltaOverActiveMinor = bestQuote.BestBidMinor - activeBidMinor;
+            return true;
+        }
+
+        private void LayoutWashMarketBar()
+        {
+            bool showBestSite = _bestSitePlanBtn != null && _bestSitePlanBtn.gameObject.activeSelf;
+            bool showBestWash = _bestWashBtn != null && _bestWashBtn.gameObject.activeSelf;
+            if (_bestWashBtn != null && showBestWash)
+            {
+                float rightEdge = showBestSite ? -172f : -4f;
+                SetRect(_bestWashBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(rightEdge - 148f, 2f), new Vector2(rightEdge, -2f));
+            }
+            if (_washMarketBannerText != null)
+            {
+                float textRight = showBestSite && showBestWash
+                    ? -326f
+                    : showBestSite
+                        ? -174f
+                        : showBestWash
+                            ? -158f
+                            : -8f;
+                SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(textRight, 0f));
+            }
+        }
+
         private void RefreshWashMarketBanner()
         {
+            BestWashFamilySnapshot = string.Empty;
+            BestWashSummarySnapshot = string.Empty;
+            _bestWashFamily = string.Empty;
             if (_washMarketBannerText == null) return;
+
+            var fams = ResolveAvailableFamilies();
+            bool hasBestWash = TryFindBestWashFamily(fams, out string bestFam, out var bestQ, out long deltaMinor);
+            bool bestBeatsActive = hasBestWash && deltaMinor > 0L && !string.Equals(bestFam, ActiveFamily, StringComparison.OrdinalIgnoreCase);
+
+            if (hasBestWash)
+            {
+                BestWashFamilySnapshot = bestFam;
+                if (bestBeatsActive)
+                {
+                    _bestWashFamily = bestFam;
+                    BestWashSummarySnapshot =
+                        $"BEST WASH: {bestFam.ToUpperInvariant()} ({bestQ.OreLabel} · {Math.Round(bestQ.BestBidMinor / 100.0):0}cr/t @ {bestQ.BestPortLabel} · +{Math.Round(deltaMinor / 100.0):0}cr/t)";
+                }
+                else
+                {
+                    BestWashSummarySnapshot =
+                        $"TOP WASH: {bestFam.ToUpperInvariant()} ({bestQ.OreLabel} · {Math.Round(bestQ.BestBidMinor / 100.0):0}cr/t @ {bestQ.BestPortLabel})";
+                }
+            }
+
             if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var q))
             {
                 string srcTag = q.IsLiveBulletin ? "daily" : "ref";
                 string holdPart = q.FreeHoldTonnes > 0 && q.EstFullHoldMinor > 0
                     ? $" · Free Hold ({q.FreeHoldTonnes}t) ≈ <b>{q.EstFullHoldMinor / 100.0:0}cr</b>"
                     : string.Empty;
+                string comparePart = bestBeatsActive
+                    ? $" · <color=#FFE066>Best Wash: <b>{MushProtocol.EscapeUnityRichText(bestFam.ToUpperInvariant())}</b> (+{Math.Round(deltaMinor / 100.0):0}cr/t)</color>"
+                    : (hasBestWash && fams.Count > 1
+                        ? " · <color=#66EEAA>Top Wash</color>"
+                        : string.Empty);
                 _washMarketBannerText.text =
-                    $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(q.OreLabel.ToUpperInvariant())}:</b></color> Best <b>{q.BestBidMinor / 100.0:0.00}cr/t</b> @ {MushProtocol.EscapeUnityRichText(q.BestPortLabel)} ({srcTag}){holdPart}";
+                    $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(q.OreLabel.ToUpperInvariant())}:</b></color> Best <b>{q.BestBidMinor / 100.0:0.00}cr/t</b> @ {MushProtocol.EscapeUnityRichText(q.BestPortLabel)} ({srcTag}){holdPart}{comparePart}";
             }
             else
             {
                 _washMarketBannerText.text = "ORE MARKET: Select a mineral wash family to view live port bids";
             }
+
+            if (_bestWashBtn != null)
+            {
+                _bestWashBtn.gameObject.SetActive(bestBeatsActive);
+                if (bestBeatsActive && _bestWashBtnLbl != null)
+                    _bestWashBtnLbl.text = $"BEST: {bestFam.ToUpperInvariant()} (+{Math.Round(deltaMinor / 100.0):0}cr)";
+            }
+            LayoutWashMarketBar();
         }
 
         private void RefreshFamilyButtons()
         {
-            IReadOnlyList<string> fams = (CurrentFrame != null && CurrentFrame.Families.Count > 0)
-                ? (IReadOnlyList<string>)CurrentFrame.Families
-                : DefaultFamilies;
+            IReadOnlyList<string> fams = ResolveAvailableFamilies();
+            bool hasBestWash = TryFindBestWashFamily(fams, out string bestFam, out _, out _);
 
             for (int i = 0; i < _familyPool.Count; i++)
             {
                 var item = _familyPool[i];
                 if (i < fams.Count)
                 {
-                    item.BoundFamily = fams[i].ToLowerInvariant();
-                    if (item.Label != null) item.Label.text = fams[i].ToUpperInvariant();
+                    string fam = fams[i].ToLowerInvariant();
+                    item.BoundFamily = fam;
                     bool sel = string.Equals(item.BoundFamily, ActiveFamily, StringComparison.OrdinalIgnoreCase);
-                    item.Bg.color = sel ? new Color(0.18f, 0.56f, 0.72f, 1f) : new Color(0.10f, 0.20f, 0.30f, 0.94f);
+                    bool isBest = hasBestWash && fams.Count > 1 && string.Equals(fam, bestFam, StringComparison.OrdinalIgnoreCase);
+                    if (item.Label != null)
+                    {
+                        if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(fam, out var fq) && fq.BestBidMinor > 0L)
+                        {
+                            string star = isBest ? "★ " : string.Empty;
+                            item.Label.text = $"{star}{fam.ToUpperInvariant()} · {Math.Round(fq.BestBidMinor / 100.0):0}cr/t";
+                        }
+                        else
+                        {
+                            item.Label.text = fam.ToUpperInvariant();
+                        }
+                    }
+                    item.Bg.color = sel
+                        ? new Color(0.18f, 0.56f, 0.72f, 1f)
+                        : isBest
+                            ? new Color(0.28f, 0.24f, 0.08f, 0.96f)
+                            : new Color(0.10f, 0.20f, 0.30f, 0.94f);
                     item.Root.SetActive(true);
                 }
                 else
@@ -1423,10 +1581,7 @@ namespace TacSim.UI
                             : $"PLAN BEST: {bestHopEval.Site.Site.ToUpperInvariant()}";
                     }
                 }
-                if (_washMarketBannerText != null)
-                {
-                    SetRect(_washMarketBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(showBestBtn ? -174f : -8f, 0f));
-                }
+                LayoutWashMarketBar();
             }
 
             VisibleSiteRowCountForTests = filteredSites != null ? Math.Min(filteredSites.Count, _sitePool.Count) : 0;

@@ -4609,5 +4609,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMZ_GroundChartWashFamilyPriceMatrixAndBestWashRecommender()
+        {
+            var rootGo = new GameObject("WaveMZGroundWashTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var requestedFamilies = new List<string>();
+                hud.GroundChart.OnRefreshGroundChartRequested += fam => requestedFamilies.Add(fam);
+
+                // Seed live Daily Bulletins across all 4 mineral wash families
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""credits_minor"": 500000,
+                    ""credits_text"": ""5,000.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""ice_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 4500, ""best_bid_text"": ""45.00cr"", ""bid_qty"": 200 }
+                            ],
+                            ""metal_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 150 }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 180 }
+                            ],
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 84000, ""best_bid_text"": ""840.00cr"", ""bid_qty"": 60 }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#995"", ""hull_name"": ""Surveyor"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 40, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 6, ""rows"": ["".........."", ""..........""],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""volatiles"", ""family_word"": ""volatiles"",
+                        ""families"": [""volatiles"", ""metals"", ""carbon"", ""strategic""],
+                        ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 0, ""lon_mdeg"": 0, ""drawn"": true }],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 1000, ""tenure"": ""open"", ""passage"": ""1h, burn 4 t"", ""best"": ""volatiles fair"", ""best_line"": ""volatiles fair"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                // 1. Every wash family button displays live per-tonne pricing and stars the top-paying family
+                Assert.AreEqual("VOLATILES · 45cr/t", hud.GroundChart.GetFamilyButtonLabelForTests("volatiles"));
+                Assert.AreEqual("METALS · 180cr/t", hud.GroundChart.GetFamilyButtonLabelForTests("metals"));
+                Assert.AreEqual("CARBON · 120cr/t", hud.GroundChart.GetFamilyButtonLabelForTests("carbon"));
+                Assert.AreEqual("★ STRATEGIC · 840cr/t", hud.GroundChart.GetFamilyButtonLabelForTests("strategic"));
+
+                // 2. While viewing volatiles (45cr/t), banner recommends Strategic (+795cr/t) and exposes 1-click switch button
+                Assert.AreEqual("strategic", hud.GroundChart.BestWashFamilySnapshot);
+                StringAssert.Contains("BEST WASH: STRATEGIC", hud.GroundChart.BestWashSummarySnapshot);
+                StringAssert.Contains("+795cr/t", hud.GroundChart.BestWashSummarySnapshot);
+                StringAssert.Contains("Best Wash: <b>STRATEGIC</b> (+795cr/t)", hud.GroundChart.WashMarketSummaryForTests);
+                Assert.IsTrue(hud.GroundChart.IsBestWashButtonVisible);
+                Assert.AreEqual("BEST: STRATEGIC (+795cr)", hud.GroundChart.BestWashButtonLabelSnapshot);
+
+                // 3. Clicking Best Wash switches active family to strategic, requests refresh, and hides the switch button
+                Assert.IsTrue(hud.GroundChart.TriggerBestWashForTests());
+                Assert.AreEqual("strategic", hud.GroundChart.ActiveFamily);
+                Assert.AreEqual("strategic", requestedFamilies[requestedFamilies.Count - 1]);
+                Assert.IsFalse(hud.GroundChart.IsBestWashButtonVisible);
+                StringAssert.Contains("Top Wash", hud.GroundChart.WashMarketSummaryForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
