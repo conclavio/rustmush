@@ -475,6 +475,44 @@ export function upgradeToEightFacings(sheet: SpriteSheetModel): SpriteSheetModel
   return { ...sheet, facings: nextFacings };
 }
 
+/** Return the horizontal mirror counterpart of a directional facing, or null for front/rear. */
+export function oppositeHorizontalFacing(facing: SpriteFacing): SpriteFacing | null {
+  if (facing === "right") return "left";
+  if (facing === "left") return "right";
+  if (facing === "front_right") return "front_left";
+  if (facing === "front_left") return "front_right";
+  if (facing === "rear_right") return "rear_left";
+  if (facing === "rear_left") return "rear_right";
+  return null;
+}
+
+/** Mirror all frames (still, moving[], wreck) and muzzle X coordinates from one facing onto another. */
+export function mirrorSpriteFacing(
+  sheet: SpriteSheetModel,
+  fromFacing: SpriteFacing,
+  toFacing: SpriteFacing,
+): SpriteSheetModel {
+  const src = sheet.facings[fromFacing];
+  if (!src || fromFacing === toFacing) return sheet;
+  const mirroredMuzzles: Record<string, [number, number]> = {};
+  for (const [k, [mx, my]] of Object.entries(src.muzzles)) {
+    mirroredMuzzles[k] = [Math.max(0, Math.min(sheet.width - 1, sheet.width - 1 - mx)), my];
+  }
+  const mirroredFacing: SpriteFacingModel = {
+    still: mirrorRowsHorizontally(src.still),
+    moving: src.moving.map((frame) => mirrorRowsHorizontally(frame)),
+    wreck: src.wreck ? mirrorRowsHorizontally(src.wreck) : null,
+    muzzles: mirroredMuzzles,
+  };
+  return {
+    ...sheet,
+    facings: {
+      ...sheet.facings,
+      [toFacing]: mirroredFacing,
+    },
+  };
+}
+
 /** Resize every frame in the sprite sheet cleanly within `1..=96`, clamping anchor & muzzles. */
 export function resizeSpriteSheet(
   sheet: SpriteSheetModel,
