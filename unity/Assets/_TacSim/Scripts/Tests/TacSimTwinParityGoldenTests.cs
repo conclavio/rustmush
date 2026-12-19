@@ -907,6 +907,76 @@ namespace TacSim.Tests
                 Assert.AreEqual(ep.Str("doctrine_mode", ""), got["doctrine_mode"].AsString(""), $"posture={pn} mode");
                 Assert.AreEqual(ep.Bool("emcon_auto", false), got["emcon_auto"].AsBool(), $"posture={pn} emcon");
             }
+
+            // Storefront Vendor Archetype Presets & 30-Day Solvency Stress-Test (engine #31)
+            var sfSec = fx["storefrontPresetsAndSolvency"];
+            var sfPort = JsonNode.Parse(@"{ ""venue"": ""Pallas Outpost"", ""area"": ""neighborhood.pallas_outpost"", ""orgs"": [], ""vendors"": [] }");
+            var sfPresetsArr = sfSec["presets"].AsArray();
+            for (int i = 0; i < sfPresetsArr.Count; i++)
+                sfPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, sfPresetsArr[i].AsString(""), "pallas_port", out _);
+
+            var expSfAll = sfSec["expectedAllFour"];
+            var sfEcon = TacSimStorefrontEconomicsModel.AnalyzePort(sfPort, null);
+            Assert.AreEqual(expSfAll.Int("vendorCount", -1), sfEcon.Vendors.Count);
+            Assert.AreEqual(expSfAll.Int("totalWarnings", -1), sfEcon.TotalWarnings);
+            Assert.AreEqual(0, sfEcon.SamePortArbitrageGoods.Count);
+            Assert.AreEqual(expSfAll.Double("totalStockValuationCr", -1), sfEcon.TotalStockValuationCr, 0.01);
+            Assert.AreEqual(expSfAll.Double("totalBidLiabilityCr", -1), sfEcon.TotalBidLiabilityCr, 0.01);
+            Assert.AreEqual(expSfAll.Int("totalDailyMillProfitCr", -1), sfEcon.TotalDailyMillProfitCr);
+
+            var expSolv50 = expSfAll["solvency50"];
+            var sfSolv50 = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(sfPort, null, 30, 50);
+            Assert.AreEqual(expSolv50.Int("solvencyHealthScore", -1), sfSolv50.SolvencyHealthScore);
+            Assert.AreEqual(expSolv50.Int("healthyVendorCount", -1), sfSolv50.HealthyVendorCount);
+            Assert.AreEqual(expSolv50.Int("stockoutVendorCount", -1), sfSolv50.StockoutVendorCount);
+            Assert.AreEqual(expSolv50.Int("insolventVendorCount", -1), sfSolv50.InsolventVendorCount);
+            Assert.AreEqual(expSolv50.Long("totalNetDailyCashflowCr", -1), sfSolv50.TotalNetDailyCashflowCr);
+            Assert.AreEqual(expSolv50.Long("totalProjectedEndingCapitalCr", -1), sfSolv50.TotalProjectedEndingCapitalCr);
+
+            TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, "water_chandlery", "pallas_port", out string dupOrgId);
+            Assert.AreEqual(expSfAll.Str("duplicateOrgId", ""), dupOrgId);
+
+            var distressedPort = JsonNode.Parse(@"{
+                ""venue"": ""Thin Hub"",
+                ""area"": ""neighborhood.thin_hub"",
+                ""orgs"": [{ ""id"": ""thin_buyer"", ""name"": ""Thin Buyer"", ""capital_major"": 10000, ""faction"": ""freeport"" }],
+                ""vendors"": [{
+                    ""org"": ""thin_buyer"",
+                    ""storefront"": ""neighborhood.thin_hub.item.thin"",
+                    ""stock"": [],
+                    ""asks"": [],
+                    ""bids"": [{
+                        ""good"": ""structural_alloys"",
+                        ""price_major"": 500,
+                        ""intake"": 60,
+                        ""boards"": [""exchange""],
+                        ""refresh"": { ""per_ic_day"": 10, ""cap"": 60 }
+                    }]
+                }]
+            }");
+            var expDist = sfSec["expectedDistressed"];
+            var dist50 = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(distressedPort, null, 30, 50);
+            Assert.AreEqual(expDist.Int("at50InsolvencyDay", -1), dist50.Vendors[0].DaysToInsolvency ?? -1);
+            Assert.AreEqual(expDist.Long("at50EndingCapitalCr", 0), dist50.Vendors[0].ProjectedEndingCapitalCr);
+
+            distressedPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(distressedPort, "water_chandlery", "thin_hub", out _);
+            var dist100 = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(distressedPort, null, 30, 100);
+            Assert.AreEqual(expDist.Int("at100Score", -1), dist100.SolvencyHealthScore);
+            Assert.AreEqual(expDist.Int("at100InsolventCount", -1), dist100.InsolventVendorCount);
+            Assert.AreEqual(expDist.Int("at100StockoutCount", -1), dist100.StockoutVendorCount);
+            Assert.AreEqual(expDist.Int("at100ThinInsolvencyDay", -1), dist100.Vendors[0].DaysToInsolvency ?? -1);
+            Assert.AreEqual(expDist.Long("at100ThinEndingCapitalCr", 0), dist100.Vendors[0].ProjectedEndingCapitalCr);
+            Assert.AreEqual(expDist.Long("at100ChandleryEndingCapitalCr", 0), dist100.Vendors[1].ProjectedEndingCapitalCr);
+            Assert.AreEqual(expDist.Long("at100ChandleryNetDailyCr", 0), dist100.Vendors[1].NetDailyCashflowCr);
+            var expStockouts = expDist["at100ChandleryStockouts"].AsArray();
+            Assert.AreEqual(expStockouts.Count, dist100.Vendors[1].StockoutGoods.Count);
+            for (int i = 0; i < expStockouts.Count; i++)
+            {
+                Assert.AreEqual(expStockouts[i].Str("good", ""), dist100.Vendors[1].StockoutGoods[i].Good);
+                Assert.AreEqual(expStockouts[i].Int("stockoutDay", -1), dist100.Vendors[1].StockoutGoods[i].StockoutDay);
+            }
+            Assert.AreEqual(expDist.Long("at100TotalNetDailyCashflowCr", 0), dist100.TotalNetDailyCashflowCr);
+            Assert.AreEqual(expDist.Long("at100TotalProjectedEndingCapitalCr", 0), dist100.TotalProjectedEndingCapitalCr);
         }
     }
 }

@@ -767,5 +767,41 @@
       "balanced": { "stand_off_m": 600, "doctrine_mode": "screen", "emcon_auto": true },
       "defensive": { "stand_off_m": 400, "doctrine_mode": "hold", "emcon_auto": false }
     }
+  },
+  "storefrontPresetsAndSolvency": {
+    "presets": ["water_chandlery", "ore_smelter", "alloy_foundry", "munitions_commissary"],
+    "expectedAllFour": {
+      "vendorCount": 4,
+      "totalWarnings": 0,
+      "totalStockValuationCr": 1665600,
+      "totalBidLiabilityCr": 104400,
+      "totalDailyMillProfitCr": 1200,
+      "duplicateOrgId": "water_chandlery_2",
+      "solvency50": {
+        "solvencyHealthScore": 100,
+        "healthyVendorCount": 4,
+        "stockoutVendorCount": 0,
+        "insolventVendorCount": 0,
+        "totalNetDailyCashflowCr": 33240,
+        "totalProjectedEndingCapitalCr": 2547200
+      }
+    },
+    "expectedDistressed": {
+      "at50InsolvencyDay": 5,
+      "at50EndingCapitalCr": -65000,
+      "at100Score": 50,
+      "at100InsolventCount": 1,
+      "at100StockoutCount": 1,
+      "at100ThinInsolvencyDay": 3,
+      "at100ThinEndingCapitalCr": -140000,
+      "at100ChandleryEndingCapitalCr": 616000,
+      "at100ChandleryNetDailyCr": 12200,
+      "at100ChandleryStockouts": [
+        { "good": "propellant", "stockoutDay": 20 },
+        { "good": "volatiles", "stockoutDay": 24 }
+      ],
+      "at100TotalNetDailyCashflowCr": 7200,
+      "at100TotalProjectedEndingCapitalCr": 476000
+    }
   }
 }

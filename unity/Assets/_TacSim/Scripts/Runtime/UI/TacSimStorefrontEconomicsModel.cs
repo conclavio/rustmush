@@ -590,5 +590,536 @@ namespace TacSim.UI
             repairReport.FixedSpreads = fixedSpreads;
             return repairReport.TotalFixed > 0 ? next : doc;
         }
+
+        // =========================================================================
+        // Storefront Vendor Archetype Presets & 30-Day Solvency Stress-Test (PR 149)
+        // =========================================================================
+
+        public sealed class StudioStorefrontVendorPresetMeta
+        {
+            public string Id = string.Empty;
+            public string Label = string.Empty;
+            public string OrgName = string.Empty;
+            public string Faction = "freeport";
+            public long CapitalMajor;
+            public string Summary = string.Empty;
+        }
+
+        public static readonly StudioStorefrontVendorPresetMeta[] StorefrontVendorPresets = new[]
+        {
+            new StudioStorefrontVendorPresetMeta
+            {
+                Id = "water_chandlery",
+                Label = "Water Chandlery",
+                OrgName = "Water & Propellant Chandlery",
+                Faction = "freeport",
+                CapitalMajor = 250000L,
+                Summary = "Volatiles & propellant asks, ice ore intake, 5:2 ice smelter (+200 cr/day).",
+            },
+            new StudioStorefrontVendorPresetMeta
+            {
+                Id = "ore_smelter",
+                Label = "Ore Smelter",
+                OrgName = "Ore Smelter & Exchange",
+                Faction = "freeport",
+                CapitalMajor = 400000L,
+                Summary = "Metals concentrate asks, metal ore intake, 5:2 ore smelter (+400 cr/day).",
+            },
+            new StudioStorefrontVendorPresetMeta
+            {
+                Id = "alloy_foundry",
+                Label = "Alloy Foundry",
+                OrgName = "Structural Alloy Foundry",
+                Faction = "freeport",
+                CapitalMajor = 600000L,
+                Summary = "Structural alloys & industrial parts asks, metals intake, 2:1 alloy refinery (+600 cr/day).",
+            },
+            new StudioStorefrontVendorPresetMeta
+            {
+                Id = "munitions_commissary",
+                Label = "Commissary",
+                OrgName = "Provisions & Munitions Commissary",
+                Faction = "freeport",
+                CapitalMajor = 300000L,
+                Summary = "Crew provisions & 30mm/105mm ammo asks, industrial parts chandlery intake.",
+            },
+        };
+
+        private static StudioStorefrontVendorPresetMeta ResolvePreset(string presetId)
+        {
+            for (int i = 0; i < StorefrontVendorPresets.Length; i++)
+            {
+                if (string.Equals(StorefrontVendorPresets[i].Id, presetId, StringComparison.Ordinal))
+                    return StorefrontVendorPresets[i];
+            }
+            return StorefrontVendorPresets[0];
+        }
+
+        private static string SlugifyPort(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "port";
+            var sb = new System.Text.StringBuilder();
+            bool prevUnderscore = false;
+            string lowered = raw.Trim().ToLowerInvariant();
+            for (int i = 0; i < lowered.Length; i++)
+            {
+                char c = lowered[i];
+                bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+                if (ok)
+                {
+                    if (c == '_')
+                    {
+                        if (!prevUnderscore && sb.Length > 0) sb.Append('_');
+                        prevUnderscore = true;
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                        prevUnderscore = false;
+                    }
+                }
+                else
+                {
+                    if (!prevUnderscore && sb.Length > 0) sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string res = sb.ToString().Trim('_');
+            return string.IsNullOrEmpty(res) ? "port" : res;
+        }
+
+        private static string AllocateUniqueOrgId(JsonNode portDef, string baseId)
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            var orgs = portDef["orgs"].AsArray();
+            if (orgs != null)
+            {
+                for (int i = 0; i < orgs.Count; i++)
+                {
+                    if (!orgs[i].IsObject) continue;
+                    string id = orgs[i].Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(id)) used.Add(id);
+                }
+            }
+            var vendors = portDef["vendors"].AsArray();
+            if (vendors != null)
+            {
+                for (int i = 0; i < vendors.Count; i++)
+                {
+                    if (!vendors[i].IsObject) continue;
+                    string id = vendors[i].Str("org", string.Empty);
+                    if (!string.IsNullOrEmpty(id)) used.Add(id);
+                }
+            }
+            if (!used.Contains(baseId)) return baseId;
+            int suffix = 2;
+            while (used.Contains(baseId + "_" + suffix)) suffix++;
+            return baseId + "_" + suffix;
+        }
+
+        private static JsonNode MakeStockRow(string good, long qty)
+        {
+            var row = JsonNode.NewObject();
+            row["good"] = JsonNode.FromString(good);
+            row["qty"] = JsonNode.FromLong(qty);
+            row["grade"] = JsonNode.FromLong(50L);
+            row["issue"] = JsonNode.FromLong(1L);
+            return row;
+        }
+
+        private static JsonNode MakeAskRow(string good, long priceMajor, string board)
+        {
+            var row = JsonNode.NewObject();
+            row["good"] = JsonNode.FromString(good);
+            row["price_major"] = JsonNode.FromLong(priceMajor);
+            var boards = JsonNode.NewArray();
+            boards.AsArray().Add(JsonNode.FromString(board));
+            row["boards"] = boards;
+            return row;
+        }
+
+        private static JsonNode MakeBidRow(string good, long priceMajor, long intake, string board, long perIcDay)
+        {
+            var row = JsonNode.NewObject();
+            row["good"] = JsonNode.FromString(good);
+            row["price_major"] = JsonNode.FromLong(priceMajor);
+            row["intake"] = JsonNode.FromLong(intake);
+            var boards = JsonNode.NewArray();
+            boards.AsArray().Add(JsonNode.FromString(board));
+            row["boards"] = boards;
+            var refresh = JsonNode.NewObject();
+            refresh["per_ic_day"] = JsonNode.FromLong(perIcDay);
+            refresh["cap"] = JsonNode.FromLong(intake);
+            row["refresh"] = refresh;
+            return row;
+        }
+
+        private static JsonNode MakeMillRow(string kind, string ore, string into, long ratioOre, long ratioProduct, long batchT, long perIcDayT)
+        {
+            var row = JsonNode.NewObject();
+            row["kind"] = JsonNode.FromString(kind);
+            row["ore"] = JsonNode.FromString(ore);
+            row["into"] = JsonNode.FromString(into);
+            var ratio = JsonNode.NewObject();
+            ratio["ore"] = JsonNode.FromLong(ratioOre);
+            ratio["product"] = JsonNode.FromLong(ratioProduct);
+            row["ratio"] = ratio;
+            row["batch_t"] = JsonNode.FromLong(batchT);
+            row["per_ic_day_t"] = JsonNode.FromLong(perIcDayT);
+            return row;
+        }
+
+        public static JsonNode StampStorefrontVendorPresetDef(
+            JsonNode portDef,
+            string presetId,
+            string portId,
+            out string createdOrgId)
+        {
+            createdOrgId = string.Empty;
+            if (portDef == null || !portDef.IsObject) return portDef;
+            var meta = ResolvePreset(presetId);
+            var nextDef = portDef.Clone();
+            string orgId = AllocateUniqueOrgId(nextDef, meta.Id);
+            createdOrgId = orgId;
+            string area = nextDef.Str("area", string.Empty).Trim();
+            if (string.IsNullOrEmpty(area)) area = "neighborhood.station";
+            string portSlug = SlugifyPort(!string.IsNullOrEmpty(portId) ? portId : nextDef.Str("venue", "port"));
+
+            var orgsNode = nextDef["orgs"];
+            if (orgsNode.AsArray() == null)
+            {
+                orgsNode = JsonNode.NewArray();
+                nextDef["orgs"] = orgsNode;
+            }
+            var orgObj = JsonNode.NewObject();
+            orgObj["id"] = JsonNode.FromString(orgId);
+            orgObj["name"] = JsonNode.FromString(meta.OrgName);
+            orgObj["capital_major"] = JsonNode.FromLong(meta.CapitalMajor);
+            orgObj["faction"] = JsonNode.FromString(meta.Faction);
+            var roles = JsonNode.NewArray();
+            roles.AsArray().Add(JsonNode.FromString("acceptor"));
+            orgObj["roles"] = roles;
+            orgsNode.AsArray().Add(orgObj);
+
+            var vendor = JsonNode.NewObject();
+            vendor["org"] = JsonNode.FromString(orgId);
+            vendor["storefront"] = JsonNode.FromString($"{area}.item.{orgId}_counter");
+            vendor["agent"] = JsonNode.FromString($"{portSlug}.clerk");
+            vendor["signatory"] = JsonNode.FromString($"{area}.npc.{orgId}_factor");
+
+            var stock = JsonNode.NewArray();
+            var asks = JsonNode.NewArray();
+            var bids = JsonNode.NewArray();
+
+            if (string.Equals(meta.Id, "water_chandlery", StringComparison.Ordinal))
+            {
+                stock.AsArray().Add(MakeStockRow("volatiles", 2400L));
+                stock.AsArray().Add(MakeStockRow("propellant", 3000L));
+                asks.AsArray().Add(MakeAskRow("volatiles", 100L, "exchange"));
+                asks.AsArray().Add(MakeAskRow("propellant", 40L, "exchange"));
+                bids.AsArray().Add(MakeBidRow("ice_ore", 35L, 240L, "exchange", 40L));
+                var mills = JsonNode.NewArray();
+                mills.AsArray().Add(MakeMillRow("smelt", "ice_ore", "volatiles", 5L, 2L, 20L, 40L));
+                vendor["mill"] = mills;
+            }
+            else if (string.Equals(meta.Id, "ore_smelter", StringComparison.Ordinal))
+            {
+                stock.AsArray().Add(MakeStockRow("metals", 2000L));
+                asks.AsArray().Add(MakeAskRow("metals", 200L, "exchange"));
+                bids.AsArray().Add(MakeBidRow("metal_ore", 70L, 240L, "exchange", 40L));
+                var mills = JsonNode.NewArray();
+                mills.AsArray().Add(MakeMillRow("smelt", "metal_ore", "metals", 5L, 2L, 20L, 40L));
+                vendor["mill"] = mills;
+            }
+            else if (string.Equals(meta.Id, "alloy_foundry", StringComparison.Ordinal))
+            {
+                stock.AsArray().Add(MakeStockRow("structural_alloys", 1200L));
+                stock.AsArray().Add(MakeStockRow("industrial_parts", 600L));
+                asks.AsArray().Add(MakeAskRow("structural_alloys", 400L, "exchange"));
+                asks.AsArray().Add(MakeAskRow("industrial_parts", 420L, "exchange"));
+                bids.AsArray().Add(MakeBidRow("metals", 180L, 200L, "exchange", 30L));
+                var mills = JsonNode.NewArray();
+                mills.AsArray().Add(MakeMillRow("refine", "metals", "structural_alloys", 2L, 1L, 10L, 30L));
+                vendor["mill"] = mills;
+            }
+            else
+            {
+                stock.AsArray().Add(MakeStockRow("provisions", 2600L));
+                stock.AsArray().Add(MakeStockRow("ammo_ap_30", 4800L));
+                stock.AsArray().Add(MakeStockRow("ammo_he_105", 600L));
+                asks.AsArray().Add(MakeAskRow("provisions", 10L, "chandlery"));
+                asks.AsArray().Add(MakeAskRow("ammo_ap_30", 12L, "chandlery"));
+                asks.AsArray().Add(MakeAskRow("ammo_he_105", 150L, "chandlery"));
+                bids.AsArray().Add(MakeBidRow("industrial_parts", 360L, 120L, "chandlery", 20L));
+            }
+
+            vendor["stock"] = stock;
+            vendor["asks"] = asks;
+            vendor["bids"] = bids;
+
+            var vendorsNode = nextDef["vendors"];
+            if (vendorsNode.AsArray() == null)
+            {
+                vendorsNode = JsonNode.NewArray();
+                nextDef["vendors"] = vendorsNode;
+            }
+            vendorsNode.AsArray().Add(vendor);
+            return nextDef;
+        }
+
+        public static JsonNode StampStorefrontVendorPreset(
+            JsonNode doc,
+            string portId,
+            string presetId,
+            out string createdOrgId)
+        {
+            createdOrgId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(portId)) return doc;
+            var entry = doc["entries"][portId];
+            if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "port", StringComparison.Ordinal) || !entry["def"].IsObject)
+                return doc;
+            var nextDef = StampStorefrontVendorPresetDef(entry["def"], presetId, portId, out createdOrgId);
+            if (string.IsNullOrEmpty(createdOrgId)) return doc;
+            var next = doc.Clone();
+            next["entries"][portId]["def"] = nextDef;
+            return next;
+        }
+
+        public sealed class StudioVendorStockout
+        {
+            public string Good = string.Empty;
+            public int StockoutDay;
+        }
+
+        public sealed class StudioVendorSolvency
+        {
+            public int VendorIndex;
+            public string Org = string.Empty;
+            public long StartingCapitalCr;
+            public long ProjectedEndingCapitalCr;
+            public long NetDailyCashflowCr;
+            public int? DaysToInsolvency;
+            public string Status = "healthy";
+            public readonly List<StudioVendorStockout> StockoutGoods = new List<StudioVendorStockout>();
+        }
+
+        public sealed class StudioPortSolvencyReport
+        {
+            public string Venue = string.Empty;
+            public int HorizonDays;
+            public int DemandFillPct;
+            public int HealthyVendorCount;
+            public int StockoutVendorCount;
+            public int InsolventVendorCount;
+            public long TotalNetDailyCashflowCr;
+            public long TotalProjectedEndingCapitalCr;
+            public int SolvencyHealthScore = 100;
+            public readonly List<StudioVendorSolvency> Vendors = new List<StudioVendorSolvency>();
+        }
+
+        private static long RoundAwayFromZero(double val)
+        {
+            return (long)Math.Round(val, MidpointRounding.AwayFromZero);
+        }
+
+        public static StudioPortSolvencyReport SimulatePortSolvencyStress(
+            JsonNode portDef,
+            IReadOnlyList<StudioGoodEntry> goods = null,
+            int horizonDays = 30,
+            int demandFillPct = 50)
+        {
+            int horizon = Math.Max(1, Math.Min(365, horizonDays));
+            int fillPct = Math.Max(10, Math.Min(100, demandFillPct));
+            var econ = AnalyzePort(portDef, goods);
+            var rep = new StudioPortSolvencyReport
+            {
+                Venue = econ.Venue,
+                HorizonDays = horizon,
+                DemandFillPct = fillPct,
+            };
+
+            var rawVendors = portDef != null && portDef.IsObject ? portDef["vendors"].AsArray() : null;
+
+            for (int vIdx = 0; vIdx < econ.Vendors.Count; vIdx++)
+            {
+                var v = econ.Vendors[vIdx];
+                var refreshByGood = new Dictionary<string, double>(StringComparer.Ordinal);
+                if (rawVendors != null && v.VendorIndex >= 0 && v.VendorIndex < rawVendors.Count)
+                {
+                    var rawV = rawVendors[v.VendorIndex];
+                    var bArr = rawV.IsObject ? rawV["bids"].AsArray() : null;
+                    if (bArr != null)
+                    {
+                        for (int i = 0; i < bArr.Count; i++)
+                        {
+                            if (!bArr[i].IsObject) continue;
+                            string g = bArr[i].Str("good", string.Empty);
+                            if (string.IsNullOrEmpty(g)) continue;
+                            var refNode = bArr[i]["refresh"];
+                            double perDay = refNode.IsObject ? Math.Max(0.0, refNode.Double("per_ic_day", 0.0)) : 0.0;
+                            if (perDay > 0.0)
+                            {
+                                refreshByGood.TryGetValue(g, out double prev);
+                                refreshByGood[g] = prev + perDay;
+                            }
+                        }
+                    }
+                }
+
+                long startingCap = RoundAwayFromZero(v.OrgCapitalCr);
+                long cash = startingCap;
+                var stock = new Dictionary<string, long>(StringComparer.Ordinal);
+                var askPrice = new Dictionary<string, double>(StringComparer.Ordinal);
+                var dailyAskQty = new Dictionary<string, long>(StringComparer.Ordinal);
+                var bidPrice = new Dictionary<string, double>(StringComparer.Ordinal);
+                var dailyBidQty = new Dictionary<string, long>(StringComparer.Ordinal);
+                var bidHasRefresh = new Dictionary<string, bool>(StringComparer.Ordinal);
+                var remainingBidIntake = new Dictionary<string, long>(StringComparer.Ordinal);
+
+                for (int sIdx = 0; sIdx < v.Spreads.Count; sIdx++)
+                {
+                    var s = v.Spreads[sIdx];
+                    stock[s.Good] = Math.Max(0L, (long)Math.Floor(s.StockQty));
+                    if (s.AskCr.HasValue && s.AskCr.Value > 0.0)
+                    {
+                        askPrice[s.Good] = s.AskCr.Value;
+                        long baseAsk = Math.Max(1L, (long)Math.Floor(s.StockQty * 0.05));
+                        dailyAskQty[s.Good] = Math.Max(1L, (baseAsk * fillPct + 50L) / 100L);
+                    }
+                    if (s.BidCr.HasValue && s.BidCr.Value > 0.0 && s.IntakeQty > 0.0)
+                    {
+                        bidPrice[s.Good] = s.BidCr.Value;
+                        refreshByGood.TryGetValue(s.Good, out double explicitRef);
+                        bool hasRef = explicitRef > 0.0;
+                        bidHasRefresh[s.Good] = hasRef;
+                        long baseBid = hasRef
+                            ? (long)Math.Floor(explicitRef)
+                            : Math.Max(1L, (long)Math.Floor(s.IntakeQty / 6.0));
+                        dailyBidQty[s.Good] = Math.Max(1L, (baseBid * fillPct + 50L) / 100L);
+                        remainingBidIntake[s.Good] = (long)Math.Floor(s.IntakeQty);
+                    }
+                }
+
+                var bidGoods = new List<string>(bidPrice.Keys);
+                bidGoods.Sort(StringComparer.Ordinal);
+                var askGoods = new List<string>(askPrice.Keys);
+                askGoods.Sort(StringComparer.Ordinal);
+                var stockoutDayByGood = new Dictionary<string, int>(StringComparer.Ordinal);
+                int? daysToInsolvency = null;
+
+                for (int day = 1; day <= horizon; day++)
+                {
+                    // 1. Bid deliveries arrive
+                    for (int i = 0; i < bidGoods.Count; i++)
+                    {
+                        string g = bidGoods[i];
+                        long target = dailyBidQty[g];
+                        bool hasRef = bidHasRefresh[g];
+                        long rem = remainingBidIntake[g];
+                        long buyQty = hasRef ? target : Math.Min(target, rem);
+                        if (buyQty > 0L)
+                        {
+                            cash -= RoundAwayFromZero(buyQty * bidPrice[g]);
+                            stock.TryGetValue(g, out long cur);
+                            stock[g] = cur + buyQty;
+                            if (!hasRef) remainingBidIntake[g] = rem - buyQty;
+                        }
+                    }
+
+                    // 2. Mills refine available ore stock into finished goods
+                    for (int i = 0; i < v.Mills.Count; i++)
+                    {
+                        var m = v.Mills[i];
+                        if (string.IsNullOrEmpty(m.Ore) || string.IsNullOrEmpty(m.Into) || m.PerIcDayT <= 0.0) continue;
+                        stock.TryGetValue(m.Ore, out long rawOre);
+                        long availOre = Math.Max(0L, rawOre);
+                        long maxOre = Math.Min((long)Math.Floor(m.PerIcDayT), availOre);
+                        long cycles = maxOre / m.RatioOre;
+                        if (!string.IsNullOrEmpty(m.WithGood) && m.WithPerRatio > 0)
+                        {
+                            stock.TryGetValue(m.WithGood, out long rawWith);
+                            long availWith = Math.Max(0L, rawWith);
+                            cycles = Math.Min(cycles, availWith / m.WithPerRatio);
+                        }
+                        if (cycles > 0L)
+                        {
+                            stock[m.Ore] = availOre - cycles * m.RatioOre;
+                            if (!string.IsNullOrEmpty(m.WithGood) && m.WithPerRatio > 0)
+                            {
+                                stock.TryGetValue(m.WithGood, out long curW);
+                                stock[m.WithGood] = curW - cycles * m.WithPerRatio;
+                            }
+                            stock.TryGetValue(m.Into, out long curOut);
+                            stock[m.Into] = curOut + cycles * m.RatioProduct;
+                        }
+                    }
+
+                    // 3. Ask sales depart
+                    for (int i = 0; i < askGoods.Count; i++)
+                    {
+                        string g = askGoods[i];
+                        stock.TryGetValue(g, out long cur);
+                        long avail = Math.Max(0L, cur);
+                        long target = dailyAskQty[g];
+                        long soldQty = Math.Min(avail, target);
+                        if (soldQty > 0L)
+                        {
+                            cash += RoundAwayFromZero(soldQty * askPrice[g]);
+                            stock[g] = avail - soldQty;
+                        }
+                        stock.TryGetValue(g, out long afterQty);
+                        if (afterQty <= 0L && !stockoutDayByGood.ContainsKey(g))
+                        {
+                            stockoutDayByGood[g] = day;
+                        }
+                    }
+
+                    // 4. Solvency check
+                    if (cash < 0L && !daysToInsolvency.HasValue)
+                    {
+                        daysToInsolvency = day;
+                    }
+                }
+
+                var stockoutList = new List<string>(stockoutDayByGood.Keys);
+                stockoutList.Sort(StringComparer.Ordinal);
+                long netDaily = RoundAwayFromZero((double)(cash - startingCap) / horizon);
+                string status = daysToInsolvency.HasValue
+                    ? "insolvent"
+                    : stockoutList.Count > 0 ? "stockout" : "healthy";
+
+                if (status == "insolvent") rep.InsolventVendorCount++;
+                else if (status == "stockout") rep.StockoutVendorCount++;
+                else rep.HealthyVendorCount++;
+
+                rep.TotalNetDailyCashflowCr += netDaily;
+                rep.TotalProjectedEndingCapitalCr += cash;
+
+                var vs = new StudioVendorSolvency
+                {
+                    VendorIndex = v.VendorIndex,
+                    Org = v.Org,
+                    StartingCapitalCr = startingCap,
+                    ProjectedEndingCapitalCr = cash,
+                    NetDailyCashflowCr = netDaily,
+                    DaysToInsolvency = daysToInsolvency,
+                    Status = status,
+                };
+                for (int i = 0; i < stockoutList.Count; i++)
+                {
+                    vs.StockoutGoods.Add(new StudioVendorStockout
+                    {
+                        Good = stockoutList[i],
+                        StockoutDay = stockoutDayByGood[stockoutList[i]],
+                    });
+                }
+                rep.Vendors.Add(vs);
+            }
+
+            rep.SolvencyHealthScore = rep.Vendors.Count == 0
+                ? 100
+                : Math.Max(0, 100 - rep.InsolventVendorCount * 35 - rep.StockoutVendorCount * 15);
+            return rep;
+        }
     }
 }

@@ -46,6 +46,8 @@ namespace TacSim.UI
         public string SelectedVoyageHullId { get; private set; } = "dray";
         public int VoyageHoldFillPct { get; private set; } = 100;
         public double VoyageFuelCostMultiplier { get; private set; } = 1.0;
+        public int SolvencyHorizonDays { get; private set; } = 30;
+        public int SolvencyDemandFillPct { get; private set; } = 50;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
@@ -55,6 +57,7 @@ namespace TacSim.UI
         public StudioOptimalTransitWindow LastOuterBodiesWindow { get; private set; }
         public StudioOuterTransferMatrixReport LastOuterTransferMatrix { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
+        public TacSimStorefrontEconomicsModel.StudioPortSolvencyReport LastSolvencyStress { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
@@ -148,6 +151,27 @@ namespace TacSim.UI
             if (report.TotalFixed > 0)
                 _onCommitDoc?.Invoke(next, $"Healed {report.TotalFixed} storefront issue(s) on {_selectedEntryId} ({report.FixedSpreads} spreads, {report.SeededStock} stock, {report.RepairedPrices} prices).");
             return report;
+        }
+
+        public void SetSolvencyStressParams(int horizonDays, int demandFillPct)
+        {
+            SolvencyHorizonDays = Math.Max(1, Math.Min(365, horizonDays));
+            SolvencyDemandFillPct = Math.Max(10, Math.Min(100, demandFillPct));
+            if (ActiveMode == CorridorVisualMode.Map) RenderCurrentMode();
+        }
+
+        public string TriggerStampStorefrontPreset(string presetId)
+        {
+            return TriggerStampStorefrontPreset(_selectedEntryId, presetId);
+        }
+
+        public string TriggerStampStorefrontPreset(string portId, string presetId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(portId)) return string.Empty;
+            var next = TacSimStorefrontEconomicsModel.StampStorefrontVendorPreset(_doc, portId, presetId, out string createdOrgId);
+            if (string.IsNullOrEmpty(createdOrgId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Stamped storefront preset '{presetId}' as org '{createdOrgId}' on port {portId}.");
+            return createdOrgId;
         }
 
         public void TriggerSymmetrizeRoutes()
@@ -351,12 +375,16 @@ namespace TacSim.UI
             }
             _telemetryText.text = tel.ToString();
             LastStorefrontEconomics = null;
+            LastSolvencyStress = null;
             if (!string.IsNullOrEmpty(_selectedEntryId) && _doc["entries"][_selectedEntryId].IsObject && _doc["entries"][_selectedEntryId].Str("kind", string.Empty) == "port")
             {
-                LastStorefrontEconomics = TacSimStorefrontEconomicsModel.AnalyzePort(_doc["entries"][_selectedEntryId]["def"], _catalog.Goods);
+                var portDef = _doc["entries"][_selectedEntryId]["def"];
+                LastStorefrontEconomics = TacSimStorefrontEconomicsModel.AnalyzePort(portDef, _catalog.Goods);
+                LastSolvencyStress = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(
+                    portDef, _catalog.Goods, SolvencyHorizonDays, SolvencyDemandFillPct);
                 if (LastStorefrontEconomics.Vendors.Count > 0)
                 {
-                    _telemetryText.text += $"\nStorefronts ({LastStorefrontEconomics.Venue}): Stock {LastStorefrontEconomics.TotalStockValuationCr:0} cr | Mill {LastStorefrontEconomics.TotalDailyMillProfitCr:+#;-#;0} cr/d | Loops {LastStorefrontEconomics.SamePortArbitrageGoods.Count}";
+                    _telemetryText.text += $"\nStorefronts ({LastStorefrontEconomics.Venue}): Stock {LastStorefrontEconomics.TotalStockValuationCr:0} cr | Mill {LastStorefrontEconomics.TotalDailyMillProfitCr:+#;-#;0} cr/d | Loops {LastStorefrontEconomics.SamePortArbitrageGoods.Count} | Solvency {SolvencyHorizonDays}d@{SolvencyDemandFillPct}%: {LastSolvencyStress.SolvencyHealthScore}% ({LastSolvencyStress.TotalNetDailyCashflowCr:+#;-#;0} cr/d)";
                 }
             }
 
