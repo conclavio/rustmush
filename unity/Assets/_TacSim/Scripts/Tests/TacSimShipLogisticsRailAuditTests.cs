@@ -1,0 +1,100 @@
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+
+namespace TacSim.Tests
+{
+    public sealed class TacSimShipLogisticsRailAuditTests
+    {
+        [Test]
+        public void ShippedDrayPassesRailAndClearsThreeGravityBodies()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.dray"", ""version"": 5 },
+                ""entries"": {
+                    ""tacsim.unit.dray"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Dray-class bulk hauler"",
+                            ""class"": ""hauler"",
+                            ""logistics"": {
+                                ""dry_mass_t"": 240,
+                                ""stowage"": {
+                                    ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 100000 } },
+                                    ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 80000 } },
+                                    ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 480 } }
+                                },
+                                ""berths"": 2,
+                                ""occupant_allowance_kg"": 100,
+                                ""payload_ceiling_kg"": 181000,
+                                ""drive"": {
+                                    ""class"": ""coast_hauler"",
+                                    ""law"": { ""flip"": { ""accel_mg"": 1000, ""exhaust_kms"": 26833, ""landing_accel_mg"": 50 } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var rep = TacSimShipLogisticsRailAuditModel.Analyze(doc);
+            Assert.IsTrue(rep.HasLogistics);
+            Assert.IsTrue(rep.HasFlipDrive);
+            Assert.AreEqual(180680L, rep.PayloadFloorKg);
+            Assert.AreEqual(320L, rep.PayloadHeadroomKg);
+            Assert.AreEqual(3, rep.ClearedBodyCount);
+            Assert.AreEqual(120.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
+            Assert.AreEqual(4, rep.Crossings.Count);
+            Assert.AreEqual(0, rep.ErrorCount);
+            Assert.AreEqual(0, rep.WarningCount);
+            Assert.AreEqual(100, rep.RailHealthScore);
+
+            TacSimShipLogisticsRailAuditModel.Repair(doc, out int noopCount);
+            Assert.AreEqual(0, noopCount);
+        }
+
+        [Test]
+        public void OverloadedShipIsFlaggedAndRepairedToRailCeiling()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.custom"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.custom"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Overloaded Hauler"",
+                            ""class"": ""hauler"",
+                            ""logistics"": {
+                                ""dry_mass_t"": 200,
+                                ""stowage"": {
+                                    ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 150000 } },
+                                    ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 80000 } },
+                                    ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 480 } }
+                                },
+                                ""berths"": 0,
+                                ""occupant_allowance_kg"": 0,
+                                ""payload_ceiling_kg"": 181000,
+                                ""drive"": {
+                                    ""class"": ""coast_hauler"",
+                                    ""law"": { ""flip"": { ""accel_mg"": 0, ""exhaust_kms"": 0, ""landing_accel_mg"": 0 } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimShipLogisticsRailAuditModel.Analyze(doc);
+            Assert.GreaterOrEqual(before.ErrorCount, 4);
+
+            var fixedDoc = TacSimShipLogisticsRailAuditModel.Repair(doc, out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 5);
+
+            var after = TacSimShipLogisticsRailAuditModel.Analyze(fixedDoc);
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.GreaterOrEqual(after.PayloadCeilingKg, after.PayloadFloorKg);
+            Assert.AreEqual(1, after.Berths);
+            Assert.AreEqual(50, after.EffectiveLandingMg);
+        }
+    }
+}

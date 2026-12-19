@@ -49,6 +49,10 @@
     autoTuneUnitThermalSink,
     syncUnitManifestRequires,
   } from "$lib/content/unit-hardpoint-audit";
+  import {
+    auditShipLogisticsRail,
+    repairShipLogisticsRail,
+  } from "$lib/content/ship-logistics-rail-audit";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -108,6 +112,9 @@
   );
   const hardpointAudit = $derived(
     documentJson ? analyzeUnitHardpoints(documentJson) : null,
+  );
+  const logisticsRail = $derived(
+    documentJson ? auditShipLogisticsRail(documentJson) : null,
   );
   const duelSim = $derived(
     model
@@ -754,6 +761,59 @@
                   Empty Delta-V: <strong>{Math.round(perf.emptyDeltaVKms)} km/s</strong> |
                   Accel: <strong>{perf.effectiveAccelG.toFixed(2)} g</strong>
                 </div>
+              </div>
+            {/if}
+
+            {#if logisticsRail?.hasLogistics}
+              <div class="perf-box" data-testid="ship-logistics-rail-audit">
+                <div class="hp-head">
+                  <strong>
+                    Payload Rail &amp; Landing Clearance: {logisticsRail.railHealthScore}% · Floor {logisticsRail.payloadFloorKg.toLocaleString()} kg / Ceiling {logisticsRail.payloadCeilingKg.toLocaleString()} kg ({logisticsRail.payloadHeadroomKg >= 0 ? "+" : ""}{logisticsRail.payloadHeadroomKg.toLocaleString()} kg){#if logisticsRail.provisionsCrewDays !== null} · Provisions {logisticsRail.provisionsCrewDays}d{/if}
+                  </strong>
+                  {#if logisticsRail.errorCount > 0 && documentJson}
+                    <button
+                      type="button"
+                      class="hp-fix-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const { doc: fixed, fixedCount } = repairShipLogisticsRail(documentJson);
+                        if (fixedCount > 0) {
+                          onChange(fixed);
+                          onStatus?.(`Repaired ${fixedCount} ship logistics rail / drive bound(s).`);
+                        }
+                      }}
+                    >
+                      Sync Payload Ceiling to Rail
+                    </button>
+                  {/if}
+                </div>
+                {#if logisticsRail.landingMatrix.length > 0}
+                  <div class="hp-meta">
+                    Surface Landing ({logisticsRail.effectiveLandingMg} mg — {logisticsRail.clearedBodyCount}/{logisticsRail.landingMatrix.length} bodies):
+                    {#each logisticsRail.landingMatrix as body (body.bodyId)}
+                      <span class="muted"> {body.label} {body.canLand ? `OK (${body.twr}x)` : "orbital"} ·</span>
+                    {/each}
+                  </div>
+                {/if}
+                {#if logisticsRail.crossings.length > 0}
+                  <div class="hp-meta">
+                    Corridor Crossings:
+                    {#each logisticsRail.crossings as leg (leg.legId)}
+                      <span class="muted">
+                        {leg.label}: {leg.durationDays}d / {leg.burnTonnes}t{#if leg.burnPctOfTank !== null} ({leg.burnPctOfTank}% tank){/if} ·
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
+                {#if logisticsRail.findings.length > 0}
+                  <div class="hp-findings">
+                    {#each logisticsRail.findings as lf, lIdx (`${lf.code}-${lIdx}`)}
+                      <div class="hp-finding-row" class:err={lf.severity === "error"}>
+                        [{lf.code}] {lf.message}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
               </div>
             {/if}
 
