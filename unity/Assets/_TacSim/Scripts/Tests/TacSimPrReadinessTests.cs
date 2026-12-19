@@ -46,5 +46,39 @@ namespace TacSim.Tests
             Assert.IsTrue(body.Contains("## Content Studio Change Summary"));
             Assert.IsTrue(body.Contains("Automated Readiness Checklist"));
         }
+
+        [Test]
+        public void PrReadinessAccepts300KibCorridorPackAndBlocksOver1Mib()
+        {
+            var largeDoc = JsonNode.NewObject();
+            largeDoc["note"] = JsonNode.FromString(new string('x', 300 * 1024));
+            var okFile = new StagedContentFile
+            {
+                Id = "tacsim.lane.ceres_phobos",
+                RepoPath = "lane/ceres_phobos.json",
+                BaselinePrettyJson = @"{ ""note"": ""old"" }",
+                CurrentDoc = largeDoc,
+                IsChecked = true,
+                Digest = "1234",
+            };
+            var okRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { okFile });
+            Assert.AreEqual("ready", okRep.Verdict);
+            Assert.IsTrue(okRep.Gates.Exists(g => g.Id == "payload" && g.Status == "pass"));
+
+            var hugeDoc = JsonNode.NewObject();
+            hugeDoc["note"] = JsonNode.FromString(new string('y', 1024 * 1024 + 128));
+            var badFile = new StagedContentFile
+            {
+                Id = "tacsim.lane.huge",
+                RepoPath = "lane/ceres_phobos.json",
+                BaselinePrettyJson = @"{ ""note"": ""old"" }",
+                CurrentDoc = hugeDoc,
+                IsChecked = true,
+                Digest = "5678",
+            };
+            var badRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { badFile });
+            Assert.AreEqual("blocked", badRep.Verdict);
+            Assert.IsTrue(badRep.Gates.Exists(g => g.Id == "payload" && g.Status == "block"));
+        }
     }
 }

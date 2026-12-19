@@ -527,7 +527,7 @@
           Readiness Gate: {readinessReport.verdict === "ready" ? "Ready" : readinessReport.verdict === "blocked" ? "Blocked" : "Needs Review"} ({readinessReport.score}%)
         </strong>
         <span class="risk-pill risk-{readinessReport.highestRisk}">
-          Risk: {readinessReport.highestRisk}
+          Risk: {readinessReport.highestRisk} · {(readinessReport.totalBytes / 1024).toFixed(1)} KiB
         </span>
         <button
           type="button"

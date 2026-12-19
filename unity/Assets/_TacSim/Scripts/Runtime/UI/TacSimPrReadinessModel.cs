@@ -16,6 +16,7 @@ namespace TacSim.UI
         public int AddedCount;
         public int ChangedCount;
         public int RemovedCount;
+        public int Bytes;
         public readonly List<string> CodeBoundTouched = new List<string>();
         public readonly List<string> SampleChanges = new List<string>();
     }
@@ -35,6 +36,7 @@ namespace TacSim.UI
         public int Score = 100;
         public int BlockCount;
         public int WarnCount;
+        public long TotalBytes;
         public readonly List<string> PublishOrder = new List<string>();
         public readonly List<StudioFileRiskSummary> FileRisks = new List<StudioFileRiskSummary>();
         public readonly List<StudioPrReadinessGate> Gates = new List<StudioPrReadinessGate>();
@@ -42,6 +44,10 @@ namespace TacSim.UI
 
     public static class TacSimPrReadinessModel
     {
+        public const int MaxPrFileBytes = 1024 * 1024;
+        public const int MaxPrTotalBytes = 4 * 1024 * 1024;
+        public const int MaxPrFiles = 32;
+
         private static readonly HashSet<string> ProseKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             "note", "desc", "short_desc", "label", "prose", "help", "persona",
@@ -80,6 +86,9 @@ namespace TacSim.UI
             int emptyDiffs = 0;
             int refused = 0;
             int unsignedFiles = 0;
+            long totalBytes = 0;
+            int oversizedFiles = 0;
+            int nearLimitFiles = 0;
 
             for (int i = 0; i < count; i++)
             {
@@ -91,6 +100,10 @@ namespace TacSim.UI
                     ? JsonNode.Parse(f.BaselinePrettyJson)
                     : null;
                 JsonNode afterDoc = f.SignedDoc ?? f.CurrentDoc;
+                int fileBytes = afterDoc != null ? afterDoc.ToJson().Length : 0;
+                totalBytes += fileBytes;
+                if (fileBytes > MaxPrFileBytes) oversizedFiles++;
+                else if (fileBytes > MaxPrFileBytes * 3 / 4) nearLimitFiles++;
                 var sem = TacSimSemanticDiffModel.Compute(beforeDoc, afterDoc, 60);
 
                 var fr = new StudioFileRiskSummary
@@ -100,6 +113,7 @@ namespace TacSim.UI
                     AddedCount = sem.AddedCount,
                     ChangedCount = sem.ChangedCount,
                     RemovedCount = sem.RemovedCount,
+                    Bytes = fileBytes,
                 };
 
                 void Elevate(string level, string reason)
@@ -190,6 +204,15 @@ namespace TacSim.UI
                 AddGate(report, "diffs", "Clean Diffs", "warn", $"{emptyDiffs} staged file(s) have no semantic changes.");
             else
                 AddGate(report, "diffs", "Clean Diffs", "pass", "Every staged file carries semantic edits.");
+
+            report.TotalBytes = totalBytes;
+            double totalKib = totalBytes / 1024.0;
+            if (count > MaxPrFiles || oversizedFiles > 0 || totalBytes > MaxPrTotalBytes)
+                AddGate(report, "payload", "Payload Budget", "block", $"{totalKib:0.0} KiB across {count} file(s) exceeds coordinator limits (32 files, 1 MiB/file, 4 MiB total).");
+            else if (nearLimitFiles > 0 || totalBytes > MaxPrTotalBytes * 3 / 4)
+                AddGate(report, "payload", "Payload Budget", "warn", $"{totalKib:0.0} KiB across {count} file(s) is above 75% of coordinator cap.");
+            else
+                AddGate(report, "payload", "Payload Budget", "pass", $"{totalKib:0.0} KiB across {count} file(s) (within 1 MiB/file, 4 MiB PR cap).");
 
             report.Verdict = report.BlockCount > 0 ? "blocked" : report.WarnCount > 0 ? "needs_review" : "ready";
             report.Score = Math.Max(0, 100 - report.BlockCount * 30 - report.WarnCount * 10);

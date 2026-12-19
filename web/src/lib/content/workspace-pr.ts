@@ -37,6 +37,8 @@ export interface RepoStatusResponse {
   gh_available: boolean;
   allowlist: string[];
   open_studio_branches: string[];
+  max_file_bytes?: number;
+  max_pr_files?: number;
 }
 
 export interface SubmitContentPrRequest {

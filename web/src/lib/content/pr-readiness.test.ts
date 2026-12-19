@@ -72,4 +72,36 @@ describe("pr-readiness", () => {
     expect(md).toContain("crates/tacsim/content/cast/ceres_freeport.json");
     expect(md).toContain("Automated Readiness Checklist");
   });
+
+  it("enforces the 1 MiB per-file payload size budget gate while accepting 300 KiB corridor packs", () => {
+    const cleanPreflight = {
+      ok: true,
+      base_branch: "main",
+      base_sha: "abc1234",
+      has_conflicts: false,
+      has_errors: false,
+      files: [],
+      studio_branches: [],
+    };
+
+    const largeCorridor = makeStaged({
+      id: "tacsim.lane.ceres_phobos",
+      repoPath: "lane/ceres_phobos.json",
+      baselineDoc: { note: "old" },
+      currentDoc: { note: "x".repeat(300 * 1024) },
+    });
+    const okRep = evaluatePrReadiness([largeCorridor], [], [], cleanPreflight);
+    expect(okRep.gates.find((g) => g.id === "payload")?.status).toBe("pass");
+    expect(okRep.totalBytes).toBeGreaterThan(300 * 1024);
+
+    const hugeFile = makeStaged({
+      id: "tacsim.lane.oversized",
+      repoPath: "lane/ceres_phobos.json",
+      baselineDoc: { note: "old" },
+      currentDoc: { note: "y".repeat(1024 * 1024 + 128) },
+    });
+    const blockedRep = evaluatePrReadiness([hugeFile], [], [], cleanPreflight);
+    expect(blockedRep.verdict).toBe("blocked");
+    expect(blockedRep.gates.find((g) => g.id === "payload")?.status).toBe("block");
+  });
 });

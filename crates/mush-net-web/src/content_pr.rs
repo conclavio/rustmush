@@ -42,8 +42,9 @@ pub(crate) const CONTENT_PR_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum files accepted in a single PR submission.
 const MAX_PR_FILES: usize = 32;
 
-/// Maximum UTF-8 bytes per staged content file (256 KiB).
-const MAX_FILE_BYTES: usize = 256 * 1024;
+/// Maximum UTF-8 bytes per staged content file (1 MiB — comfortably covers
+/// `crates/tacsim/content/lane/ceres_phobos.json` and arena terrain drafts).
+const MAX_FILE_BYTES: usize = 1024 * 1024;
 
 /// Maximum unified diff bytes returned in an HTTP response (256 KiB).
 const MAX_DIFF_RESPONSE_BYTES: usize = 256 * 1024;
@@ -86,6 +87,8 @@ struct RepoStatusResp {
     gh_available: bool,
     allowlist: Vec<String>,
     open_studio_branches: Vec<String>,
+    max_file_bytes: usize,
+    max_pr_files: usize,
 }
 
 #[derive(Serialize)]
@@ -385,6 +388,8 @@ pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMa
                 gh_available: false,
                 allowlist,
                 open_studio_branches: Vec::new(),
+                max_file_bytes: MAX_FILE_BYTES,
+                max_pr_files: MAX_PR_FILES,
             }),
         )
             .into_response();
@@ -428,6 +433,8 @@ pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMa
             gh_available,
             allowlist,
             open_studio_branches,
+            max_file_bytes: MAX_FILE_BYTES,
+            max_pr_files: MAX_PR_FILES,
         }),
     )
         .into_response()
@@ -485,7 +492,7 @@ pub(crate) async fn submit_content_pr(
         if file.content.len() > MAX_FILE_BYTES {
             return err_json(
                 StatusCode::BAD_REQUEST,
-                &format!("File `{norm_path}` exceeds 256 KiB limit."),
+                &format!("File `{norm_path}` exceeds 1 MiB limit."),
             );
         }
         if norm_path.ends_with(".json")
@@ -872,7 +879,7 @@ async fn evaluate_preflight_file(
                 path: norm_path,
                 status: "invalid".to_owned(),
                 upstream_exists: false,
-                detail: "File exceeds 256 KiB limit.".to_owned(),
+                detail: "File exceeds 1 MiB limit.".to_owned(),
             },
             false,
             true,
