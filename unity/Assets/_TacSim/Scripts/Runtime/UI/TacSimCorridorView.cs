@@ -49,6 +49,7 @@ namespace TacSim.UI
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
+        public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -100,6 +101,14 @@ namespace TacSim.UI
             var next = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(_doc, _selectedEntryId, 10.0, out int fixedCount);
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} inverted storefront spread(s) on {_selectedEntryId}.");
+        }
+
+        public void TriggerSymmetrizeRoutes()
+        {
+            if (_doc == null) return;
+            var next = TacSimCorridorNetworkAuditModel.SymmetrizeAsymmetricRoutes(_doc, out int fixedCount);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(next, $"Symmetrized {fixedCount} asymmetric corridor route pair(s).");
         }
 
         private string ResolveMiningSitePortId()
@@ -160,8 +169,9 @@ namespace TacSim.UI
                 if (map.Ports[i].IsMiningSite) sites++; else hubs++;
 
             _headerText.text = $"Solar Corridor Ports & Routes  ({hubs} hubs, {sites} mining sites, {map.Routes.Count} routes)";
+            LastNetworkAudit = TacSimCorridorNetworkAuditModel.Audit(_doc);
             var tel = new StringBuilder();
-            tel.AppendLine($"Trade Hubs: {hubs}  |  Surface Mining Sites: {sites}  |  Orbital Routes: {map.Routes.Count}");
+            tel.AppendLine($"Trade Hubs: {hubs}  |  Surface Mining Sites: {sites}  |  Orbital Routes: {map.Routes.Count}  |  Org Capital: {LastNetworkAudit.TotalCorridorCapitalCr} cr  |  Reachable: {LastNetworkAudit.ReachablePortCount}/{LastNetworkAudit.PortCount}");
             int shownRoutes = Math.Min(3, map.Routes.Count);
             for (int i = 0; i < shownRoutes; i++)
             {
