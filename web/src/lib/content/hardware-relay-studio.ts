@@ -829,3 +829,304 @@ export function analyzeRelayNetwork(
     warnings,
   };
 }
+
+export interface RelayNodeOutageImpact {
+  failedNodeId: string;
+  remainingNodeCount: number;
+  maxRemainingPairs: number;
+  survivingReachablePairs: number;
+  pairRetentionPct: number;
+  survivingBandwidth: number;
+  bandwidthRetentionPct: number;
+  survivingComponents: number;
+  isolatedSurvivors: number;
+  partitionsNetwork: boolean;
+}
+
+export interface RelayFailoverReport {
+  nodeCount: number;
+  baselineBandwidth: number;
+  baselineReachablePairs: number;
+  totalPossiblePairs: number;
+  scenarios: RelayNodeOutageImpact[];
+  selectedScenario: RelayNodeOutageImpact | null;
+  worstCaseNodeId: string | null;
+  worstPairRetentionPct: number;
+  worstBandwidthRetentionPct: number;
+  resilienceScore: number;
+  grade: "RESILIENT" | "DEGRADED" | "FRAGILE";
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Simulate single-node outages across an entanglement relay topology and compute
+ * surviving reachable node-pair %, bandwidth retention %, isolated survivors,
+ * worst-case single point of failure, and overall 0..100 resilience score.
+ */
+export function simulateRelayFailover(
+  def: Record<string, unknown>,
+  failedNodeId?: string | null,
+): RelayFailoverReport {
+  const rawNodes = isRecord(def.nodes) ? def.nodes : {};
+  const rawPairs = isRecord(def.pairs) ? def.pairs : {};
+  const nodeIds = Object.keys(rawNodes).sort(compareOrdinal);
+  const nodeSet = new Set(nodeIds);
+
+  const validLinks: Array<{ nodeA: string; nodeB: string; capacity: number }> = [];
+  const adjacency = new Map<string, Set<string>>();
+  for (const id of nodeIds) adjacency.set(id, new Set<string>());
+
+  let baselineBandwidth = 0;
+  for (const raw of Object.values(rawPairs)) {
+    if (!isRecord(raw)) continue;
+    const cap = Math.max(0, Number(raw.capacity_units_per_ic_second ?? 0));
+    const halves = Array.isArray(raw.halves) ? raw.halves : [];
+    const nodeA = isRecord(halves[0]) ? String(halves[0].node ?? "") : "";
+    const nodeB = isRecord(halves[1]) ? String(halves[1].node ?? "") : "";
+    if (!nodeA || !nodeB || nodeA === nodeB || !nodeSet.has(nodeA) || !nodeSet.has(nodeB)) {
+      continue;
+    }
+    baselineBandwidth += cap;
+    validLinks.push({ nodeA, nodeB, capacity: cap });
+    adjacency.get(nodeA)?.add(nodeB);
+    adjacency.get(nodeB)?.add(nodeA);
+  }
+
+  const measureGraph = (excludedId: string | null): {
+    reachablePairs: number;
+    components: number;
+    isolated: number;
+  } => {
+    const visited = new Set<string>();
+    let reachablePairs = 0;
+    let components = 0;
+    let isolated = 0;
+
+    for (const id of nodeIds) {
+      if (id === excludedId || visited.has(id)) continue;
+      components++;
+      let compSize = 0;
+      const queue: string[] = [id];
+      visited.add(id);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        compSize++;
+        for (const nxt of adjacency.get(cur) ?? []) {
+          if (nxt !== excludedId && !visited.has(nxt)) {
+            visited.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      if (compSize === 1) isolated++;
+      reachablePairs += (compSize * (compSize - 1)) / 2;
+    }
+
+    return { reachablePairs, components, isolated };
+  };
+
+  const nodeCount = nodeIds.length;
+  const totalPossiblePairs = (nodeCount * (nodeCount - 1)) / 2;
+  const baseline = measureGraph(null);
+
+  const scenarios: RelayNodeOutageImpact[] = [];
+  for (const cand of nodeIds) {
+    const remainingNodeCount = Math.max(0, nodeCount - 1);
+    const maxRemainingPairs = (remainingNodeCount * (remainingNodeCount - 1)) / 2;
+    const after = measureGraph(cand);
+    const pairRetentionPct =
+      maxRemainingPairs > 0
+        ? roundAwayFromZero((after.reachablePairs / maxRemainingPairs) * 1000) / 10
+        : remainingNodeCount <= 1
+          ? 100
+          : 0;
+    let survivingBandwidth = 0;
+    for (const lnk of validLinks) {
+      if (lnk.nodeA !== cand && lnk.nodeB !== cand) {
+        survivingBandwidth += lnk.capacity;
+      }
+    }
+    const bandwidthRetentionPct =
+      baselineBandwidth > 0
+        ? roundAwayFromZero((survivingBandwidth / baselineBandwidth) * 1000) / 10
+        : 0;
+    const partitionsNetwork =
+      remainingNodeCount >= 2 && after.components > Math.max(1, baseline.components);
+
+    scenarios.push({
+      failedNodeId: cand,
+      remainingNodeCount,
+      maxRemainingPairs,
+      survivingReachablePairs: after.reachablePairs,
+      pairRetentionPct,
+      survivingBandwidth,
+      bandwidthRetentionPct,
+      survivingComponents: after.components,
+      isolatedSurvivors: after.isolated,
+      partitionsNetwork,
+    });
+  }
+
+  let worst: RelayNodeOutageImpact | null = null;
+  for (const s of scenarios) {
+    if (
+      worst === null ||
+      s.pairRetentionPct < worst.pairRetentionPct ||
+      (s.pairRetentionPct === worst.pairRetentionPct &&
+        s.bandwidthRetentionPct < worst.bandwidthRetentionPct)
+    ) {
+      worst = s;
+    }
+  }
+
+  const cleanTarget = (failedNodeId ?? "").trim();
+  const selectedScenario =
+    (cleanTarget ? scenarios.find((s) => s.failedNodeId === cleanTarget) : undefined) ?? worst;
+
+  const worstPairRetentionPct = worst ? worst.pairRetentionPct : nodeCount < 2 ? 100 : 0;
+  const worstBandwidthRetentionPct = worst ? worst.bandwidthRetentionPct : nodeCount < 2 ? 100 : 0;
+  const resilienceScore =
+    nodeCount >= 3
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            roundAwayFromZero(worstPairRetentionPct * 0.7 + worstBandwidthRetentionPct * 0.3),
+          ),
+        )
+      : baseline.reachablePairs > 0
+        ? 50
+        : 0;
+
+  const grade: "RESILIENT" | "DEGRADED" | "FRAGILE" =
+    resilienceScore >= 75 ? "RESILIENT" : resilienceScore >= 40 ? "DEGRADED" : "FRAGILE";
+
+  return {
+    nodeCount,
+    baselineBandwidth,
+    baselineReachablePairs: baseline.reachablePairs,
+    totalPossiblePairs,
+    scenarios,
+    selectedScenario,
+    worstCaseNodeId: worst ? worst.failedNodeId : null,
+    worstPairRetentionPct,
+    worstBandwidthRetentionPct,
+    resilienceScore,
+    grade,
+  };
+}
+
+/**
+ * 1-click deterministic redundancy hardener for `relay_network` defs: adds
+ * ring-closing entangled pairs among outer spoke nodes (or across all nodes
+ * when no central hub exists) without duplicating existing node pairs or
+ * colliding with existing half IDs, obeying Rust loader bounds (`MAX_RELAY_PAIRS`).
+ */
+export function hardenRelayRedundancy(
+  def: Record<string, unknown>,
+  defaultCapacity = 8,
+  defaultPolicy = "exchange",
+): { def: Record<string, unknown>; addedPairs: number; addedPairIds: string[] } {
+  const rawNodes = isRecord(def.nodes) ? def.nodes : {};
+  const nodeIds = Object.keys(rawNodes).sort(compareOrdinal);
+  if (nodeIds.length < 3) {
+    return { def, addedPairs: 0, addedPairIds: [] };
+  }
+
+  const clone = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
+  const pairsObj = isRecord(clone.pairs) ? (clone.pairs as Record<string, unknown>) : {};
+  clone.pairs = pairsObj;
+
+  const degree = new Map<string, number>();
+  for (const id of nodeIds) degree.set(id, 0);
+  const existingEdges = new Set<string>();
+  const usedHalfIds = new Set<string>();
+
+  for (const raw of Object.values(pairsObj)) {
+    if (!isRecord(raw)) continue;
+    const halves = Array.isArray(raw.halves) ? raw.halves : [];
+    const h0 = isRecord(halves[0]) ? halves[0] : null;
+    const h1 = isRecord(halves[1]) ? halves[1] : null;
+    const hid0 = h0 ? String(h0.id ?? "").trim() : "";
+    const hid1 = h1 ? String(h1.id ?? "").trim() : "";
+    if (hid0) usedHalfIds.add(hid0);
+    if (hid1) usedHalfIds.add(hid1);
+    const a = h0 ? String(h0.node ?? "") : "";
+    const b = h1 ? String(h1.node ?? "") : "";
+    if (a && b && a !== b && degree.has(a) && degree.has(b)) {
+      const key = compareOrdinal(a, b) < 0 ? `${a}::${b}` : `${b}::${a}`;
+      if (!existingEdges.has(key)) {
+        existingEdges.add(key);
+        degree.set(a, (degree.get(a) ?? 0) + 1);
+        degree.set(b, (degree.get(b) ?? 0) + 1);
+      }
+    }
+  }
+
+  let hubId: string | null = null;
+  let maxDeg = 1;
+  for (const id of nodeIds) {
+    const d = degree.get(id) ?? 0;
+    if (d > maxDeg) {
+      maxDeg = d;
+      hubId = id;
+    }
+  }
+
+  const nonHub = hubId ? nodeIds.filter((id) => id !== hubId) : nodeIds;
+  const ringOrder = nonHub.length >= 3 ? nonHub : nodeIds;
+  const cap = Math.max(1, Math.min(MAX_RELAY_CAPACITY, Math.round(defaultCapacity)));
+  const policy = defaultPolicy.trim() || "exchange";
+
+  const allocateUniqueHalfId = (base: string): string => {
+    if (!usedHalfIds.has(base)) {
+      usedHalfIds.add(base);
+      return base;
+    }
+    let idx = 2;
+    while (usedHalfIds.has(`${base}_${idx}`)) idx++;
+    const chosen = `${base}_${idx}`;
+    usedHalfIds.add(chosen);
+    return chosen;
+  };
+
+  const addedPairIds: string[] = [];
+  for (let i = 0; i < ringOrder.length; i++) {
+    if (Object.keys(pairsObj).length >= MAX_RELAY_PAIRS) break;
+    const u = ringOrder[i]!;
+    const v = ringOrder[(i + 1) % ringOrder.length]!;
+    if (u === v) continue;
+    const edgeKey = compareOrdinal(u, v) < 0 ? `${u}::${v}` : `${v}::${u}`;
+    if (existingEdges.has(edgeKey)) continue;
+
+    const basePairId = `${u}_${v}`;
+    let pairId = basePairId;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(pairsObj, pairId)) {
+      pairId = `${basePairId}_${suffix}`;
+      suffix++;
+    }
+
+    const halfA = allocateUniqueHalfId(`${pairId}.${u}`);
+    const halfB = allocateUniqueHalfId(`${pairId}.${v}`);
+    pairsObj[pairId] = {
+      capacity_units_per_ic_second: cap,
+      class_policy: policy,
+      halves: [
+        { id: halfA, node: u },
+        { id: halfB, node: v },
+      ],
+    };
+    existingEdges.add(edgeKey);
+    addedPairIds.push(pairId);
+  }
+
+  return {
+    def: addedPairIds.length > 0 ? clone : def,
+    addedPairs: addedPairIds.length,
+    addedPairIds,
+  };
+}

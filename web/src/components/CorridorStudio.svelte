@@ -51,7 +51,11 @@
     auditCorridorNetwork,
     symmetrizeAsymmetricRoutes,
   } from "$lib/content/corridor-network-audit";
-  import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
+  import {
+    analyzeRelayNetwork,
+    hardenRelayRedundancy,
+    simulateRelayFailover,
+  } from "$lib/content/hardware-relay-studio";
   import {
     auditRelayCoverage,
     syncRelayStationCoverage,
@@ -75,6 +79,7 @@
   let searchQuery = $state("");
   let selectedId = $state<string | null>(null);
   let visualTab = $state<"map" | "arbitrage" | "network" | "hidden">("map");
+  let simulatedFailedRelayNode = $state<string | null>(null);
 
   const entries = $derived<CorridorEntrySummary[]>(
     extractCorridorEntries(documentJson),
@@ -1651,6 +1656,10 @@
           <!-- Relays (`network` nodes & pairs, `private_pair` manufacture recipe, or `sol` region) -->
           {#if relayNodes.length > 0 || relayPairs.length > 0}
             {@const relayReport = analyzeRelayNetwork(activeEntry.def, 520, 220)}
+            {@const relayFailover = simulateRelayFailover(
+              activeEntry.def,
+              simulatedFailedRelayNode,
+            )}
             <div class="builder-section relay-topo-box">
               <div class="section-head">
                 <strong>
@@ -1666,19 +1675,23 @@
                 aria-label="Entanglement relay network topology"
               >
                 {#each relayReport.links as lnk (lnk.id)}
+                  {@const linkSevered =
+                    Boolean(simulatedFailedRelayNode) &&
+                    (lnk.nodeA === simulatedFailedRelayNode ||
+                      lnk.nodeB === simulatedFailedRelayNode)}
                   <line
                     x1={lnk.x1}
                     y1={lnk.y1}
                     x2={lnk.x2}
                     y2={lnk.y2}
-                    stroke={lnk.brokenEndpoint
+                    stroke={lnk.brokenEndpoint || linkSevered
                       ? "#f85149"
                       : lnk.classPolicy === "priority"
                         ? "#d29922"
                         : "#58a6ff"}
                     stroke-width={Math.max(1.5, Math.min(6, lnk.capacityUnitsPerIcSecond * 0.4))}
-                    stroke-dasharray={lnk.brokenEndpoint ? "4 3" : undefined}
-                    opacity="0.85"
+                    stroke-dasharray={lnk.brokenEndpoint || linkSevered ? "4 3" : undefined}
+                    opacity={linkSevered ? "0.35" : "0.85"}
                   />
                   <text
                     x={(lnk.x1 + lnk.x2) / 2}
@@ -1691,21 +1704,23 @@
                   </text>
                 {/each}
                 {#each relayReport.nodes as nd (nd.id)}
+                  {@const isSimulatedOutage = simulatedFailedRelayNode === nd.id}
                   <circle
                     cx={nd.x}
                     cy={nd.y}
                     r={nd.radius}
-                    fill={nd.isIsolated
+                    fill={isSimulatedOutage || nd.isIsolated
                       ? "#4d2328"
                       : nd.isHub
                         ? "#1f4f7a"
                         : "#1c3329"}
-                    stroke={nd.isIsolated
+                    stroke={isSimulatedOutage || nd.isIsolated
                       ? "#f85149"
                       : nd.isHub
                         ? "#79c0ff"
                         : "#3fb950"}
-                    stroke-width={nd.isHub ? "2.4" : "1.6"}
+                    stroke-width={isSimulatedOutage || nd.isHub ? "2.4" : "1.6"}
+                    stroke-dasharray={isSimulatedOutage ? "3 2" : undefined}
                   />
                   <text
                     x={nd.x}
@@ -1733,6 +1748,61 @@
                   {#each relayReport.warnings as w, idx (idx)}
                     <div class="relay-warn-row">Note: {w}</div>
                   {/each}
+                </div>
+              {/if}
+            </div>
+
+            <div class="builder-section relay-topo-box" data-testid="relay-failover-sim">
+              <div class="section-head">
+                <strong>
+                  Relay Failover Resilience: {relayFailover.resilienceScore}% ({relayFailover.grade})
+                  {#if relayFailover.worstCaseNodeId}
+                    · Worst SPOF: {relayFailover.worstCaseNodeId} ({relayFailover.worstPairRetentionPct}% pairs, {relayFailover.worstBandwidthRetentionPct}% bw)
+                  {/if}
+                </strong>
+                {#if relayFailover.resilienceScore < 75 || relayReport.articulationNodes.length > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      const { def: hardened, addedPairs } = hardenRelayRedundancy(activeEntry.def);
+                      if (addedPairs > 0) commitDef(hardened);
+                    }}
+                  >
+                    Harden Redundancy Ring
+                  </button>
+                {/if}
+              </div>
+              {#if relayFailover.scenarios.length > 0}
+                <div class="corridor-filter-bar" role="group" aria-label="Simulate relay node outage">
+                  <button
+                    type="button"
+                    class="filter-pill"
+                    class:active={simulatedFailedRelayNode === null}
+                    onclick={() => (simulatedFailedRelayNode = null)}
+                  >
+                    Worst ({relayFailover.worstCaseNodeId})
+                  </button>
+                  {#each relayFailover.scenarios as sc (sc.failedNodeId)}
+                    <button
+                      type="button"
+                      class="filter-pill"
+                      class:active={simulatedFailedRelayNode === sc.failedNodeId}
+                      onclick={() => (simulatedFailedRelayNode = sc.failedNodeId)}
+                    >
+                      Cut {sc.failedNodeId} ({sc.pairRetentionPct}%)
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              {#if relayFailover.selectedScenario}
+                {@const sel = relayFailover.selectedScenario}
+                <div class="hint" data-testid="relay-failover-detail">
+                  Simulated loss of <code>{sel.failedNodeId}</code>:
+                  {sel.survivingReachablePairs}/{sel.maxRemainingPairs} pairs reachable ({sel.pairRetentionPct}%) ·
+                  {sel.survivingBandwidth}/{relayFailover.baselineBandwidth} u/s retained ({sel.bandwidthRetentionPct}%) ·
+                  {sel.isolatedSurvivors} isolated survivor{sel.isolatedSurvivors === 1 ? "" : "s"}
+                  {sel.partitionsNetwork ? "· Network partitioned" : "· Mesh intact"}
                 </div>
               {/if}
             </div>

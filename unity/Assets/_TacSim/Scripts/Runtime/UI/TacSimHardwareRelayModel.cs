@@ -792,6 +792,321 @@ namespace TacSim.UI
             return report;
         }
 
+        public sealed class StudioRelayNodeOutageImpact
+        {
+            public string FailedNodeId = string.Empty;
+            public int RemainingNodeCount;
+            public int MaxRemainingPairs;
+            public int SurvivingReachablePairs;
+            public double PairRetentionPct;
+            public double SurvivingBandwidth;
+            public double BandwidthRetentionPct;
+            public int SurvivingComponents;
+            public int IsolatedSurvivors;
+            public bool PartitionsNetwork;
+        }
+
+        public sealed class StudioRelayFailoverReport
+        {
+            public int NodeCount;
+            public double BaselineBandwidth;
+            public int BaselineReachablePairs;
+            public int TotalPossiblePairs;
+            public readonly List<StudioRelayNodeOutageImpact> Scenarios = new List<StudioRelayNodeOutageImpact>();
+            public StudioRelayNodeOutageImpact SelectedScenario;
+            public string WorstCaseNodeId = string.Empty;
+            public double WorstPairRetentionPct = 100.0;
+            public double WorstBandwidthRetentionPct = 100.0;
+            public int ResilienceScore;
+            public string Grade = "FRAGILE";
+        }
+
+        public static StudioRelayFailoverReport SimulateRelayFailover(JsonNode def, string failedNodeId = null)
+        {
+            var report = new StudioRelayFailoverReport();
+            if (def == null || !def.IsObject) return report;
+
+            var nodesObj = def["nodes"].AsObject();
+            var pairsObj = def["pairs"].AsObject();
+            var nodeIds = new List<string>();
+            if (nodesObj != null)
+            {
+                foreach (var kv in nodesObj) nodeIds.Add(kv.Key);
+                nodeIds.Sort(StringComparer.Ordinal);
+            }
+            var nodeSet = new HashSet<string>(nodeIds, StringComparer.Ordinal);
+            var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < nodeIds.Count; i++) adj[nodeIds[i]] = new HashSet<string>(StringComparer.Ordinal);
+
+            var validLinks = new List<(string a, string b, double cap)>();
+            double baselineBw = 0.0;
+            if (pairsObj != null)
+            {
+                foreach (var kv in pairsObj)
+                {
+                    var p = kv.Value;
+                    if (!p.IsObject) continue;
+                    double cap = Math.Max(0.0, p.Double("capacity_units_per_ic_second", 0.0));
+                    var halves = p["halves"].AsArray();
+                    string a = halves != null && halves.Count > 0 ? halves[0].Str("node", string.Empty) : string.Empty;
+                    string b = halves != null && halves.Count > 1 ? halves[1].Str("node", string.Empty) : string.Empty;
+                    if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || string.Equals(a, b, StringComparison.Ordinal) ||
+                        !nodeSet.Contains(a) || !nodeSet.Contains(b))
+                        continue;
+                    baselineBw += cap;
+                    validLinks.Add((a, b, cap));
+                    adj[a].Add(b);
+                    adj[b].Add(a);
+                }
+            }
+
+            (int reachablePairs, int components, int isolated) MeasureGraph(string excluded)
+            {
+                var vis = new HashSet<string>(StringComparer.Ordinal);
+                int pairs = 0;
+                int comps = 0;
+                int iso = 0;
+                for (int i = 0; i < nodeIds.Count; i++)
+                {
+                    string start = nodeIds[i];
+                    if (start == excluded || !vis.Add(start)) continue;
+                    comps++;
+                    int size = 0;
+                    var q = new Queue<string>();
+                    q.Enqueue(start);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        size++;
+                        foreach (var nxt in adj[cur])
+                            if (nxt != excluded && vis.Add(nxt)) q.Enqueue(nxt);
+                    }
+                    if (size == 1) iso++;
+                    pairs += (size * (size - 1)) / 2;
+                }
+                return (pairs, comps, iso);
+            }
+
+            int n = nodeIds.Count;
+            report.NodeCount = n;
+            report.BaselineBandwidth = baselineBw;
+            report.TotalPossiblePairs = (n * (n - 1)) / 2;
+            var baseline = MeasureGraph(null);
+            report.BaselineReachablePairs = baseline.reachablePairs;
+
+            StudioRelayNodeOutageImpact worst = null;
+            for (int i = 0; i < nodeIds.Count; i++)
+            {
+                string cand = nodeIds[i];
+                int remNodes = Math.Max(0, n - 1);
+                int maxRemPairs = (remNodes * (remNodes - 1)) / 2;
+                var after = MeasureGraph(cand);
+                double pairPct = maxRemPairs > 0
+                    ? Math.Round((after.reachablePairs / (double)maxRemPairs) * 100.0, 1, MidpointRounding.AwayFromZero)
+                    : (remNodes <= 1 ? 100.0 : 0.0);
+                double survBw = 0.0;
+                for (int j = 0; j < validLinks.Count; j++)
+                {
+                    if (!string.Equals(validLinks[j].a, cand, StringComparison.Ordinal) &&
+                        !string.Equals(validLinks[j].b, cand, StringComparison.Ordinal))
+                        survBw += validLinks[j].cap;
+                }
+                double bwPct = baselineBw > 0.0
+                    ? Math.Round((survBw / baselineBw) * 100.0, 1, MidpointRounding.AwayFromZero)
+                    : 0.0;
+                bool partitions = remNodes >= 2 && after.components > Math.Max(1, baseline.components);
+
+                var scenario = new StudioRelayNodeOutageImpact
+                {
+                    FailedNodeId = cand,
+                    RemainingNodeCount = remNodes,
+                    MaxRemainingPairs = maxRemPairs,
+                    SurvivingReachablePairs = after.reachablePairs,
+                    PairRetentionPct = pairPct,
+                    SurvivingBandwidth = survBw,
+                    BandwidthRetentionPct = bwPct,
+                    SurvivingComponents = after.components,
+                    IsolatedSurvivors = after.isolated,
+                    PartitionsNetwork = partitions,
+                };
+                report.Scenarios.Add(scenario);
+                if (worst == null ||
+                    scenario.PairRetentionPct < worst.PairRetentionPct ||
+                    (scenario.PairRetentionPct == worst.PairRetentionPct &&
+                     scenario.BandwidthRetentionPct < worst.BandwidthRetentionPct))
+                {
+                    worst = scenario;
+                }
+            }
+
+            string cleanTarget = !string.IsNullOrWhiteSpace(failedNodeId) ? failedNodeId.Trim() : string.Empty;
+            StudioRelayNodeOutageImpact matched = null;
+            if (!string.IsNullOrEmpty(cleanTarget))
+            {
+                for (int i = 0; i < report.Scenarios.Count; i++)
+                {
+                    if (string.Equals(report.Scenarios[i].FailedNodeId, cleanTarget, StringComparison.Ordinal))
+                    {
+                        matched = report.Scenarios[i];
+                        break;
+                    }
+                }
+            }
+            report.SelectedScenario = matched ?? worst;
+            report.WorstCaseNodeId = worst != null ? worst.FailedNodeId : string.Empty;
+            report.WorstPairRetentionPct = worst != null ? worst.PairRetentionPct : (n < 2 ? 100.0 : 0.0);
+            report.WorstBandwidthRetentionPct = worst != null ? worst.BandwidthRetentionPct : (n < 2 ? 100.0 : 0.0);
+            report.ResilienceScore = n >= 3
+                ? Math.Max(0, Math.Min(100, (int)Math.Round(report.WorstPairRetentionPct * 0.7 + report.WorstBandwidthRetentionPct * 0.3, MidpointRounding.AwayFromZero)))
+                : (baseline.reachablePairs > 0 ? 50 : 0);
+            report.Grade = report.ResilienceScore >= 75 ? "RESILIENT" : report.ResilienceScore >= 40 ? "DEGRADED" : "FRAGILE";
+            return report;
+        }
+
+        public static JsonNode HardenRelayRedundancy(
+            JsonNode def,
+            out int addedPairs,
+            out List<string> addedPairIds,
+            int defaultCapacity = 8,
+            string defaultPolicy = "exchange")
+        {
+            addedPairs = 0;
+            addedPairIds = new List<string>();
+            if (def == null || !def.IsObject) return def;
+            var nodesObj = def["nodes"].AsObject();
+            if (nodesObj == null || nodesObj.Count < 3) return def;
+
+            var nodeIds = new List<string>(nodesObj.Keys);
+            nodeIds.Sort(StringComparer.Ordinal);
+
+            var clone = def.Clone();
+            if (!clone["pairs"].IsObject) clone["pairs"] = JsonNode.NewObject();
+            var pairsObj = clone["pairs"].AsObject();
+
+            var degree = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < nodeIds.Count; i++) degree[nodeIds[i]] = 0;
+            var existingEdges = new HashSet<string>(StringComparer.Ordinal);
+            var usedHalfIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var kv in pairsObj)
+            {
+                var p = kv.Value;
+                if (!p.IsObject) continue;
+                var halves = p["halves"].AsArray();
+                string hid0 = halves != null && halves.Count > 0 ? halves[0].Str("id", string.Empty).Trim() : string.Empty;
+                string hid1 = halves != null && halves.Count > 1 ? halves[1].Str("id", string.Empty).Trim() : string.Empty;
+                if (!string.IsNullOrEmpty(hid0)) usedHalfIds.Add(hid0);
+                if (!string.IsNullOrEmpty(hid1)) usedHalfIds.Add(hid1);
+                string a = halves != null && halves.Count > 0 ? halves[0].Str("node", string.Empty) : string.Empty;
+                string b = halves != null && halves.Count > 1 ? halves[1].Str("node", string.Empty) : string.Empty;
+                if (!string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) &&
+                    !string.Equals(a, b, StringComparison.Ordinal) &&
+                    degree.ContainsKey(a) && degree.ContainsKey(b))
+                {
+                    string key = string.CompareOrdinal(a, b) < 0 ? (a + "::" + b) : (b + "::" + a);
+                    if (existingEdges.Add(key))
+                    {
+                        degree[a]++;
+                        degree[b]++;
+                    }
+                }
+            }
+
+            string hubId = string.Empty;
+            int maxDeg = 1;
+            for (int i = 0; i < nodeIds.Count; i++)
+            {
+                if (degree[nodeIds[i]] > maxDeg)
+                {
+                    maxDeg = degree[nodeIds[i]];
+                    hubId = nodeIds[i];
+                }
+            }
+
+            var nonHub = new List<string>();
+            for (int i = 0; i < nodeIds.Count; i++)
+                if (string.IsNullOrEmpty(hubId) || !string.Equals(nodeIds[i], hubId, StringComparison.Ordinal))
+                    nonHub.Add(nodeIds[i]);
+            var ringOrder = nonHub.Count >= 3 ? nonHub : nodeIds;
+
+            long cap = Math.Max(1L, Math.Min((long)MaxRelayCapacity, defaultCapacity));
+            string policy = !string.IsNullOrWhiteSpace(defaultPolicy) ? defaultPolicy.Trim() : "exchange";
+
+            string AllocateHalfId(string baseId)
+            {
+                if (usedHalfIds.Add(baseId)) return baseId;
+                int idx = 2;
+                while (!usedHalfIds.Add($"{baseId}_{idx}")) idx++;
+                return $"{baseId}_{idx}";
+            }
+
+            for (int i = 0; i < ringOrder.Count; i++)
+            {
+                if (pairsObj.Count >= MaxRelayPairs) break;
+                string u = ringOrder[i];
+                string v = ringOrder[(i + 1) % ringOrder.Count];
+                if (string.Equals(u, v, StringComparison.Ordinal)) continue;
+                string edgeKey = string.CompareOrdinal(u, v) < 0 ? (u + "::" + v) : (v + "::" + u);
+                if (existingEdges.Contains(edgeKey)) continue;
+
+                string basePairId = $"{u}_{v}";
+                string pairId = basePairId;
+                int suffix = 2;
+                while (pairsObj.ContainsKey(pairId))
+                {
+                    pairId = $"{basePairId}_{suffix}";
+                    suffix++;
+                }
+
+                string halfA = AllocateHalfId($"{pairId}.{u}");
+                string halfB = AllocateHalfId($"{pairId}.{v}");
+                var pairNode = JsonNode.NewObject();
+                pairNode["capacity_units_per_ic_second"] = JsonNode.FromLong(cap);
+                pairNode["class_policy"] = JsonNode.FromString(policy);
+                var halvesArr = JsonNode.NewArray();
+                var ha = JsonNode.NewObject();
+                ha["id"] = JsonNode.FromString(halfA);
+                ha["node"] = JsonNode.FromString(u);
+                var hb = JsonNode.NewObject();
+                hb["id"] = JsonNode.FromString(halfB);
+                hb["node"] = JsonNode.FromString(v);
+                halvesArr.Add(ha);
+                halvesArr.Add(hb);
+                pairNode["halves"] = halvesArr;
+
+                pairsObj[pairId] = pairNode;
+                existingEdges.Add(edgeKey);
+                addedPairIds.Add(pairId);
+            }
+
+            addedPairs = addedPairIds.Count;
+            return addedPairs > 0 ? clone : def;
+        }
+
+        public static JsonNode HardenRelayRedundancyPack(
+            JsonNode doc,
+            out int addedPairs,
+            int defaultCapacity = 8,
+            string defaultPolicy = "exchange")
+        {
+            addedPairs = 0;
+            if (doc == null || !doc["entries"].IsObject) return doc;
+            var clone = doc.Clone();
+            foreach (var kv in clone["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "relay_network" && kv.Value["def"].IsObject)
+                {
+                    var hardened = HardenRelayRedundancy(kv.Value["def"], out int added, out _, defaultCapacity, defaultPolicy);
+                    if (added > 0)
+                    {
+                        kv.Value["def"] = hardened;
+                        addedPairs += added;
+                    }
+                }
+            }
+            return addedPairs > 0 ? clone : doc;
+        }
+
         private static long[] ReadThreeLongs(JsonNode node, long d0, long d1, long d2)
         {
             var arr = node.AsArray();

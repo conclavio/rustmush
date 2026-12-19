@@ -69,6 +69,32 @@ describe("CatalogStudio RelayService & ProvingConduct views", () => {
     expect(getByText(/Ceres Freeport/i)).toBeTruthy();
   });
 
+  it("applies relay SLA schedule presets and simulates daily congestion and retail revenue", async () => {
+    const onChange = vi.fn();
+    const { getByRole, getByTestId } = render(CatalogStudio, {
+      props: {
+        documentJson: RELAY_SERVICE_DOC,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+    expect(getByTestId("relay-congestion-result").textContent).toContain("Congested (+320u backlog)");
+    expect(getByTestId("relay-congestion-result").textContent).toContain("1600 cr");
+
+    await fireEvent.click(getByRole("button", { name: "500 msgs/d" }));
+    expect(getByTestId("relay-congestion-result").textContent).toContain("8000 cr");
+
+    await fireEvent.click(getByRole("button", { name: "Priority Express (4h)" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      policy: { burst_units: number; window_duration_s: number };
+      retail: { priority_minor: number };
+    };
+    expect(updated.policy.burst_units).toBe(24);
+    expect(updated.policy.window_duration_s).toBe(14400);
+    expect(updated.retail.priority_minor).toBe(800);
+  });
+
   it("renders safe-conduct role matrix and toggles role case assignment", async () => {
     const onChange = vi.fn();
     const { getByRole, getByText } = render(CatalogStudio, {

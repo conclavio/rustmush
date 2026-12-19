@@ -39,7 +39,12 @@ import {
   type ProvingFormationPresetId,
   type RaiderWavePresetId,
 } from "./encounter-studio";
-import { analyzeGovernedHardware } from "./hardware-relay-studio";
+import {
+  analyzeGovernedHardware,
+  analyzeRelayNetwork,
+  hardenRelayRedundancy,
+  simulateRelayFailover,
+} from "./hardware-relay-studio";
 import {
   analyzeSupplyChainBottlenecks,
   auditIndustryPack,
@@ -81,7 +86,11 @@ import {
 import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
-import { auditRelayServiceSla } from "./relay-conduct-studio";
+import {
+  applyRelayServicePreset,
+  auditRelayServiceSla,
+  estimateRelayDailyThroughput,
+} from "./relay-conduct-studio";
 import {
   analyzeSensorEwMatrix,
   applySensorEwPreset,
@@ -1543,6 +1552,73 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sim.leakerDamage).toBe(sc.leakerDamage);
       expect(sim.interceptPct).toBe(sc.interceptPct);
       expect(sim.verdict).toBe(sc.verdict);
+    }
+
+    // Relay Failover Resilience Simulator, Redundancy Ring Hardener & Service SLA Presets (engine #37)
+    const relSec = FIXTURE.relayFailoverAndServicePresets;
+    const starDef: Record<string, unknown> = {
+      operator_name: "Malapert Exchange",
+      nodes: {
+        ceres: { label: "Ceres", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+        kirkwood: { label: "Kirkwood", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+        malapert: { label: "Malapert", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+        mercury: { label: "Mercury", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+        phobos: { label: "Phobos", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+      },
+      pairs: {
+        luna_ceres: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lc.a", node: "malapert" }, { id: "lc.b", node: "ceres" }] },
+        luna_kirkwood: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lk.a", node: "malapert" }, { id: "lk.b", node: "kirkwood" }] },
+        luna_mercury: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lm.a", node: "malapert" }, { id: "lm.b", node: "mercury" }] },
+        luna_phobos: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lp.a", node: "malapert" }, { id: "lp.b", node: "phobos" }] },
+      },
+    };
+    const beforeFail = simulateRelayFailover(starDef, "ceres");
+    expect(beforeFail.worstCaseNodeId).toBe(relSec.starBefore.worstCaseNodeId);
+    expect(beforeFail.worstPairRetentionPct).toBe(relSec.starBefore.worstPairRetentionPct);
+    expect(beforeFail.worstBandwidthRetentionPct).toBe(relSec.starBefore.worstBandwidthRetentionPct);
+    expect(beforeFail.resilienceScore).toBe(relSec.starBefore.resilienceScore);
+    expect(beforeFail.grade).toBe(relSec.starBefore.grade);
+    expect(beforeFail.scenarios.find((s) => s.failedNodeId === "malapert")?.isolatedSurvivors).toBe(
+      relSec.starBefore.malapertIsolatedSurvivors,
+    );
+    expect(beforeFail.selectedScenario?.pairRetentionPct).toBe(relSec.starBefore.ceresPairRetentionPct);
+    expect(beforeFail.selectedScenario?.bandwidthRetentionPct).toBe(relSec.starBefore.ceresBandwidthRetentionPct);
+
+    const hardened = hardenRelayRedundancy(starDef);
+    expect(hardened.addedPairs).toBe(relSec.starHardened.addedPairs);
+    const hardenedNet = analyzeRelayNetwork(hardened.def);
+    expect(hardenedNet.warnings).toHaveLength(0);
+    expect(hardenedNet.totalBandwidth).toBe(relSec.starHardened.totalBandwidth);
+    const afterFail = simulateRelayFailover(hardened.def, "ceres");
+    expect(afterFail.worstCaseNodeId).toBe(relSec.starHardened.worstCaseNodeId);
+    expect(afterFail.worstPairRetentionPct).toBe(relSec.starHardened.worstPairRetentionPct);
+    expect(afterFail.worstBandwidthRetentionPct).toBe(relSec.starHardened.worstBandwidthRetentionPct);
+    expect(afterFail.resilienceScore).toBe(relSec.starHardened.resilienceScore);
+    expect(afterFail.grade).toBe(relSec.starHardened.grade);
+    expect(afterFail.selectedScenario?.bandwidthRetentionPct).toBe(relSec.starHardened.ceresBandwidthRetentionPct);
+    expect(hardenRelayRedundancy(hardened.def).addedPairs).toBe(0);
+
+    const svcSeed: JsonValue = { policy: {}, retail: {}, billing: { tariff: {}, governments: [] } };
+    for (const sp of relSec.servicePresets as Array<{
+      id: string;
+      burstBytesCap: number;
+      windowCapacityUnits: number;
+      utilizationPct: number;
+      backlogUnits: number;
+      congested: boolean;
+      dailyRetailRevenueCr: number;
+    }>) {
+      const applied = applyRelayServicePreset(svcSeed, sp.id);
+      const sla = auditRelayServiceSla(applied);
+      expect(sla.findings, `svc=${sp.id} findings`).toHaveLength(0);
+      expect(sla.slaScore).toBe(100);
+      expect(sla.burstBytesCap).toBe(sp.burstBytesCap);
+      const thr = estimateRelayDailyThroughput(applied, 100, 1024, 25);
+      expect(thr.windowCapacityUnits).toBe(sp.windowCapacityUnits);
+      expect(thr.utilizationPct).toBe(sp.utilizationPct);
+      expect(thr.backlogUnits).toBe(sp.backlogUnits);
+      expect(thr.congested).toBe(sp.congested);
+      expect(thr.dailyRetailRevenueCr).toBe(sp.dailyRetailRevenueCr);
     }
   });
 });

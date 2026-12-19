@@ -86,6 +86,10 @@ namespace TacSim.UI
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioRelayServiceAuditReport LastRelayServiceAudit { get; private set; }
+        public TacSimRelayConductModel.StudioRelayDailyThroughputReport LastRelayThroughput { get; private set; }
+        public int RelaySimDailyMessages { get; private set; } = 100;
+        public int RelaySimAvgBytes { get; private set; } = 1024;
+        public int RelaySimPriorityPct { get; private set; } = 25;
         public StudioProvingConductReport LastProvingConductReport { get; private set; }
         public StudioProvingConductAuditReport LastProvingConductAudit { get; private set; }
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
@@ -224,10 +228,12 @@ namespace TacSim.UI
                 TriggerAlignPicketIntercept();
                 return;
             }
-            if (_shape == ComponentDocShape.RelayService && slot == 1)
+            if (_shape == ComponentDocShape.RelayService)
             {
-                TriggerRepairRelayServiceSla();
-                return;
+                if (slot == 1) { TriggerRepairRelayServiceSla(); return; }
+                if (slot == 2) { TriggerApplyRelayServicePreset("exchange_standard"); return; }
+                if (slot == 3) { TriggerApplyRelayServicePreset("priority_express"); return; }
+                if (slot == 4) { TriggerApplyRelayServicePreset("high_traffic_clearing"); return; }
             }
             if (_shape == ComponentDocShape.ProvingConduct && slot == 1)
             {
@@ -841,19 +847,44 @@ namespace TacSim.UI
         {
             var rep = TacSimRelayConductModel.AnalyzeRelayService(_doc);
             var audit = TacSimRelayConductModel.AuditRelayServiceSla(_doc, _catalog);
+            var throughput = TacSimRelayConductModel.EstimateRelayDailyThroughput(
+                _doc, RelaySimDailyMessages, RelaySimAvgBytes, RelaySimPriorityPct);
             LastRelayServiceReport = rep;
             LastRelayServiceAudit = audit;
+            LastRelayThroughput = throughput;
             _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}%)";
-            _telemetryText.text = $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr";
+            string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
+            _telemetryText.text =
+                $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
+                $"Load ({throughput.DailyMessages} msgs/d @ {throughput.PrioritySharePct}% pri): {throughput.UtilizationPct:0.#}% ({queueState})  |  Est. Retail Rev: {throughput.DailyRetailRevenueCr:0.##} cr/d";
             _chartTitleText.text = "RELAY BILLING TARIFF LADDER (CREDITS / PERIOD)";
             double maxTariff = Math.Max(1.0, rep.BillingSovereignCr);
             bars.Add(("Standard", (float)(rep.BillingStandardCr / maxTariff), $"{rep.BillingStandardCr:0.##} cr", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Priority", (float)(rep.BillingPriorityCr / maxTariff), $"{rep.BillingPriorityCr:0.##} cr", new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Sovereign", 1f, $"{rep.BillingSovereignCr:0.##} cr", new Color(0.68f, 0.42f, 0.92f)));
+            bars.Add(("Queue Util", (float)Math.Min(1.0, throughput.UtilizationPct / 100.0), $"{throughput.UtilizationPct:0.#}% ({queueState})", throughput.Congested ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All relay SLA, window, tariff, and port concession invariants passed.";
-            SetActionLabels("Normalize SLA", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Normalize SLA", "Exchange Std", "Priority Exp", "High-Traffic");
+        }
+
+        public void SetRelaySimParams(int dailyMessages, int avgBytes = 1024, int priorityPct = 25)
+        {
+            RelaySimDailyMessages = Math.Max(1, Math.Min(100000, dailyMessages));
+            RelaySimAvgBytes = Math.Max(1, Math.Min(65536, avgBytes));
+            RelaySimPriorityPct = Math.Max(0, Math.Min(100, priorityPct));
+            if (_doc != null && _shape == ComponentDocShape.RelayService)
+                Refresh(_doc, _entryId, _catalog);
+        }
+
+        public bool TriggerApplyRelayServicePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RelayService || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimRelayConductModel.ApplyRelayServicePreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied relay service SLA preset '{presetId}'.");
+            return true;
         }
 
         public int TriggerRepairRelayServiceSla()

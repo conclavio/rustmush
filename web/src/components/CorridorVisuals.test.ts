@@ -287,4 +287,52 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(nextDoc.entries.ceres_port.def.vendors[0]!.asks.some((a) => a.good === "water")).toBe(true);
     expect(nextDoc.entries.stickney_port.def.vendors[0]!.bids.some((b) => b.good === "water")).toBe(true);
   });
+
+  it("simulates relay single-node outages and hardens star topology into a resilient ring", async () => {
+    const onChange = vi.fn();
+    const relayDoc = {
+      manifest: { id: "tacsim.relay.luna_ceres", version: 46, kind: "campaign_seed" },
+      entries: {
+        network: {
+          kind: "relay_network",
+          def: {
+            operator_name: "Malapert Exchange",
+            nodes: {
+              ceres: { label: "Ceres", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+              kirkwood: { label: "Kirkwood", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+              malapert: { label: "Malapert", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+              mercury: { label: "Mercury", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+              phobos: { label: "Phobos", place: { pack: "p", entry: "r" }, coverage: [{ pack: "p", entry: "r" }] },
+            },
+            pairs: {
+              luna_ceres: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lc.a", node: "malapert" }, { id: "lc.b", node: "ceres" }] },
+              luna_kirkwood: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lk.a", node: "malapert" }, { id: "lk.b", node: "kirkwood" }] },
+              luna_mercury: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lm.a", node: "malapert" }, { id: "lm.b", node: "mercury" }] },
+              luna_phobos: { capacity_units_per_ic_second: 8, class_policy: "exchange", halves: [{ id: "lp.a", node: "malapert" }, { id: "lp.b", node: "phobos" }] },
+            },
+          },
+        },
+      },
+    };
+
+    render(CorridorStudio, {
+      documentJson: relayDoc,
+      catalog: emptyCatalog(),
+      onChange,
+    });
+
+    expect(screen.getByTestId("relay-failover-sim").textContent).toContain("0% (FRAGILE)");
+    expect(screen.getByTestId("relay-failover-detail").textContent).toContain("0/6 pairs reachable (0%)");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Cut ceres/i }));
+    expect(screen.getByTestId("relay-failover-detail").textContent).toContain("6/6 pairs reachable (100%)");
+    expect(screen.getByTestId("relay-failover-detail").textContent).toContain("24/32 u/s retained (75%)");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Harden Redundancy Ring" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: { network: { def: { pairs: Record<string, unknown> } } };
+    };
+    expect(Object.keys(updated.entries.network.def.pairs)).toHaveLength(8);
+  });
 });

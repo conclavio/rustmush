@@ -679,5 +679,121 @@ namespace TacSim.UI
             }
             return outArr;
         }
+
+        public sealed class StudioRelayDailyThroughputReport
+        {
+            public int DailyMessages;
+            public int AvgMessageBytes;
+            public int PrioritySharePct;
+            public int UnitsPerMessage;
+            public int TotalDailyUnits;
+            public int BurstWindowsPerDay;
+            public int WindowCapacityUnits;
+            public double UtilizationPct;
+            public int BacklogUnits;
+            public bool Congested;
+            public double DailyRetailRevenueCr;
+        }
+
+        public static JsonNode ApplyRelayServicePreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            int burst, stdDelay, defMin, winPeriod, winStart, winDur, aging;
+            long rStd, rPri, bStd, bPri, bSov;
+            switch (presetId.Trim())
+            {
+                case "exchange_standard":
+                    burst = 8; stdDelay = 60; defMin = 7200; winPeriod = 86400; winStart = 0; winDur = 3600; aging = 300;
+                    rStd = 100; rPri = 500; bStd = 2500; bPri = 10000; bSov = 50000;
+                    break;
+                case "priority_express":
+                    burst = 24; stdDelay = 20; defMin = 3600; winPeriod = 86400; winStart = 0; winDur = 14400; aging = 180;
+                    rStd = 150; rPri = 800; bStd = 4000; bPri = 18000; bSov = 75000;
+                    break;
+                case "high_traffic_clearing":
+                    burst = 64; stdDelay = 15; defMin = 1800; winPeriod = 86400; winStart = 0; winDur = 28800; aging = 120;
+                    rStd = 200; rPri = 1200; bStd = 6000; bPri = 25000; bSov = 100000;
+                    break;
+                default:
+                    return doc;
+            }
+
+            var next = doc.Clone();
+            if (!next["policy"].IsObject) next["policy"] = JsonNode.NewObject();
+            var policy = next["policy"];
+            policy["bytes_per_unit"] = JsonNode.FromLong(128);
+            policy["short_message_bytes"] = JsonNode.FromLong(1024);
+            policy["burst_units"] = JsonNode.FromLong(burst);
+            policy["standard_delay_s"] = JsonNode.FromLong(stdDelay);
+            policy["deferred_min_s"] = JsonNode.FromLong(defMin);
+            policy["window_period_s"] = JsonNode.FromLong(winPeriod);
+            policy["window_start_s"] = JsonNode.FromLong(winStart);
+            policy["window_duration_s"] = JsonNode.FromLong(winDur);
+            policy["aging_s"] = JsonNode.FromLong(aging);
+
+            if (!next["retail"].IsObject) next["retail"] = JsonNode.NewObject();
+            var retail = next["retail"];
+            retail["standard_minor"] = JsonNode.FromLong(rStd);
+            retail["priority_minor"] = JsonNode.FromLong(rPri);
+
+            if (!next["billing"].IsObject) next["billing"] = JsonNode.NewObject();
+            var billing = next["billing"];
+            if (!billing["tariff"].IsObject) billing["tariff"] = JsonNode.NewObject();
+            var tariff = billing["tariff"];
+            tariff["standard_minor"] = JsonNode.FromLong(bStd);
+            tariff["priority_minor"] = JsonNode.FromLong(bPri);
+            tariff["sovereign_minor"] = JsonNode.FromLong(bSov);
+
+            return next;
+        }
+
+        public static StudioRelayDailyThroughputReport EstimateRelayDailyThroughput(
+            JsonNode doc,
+            int dailyMessages = 100,
+            int avgMessageBytes = 1024,
+            int prioritySharePct = 25)
+        {
+            int msgs = Math.Max(1, Math.Min(100000, dailyMessages));
+            int avgBytes = Math.Max(1, Math.Min(65536, avgMessageBytes));
+            int priPct = Math.Max(0, Math.Min(100, prioritySharePct));
+
+            var policy = doc != null && doc.IsObject ? doc["policy"] : null;
+            var retail = doc != null && doc.IsObject ? doc["retail"] : null;
+
+            int bytesPerUnit = policy != null && policy.IsObject ? Math.Max(1, policy.Int("bytes_per_unit", 128)) : 128;
+            int burstUnits = policy != null && policy.IsObject ? Math.Max(1, policy.Int("burst_units", 8)) : 8;
+            int stdDelayS = policy != null && policy.IsObject ? Math.Max(1, policy.Int("standard_delay_s", 60)) : 60;
+            int winDurS = policy != null && policy.IsObject ? Math.Max(0, policy.Int("window_duration_s", 3600)) : 3600;
+            long rStdMinor = retail != null && retail.IsObject ? Math.Max(0L, retail.Long("standard_minor", 100L)) : 100L;
+            long rPriMinor = retail != null && retail.IsObject ? Math.Max(0L, retail.Long("priority_minor", 500L)) : 500L;
+
+            int unitsPerMsg = Math.Max(1, (avgBytes + bytesPerUnit - 1) / bytesPerUnit);
+            int totalUnits = msgs * unitsPerMsg;
+            int burstWindows = winDurS / stdDelayS;
+            int capUnits = burstWindows * burstUnits;
+            int backlog = Math.Max(0, totalUnits - capUnits);
+            double utilPct = capUnits > 0
+                ? Math.Round((totalUnits / (double)capUnits) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+            int priMsgs = (int)Math.Round((msgs * priPct) / 100.0, MidpointRounding.AwayFromZero);
+            int stdMsgs = Math.Max(0, msgs - priMsgs);
+            long revMinor = (long)stdMsgs * unitsPerMsg * rStdMinor + (long)priMsgs * unitsPerMsg * rPriMinor;
+            double revCr = revMinor / 100.0;
+
+            return new StudioRelayDailyThroughputReport
+            {
+                DailyMessages = msgs,
+                AvgMessageBytes = avgBytes,
+                PrioritySharePct = priPct,
+                UnitsPerMessage = unitsPerMsg,
+                TotalDailyUnits = totalUnits,
+                BurstWindowsPerDay = burstWindows,
+                WindowCapacityUnits = capUnits,
+                UtilizationPct = utilPct,
+                BacklogUnits = backlog,
+                Congested = backlog > 0,
+                DailyRetailRevenueCr = revCr,
+            };
+        }
     }
 }
