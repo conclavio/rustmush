@@ -65,42 +65,44 @@ namespace TacSim.UI
         public string ScreenRating = string.Empty;
     }
 
+    public sealed class DuelWeaponSpec
+    {
+        public string Label = string.Empty;
+        public string Delivery = "direct";
+        public int CycleMs = 10000;
+        public int Burst = 1;
+        public double Damage = 40.0;
+        public double Heat;
+        public int CountPerLoad = 30;
+        public double MaxRangeM = 2000.0;
+        public double InnerRangeM = 1000.0;
+        public double InnerMrad = 4.0;
+        public double OuterMrad = 8.0;
+    }
+
     public static class TacSimCombatDuelModel
     {
         public const double BeamArmorMultiplier = 0.2;
 
-        private struct WeaponSpec
+        private static DuelWeaponSpec LookupWeapon(string refId, Dictionary<string, DuelWeaponSpec> overrides)
         {
-            public string Label;
-            public string Delivery;
-            public int CycleMs;
-            public int Burst;
-            public double Damage;
-            public double Heat;
-            public int CountPerLoad;
-            public double MaxRangeM;
-            public double InnerRangeM;
-            public double InnerMrad;
-            public double OuterMrad;
-        }
-
-        private static WeaponSpec LookupWeapon(string refId)
-        {
+            if (overrides != null && !string.IsNullOrEmpty(refId) && overrides.TryGetValue(refId, out var custom) && custom != null)
+                return custom;
             switch (refId)
             {
                 case "tacsim.weapon.cannon_105":
-                    return new WeaponSpec { Label = "105 mm Cannon", Delivery = "direct", CycleMs = 15000, Burst = 1, Damage = 120, Heat = 0, CountPerLoad = 24, MaxRangeM = 3000, InnerRangeM = 1500, InnerMrad = 3, OuterMrad = 6 };
+                    return new DuelWeaponSpec { Label = "105 mm Cannon", Delivery = "direct", CycleMs = 15000, Burst = 1, Damage = 120, Heat = 0, CountPerLoad = 24, MaxRangeM = 3000, InnerRangeM = 1500, InnerMrad = 3, OuterMrad = 6 };
                 case "tacsim.weapon.autocannon_30":
-                    return new WeaponSpec { Label = "30 mm Autocannon", Delivery = "direct", CycleMs = 10000, Burst = 3, Damage = 20, Heat = 0, CountPerLoad = 120, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                    return new DuelWeaponSpec { Label = "30 mm Autocannon", Delivery = "direct", CycleMs = 10000, Burst = 3, Damage = 20, Heat = 0, CountPerLoad = 120, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
                 case "tacsim.weapon.laser_mk1":
-                    return new WeaponSpec { Label = "Mk1 Pulse Laser", Delivery = "beam", CycleMs = 5000, Burst = 1, Damage = 120, Heat = 20, CountPerLoad = 500, MaxRangeM = 2400, InnerRangeM = 1200, InnerMrad = 2, OuterMrad = 5 };
+                    return new DuelWeaponSpec { Label = "Mk1 Pulse Laser", Delivery = "beam", CycleMs = 5000, Burst = 1, Damage = 120, Heat = 20, CountPerLoad = 500, MaxRangeM = 2400, InnerRangeM = 1200, InnerMrad = 2, OuterMrad = 5 };
                 case "tacsim.weapon.mg_coax":
-                    return new WeaponSpec { Label = "7.62 mm Coax MG", Delivery = "direct", CycleMs = 5000, Burst = 10, Damage = 3, Heat = 0, CountPerLoad = 600, MaxRangeM = 1200, InnerRangeM = 600, InnerMrad = 8, OuterMrad = 16 };
+                    return new DuelWeaponSpec { Label = "7.62 mm Coax MG", Delivery = "direct", CycleMs = 5000, Burst = 10, Damage = 3, Heat = 0, CountPerLoad = 600, MaxRangeM = 1200, InnerRangeM = 600, InnerMrad = 8, OuterMrad = 16 };
                 case "tacsim.weapon.missile_lr":
-                    return new WeaponSpec { Label = "Long-Range Missile", Delivery = "direct", CycleMs = 30000, Burst = 1, Damage = 350, Heat = 0, CountPerLoad = 4, MaxRangeM = 3000, InnerRangeM = 600, InnerMrad = 12, OuterMrad = 2 };
+                    return new DuelWeaponSpec { Label = "Long-Range Missile", Delivery = "direct", CycleMs = 30000, Burst = 1, Damage = 350, Heat = 0, CountPerLoad = 4, MaxRangeM = 3000, InnerRangeM = 600, InnerMrad = 12, OuterMrad = 2 };
                 default:
                     bool isBeam = refId != null && refId.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0;
-                    return new WeaponSpec { Label = refId ?? "weapon", Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                    return new DuelWeaponSpec { Label = refId ?? "weapon", Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
             }
         }
 
@@ -149,7 +151,8 @@ namespace TacSim.UI
             UnitShipModel attacker,
             string targetPresetId = "line_tank",
             double rangeM = 1000.0,
-            string targetFacet = "front")
+            string targetFacet = "front",
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
         {
             var res = new DuelSimulationResult
             {
@@ -198,7 +201,7 @@ namespace TacSim.UI
             {
                 var comp = attacker.Components[i];
                 if (!string.Equals(comp.RoleKind, "weapon", StringComparison.Ordinal)) continue;
-                var wp = LookupWeapon(comp.RefId);
+                var wp = LookupWeapon(comp.RefId, weaponOverrides);
                 bool inRange = res.RangeM <= wp.MaxRangeM;
                 double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
                 double sigmaM = (res.RangeM * mrad) / 1000.0;
@@ -208,7 +211,7 @@ namespace TacSim.UI
                 double effDps = Math.Round(rawDps * (hitPct / 100.0), 2);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
                 double armorEffDps = Math.Round(effDps * armorMult, 2);
-                double heatS = Math.Round(wp.Heat / cycleS, 2);
+                double heatS = Math.Round((wp.Heat * Math.Max(1, wp.Burst)) / cycleS, 2);
                 int pulls = Math.Max(1, wp.CountPerLoad / Math.Max(1, wp.Burst));
                 int enduranceS = (int)Math.Round(pulls * cycleS);
 
@@ -282,7 +285,7 @@ namespace TacSim.UI
             string[] benchIds = { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30", "tacsim.weapon.laser_mk1" };
             for (int b = 0; b < benchIds.Length; b++)
             {
-                var wp = LookupWeapon(benchIds[b]);
+                var wp = LookupWeapon(benchIds[b], weaponOverrides);
                 bool inRange = res.RangeM <= wp.MaxRangeM;
                 double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
                 int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct((res.RangeM * mrad) / 1000.0, ownRadius) : 0;

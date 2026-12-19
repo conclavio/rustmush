@@ -104,4 +104,64 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(econ?.errorCount).toBe(1);
     expect(econ?.focusPackId).toBe("market/goods.json");
   });
+
+  it("excludes ships from ground look coverage warnings and exposes ground vs ship counts", () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      units: [
+        {
+          pack_id: "tacsim.unit.line_tank",
+          repo_path: "units/line_tank.json",
+          unit_id: "tacsim.unit.line_tank",
+          label: "Line Tank",
+          class: "armour",
+          is_ship: false,
+          total_armor: 400,
+          total_internals: 200,
+          section_count: 4,
+          weapon_count: 2,
+          interior_room_count: 0,
+          dry_mass_t: 45,
+        },
+        {
+          pack_id: "tacsim.pack.dray",
+          repo_path: "units/dray.json",
+          unit_id: "tacsim.unit.dray",
+          label: "Dray",
+          class: "hauler",
+          is_ship: true,
+          total_armor: 340,
+          total_internals: 1250,
+          section_count: 3,
+          weapon_count: 0,
+          interior_room_count: 7,
+          dry_mass_t: 240,
+        },
+      ],
+      looks: [
+        {
+          id: "line_tank",
+          repo_path: "looks/line_tank.json",
+          label: "Line Tank",
+          short: "TNK",
+          model: "tank_01",
+          size_cm: [500, 300],
+          units: ["tacsim.unit.line_tank"],
+          has_doll: true,
+          doll_view: "top",
+          doll_size: [10, 6],
+          has_sprites: false,
+        },
+      ],
+    };
+
+    const dash = buildStudioExecutiveDashboard(cat);
+    expect(dash.groundUnitCount).toBe(1);
+    expect(dash.shipCount).toBe(1);
+    expect(dash.uncoveredLookUnits).toEqual([]);
+    const unitPillar = dash.pillars.find((p) => p.id === "units")!;
+    expect(unitPillar.score).toBe(100);
+    expect(unitPillar.headlineMetric).toContain("1 ground");
+    expect(unitPillar.headlineMetric).toContain("1 ships");
+  });
 });
