@@ -592,3 +592,129 @@ export function applyAssistPatchToNpc(
   }
   return next;
 }
+
+/** Allocate a collision-free `entries` key (`<prefix>.<base>_N`) even after earlier deletions. */
+export function nextUniqueEntryId(
+  doc: JsonValue | null,
+  prefix: "npc" | "lore" | "quest",
+  baseSlug: string,
+): { slug: string; entryId: string } {
+  const entries = asRecord(asRecord(doc).entries);
+  const cleanBase =
+    baseSlug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "entry";
+  let idx = 1;
+  while (true) {
+    const slug = `${cleanBase}_${idx}`;
+    const entryId = `${prefix}.${slug}`;
+    if (!(entryId in entries)) {
+      return { slug, entryId };
+    }
+    idx++;
+  }
+}
+
+/** Clone an existing NPC (and its crew/passenger companion terms) under a collision-free entry ID. */
+export function duplicateNpcInDoc(
+  doc: JsonValue,
+  npc: NpcEditorModel,
+): { doc: JsonValue; entryId: string } {
+  const entries = asRecord(asRecord(doc).entries);
+  const baseSlug = `${npc.slug}_copy`;
+  let slug = baseSlug;
+  let n = 2;
+  while (`npc.${slug}` in entries) {
+    slug = `${baseSlug}_${n++}`;
+  }
+  const entryId = `npc.${slug}`;
+  const clone: NpcEditorModel = {
+    ...npc,
+    slug,
+    entryId,
+    name: `${npc.name} (Copy)`,
+    goals: [...npc.goals],
+    knows: [...npc.knows],
+    doesNotKnow: [...npc.doesNotKnow],
+    fallback: [...npc.fallback],
+    watch: [...npc.watch],
+    interfaces: [...npc.interfaces],
+    commandRefs: [...npc.commandRefs],
+    tags: [...npc.tags],
+    lore: npc.lore.map((l) => ({ ...l })),
+    crewTerms: npc.crewTerms
+      ? {
+          ...npc.crewTerms,
+          npc: entryId,
+          duties: [...npc.crewTerms.duties],
+          entryKey:
+            npc.crewTerms.entryKind === "crew_offer"
+              ? `crew_offer.${slug}`
+              : `crew_for_hire.${slug}`,
+        }
+      : null,
+    passengerTerms: npc.passengerTerms
+      ? {
+          ...npc.passengerTerms,
+          npc: entryId,
+          entryKey: `passenger.${slug}`,
+        }
+      : null,
+  };
+  return { doc: applyNpcModelToDoc(doc, clone), entryId };
+}
+
+/**
+ * Remove an NPC entry and any companion `crew_for_hire`/`crew_offer`/`passenger` entries
+ * bound to it, guarding against deleting code-bound entries (D-34-9).
+ */
+export function removeNpcFromDoc(
+  doc: JsonValue,
+  entryId: string,
+  codeBoundIds: ReadonlyArray<string> = [],
+): { doc: JsonValue; removed: boolean; reason?: string } {
+  if (!entryId || codeBoundIds.includes(entryId)) {
+    return {
+      doc,
+      removed: false,
+      reason: `Cannot remove code-bound NPC ${entryId}.`,
+    };
+  }
+  const root = asRecord(doc);
+  const srcEntries = asRecord(root.entries);
+  if (!(entryId in srcEntries)) {
+    return { doc, removed: false, reason: `Entry ${entryId} not found.` };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  delete entries[entryId];
+  for (const [k, raw] of Object.entries(entries)) {
+    const rec = asRecord(raw);
+    const kind = rec.kind;
+    if (kind === "crew_for_hire" || kind === "crew_offer" || kind === "passenger") {
+      const def = asRecord(rec.def);
+      if (def.npc === entryId) {
+        delete entries[k];
+      }
+    }
+  }
+  return { doc: clone as JsonValue, removed: true };
+}
+
+/** Remove a shared `lore_pool` entry from the pack document. */
+export function removeLorePoolFromDoc(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; removed: boolean } {
+  const root = asRecord(doc);
+  const srcEntries = asRecord(root.entries);
+  if (!entryId || !(entryId in srcEntries)) {
+    return { doc, removed: false };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  delete entries[entryId];
+  return { doc: clone as JsonValue, removed: true };
+}

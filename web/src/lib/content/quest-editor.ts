@@ -460,3 +460,79 @@ export function applyAssistPatchToQuest(
   if (typeof p.completion === "string") next.completion = p.completion;
   return next;
 }
+
+/** Allocate a collision-free checkpoint ID (`step_N`) inside a quest's checkpoint list. */
+export function nextUniqueCheckpointId(
+  checkpoints: ReadonlyArray<Pick<QuestCheckpointModel, "id">>,
+  base = "step",
+): string {
+  const existing = new Set(checkpoints.map((c) => c.id));
+  let idx = checkpoints.length + 1;
+  while (existing.has(`${base}_${idx}`)) {
+    idx++;
+  }
+  return `${base}_${idx}`;
+}
+
+/** Reorder a checkpoint up (`delta = -1`) or down (`delta = +1`) safely without mutating the source model. */
+export function moveQuestCheckpoint(
+  quest: QuestEditorModel,
+  index: number,
+  delta: number,
+): QuestEditorModel {
+  const target = index + delta;
+  if (
+    index < 0 ||
+    index >= quest.checkpoints.length ||
+    target < 0 ||
+    target >= quest.checkpoints.length ||
+    index === target
+  ) {
+    return quest;
+  }
+  const next = [...quest.checkpoints];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved!);
+  return { ...quest, checkpoints: next };
+}
+
+/** Clone an existing quest under a collision-free `quest.<slug>_copy` entry ID. */
+export function duplicateQuestInDoc(
+  doc: JsonValue,
+  quest: QuestEditorModel,
+): { doc: JsonValue; entryId: string } {
+  const entries = asRecord(asRecord(doc).entries);
+  const rawSlug = quest.entryId.replace(/^quest\./, "");
+  const baseSlug = `${rawSlug}_copy`;
+  let slug = baseSlug;
+  let n = 2;
+  while (`quest.${slug}` in entries) {
+    slug = `${baseSlug}_${n++}`;
+  }
+  const entryId = `quest.${slug}`;
+  const clone: QuestEditorModel = {
+    ...quest,
+    entryId,
+    title: `${quest.title} (Copy)`,
+    checkpoints: quest.checkpoints.map((cp) => ({
+      ...cp,
+      objective: { ...cp.objective },
+    })),
+  };
+  return { doc: applyQuestModelToDoc(doc, clone), entryId };
+}
+
+/** Remove a quest entry from the pack document (no-op if not found). */
+export function removeQuestFromDoc(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; removed: boolean } {
+  const srcEntries = asRecord(asRecord(doc).entries);
+  if (!entryId || !(entryId in srcEntries)) {
+    return { doc, removed: false };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  delete entries[entryId];
+  return { doc: clone as JsonValue, removed: true };
+}

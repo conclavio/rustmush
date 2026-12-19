@@ -1794,6 +1794,242 @@ namespace TacSim.UI
             return issues;
         }
 
+        public static string NextUniqueEntryId(JsonNode doc, string prefix, string baseSlug)
+        {
+            var entries = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
+            string cleanBase = string.IsNullOrWhiteSpace(baseSlug) ? "entry" : baseSlug.Trim().ToLowerInvariant();
+            int idx = 1;
+            while (true)
+            {
+                string candidate = $"{prefix}.{cleanBase}_{idx}";
+                if (entries == null || !entries.ContainsKey(candidate))
+                    return candidate;
+                idx++;
+            }
+        }
+
+        public static string NextUniqueCheckpointId(IReadOnlyList<StudioQuestCheckpoint> checkpoints, string baseName = "step")
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            if (checkpoints != null)
+            {
+                for (int i = 0; i < checkpoints.Count; i++)
+                    if (!string.IsNullOrEmpty(checkpoints[i].Id)) used.Add(checkpoints[i].Id);
+            }
+            int idx = (checkpoints != null ? checkpoints.Count : 0) + 1;
+            while (used.Contains($"{baseName}_{idx}")) idx++;
+            return $"{baseName}_{idx}";
+        }
+
+        public static JsonNode DuplicateNpcInDoc(JsonNode doc, StudioNpcModel source, out string newEntryId)
+        {
+            newEntryId = string.Empty;
+            if (doc == null || !doc.IsObject || source == null) return doc;
+            var entries = doc["entries"].AsObject();
+            string baseSlug = (string.IsNullOrWhiteSpace(source.Slug) ? "npc" : source.Slug) + "_copy";
+            string slug = baseSlug;
+            int n = 2;
+            while (entries != null && entries.ContainsKey("npc." + slug))
+                slug = $"{baseSlug}_{n++}";
+
+            newEntryId = "npc." + slug;
+            var copy = new StudioNpcModel
+            {
+                Slug = slug,
+                EntryId = newEntryId,
+                Name = (source.Name ?? "NPC") + " (Copy)",
+                Tier = source.Tier,
+                RoomPack = source.RoomPack,
+                Room = source.Room,
+                Enabled = source.Enabled,
+                CooldownSeconds = source.CooldownSeconds,
+                DailyTokens = source.DailyTokens,
+                Persona = source.Persona,
+                Background = source.Background,
+                SpeechStyle = source.SpeechStyle,
+                Role = source.Role,
+            };
+            copy.Goals.AddRange(source.Goals);
+            copy.Knows.AddRange(source.Knows);
+            copy.DoesNotKnow.AddRange(source.DoesNotKnow);
+            copy.Fallback.AddRange(source.Fallback);
+            copy.Watch.AddRange(source.Watch);
+            copy.Interfaces.AddRange(source.Interfaces);
+            copy.CommandRefs.AddRange(source.CommandRefs);
+            copy.Tags.AddRange(source.Tags);
+            for (int i = 0; i < source.Lore.Count; i++)
+            {
+                var l = source.Lore[i];
+                copy.Lore.Add(new StudioLoreFact { Tier = l.Tier, Subject = l.Subject, Fact = l.Fact, Source = l.Source });
+            }
+            if (source.CrewTerms != null)
+            {
+                copy.CrewTerms = new StudioCrewTerms
+                {
+                    Schema = source.CrewTerms.Schema,
+                    Npc = newEntryId,
+                    Port = source.CrewTerms.Port,
+                    FeeMinor = source.CrewTerms.FeeMinor,
+                    DailyWageMinor = source.CrewTerms.DailyWageMinor,
+                    EntryKind = source.CrewTerms.EntryKind,
+                    EntryKey = string.Equals(source.CrewTerms.EntryKind, "crew_offer", StringComparison.Ordinal)
+                        ? "crew_offer." + slug
+                        : "crew_for_hire." + slug,
+                    MissionScope = source.CrewTerms.MissionScope,
+                };
+                copy.CrewTerms.Duties.Clear();
+                copy.CrewTerms.Duties.AddRange(source.CrewTerms.Duties);
+            }
+            if (source.PassengerTerms != null)
+            {
+                copy.PassengerTerms = new StudioPassengerTerms
+                {
+                    Npc = newEntryId,
+                    Origin = source.PassengerTerms.Origin,
+                    Destination = source.PassengerTerms.Destination,
+                    FareMinor = source.PassengerTerms.FareMinor,
+                    OpeningFareMinor = source.PassengerTerms.OpeningFareMinor,
+                    MaxFareMinor = source.PassengerTerms.MaxFareMinor,
+                    FundingMinor = source.PassengerTerms.FundingMinor,
+                    DeadlineDays = source.PassengerTerms.DeadlineDays,
+                    Opening = source.PassengerTerms.Opening,
+                    Settled = source.PassengerTerms.Settled,
+                    EntryKey = "passenger." + slug,
+                };
+            }
+            return ApplyNpcModelToDoc(doc, copy);
+        }
+
+        public static JsonNode RemoveNpcFromDoc(JsonNode doc, string entryId, IReadOnlyList<string> codeBoundIds, out bool removed)
+        {
+            removed = false;
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId)) return doc;
+            if (codeBoundIds != null)
+            {
+                for (int i = 0; i < codeBoundIds.Count; i++)
+                {
+                    if (string.Equals(codeBoundIds[i], entryId, StringComparison.Ordinal))
+                        return doc;
+                }
+            }
+            if (!doc["entries"].IsObject || !doc["entries"].ContainsKey(entryId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            entries.RemoveKey(entryId);
+            var toRemove = new List<string>();
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject) continue;
+                string knd = kv.Value.Str("kind", string.Empty);
+                if ((knd == "crew_for_hire" || knd == "crew_offer" || knd == "passenger") &&
+                    kv.Value["def"].IsObject &&
+                    string.Equals(kv.Value["def"].Str("npc", string.Empty), entryId, StringComparison.Ordinal))
+                {
+                    toRemove.Add(kv.Key);
+                }
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+                entries.RemoveKey(toRemove[i]);
+            removed = true;
+            return next;
+        }
+
+        public static JsonNode RemoveLorePoolFromDoc(JsonNode doc, string entryId, out bool removed)
+        {
+            removed = false;
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId)) return doc;
+            if (!doc["entries"].IsObject || !doc["entries"].ContainsKey(entryId)) return doc;
+            var next = doc.Clone();
+            next["entries"].RemoveKey(entryId);
+            removed = true;
+            return next;
+        }
+
+        public static bool MoveQuestCheckpoint(StudioQuestModel quest, int index, int delta)
+        {
+            if (quest == null || quest.Checkpoints == null) return false;
+            int target = index + delta;
+            if (index < 0 || index >= quest.Checkpoints.Count || target < 0 || target >= quest.Checkpoints.Count || index == target)
+                return false;
+            var item = quest.Checkpoints[index];
+            quest.Checkpoints.RemoveAt(index);
+            quest.Checkpoints.Insert(target, item);
+            return true;
+        }
+
+        public static JsonNode DuplicateQuestInDoc(JsonNode doc, StudioQuestModel source, out string newEntryId)
+        {
+            newEntryId = string.Empty;
+            if (doc == null || !doc.IsObject || source == null) return doc;
+            var entries = doc["entries"].AsObject();
+            string rawSlug = (source.EntryId ?? "quest").StartsWith("quest.", StringComparison.Ordinal)
+                ? source.EntryId.Substring(6)
+                : (source.EntryId ?? "quest");
+            string baseSlug = rawSlug + "_copy";
+            string slug = baseSlug;
+            int n = 2;
+            while (entries != null && entries.ContainsKey("quest." + slug))
+                slug = $"{baseSlug}_{n++}";
+
+            newEntryId = "quest." + slug;
+            var copy = new StudioQuestModel
+            {
+                EntryId = newEntryId,
+                Npc = source.Npc,
+                NpcPack = source.NpcPack,
+                TurnInNpc = source.TurnInNpc,
+                TurnInNpcPack = source.TurnInNpcPack,
+                TurnInDestination = source.TurnInDestination,
+                PrerequisiteKind = source.PrerequisiteKind,
+                PrerequisiteQuest = source.PrerequisiteQuest,
+                ChoiceGroup = source.ChoiceGroup,
+                ChoicePath = source.ChoicePath,
+                Category = source.Category,
+                RewardSummary = source.RewardSummary,
+                AllowRestart = source.AllowRestart,
+                Title = (source.Title ?? "Quest") + " (Copy)",
+                Destination = source.Destination,
+                Introduction = source.Introduction,
+                Completion = source.Completion,
+            };
+            for (int i = 0; i < source.Checkpoints.Count; i++)
+            {
+                var cp = source.Checkpoints[i];
+                copy.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = cp.Id,
+                    Title = cp.Title,
+                    RoomPack = cp.RoomPack,
+                    RoomEntry = cp.RoomEntry,
+                    Detail = cp.Detail,
+                    Instructions = cp.Instructions,
+                    Objective = new StudioQuestObjective
+                    {
+                        Kind = cp.Objective.Kind,
+                        Origin = cp.Objective.Origin,
+                        Destination = cp.Objective.Destination,
+                        Commodity = cp.Objective.Commodity,
+                        Quantity = cp.Objective.Quantity,
+                        NpcPack = cp.Objective.NpcPack,
+                        Npc = cp.Objective.Npc,
+                        Mode = cp.Objective.Mode,
+                    },
+                });
+            }
+            return ApplyQuestModelToDoc(doc, copy);
+        }
+
+        public static JsonNode RemoveQuestFromDoc(JsonNode doc, string entryId, out bool removed)
+        {
+            removed = false;
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId)) return doc;
+            if (!doc["entries"].IsObject || !doc["entries"].ContainsKey(entryId)) return doc;
+            var next = doc.Clone();
+            next["entries"].RemoveKey(entryId);
+            removed = true;
+            return next;
+        }
+
         // ---- Quests ----
 
         public static List<StudioQuestModel> ExtractQuestModels(JsonNode doc)

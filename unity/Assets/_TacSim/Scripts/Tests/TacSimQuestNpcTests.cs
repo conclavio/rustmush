@@ -193,5 +193,81 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void QuestNpcLifecycle_CollisionFreeIdsDuplicateSafeRemoveAndCheckpointReorderMatchWebParity()
+        {
+            var go = new GameObject("TestQuestNpcLifecycle");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => latest = d, _ => { }, () => { });
+
+                var cat = ContentStudioCatalog.Empty();
+                cat.Npcs.Add(new StudioNpcCatalogEntry { EntryId = "npc.oduya", Name = "Oduya", CodeBound = true });
+
+                // 1. Quest checkpoint reorder, duplicate, and unlatched remove
+                var qDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.draft"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""quest.alpha"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"",
+                                ""title"": ""Alpha"",
+                                ""checkpoints"": [
+                                    { ""id"": ""step_1"", ""title"": ""One"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05"" },
+                                    { ""id"": ""step_2"", ""title"": ""Two"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05"" }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.draft", qDoc, "quest.alpha", cat);
+                Assert.IsTrue(view.TriggerMoveCheckpoint(1, -1));
+                Assert.AreEqual("step_2", latest["entries"]["quest.alpha"]["def"]["checkpoints"][0].Str("id"));
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.draft", latest, "quest.alpha", cat);
+                Assert.IsTrue(view.TriggerDuplicateSelected());
+                Assert.IsTrue(latest["entries"].ContainsKey("quest.alpha_copy"));
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.draft", latest, "quest.alpha_copy", cat);
+                Assert.IsTrue(view.TriggerRemoveSelected());
+                Assert.IsFalse(latest["entries"].ContainsKey("quest.alpha_copy"));
+
+                // Collision-free checkpoint ID after removing step_1 (only step_2 exists -> next must be step_3 or step_1 without colliding with step_2)
+                var cps = new System.Collections.Generic.List<StudioQuestCheckpoint>
+                {
+                    new StudioQuestCheckpoint { Id = "step_2" },
+                };
+                Assert.AreNotEqual("step_2", TacSimContentStudioModel.NextUniqueCheckpointId(cps));
+
+                // 2. NPC duplicate + companion cleanup + code-bound deletion refusal
+                var npcDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.crew.draft"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""npc.oduya"": { ""kind"": ""npc"", ""def"": { ""name"": ""Oduya"", ""room"": ""room.c05"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": {} } },
+                        ""npc.kessler"": { ""kind"": ""npc"", ""def"": { ""name"": ""Kessler"", ""room"": ""room.c10"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": {} } },
+                        ""crew_for_hire.kessler"": { ""kind"": ""crew_for_hire"", ""def"": { ""npc"": ""npc.kessler"", ""port"": ""ceres_port"", ""duties"": [""recovery""] } }
+                    }
+                }");
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.crew.draft", npcDoc, "npc.oduya", cat);
+                Assert.IsFalse(view.TriggerRemoveSelected(), "Code-bound NPC must not be removable");
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.crew.draft", npcDoc, "npc.kessler", cat);
+                Assert.IsTrue(view.TriggerDuplicateSelected());
+                Assert.IsTrue(latest["entries"].ContainsKey("npc.kessler_copy"));
+                Assert.IsTrue(latest["entries"].ContainsKey("crew_for_hire.kessler_copy"));
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.crew.draft", latest, "npc.kessler", cat);
+                Assert.IsTrue(view.TriggerRemoveSelected());
+                Assert.IsFalse(latest["entries"].ContainsKey("npc.kessler"));
+                Assert.IsFalse(latest["entries"].ContainsKey("crew_for_hire.kessler"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

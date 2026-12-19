@@ -1512,12 +1512,12 @@ namespace TacSim.UI
 
                 case ContentStudioTab.Npcs:
                 {
-                    var existing = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
-                    string slug = $"specialist_{existing.Count + 1}";
+                    string entryId = TacSimContentStudioModel.NextUniqueEntryId(ActiveDocument, "npc", "specialist");
+                    string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
                     var npc = new StudioNpcModel
                     {
                         Slug = slug,
-                        EntryId = $"npc.{slug}",
+                        EntryId = entryId,
                         Name = "New Corridor Specialist",
                         Tier = "minor",
                         RoomPack = "neighborhood.ceres_freeport",
@@ -1541,11 +1541,10 @@ namespace TacSim.UI
 
                 case ContentStudioTab.Quests:
                 {
-                    var existing = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
-                    string slug = $"quest_{existing.Count + 1}";
+                    string entryId = TacSimContentStudioModel.NextUniqueEntryId(ActiveDocument, "quest", "quest");
                     var quest = new StudioQuestModel
                     {
-                        EntryId = $"quest.{slug}",
+                        EntryId = entryId,
                         Title = "New Corridor Invitation",
                         Npc = "npc.oduya",
                         NpcPack = "neighborhood.ceres_freeport",
