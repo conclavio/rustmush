@@ -6039,3 +6039,145 @@ export function evaluateCargoRefiningOpportunity(
     hasMarketComparison,
   };
 }
+
+// ── Wave NG: 24-Week Price History Live Exchange Context & Jump ──────────────
+
+export interface HistoryLiveBookContext {
+  goodSlug: string;
+  isSupply: boolean;
+  liveAskMinor: number;
+  liveAskQty: number;
+  liveBidMinor: number;
+  liveBidQty: number;
+  liveAskVsAvgPct: number | null;
+  liveBidVsAvgPct: number | null;
+  holdQty: number;
+  estHoldLocalProceedsMinor: number;
+  affordableBuyUnits: number;
+  bestRemoteBidPortName: string;
+  bestRemoteBidMinor: number;
+  remoteSpreadVsAskMinor: number;
+  canBuyHere: boolean;
+  canSellHeld: boolean;
+}
+
+/**
+ * Wave NG: Evaluates the selected 24-week price-history commodity against live docked
+ * Exchange asks/bids (falling back to current-port Daily Port Bulletin quotes),
+ * current ship hold quantity/valuation, credit affordability, and best remote port bid.
+ */
+export function evaluateHistoryLiveBookContext(
+  goodCode: string | null | undefined,
+  askAvgMajor: number | null | undefined,
+  bidAvgMajor: number | null | undefined,
+  trade:
+    | Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId" | "creditsMinor">
+    | null
+    | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): HistoryLiveBookContext | null {
+  if (!goodCode) return null;
+  const slug = canonicalCargoGoodSlug(goodCode);
+  if (!slug) return null;
+
+  const isSupply = slug === "propellant" || slug === "provisions";
+
+  let liveAskMinor = 0;
+  let liveAskQty = 0;
+  let liveBidMinor = 0;
+  let liveBidQty = 0;
+
+  for (const row of trade?.asks ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g !== slug) continue;
+    liveAskQty += row.quantity;
+    if (liveAskMinor === 0 || row.unitPriceMinor < liveAskMinor) {
+      liveAskMinor = row.unitPriceMinor;
+    }
+  }
+  for (const row of trade?.bids ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0 || !row.funded) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g !== slug) continue;
+    liveBidQty += row.quantity;
+    if (row.unitPriceMinor > liveBidMinor) {
+      liveBidMinor = row.unitPriceMinor;
+    }
+  }
+
+  if (liveAskMinor === 0 || liveBidMinor === 0) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    const curVen = (trade?.venueId ?? "").trim().toLowerCase();
+    for (const q of quotes ?? []) {
+      const isHere =
+        Boolean(q.isCurrentPort) ||
+        (curVen.length > 0 &&
+          ((q.portId ?? "").trim().toLowerCase() === curVen ||
+            (q.venue ?? "").trim().toLowerCase() === curVen));
+      if (!isHere) continue;
+      if (liveAskMinor === 0 && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+        liveAskMinor = q.bestAskMinor;
+        liveAskQty = Math.max(liveAskQty, q.askQty);
+      }
+      if (liveBidMinor === 0 && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        liveBidMinor = q.bestBidMinor;
+        liveBidQty = Math.max(liveBidQty, q.bidQty);
+      }
+    }
+  }
+
+  const holdQty = getOwnedQuantity(stowage, slug, slug);
+
+  const remoteQuote = trade ? getBestBulletinBid(trade as PortTradeSnapshot, slug, true) : null;
+  const bestRemoteBidMinor =
+    remoteQuote && remoteQuote.bestBidMinor !== null && remoteQuote.bestBidMinor > 0
+      ? remoteQuote.bestBidMinor
+      : 0;
+  const bestRemoteBidPortName =
+    bestRemoteBidMinor > 0 ? remoteQuote?.portName || remoteQuote?.portId || "" : "";
+
+  if (liveAskMinor <= 0 && liveBidMinor <= 0 && holdQty <= 0 && bestRemoteBidMinor <= 0) {
+    return null;
+  }
+
+  const liveAskVsAvgPct =
+    liveAskMinor > 0 && typeof askAvgMajor === "number" && Number.isFinite(askAvgMajor) && askAvgMajor > 0.0001
+      ? ((liveAskMinor / 100 - askAvgMajor) / askAvgMajor) * 100
+      : null;
+
+  const liveBidVsAvgPct =
+    liveBidMinor > 0 && typeof bidAvgMajor === "number" && Number.isFinite(bidAvgMajor) && bidAvgMajor > 0.0001
+      ? ((liveBidMinor / 100 - bidAvgMajor) / bidAvgMajor) * 100
+      : null;
+
+  let affordableBuyUnits = 0;
+  const creditsMinor = trade?.creditsMinor ?? 0;
+  if (liveAskMinor > 0 && creditsMinor > 0) {
+    const byCredits = Math.floor(creditsMinor / liveAskMinor);
+    affordableBuyUnits = liveAskQty > 0 ? Math.min(liveAskQty, byCredits) : byCredits;
+  }
+
+  const remoteSpreadVsAskMinor =
+    liveAskMinor > 0 && bestRemoteBidMinor > liveAskMinor ? bestRemoteBidMinor - liveAskMinor : 0;
+
+  return {
+    goodSlug: slug,
+    isSupply,
+    liveAskMinor,
+    liveAskQty,
+    liveBidMinor,
+    liveBidQty,
+    liveAskVsAvgPct,
+    liveBidVsAvgPct,
+    holdQty,
+    estHoldLocalProceedsMinor: !isSupply && holdQty > 0 && liveBidMinor > 0 ? holdQty * liveBidMinor : 0,
+    affordableBuyUnits,
+    bestRemoteBidPortName,
+    bestRemoteBidMinor,
+    remoteSpreadVsAskMinor,
+    canBuyHere: liveAskMinor > 0,
+    canSellHeld: !isSupply && holdQty > 0,
+  };
+}

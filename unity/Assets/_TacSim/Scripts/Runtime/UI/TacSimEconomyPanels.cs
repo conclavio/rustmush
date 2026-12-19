@@ -161,6 +161,13 @@ namespace TacSim.UI
 
         private Text _historySparkText;
         private Transform _historyChartBarsRoot;
+        private GameObject _historyLiveStrip;
+        private Text _historyLiveLabel;
+        private Button _historyBuyJumpBtn;
+        private Text _historyBuyJumpBtnLbl;
+        private Button _historySellJumpBtn;
+        private Text _historySellJumpBtnLbl;
+        private string _historyLiveGoodSlug = string.Empty;
         private GameObject _postAskPanel;
         private InputField _postTargetInput;
         private InputField _postPriceInput;
@@ -240,6 +247,7 @@ namespace TacSim.UI
         public event Action OnIndustryQuestWayfinderRequested;
         public event Action OnIndustryQuestTurnInDispatched;
         public event Action OnIndustryQuestClearHoldRequested;
+        public event Action<string, bool> OnJumpToExchangeRequested;
 
         private Text _haulGoodBtnLabel;
         private InputField _jobIdInput;
@@ -253,6 +261,26 @@ namespace TacSim.UI
 
         public string QuestHistoryCommodityForTests => _questHistorySlug;
         public string HistorySparkSummarySnapshot => _historySparkText != null ? _historySparkText.text : string.Empty;
+        public bool IsHistoryLiveStripVisible => _historyLiveStrip != null && _historyLiveStrip.activeSelf;
+        public string HistoryLiveSummarySnapshot => _historyLiveLabel != null ? _historyLiveLabel.text : string.Empty;
+        public bool IsHistoryBuyJumpVisible => _historyBuyJumpBtn != null && _historyBuyJumpBtn.gameObject.activeSelf;
+        public bool IsHistorySellJumpVisible => _historySellJumpBtn != null && _historySellJumpBtn.gameObject.activeSelf;
+        public string HistoryBuyJumpLabelSnapshot => _historyBuyJumpBtnLbl != null ? _historyBuyJumpBtnLbl.text : string.Empty;
+        public string HistorySellJumpLabelSnapshot => _historySellJumpBtnLbl != null ? _historySellJumpBtnLbl.text : string.Empty;
+        public bool TriggerHistoryJumpToExchangeForTests(bool preferSellBids = false)
+        {
+            string good = !string.IsNullOrEmpty(_historyLiveGoodSlug) ? _historyLiveGoodSlug : SelectedHistoryGood;
+            if (string.IsNullOrWhiteSpace(good)) return false;
+            OnJumpToExchangeRequested?.Invoke(good, preferSellBids);
+            return true;
+        }
+        public void SelectHistoryGoodForTests(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return;
+            SelectedHistoryGood = code.Trim().ToLowerInvariant();
+            HighlightGoodButtons(FindHistoryGoodIndex(SelectedHistoryGood));
+            RefreshHistoryLiveStrip();
+        }
         public bool IsIndustryMarginStripVisible => _industryMarginStrip != null && _industryMarginStrip.activeSelf;
         public string IndustryRefiningMarginSnapshot => _industryMarginLabel != null ? _industryMarginLabel.text : string.Empty;
         public string BestBatchRecipeIdSnapshot => _bestBatchRecipeId;
@@ -511,6 +539,7 @@ namespace TacSim.UI
             SelectedHistoryGood = _questHistorySlug;
             int idx = FindHistoryGoodIndex(_questHistorySlug);
             HighlightGoodButtons(idx);
+            RefreshHistoryLiveStrip();
             return true;
         }
 
@@ -825,6 +854,9 @@ namespace TacSim.UI
             if (_postPriceInput != null) _postPriceInput.text = "250";
             if (_postDaysInput != null) _postDaysInput.text = "7";
             if (_postPricingHintText != null) _postPricingHintText.text = string.Empty;
+            _historyLiveGoodSlug = string.Empty;
+            if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
+            if (_historyLiveLabel != null) _historyLiveLabel.text = string.Empty;
             UpdateHistoryVerticalLayout();
             HighlightGoodButtons(0);
         }
@@ -848,6 +880,12 @@ namespace TacSim.UI
         private void UpdateHistoryVerticalLayout()
         {
             float y = -162f;
+            if (_historyLiveStrip != null && _historyLiveStrip.activeSelf)
+            {
+                var rt = _historyLiveStrip.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 36f), new Vector2(0f, y));
+                y -= 40f;
+            }
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
                 var rt = _postAskPanel.GetComponent<RectTransform>();
@@ -868,6 +906,112 @@ namespace TacSim.UI
             }
             if (_historyViewportRect != null)
                 _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
+        }
+
+        public void RefreshHistoryLiveStrip(TacSimTradeAndShipState tradeState = null)
+        {
+            var trade = tradeState ?? (_resolveTradeState != null ? _resolveTradeState() : null);
+            if (_historyLiveStrip == null || _historyLiveLabel == null) return;
+            if (trade == null)
+            {
+                _historyLiveGoodSlug = string.Empty;
+                _historyLiveStrip.SetActive(false);
+                _historyLiveLabel.text = string.Empty;
+                UpdateHistoryVerticalLayout();
+                return;
+            }
+
+            string good = !string.IsNullOrWhiteSpace(SelectedHistoryGood) ? SelectedHistoryGood : "volatiles";
+            bool historyMatches = LatestHistory != null && LatestHistory.RowsNewestFirst.Count > 0;
+            double? askAvg = historyMatches ? LatestHistory.AskAverageMajor : null;
+            double? bidAvg = historyMatches ? LatestHistory.BidAverageMajor : null;
+
+            if (!trade.TryEvaluateHistoryLiveBookContext(good, askAvg, bidAvg, out var ctx))
+            {
+                _historyLiveGoodSlug = string.Empty;
+                _historyLiveStrip.SetActive(false);
+                _historyLiveLabel.text = string.Empty;
+                UpdateHistoryVerticalLayout();
+                return;
+            }
+
+            _historyLiveGoodSlug = ctx.GoodSlug;
+            var sb = new StringBuilder(180);
+            sb.Append("<color=#66DDFF><b>[LIVE BOOK]</b></color> ");
+            bool hasSegment = false;
+            if (ctx.LiveAskMinor > 0L)
+            {
+                sb.Append($"Ask <b>{ctx.LiveAskMinor / 100m:0.00}cr</b>");
+                if (ctx.LiveAskVsAvgPct.HasValue)
+                {
+                    int pct = (int)Math.Round(ctx.LiveAskVsAvgPct.Value);
+                    string col = pct <= -5 ? "#55EEAA" : (pct >= 5 ? "#FF9977" : "#AADDFF");
+                    string sign = pct > 0 ? "+" : string.Empty;
+                    sb.Append($" <color={col}>({sign}{pct}% vs 24w)</color>");
+                }
+                if (ctx.AffordableBuyUnits > 0)
+                    sb.Append($" <color=#88CCEE>(afford {ctx.AffordableBuyUnits})</color>");
+                hasSegment = true;
+            }
+            if (ctx.LiveBidMinor > 0L)
+            {
+                if (hasSegment) sb.Append("  ·  ");
+                sb.Append($"Bid <b>{ctx.LiveBidMinor / 100m:0.00}cr</b>");
+                if (ctx.LiveBidVsAvgPct.HasValue)
+                {
+                    int pct = (int)Math.Round(ctx.LiveBidVsAvgPct.Value);
+                    string col = pct >= 5 ? "#55EEAA" : (pct <= -5 ? "#FF9977" : "#AADDFF");
+                    string sign = pct > 0 ? "+" : string.Empty;
+                    sb.Append($" <color={col}>({sign}{pct}% vs 24w)</color>");
+                }
+                hasSegment = true;
+            }
+            if (ctx.HoldQty > 0)
+            {
+                if (hasSegment) sb.Append("  ·  ");
+                string unit = ctx.GoodSlug == "provisions" ? "d" : "t";
+                sb.Append($"<color=#FFDD88><b>Hold: {ctx.HoldQty}{unit}</b></color>");
+                if (ctx.EstHoldLocalProceedsMinor > 0L)
+                    sb.Append($" (~{Math.Round(ctx.EstHoldLocalProceedsMinor / 100.0):0}cr here)");
+                hasSegment = true;
+            }
+            if (ctx.BestRemoteBidMinor > 0L && !string.IsNullOrEmpty(ctx.BestRemoteBidPortName))
+            {
+                if (hasSegment) sb.Append("  ·  ");
+                sb.Append($"Best Remote: <b>{ctx.BestRemoteBidMinor / 100m:0.00}cr</b> @ {MushProtocol.EscapeUnityRichText(ctx.BestRemoteBidPortName)}");
+                if (ctx.RemoteSpreadVsAskMinor > 0L)
+                    sb.Append($" <color=#55EEAA><b>(+{Math.Round(ctx.RemoteSpreadVsAskMinor / 100.0):0}cr/t)</b></color>");
+            }
+
+            _historyLiveLabel.text = sb.ToString();
+
+            bool showSell = ctx.CanSellHeld && ctx.LiveBidMinor > 0L;
+            bool showBuy = ctx.CanBuyHere || !showSell;
+            if (_historySellJumpBtn != null)
+            {
+                _historySellJumpBtn.gameObject.SetActive(showSell);
+                if (showSell && _historySellJumpBtnLbl != null)
+                    _historySellJumpBtnLbl.text = $"SELL HELD ({ctx.HoldQty}t)";
+            }
+            if (_historyBuyJumpBtn != null)
+            {
+                _historyBuyJumpBtn.gameObject.SetActive(showBuy);
+                if (_historyBuyJumpBtnLbl != null)
+                    _historyBuyJumpBtnLbl.text = ctx.CanBuyHere ? "BUY ON EXCHANGE" : "VIEW EXCHANGE";
+                var buyRt = _historyBuyJumpBtn.GetComponent<RectTransform>();
+                if (buyRt != null)
+                {
+                    SetRect(
+                        buyRt,
+                        new Vector2(1f, 0f),
+                        new Vector2(1f, 1f),
+                        showSell ? new Vector2(-286f, 4f) : new Vector2(-144f, 4f),
+                        showSell ? new Vector2(-148f, -4f) : new Vector2(-8f, -4f));
+                }
+            }
+            SetRect(_historyLiveLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(showSell ? -292f : -150f, -2f));
+            _historyLiveStrip.SetActive(true);
+            UpdateHistoryVerticalLayout();
         }
 
         public void RefreshPersonalPostPricingAssistant()
@@ -1295,6 +1439,7 @@ namespace TacSim.UI
                     }
                 }
 
+                RefreshHistoryLiveStrip();
                 RebuildDebtCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
@@ -1413,6 +1558,7 @@ namespace TacSim.UI
                     SelectedHistoryGood = code;
                     HighlightGoodButtons(idx);
                     ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(code)}</b>...");
+                    RefreshHistoryLiveStrip();
                     _emitCommand?.Invoke($"+market/history tacsim:{code}");
                 });
                 _goodBtnImages.Add(b.GetComponent<Image>());
@@ -1466,6 +1612,23 @@ namespace TacSim.UI
             chartHlg.childForceExpandWidth = true;
             chartHlg.childForceExpandHeight = false;
             _historyChartBarsRoot = chartBox.transform;
+
+            _historyLiveStrip = CreatePanel(HistoryTabBody.transform, "HistoryLiveBookStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -198f), new Vector2(0f, -162f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
+            CreatePanel(_historyLiveStrip.transform, "HistoryLiveAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 0.98f, 1f));
+            _historyLiveLabel = CreateText(_historyLiveStrip.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _historyLiveLabel.supportRichText = true;
+            _historyLiveLabel.resizeTextForBestFit = true;
+            _historyLiveLabel.resizeTextMinSize = 9;
+            _historyLiveLabel.resizeTextMaxSize = 12;
+            SetRect(_historyLiveLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-292f, -2f));
+            _historyBuyJumpBtn = CreateButton(_historyLiveStrip.transform, "BUY ON EXCHANGE", new Color(0.14f, 0.46f, 0.60f), () => TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
+            _historyBuyJumpBtnLbl = _historyBuyJumpBtn.GetComponentInChildren<Text>();
+            SetRect(_historyBuyJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-286f, 4f), new Vector2(-148f, -4f));
+            _historySellJumpBtn = CreateButton(_historyLiveStrip.transform, "SELL HELD", new Color(0.16f, 0.52f, 0.36f), () => TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
+            _historySellJumpBtnLbl = _historySellJumpBtn.GetComponentInChildren<Text>();
+            SetRect(_historySellJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 4f), new Vector2(-8f, -4f));
+            _historySellJumpBtn.gameObject.SetActive(false);
+            _historyLiveStrip.SetActive(false);
 
             _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -228f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
             var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);

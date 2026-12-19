@@ -2754,6 +2754,10 @@ namespace TacSim.UI
                 SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
                 OnCommandSubmitted?.Invoke("+market/list");
             };
+            EconomyPanels.OnJumpToExchangeRequested += (goodCode, preferSellBids) =>
+            {
+                JumpFromHistoryToExchange(goodCode, preferSellBids);
+            };
 
             _sailingTabBody.SetActive(false);
             _tradePanel.SetActive(false);
@@ -6428,7 +6432,9 @@ namespace TacSim.UI
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
             {
                 EconomyPanels?.IngestTabEchoLines(tab, _tabEchoLines[tab]);
-                if (tab == TradeTerminalTab.Industry)
+                if (tab == TradeTerminalTab.History)
+                    EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
+                else if (tab == TradeTerminalTab.Industry)
                     EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
             }
             else if (tab == TradeTerminalTab.Sailing)
@@ -6460,6 +6466,18 @@ namespace TacSim.UI
                 RebuildListingCards();
             if (_listingsScrollRect != null)
                 _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void JumpFromHistoryToExchange(string goodCode, bool preferSellBids = false)
+        {
+            string normalized = (goodCode ?? string.Empty).Trim();
+            _exchangeOnlyInHold = false;
+            _exchangeOnlyProfitable = false;
+            _exchangeSpreadsFromHereOnly = false;
+            RefreshExchangeQuickFilterVisuals();
+            SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
+            SelectExchangeListingFilter(preferSellBids ? ExchangeListingFilter.SellBids : ExchangeListingFilter.BuyAsks);
+            SetExchangeSearchQuery(normalized);
         }
 
         public void SetExchangeSearchQuery(string query)
@@ -7268,6 +7286,7 @@ namespace TacSim.UI
         {
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
+            EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&

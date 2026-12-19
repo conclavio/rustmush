@@ -3561,6 +3561,162 @@ namespace TacSim.World
             return true;
         }
 
+        // ── Wave NG: 24-Week Price History Live Exchange Book & Hold Context ────────
+
+        public struct HistoryLiveBookContext
+        {
+            public string GoodSlug;
+            public bool IsSupply;
+            public long LiveAskMinor;
+            public int LiveAskQty;
+            public long LiveBidMinor;
+            public int LiveBidQty;
+            public double? LiveAskVsAvgPct;
+            public double? LiveBidVsAvgPct;
+            public int HoldQty;
+            public long EstHoldLocalProceedsMinor;
+            public int AffordableBuyUnits;
+            public string BestRemoteBidPortName;
+            public long BestRemoteBidMinor;
+            public long RemoteSpreadVsAskMinor;
+            public bool CanBuyHere;
+            public bool CanSellHeld;
+        }
+
+        /// <summary>
+        /// Wave NG: Evaluates the selected 24-week price-history commodity against live docked
+        /// Exchange asks/bids (falling back to current-port Daily Port Bulletin quotes),
+        /// current ship hold quantity/valuation, credit affordability, and best remote port bid.
+        /// </summary>
+        public bool TryEvaluateHistoryLiveBookContext(
+            string goodCode,
+            double? askAvgMajor,
+            double? bidAvgMajor,
+            out HistoryLiveBookContext ctx)
+        {
+            ctx = default;
+            if (string.IsNullOrWhiteSpace(goodCode)) return false;
+            string slug = CanonicalCargoGoodSlug(goodCode);
+            if (string.IsNullOrEmpty(slug)) slug = NormalizeGoodSlug(goodCode);
+            if (string.IsNullOrEmpty(slug)) return false;
+
+            bool isSupply = string.Equals(slug, "propellant", StringComparison.Ordinal) ||
+                            string.Equals(slug, "provisions", StringComparison.Ordinal);
+
+            long bestAsk = 0L;
+            int totalAskQty = 0;
+            long bestBid = 0L;
+            int totalBidQty = 0;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.Quantity <= 0) continue;
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (!string.Equals(g, slug, StringComparison.Ordinal)) continue;
+                    if (!row.IsWantedBid)
+                    {
+                        totalAskQty += row.Quantity;
+                        if (bestAsk == 0L || price < bestAsk) bestAsk = price;
+                    }
+                    else if (row.IsFunded)
+                    {
+                        totalBidQty += row.Quantity;
+                        if (price > bestBid) bestBid = price;
+                    }
+                }
+            }
+
+            if (bestAsk == 0L || bestBid == 0L)
+            {
+                var quotes = GetBulletinQuotesForGood(slug);
+                string curVen = (ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null) continue;
+                        bool isHere = q.IsCurrentPort ||
+                            (!string.IsNullOrEmpty(curVen) &&
+                             (string.Equals(q.PortId, curVen, StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(q.Venue, curVen, StringComparison.OrdinalIgnoreCase)));
+                        if (!isHere) continue;
+                        if (bestAsk == 0L && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
+                        {
+                            bestAsk = q.BestAskMinor.Value;
+                            totalAskQty = Math.Max(totalAskQty, q.AskQuantity);
+                        }
+                        if (bestBid == 0L && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
+                        {
+                            bestBid = q.BestBidMinor.Value;
+                            totalBidQty = Math.Max(totalBidQty, q.BidQuantity);
+                        }
+                    }
+                }
+            }
+
+            int holdQty = isSupply
+                ? GetHoldCommodityQuantity(slug)
+                : Math.Max(GetHoldQuantityForSlug(slug), GetHoldCommodityQuantity(slug));
+
+            string remotePortName = string.Empty;
+            long remoteBidMinor = 0L;
+            if (TryGetBestBulletinBid(slug, out var bestRemote, excludeCurrentPort: true) &&
+                bestRemote != null && bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
+            {
+                remotePortName = !string.IsNullOrEmpty(bestRemote.PortName) ? bestRemote.PortName : bestRemote.PortId;
+                remoteBidMinor = bestRemote.BestBidMinor.Value;
+            }
+
+            if (bestAsk <= 0L && bestBid <= 0L && holdQty <= 0 && remoteBidMinor <= 0L)
+                return false;
+
+            double? askVsAvg = null;
+            if (bestAsk > 0L && askAvgMajor.HasValue && askAvgMajor.Value > 0.0001)
+                askVsAvg = (((bestAsk / 100.0) - askAvgMajor.Value) / askAvgMajor.Value) * 100.0;
+
+            double? bidVsAvg = null;
+            if (bestBid > 0L && bidAvgMajor.HasValue && bidAvgMajor.Value > 0.0001)
+                bidVsAvg = (((bestBid / 100.0) - bidAvgMajor.Value) / bidAvgMajor.Value) * 100.0;
+
+            int affordable = 0;
+            if (bestAsk > 0L && CreditsMinor > 0L)
+            {
+                int byCredits = (int)Math.Min(int.MaxValue, CreditsMinor / bestAsk);
+                affordable = totalAskQty > 0 ? Math.Min(totalAskQty, byCredits) : byCredits;
+            }
+
+            long remoteSpread = (bestAsk > 0L && remoteBidMinor > bestAsk)
+                ? (remoteBidMinor - bestAsk)
+                : 0L;
+
+            ctx = new HistoryLiveBookContext
+            {
+                GoodSlug = slug,
+                IsSupply = isSupply,
+                LiveAskMinor = bestAsk,
+                LiveAskQty = totalAskQty,
+                LiveBidMinor = bestBid,
+                LiveBidQty = totalBidQty,
+                LiveAskVsAvgPct = askVsAvg,
+                LiveBidVsAvgPct = bidVsAvg,
+                HoldQty = holdQty,
+                EstHoldLocalProceedsMinor = (!isSupply && holdQty > 0 && bestBid > 0L) ? bestBid * holdQty : 0L,
+                AffordableBuyUnits = affordable,
+                BestRemoteBidPortName = remotePortName,
+                BestRemoteBidMinor = remoteBidMinor,
+                RemoteSpreadVsAskMinor = remoteSpread,
+                CanBuyHere = bestAsk > 0L,
+                CanSellHeld = !isSupply && holdQty > 0
+            };
+            return true;
+        }
+
         public struct CoopBuyoutForecast
         {
             public long ShortfallMinor;

@@ -5218,5 +5218,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNG_PriceHistoryLiveBookContextAndExchangeJump()
+        {
+            var rootGo = new GameObject("WaveNGHistoryLiveBridgeTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""credits_text"": ""1,000.00cr"",
+                    ""listings"": [
+                        { ""id"": 701, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 30, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"" },
+                        { ""id"": 702, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 25, ""unit_price_minor"": 8500, ""price_text"": ""85.00cr"", ""funded"": true },
+                        { ""id"": 703, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Ceres House"", ""available_qty"": 20, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"" }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 34, ""published_ic_secs"": 2937600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 9000, ""best_ask_text"": ""90.00cr"", ""ask_qty"": 30, ""best_bid_minor"": 8500, ""best_bid_text"": ""85.00cr"", ""bid_qty"": 25, ""is_current_port"": true },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 13500, ""best_bid_text"": ""135.00cr"", ""bid_qty"": 80, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#1010"", ""hull_name"": ""Chart Trader"", ""docked"": true,
+                        ""stowage"": {
+                            ""cargo_kg"": 12000, ""cargo_limit_kg"": 100000,
+                            ""items"": [
+                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 12, ""unit"": ""t"", ""mass_kg"": 12000 }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "House prices of metals here, by IC week, newest first (2):",
+                    "  this IC week: ask 90.00cr, bid 85.00cr",
+                    "  last IC week: ask 110.00cr, bid 105.00cr"
+                });
+
+                // 1. Live book context strip compares live ask/bid vs 24w avg (avg ask = 100cr -> -10%), shows hold valuation and best remote bid
+                Assert.IsTrue(hud.EconomyPanels.IsHistoryLiveStripVisible);
+                StringAssert.Contains("Ask <b>90.00cr</b>", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("-10% vs 24w", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("afford 11", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("Hold: 12t", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("~1020cr here", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("135.00cr", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                StringAssert.Contains("+45cr/t", hud.EconomyPanels.HistoryLiveSummarySnapshot);
+                Assert.IsTrue(hud.EconomyPanels.IsHistoryBuyJumpVisible);
+                Assert.IsTrue(hud.EconomyPanels.IsHistorySellJumpVisible);
+                Assert.AreEqual("SELL HELD (12t)", hud.EconomyPanels.HistorySellJumpLabelSnapshot);
+
+                // 2. 1-click Buy jump switches to Exchange Book filtered to BuyAsks + "metals"
+                Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
+                Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
+                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
+
+                // 3. 1-click Sell Held jump switches to Exchange Book filtered to SellBids + "metals"
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
+                Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
+                Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
+                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
