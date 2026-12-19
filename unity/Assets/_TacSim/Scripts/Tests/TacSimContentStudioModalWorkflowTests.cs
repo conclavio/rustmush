@@ -851,5 +851,40 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void CorridorView_OuterBodyPresetsAndTransferMatrix_AuditAt100AndReportReachability()
+        {
+            var host = new GameObject("OuterPresetHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimCorridorView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": {} }");
+                doc = TacSimOuterBodiesModel.StampOuterBodyPreset(doc, "main_belt_metallic", out _);
+                view.Refresh(doc, "main_belt_metallic", ContentStudioCatalog.Empty());
+
+                string trojanId = view.TriggerStampOuterBodyPreset("trojan_ice_cluster");
+                Assert.AreEqual("trojan_ice_cluster", trojanId);
+                Assert.IsNotNull(committed);
+
+                committed = TacSimOuterBodiesModel.StampOuterBodyPreset(committed, "jovian_ice_moon", out _);
+                committed = TacSimOuterBodiesModel.StampOuterBodyPreset(committed, "kuiper_dwarf_world", out _);
+                view.Refresh(committed, "main_belt_metallic", ContentStudioCatalog.Empty());
+
+                Assert.IsNotNull(view.LastOuterBodiesAudit);
+                Assert.AreEqual(100, view.LastOuterBodiesAudit.HealthScore);
+                Assert.IsNotNull(view.LastOuterTransferMatrix);
+                Assert.AreEqual(3, view.LastOuterTransferMatrix.TotalDestinations);
+                Assert.AreEqual(2, view.LastOuterTransferMatrix.WithinDrayTankCount);
+                Assert.AreEqual(1, view.LastOuterTransferMatrix.ExceedsDrayTankCount);
+                Assert.AreEqual("trojan_ice_cluster", view.LastOuterTransferMatrix.NearestBodyId);
+                Assert.AreEqual("kuiper_dwarf_world", view.LastOuterTransferMatrix.FarthestBodyId);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

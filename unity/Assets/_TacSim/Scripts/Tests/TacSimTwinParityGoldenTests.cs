@@ -765,6 +765,46 @@ namespace TacSim.Tests
                 Assert.AreEqual(f.Int("engagementDistanceM", -1), sc.EngagementDistanceM, $"form={fid} dist");
                 Assert.AreEqual(100, audit.EncounterScore, $"form={fid} audit");
             }
+
+            // Outer Bodies Archetype Presets & Transfer Reachability Matrix (engine #28)
+            var outSec = fx["outerBodiesPresetsAndMatrix"];
+            var outerDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": {} }");
+            var outPresets = outSec["presets"].AsArray();
+            for (int i = 0; i < outPresets.Count; i++)
+                outerDoc = TacSimOuterBodiesModel.StampOuterBodyPreset(outerDoc, outPresets[i].AsString(""), out _);
+
+            var outAudit = TacSimOuterBodiesModel.AuditOuterBodies(outerDoc);
+            var expOut = outSec["expected"];
+            Assert.AreEqual(expOut.Int("bodyCount", -1), outAudit.BodyCount);
+            Assert.AreEqual(0, outAudit.ErrorCount);
+            Assert.AreEqual(0, outAudit.WarningCount);
+            Assert.AreEqual(expOut.Int("healthScore", -1), outAudit.HealthScore);
+
+            var matrix = TacSimOuterBodiesModel.ComputeOuterTransferMatrix(
+                outerDoc,
+                outSec.Str("originId", ""),
+                outSec.Double("dayOffset", 0.0),
+                outSec.Double("accelMg", 500.0));
+            Assert.AreEqual(expOut.Int("totalDestinations", -1), matrix.TotalDestinations);
+            Assert.AreEqual(expOut.Int("withinDrayTankCount", -1), matrix.WithinDrayTankCount);
+            Assert.AreEqual(expOut.Int("exceedsDrayTankCount", -1), matrix.ExceedsDrayTankCount);
+            Assert.AreEqual(expOut.Str("nearestBodyId", ""), matrix.NearestBodyId);
+            Assert.AreEqual(expOut.Double("nearestDurationDays", -1), matrix.NearestDurationDays, 0.01);
+            Assert.AreEqual(expOut.Str("farthestBodyId", ""), matrix.FarthestBodyId);
+            Assert.AreEqual(expOut.Double("farthestDurationDays", -1), matrix.FarthestDurationDays, 0.01);
+            var expRows = expOut["rows"].AsArray();
+            Assert.AreEqual(expRows.Count, matrix.Rows.Count);
+            for (int i = 0; i < expRows.Count; i++)
+            {
+                var er = expRows[i];
+                var gr = matrix.Rows[i];
+                Assert.AreEqual(er.Str("toId", ""), gr.ToId);
+                Assert.AreEqual(er.Double("distanceAu", -1), gr.DistanceAu, 0.001);
+                Assert.AreEqual(er.Double("durationDays", -1), gr.DurationDays, 0.01);
+                Assert.AreEqual(er.Double("totalDeltaVKms", -1), gr.TotalDeltaVKms, 0.1);
+                Assert.AreEqual(er.Double("drayPropellantNeedT", -1), gr.DrayPropellantNeedT, 0.1);
+                Assert.AreEqual(er.Bool("exceedsDrayTankage", false), gr.ExceedsDrayTankage);
+            }
         }
     }
 }

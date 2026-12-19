@@ -712,5 +712,27 @@
       { "id": "ridge_hold", "mode": "hold", "redCount": 6, "blueCount": 6, "engagementDistanceM": 560 },
       { "id": "close_brawl", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 260 }
     ]
+  },
+  "outerBodiesPresetsAndMatrix": {
+    "presets": ["main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "kuiper_dwarf_world"],
+    "originId": "main_belt_metallic",
+    "dayOffset": 0,
+    "accelMg": 500,
+    "expected": {
+      "bodyCount": 4,
+      "healthScore": 100,
+      "totalDestinations": 3,
+      "withinDrayTankCount": 2,
+      "exceedsDrayTankCount": 1,
+      "nearestBodyId": "trojan_ice_cluster",
+      "nearestDurationDays": 9.5,
+      "farthestBodyId": "kuiper_dwarf_world",
+      "farthestDurationDays": 26.17,
+      "rows": [
+        { "toId": "trojan_ice_cluster", "distanceAu": 5.52, "durationDays": 9.5, "totalDeltaVKms": 4024.6, "drayPropellantNeedT": 55.0, "exceedsDrayTankage": false },
+        { "toId": "jovian_ice_moon", "distanceAu": 7.478, "durationDays": 11.06, "totalDeltaVKms": 4684.2, "drayPropellantNeedT": 64.8, "exceedsDrayTankage": false },
+        { "toId": "kuiper_dwarf_world", "distanceAu": 41.897, "durationDays": 26.17, "totalDeltaVKms": 11087.4, "drayPropellantNeedT": 174.0, "exceedsDrayTankage": true }
+      ]
+    }
   }
 }

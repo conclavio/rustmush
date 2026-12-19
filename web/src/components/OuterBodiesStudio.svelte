@@ -7,20 +7,24 @@
     KNOWN_ORE_FAMILIES,
     KNOWN_OUTER_KINDS,
     KNOWN_SPECTRAL_CLASSES,
+    OUTER_BODY_PRESETS,
     PARENT_ORBIT_AU,
     addOuterBody,
     analyzeOuterBodiesPack,
     auditOuterBodiesPack,
     bodyPositionAuAtDay,
     computeFlipBurnTransit,
+    computeOuterTransferMatrix,
     duplicateOuterBody,
     findOptimalTransitWindow,
     indexBodiesById,
     removeOuterBody,
     repairOuterBodiesMetadata,
     resolveParentOrbitSpec,
+    stampOuterBodyPreset,
     updateOuterBodyMetadata,
     type EphemerisBodySummary,
+    type OuterBodyPresetId,
   } from "../lib/content/outer-bodies-studio";
 
   let {
@@ -40,6 +44,7 @@
   let driveAccelMg = $state(1000);
   let newBodyId = $state("");
   let newBodyKind = $state<"asteroid_cluster" | "moon" | "planet">("asteroid_cluster");
+  let selectedPresetId = $state<OuterBodyPresetId>("main_belt_metallic");
   let removeError = $state("");
 
   const report = $derived.by(() => analyzeOuterBodiesPack(doc));
@@ -92,6 +97,11 @@
       driveAccelMg,
       bodiesById,
     );
+  });
+
+  const transferMatrix = $derived.by(() => {
+    if (!activeBody || report.bodies.length < 2) return null;
+    return computeOuterTransferMatrix(doc, activeBody.id, dayOffset, driveAccelMg);
   });
 
   // Logarithmic radial mapping so Main Belt (2.5 AU) and Neptune (30 AU) both read clearly.
@@ -195,6 +205,14 @@
     onSelectBody?.(res.bodyId);
   }
 
+  function handleStampPreset() {
+    removeError = "";
+    const res = stampOuterBodyPreset(doc, selectedPresetId);
+    if (!res.bodyId) return;
+    onChange(res.doc);
+    onSelectBody?.(res.bodyId);
+  }
+
   function handleDuplicateBody() {
     if (!activeBody) return;
     removeError = "";
@@ -263,6 +281,12 @@
         <option value="planet">planet</option>
       </select>
       <button type="button" class="jump-btn" onclick={handleAddBody}>+ Add Body</button>
+      <select aria-label="Outer body preset" bind:value={selectedPresetId}>
+        {#each OUTER_BODY_PRESETS as p (p.id)}
+          <option value={p.id}>{p.label}</option>
+        {/each}
+      </select>
+      <button type="button" class="jump-btn" onclick={handleStampPreset}>Stamp Preset Body</button>
       <button type="button" class="jump-btn" onclick={handleDuplicateBody}>Duplicate Body</button>
       <button
         type="button"
@@ -436,6 +460,26 @@
                 {/if}
               </div>
             {/if}
+          {/if}
+          {#if transferMatrix && transferMatrix.rows.length > 0}
+            <div class="window-row" data-testid="outer-transfer-matrix">
+              <span>
+                Reachable on 80t Dray tank: <strong>{transferMatrix.withinDrayTankCount}/{transferMatrix.totalDestinations}</strong>
+                (nearest: {transferMatrix.nearestBodyId} · {transferMatrix.nearestDurationDays}d)
+              </span>
+              <div class="pill-row">
+                {#each transferMatrix.rows.slice(0, 6) as row (row.toId)}
+                  <button
+                    type="button"
+                    class="jump-btn"
+                    class:tank-warn={row.exceedsDrayTankage}
+                    onclick={() => (targetBodyId = row.toId)}
+                  >
+                    {row.toId}: {row.durationDays}d ({row.drayPropellantNeedT}t)
+                  </button>
+                {/each}
+              </div>
+            </div>
           {/if}
         </div>
 

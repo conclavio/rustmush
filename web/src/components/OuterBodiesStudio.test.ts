@@ -110,4 +110,31 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
       countBeforeRemove - 1,
     );
   });
+
+  it("stamps outer body archetype presets and displays clickable Dray tankage transfer matrix", async () => {
+    let currentDoc = makeOuterBodiesPack();
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+    const { getByRole, getByLabelText, getByTestId, rerender } = render(CorridorStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    await fireEvent.change(getByLabelText("Outer body preset"), {
+      target: { value: "trojan_ice_cluster" },
+    });
+    await fireEvent.click(getByRole("button", { name: "Stamp Preset Body" }));
+    const entries = (currentDoc as { entries: Record<string, { def: { zone: string } }> }).entries;
+    expect(entries.trojan_ice_cluster).toBeTruthy();
+    expect(entries.trojan_ice_cluster!.def.zone).toBe("frontier");
+
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    const matrixEl = getByTestId("outer-transfer-matrix");
+    expect(matrixEl.textContent).toContain("Reachable on 80t Dray tank:");
+    expect(matrixEl.textContent).toContain("trojan_ice_cluster");
+  });
 });
