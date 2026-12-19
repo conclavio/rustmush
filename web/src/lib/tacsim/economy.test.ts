@@ -14,6 +14,7 @@ import { GameApp } from "../game.svelte";
 import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
 import {
+  auditIndustryOrder,
   buildArbitrageLoopCommands,
   evaluateAndRankJobBoardCards,
   formatEscortPostCommand,
@@ -37,6 +38,7 @@ import {
   foldSailingOrderLines,
   foldSortieBoardLines,
   HISTORY_GOODS,
+  isIndustryOrderCancelPastHalf,
   isStandingOrderEligibleGood,
   isValidHullDbref,
   isValidPersonalPostTarget,
@@ -48,6 +50,7 @@ import {
   parseCoopStatementLines,
   parseCoreLines,
   parseDebtLines,
+  parseIndustryOrderLines,
   parseJobBoardLines,
   parseMarketHistoryLines,
   parseMiningClaimsLines,
@@ -67,6 +70,8 @@ import {
   computeDockedTurnaroundPlan,
   computeRouteSupplyTopUps,
   computeSmartVendorQuickBuy,
+  decodePortTradeFeed,
+  emptyPortTradeSnapshot,
   emptyStowageSnapshot,
   evaluateSailingPlanPnl,
   findBestOutboundArbitrageForPort,
@@ -1149,5 +1154,131 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("Review PR 3 / T-22: Waves NS-NU alignment (B-156..B-159, B-173..B-180)", () => {
+    // 1. B-156 + B-173 + B-179 + B-180: +yard dotted tacsim.part.* shortfalls, AwaitingDelivery cancel lock,
+    //    fresh header reset + latest-wins dedup, and single-L "canceled" phase
+    const board = parseIndustryOrderLines([
+      "The works here: 2 slots, 1 free.",
+      "  Order 5: metals x1, running, 1 of 10 work units.",
+      "The yard here: 2 slots, 0 free.",
+      "  Order 9: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1, 2 tacsim.part.sensor.lidar_s1.",
+      "  Order 10: dray x1, done, delivering.",
+      "  Order 11: dray x1, canceled.",
+    ]);
+    expect(board.facilityKind).toBe("yard");
+    expect(board.orders).toHaveLength(3); // works Order 5 cleared on fresh yard header (B-179)
+    expect(board.orders[0]!.shortfalls).toEqual([
+      { goodSlug: "tacsim.part.plant.hauler_mk1", requiredQty: 1 },
+      { goodSlug: "tacsim.part.sensor.lidar_s1", requiredQty: 2 },
+    ]);
+    expect(isIndustryOrderCancelPastHalf(board.orders[1]!)).toBe(true); // B-173 done, delivering
+    expect(board.orders[2]!.phase).toBe("closed"); // B-180 single-L canceled
+
+    // B-178 + B-180: shortfalls[0] missing ask does NOT steal shortfalls[1]'s price; ask depth caps buyable qty;
+    //                hasKnownBalance=false does NOT disable Pay Bill at 0cr, hasKnownBalance=true DOES
+    const yardOrder = board.orders[0]!;
+    const auditNoFirstAsk = auditIndustryOrder(
+      yardOrder,
+      [{ good: "tacsim.part.plant.hauler_mk1", qty: 1 }],
+      [{ goodId: "tacsim.part.sensor.lidar_s1", unitPriceMinor: 50_000, quantity: 1 }],
+      10_000,
+      true,
+    );
+    expect(auditNoFirstAsk.deliveries[0]?.command).toBe("+yard/deliver 9=tacsim.part.plant.hauler_mk1 1");
+    expect(auditNoFirstAsk.nextLineAskMinor).toBe(0); // B-178: did NOT steal shortfalls[1]!
+    expect(auditNoFirstAsk.canAffordNextLine).toBe(true);
+    expect(auditNoFirstAsk.fullBillAskMinor).toBe(50_000); // capped at qty 1 available, not qty 2
+
+    const auditThinFirstAsk = auditIndustryOrder(
+      parseIndustryOrderLines([
+        "The works here: 2 slots, 1 free.",
+        "  Order 21: fittings x1, booked, short 20 metals.",
+      ]).orders[0]!,
+      [],
+      [{ goodId: "metals", unitPriceMinor: 20_000, quantity: 2 }],
+      50_000, // affords 2t (40_000), would NOT afford 20t (400_000)
+      true,
+    );
+    expect(auditThinFirstAsk.nextLineAskMinor).toBe(40_000);
+    expect(auditThinFirstAsk.canAffordNextLine).toBe(true);
+
+    const auditPreHydration = auditIndustryOrder(
+      parseIndustryOrderLines([
+        "The works here: 2 slots, 1 free.",
+        "  Order 22: fittings x1, booked, short 5 metals.",
+      ]).orders[0]!,
+      [],
+      [{ goodId: "metals", unitPriceMinor: 20_000, quantity: 10 }],
+      0,
+      false,
+    );
+    expect(auditPreHydration.canAffordNextLine).toBe(true);
+
+    // 2. B-157 + B-158 + B-175 + B-176: 0cr known balance fails bond; Escort rejects hull name & missing hull excluded;
+    //    Haul checks volume, ore stowage, provisions locker, and sub-tonne mass
+    expect(resolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "Slack Water")).toBeNull();
+    expect(resolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "#402")).toBe("+escort/accept 4 with=#402 go");
+
+    const jobCards = parseJobBoardLines([
+      "Haul: carry 40 30 mm AP rounds to Stickney Yards. Pays 200.00cr, bond 50.00cr.",
+      "  3 IC days; posted by Armorer. Take it: +haul/accept 301",
+      "Haul: carry 40 yard fittings, crated to Stickney Yards. Pays 4,000.00cr.",
+      "  5 IC days; posted by Yard. Take it: +haul/accept 302",
+      "Haul: carry 10 metal ore, run-of-mine to Ceres Freeport. Pays 900.00cr.",
+      "  5 IC days; posted by Miner. Take it: +haul/accept 303",
+      "Haul: carry 80 voyage provisions to Voltaire Anchorage. Pays 600.00cr.",
+      "  3 IC days; posted by Station. Take it: +haul/accept 304",
+      "Escort: escort Slack Water to Stickney Yards. Pays 1,500.00cr, bond 300.00cr.",
+      "  4 IC days; posted by Captain. Take it: +escort/accept 305 with=<hull>",
+    ]);
+    const rankedZeroCr = evaluateAndRankJobBoardCards({
+      cards: jobCards,
+      freeHoldTonnes: 50,
+      freeHoldKg: 50_000,
+      freeHoldL: 60_000, // 40 industrial_parts = 92,000 L -> Over volume!
+      freeStoresDays: 90, // 80 provisions -> Fits locker!
+      hasHoldCapacity: true,
+      hullClass: "Dray", // rejects stow.ore!
+      activeHullRef: "", // missing hull -> Escort NOT takeable!
+      availCreditsMinor: 0,
+      hasKnownBalance: true,
+    });
+    const bySubject = (needle: string) => rankedZeroCr.cards.find((c) => c.card.subject.includes(needle))!;
+    expect(bySubject("40 30 mm AP rounds").economics.fitsHold).toBe(true);
+    expect(bySubject("40 30 mm AP rounds").economics.holdFitText).toContain("0.04/50t free"); // sub-tonne precision
+    expect(bySubject("40 30 mm AP rounds").economics.affordsBond).toBe(false); // B-157 0cr known balance
+    expect(bySubject("40 30 mm AP rounds").economics.isTakeable).toBe(false);
+    expect(bySubject("40 yard fittings").economics.fitsHold).toBe(false); // B-176 packed volume
+    expect(bySubject("40 yard fittings").economics.holdFitText).toContain("Over volume");
+    expect(bySubject("10 metal ore").economics.fitsHold).toBe(false); // B-176 stow.ore on Dray
+    expect(bySubject("10 metal ore").economics.holdFitText).toContain("Ore hold required");
+    expect(bySubject("80 voyage provisions").economics.fitsHold).toBe(true); // B-176 provisions locker
+    expect(bySubject("80 voyage provisions").economics.holdFitText).toBe("Fits locker (80/90d free)");
+    expect(bySubject("escort Slack Water").economics.missingHull).toBe(true); // B-175
+    expect(bySubject("escort Slack Water").economics.isTakeable).toBe(false);
+    expect(rankedZeroCr.takeableCount).toBe(1); // ONLY the unbonded 80 voyage provisions haul!
+
+    // 3. B-174: decodePortTradeFeed with ship: null yields hasAuthoritativeStowage=false & 0 cargoMaxKg
+    const noShipTrade = decodePortTradeFeed(
+      { enabled: true, venue: "ceres", credits_minor: 0, balance_text: "0.00cr", ship: null },
+      new Map(),
+      emptyPortTradeSnapshot(),
+    );
+    expect(noShipTrade.hasCreditBalance).toBe(true);
+    expect(noShipTrade.hasAuthoritativeStowage).toBe(false);
+    expect(noShipTrade.stowage.cargoMaxKg).toBe(0);
+
+    // 4. B-159: 16-order sailing plan with 12 done/skipped + 4 pending has 12 remaining slots
+    const mixedPlan = parseSailingPlanLines([
+      "The Slack Water's sailing plan (DR-02), revision 12: running.",
+      ...Array.from({ length: 12 }, (_, i) => `  ${i + 1}. stop — ${i % 2 === 0 ? "done" : "skipped"}`),
+      ...Array.from({ length: 4 }, (_, i) => `  ${i + 13}. stop — ${i === 0 ? "next" : "pending"}`),
+    ]);
+    expect(mixedPlan.orders).toHaveLength(16);
+    expect(mixedPlan.activeOrderCount).toBe(4);
+    expect(mixedPlan.remainingSlots).toBe(12);
+    expect(mixedPlan.isQueueFull).toBe(false);
   });
 });

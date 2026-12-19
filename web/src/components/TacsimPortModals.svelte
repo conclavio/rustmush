@@ -338,23 +338,55 @@
     exchangeSearchQuery = goodSlug;
   }
   let jobsTakeableOnly = $state(false);
+  const hasKnownTradeBalance = $derived(
+    Boolean(
+      app.tacsim.trade.hasCreditBalance ||
+        app.tacsim.trade.creditsMinor > 0 ||
+        (app.tacsim.trade.creditsText &&
+          app.tacsim.trade.creditsText !== "0.00 Cr" &&
+          app.tacsim.trade.creditsText !== "— cr" &&
+          app.tacsim.trade.creditsText !== "-- cr"),
+    ),
+  );
   const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
   const rankedJobBoard = $derived.by(() => {
-    const st = app.tacsim.trade.stowage;
-    const hasHoldCap = Boolean(st && typeof st.cargoMaxKg === "number" && st.cargoMaxKg > 0);
-    const freeHoldT = hasHoldCap
-      ? Math.floor(Math.max(0, (st?.cargoMaxKg ?? 0) - (st?.cargoKg ?? 0)) / 1000)
-      : 0;
-    const bestCargo = st
-      ? estimateBestDestinationCargoPayout(st, app.tacsim.trade.marketBulletins)
-      : null;
+    const tr = app.tacsim.trade;
+    const st = tr.stowage;
+    // Review B-174: Never invent a phantom 100t free hold when `ship: null` or stowage is unhydrated.
+    const hasHoldCap =
+      tr.hasAuthoritativeStowage !== false &&
+      Boolean(st && typeof st.cargoMaxKg === "number" && st.cargoMaxKg > 0);
+    const freeHoldKg = hasHoldCap ? Math.max(0, (st?.cargoMaxKg ?? 0) - (st?.cargoKg ?? 0)) : 0;
+    const freeHoldL =
+      hasHoldCap && typeof st?.cargoMaxL === "number" && st.cargoMaxL > 0
+        ? Math.max(0, st.cargoMaxL - (st.cargoL ?? 0))
+        : null;
+    const freeTankKg =
+      hasHoldCap && typeof st?.propellantMaxKg === "number" && st.propellantMaxKg > 0
+        ? Math.max(0, st.propellantMaxKg - (st.propellantKg ?? 0))
+        : null;
+    const freeStoresDays =
+      hasHoldCap && typeof st?.provisionsMaxCrewDays === "number" && st.provisionsMaxCrewDays > 0
+        ? Math.max(0, st.provisionsMaxCrewDays - (st.provisionsCrewDays ?? 0))
+        : null;
+    const freeHoldT = hasHoldCap ? Math.floor(freeHoldKg / 1000) : 0;
+    const bestCargo =
+      hasHoldCap && st ? estimateBestDestinationCargoPayout(st, tr.marketBulletins) : null;
     return evaluateAndRankJobBoardCards({
       cards: parsedJobCards,
       selectedDestPort: app.tacsim.selectedDestination,
       bestCargoDestPort: bestCargo?.portId ?? null,
       freeHoldTonnes: freeHoldT,
+      freeHoldKg,
+      freeHoldL,
+      freeTankKg,
+      freeStoresDays,
       hasHoldCapacity: hasHoldCap,
-      availCreditsMinor: app.tacsim.trade.creditsMinor,
+      hullClass: tr.hullClass ?? null,
+      hullUnit: tr.hullUnit ?? null,
+      activeHullRef: app.tacsim.activeHullRef ?? tr.hullId ?? "",
+      availCreditsMinor: tr.creditsMinor,
+      hasKnownBalance: hasKnownTradeBalance,
       goodsById: app.tacsim.goodsById,
     });
   });
@@ -1119,12 +1151,24 @@
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const parsedSailingPlan = $derived(parseSailingPlanLines(app.tacsim.sailingOrderLines ?? []));
   $effect(() => {
-    if (modal !== "sailing" || parsedSailingPlan.orders.length === 0) {
-      confirmClearPlanArmed = false;
-    }
+    // Review B-181: Disarm 2-click Clear Plan whenever modal leaves Sailing or plan mutates/refreshes.
+    void parsedSailingPlan.revision;
+    void parsedSailingPlan.orders.length;
+    void parsedSailingPlan.planState;
+    confirmClearPlanArmed = false;
+  });
+  $effect(() => {
+    // Review B-180: Disarm 2-click Industry Cancel on tab/modal switch, facility switch, or board refresh.
+    void parsedIndustryBoard.facilityKind;
+    void parsedIndustryBoard.slotsSummary;
+    void parsedIndustryBoard.orders.length;
     if (modal !== "trade" || tradeSubView !== "industry") {
       armedIndustryCancelKey = null;
+      return;
     }
+    armedIndustryCancelKey = null;
+  });
+  $effect(() => {
     if (modal !== "trade") {
       armedWithdrawListingId = null;
       armedWithdrawAllStale = false;
@@ -4464,8 +4508,22 @@
               </div>
             {/if}
             <div class="act-row">
-              <button type="button" class="ghost sm" onclick={() => runQuery("+works")}>Works Status</button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+yard")}>Shipyard Status</button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  armedIndustryCancelKey = null;
+                  runQuery("+works");
+                }}
+              >Works Status</button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  armedIndustryCancelKey = null;
+                  runQuery("+yard");
+                }}
+              >Shipyard Status</button>
               <button
                 type="button"
                 class="ghost sm"
@@ -4825,7 +4883,8 @@
                       {@const pct =
                         ord.progressTotal && ord.progressTotal > 0 && ord.progressDone !== null
                           ? Math.min(100, Math.round((ord.progressDone / ord.progressTotal) * 100))
-                          : ord.phase === "ready"
+                          : ord.phase === "ready" ||
+                              (ord.phase === "running" && ord.stateText.toLowerCase().includes("delivering"))
                             ? 100
                             : 0}
                       {@const orderKey = `${ord.facility}-${ord.orderId}`}
@@ -4834,6 +4893,7 @@
                         app.tacsim.trade.stowage?.cargoLines,
                         app.tacsim.trade.asks,
                         app.tacsim.trade.creditsMinor,
+                        hasKnownTradeBalance,
                       )}
                       <div class="action-card" class:ready-card={ord.phase === "ready"}>
                         <div class="ac-main">
@@ -5660,6 +5720,7 @@
                         return;
                       }
                       armedBackhaulKey = null;
+                      confirmClearPlanArmed = false;
                       const cmds = buildArbitrageLoopCommands({
                         goodSlug: bh.goodSlug,
                         quantity: bh.loadableQty,
@@ -5753,7 +5814,7 @@
                       <span class="muted">Rev {parsedSailingPlan.revision}</span>
                     {/if}
                     <span class="muted">
-                      ({parsedSailingPlan.orders.length}/{MAX_SAILING_PLAN_ORDERS} {parsedSailingPlan.orders.length === 1 ? "leg" : "legs"})
+                      ({parsedSailingPlan.activeOrderCount}/{MAX_SAILING_PLAN_ORDERS} {parsedSailingPlan.activeOrderCount === 1 ? "leg" : "legs"}{#if parsedSailingPlan.orders.length > parsedSailingPlan.activeOrderCount}{" "}· {parsedSailingPlan.orders.length - parsedSailingPlan.activeOrderCount} done{/if})
                     </span>
                     {#if parsedSailingPlan.isQueueFull}
                       <span class="plan-state-pill held">Queue Full</span>
@@ -5766,7 +5827,10 @@
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => onCmd("+ship/order resume")}
+                        onclick={() => {
+                          confirmClearPlanArmed = false;
+                          onCmd("+ship/order resume");
+                        }}
                       >
                         Resume Plan
                       </button>
@@ -5774,7 +5838,10 @@
                       <button
                         type="button"
                         class="ghost sm"
-                        onclick={() => onCmd("+ship/order pause")}
+                        onclick={() => {
+                          confirmClearPlanArmed = false;
+                          onCmd("+ship/order pause");
+                        }}
                       >
                         Pause Plan
                       </button>
@@ -5798,7 +5865,10 @@
                   <button
                     type="button"
                     class="ghost sm"
-                    onclick={() => runQuery("+ship/orders")}
+                    onclick={() => {
+                      confirmClearPlanArmed = false;
+                      runQuery("+ship/orders");
+                    }}
                   >
                     Refresh Orders
                   </button>
@@ -5853,6 +5923,7 @@
                             title={ord.moveUpCommand ?? "Cannot move earlier in queue"}
                             onclick={() => {
                               if (!ord.moveUpCommand) return;
+                              confirmClearPlanArmed = false;
                               onCmd(ord.moveUpCommand);
                               runQuery("+ship/orders");
                             }}
@@ -5867,6 +5938,7 @@
                             title={ord.moveDownCommand ?? "Already at end of queue"}
                             onclick={() => {
                               if (!ord.moveDownCommand) return;
+                              confirmClearPlanArmed = false;
                               onCmd(ord.moveDownCommand);
                               runQuery("+ship/orders");
                             }}
@@ -5876,14 +5948,20 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            onclick={() => onCmd(ord.skipCommand)}
+                            onclick={() => {
+                              confirmClearPlanArmed = false;
+                              onCmd(ord.skipCommand);
+                            }}
                           >
                             Skip
                           </button>
                           <button
                             type="button"
                             class="sellbtn sm"
-                            onclick={() => onCmd(ord.strikeCommand)}
+                            onclick={() => {
+                              confirmClearPlanArmed = false;
+                              onCmd(ord.strikeCommand);
+                            }}
                           >
                             Strike
                           </button>
@@ -5908,10 +5986,11 @@
                         disabled={sailingPlanBlock !== null || parsedSailingPlan.remainingSlots < 3}
                         title={sailingPlanBlock?.reason ??
                           (parsedSailingPlan.remainingSlots < 3
-                            ? `Need 3 free queue slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} used)`
+                            ? `Need 3 free queue slots (${parsedSailingPlan.activeOrderCount}/${MAX_SAILING_PLAN_ORDERS} active)`
                             : `Queue full buy -> depart -> sell loop for ${topSailingBulletinLoop.goodLabel}`)}
                         onclick={() => {
                           if (!sailingPlanBlock && parsedSailingPlan.remainingSlots >= 3 && topSailingBulletinLoop) {
+                            confirmClearPlanArmed = false;
                             const cmds = buildArbitrageLoopCommands({
                               goodSlug: topSailingBulletinLoop.goodSlug,
                               quantity: topSailingBulletinLoop.holdLoadQty,
@@ -5927,7 +6006,7 @@
                         {sailingPlanBlock
                           ? sailingPlanBlock.label
                           : parsedSailingPlan.remainingSlots < 3
-                            ? `Need 3 Slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS})`
+                            ? `Need 3 Slots (${parsedSailingPlan.activeOrderCount}/${MAX_SAILING_PLAN_ORDERS})`
                             : `Queue Top Loop: ${topSailingBulletinLoop.holdLoadQty}t ${topSailingBulletinLoop.goodLabel} → ${topSailingBulletinLoop.sellPortName} (+${Math.round(topSailingBulletinLoop.estLoadProfitMinor / 100)}cr)`}
                       </button>
                     {/if}
@@ -5956,10 +6035,11 @@
                       class="ghost sm"
                       disabled={parsedSailingPlan.remainingSlots < 2}
                       title={parsedSailingPlan.remainingSlots < 2
-                        ? `Need 2 free queue slots (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} used)`
+                        ? `Need 2 free queue slots (${parsedSailingPlan.activeOrderCount}/${MAX_SAILING_PLAN_ORDERS} active)`
                         : "Queue propellant + provisions fill orders"}
                       onclick={() => {
                         if (parsedSailingPlan.remainingSlots < 2) return;
+                        confirmClearPlanArmed = false;
                         onCmd("+ship/order buy propellant fill short=partial");
                         onCmd("+ship/order buy provisions fill short=partial");
                         runQuery("+ship/orders");
@@ -6082,18 +6162,19 @@
                     class="buybtn sm"
                     disabled={parsedSailingPlan.isQueueFull || legBuilderPreviewCmd === null || departLegBlocked}
                     title={parsedSailingPlan.isQueueFull
-                      ? `Queue full (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS} orders max)`
+                      ? `Queue full (${parsedSailingPlan.activeOrderCount}/${MAX_SAILING_PLAN_ORDERS} active orders max)`
                       : departLegBlocked
                         ? sailingUndockBlock?.reason
                         : legBuilderPreviewCmd ?? undefined}
                     onclick={() => {
                       if (parsedSailingPlan.isQueueFull || departLegBlocked || !legBuilderPreviewCmd) return;
+                      confirmClearPlanArmed = false;
                       onCmd(legBuilderPreviewCmd);
                       runQuery("+ship/orders");
                     }}
                   >
                     {parsedSailingPlan.isQueueFull
-                      ? `Queue Full (${parsedSailingPlan.orders.length}/${MAX_SAILING_PLAN_ORDERS})`
+                      ? `Queue Full (${parsedSailingPlan.activeOrderCount}/${MAX_SAILING_PLAN_ORDERS})`
                       : "Queue Leg"}
                   </button>
                 </div>

@@ -389,15 +389,21 @@ export interface PortTradeSnapshot {
   portName: string;
   creditsMinor: number;
   creditsText: string;
+  /** Review B-157/B-180: True once credits have been hydrated by server payload (distinguishes real 0.00cr from unhydrated). */
+  hasCreditBalance?: boolean;
   asks: PortListingRow[];
   bids: PortListingRow[];
   hasMore: boolean;
   nextAfterId: number | null;
   quotes: OpenBuyerQuote[];
   stowage: StowageSnapshot;
+  /** Review B-174: True only when stowage came from an authoritative ship/stowage payload (never phantom 100t when ship is null). */
+  hasAuthoritativeStowage?: boolean;
   /** The helm hull's dbref as the server writes it (`#123`); `null` with no hull. */
   hullId: string | null;
   hullName: string | null;
+  hullClass?: string | null;
+  hullUnit?: string | null;
   hullDocked: boolean;
   hullPort: string | null;
   voyage: PortVoyageSnapshot | null;
@@ -545,14 +551,18 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     portName: "",
     creditsMinor: 0,
     creditsText: "0.00 Cr",
+    hasCreditBalance: false,
     asks: [],
     bids: [],
     hasMore: false,
     nextAfterId: null,
     quotes: [],
     stowage: emptyStowageSnapshot(),
+    hasAuthoritativeStowage: false,
     hullId: null,
     hullName: null,
+    hullClass: null,
+    hullUnit: null,
     hullDocked: true,
     hullPort: null,
     voyage: null,
@@ -665,6 +675,16 @@ export function decodePortTradeFeed(
     previous.venueLabel;
 
   const creditObj = asObj(root["credit"]) ?? asObj(root["account"]);
+  const hasExplicitCreditsField =
+    (typeof root["balance_minor"] === "number" && Number.isFinite(root["balance_minor"])) ||
+    (typeof root["credits_minor"] === "number" && Number.isFinite(root["credits_minor"])) ||
+    Boolean(
+      creditObj &&
+        ((typeof creditObj["minor"] === "number" && Number.isFinite(creditObj["minor"])) ||
+          (typeof creditObj["balance_minor"] === "number" && Number.isFinite(creditObj["balance_minor"]))),
+    ) ||
+    Boolean(asStr(root["balance_text"]) || (creditObj ? asStr(creditObj["text"]) : "") || asStr(root["credits_text"]));
+  const hasCreditBalance = hasExplicitCreditsField || Boolean(previous.hasCreditBalance);
   const creditsMinor =
     typeof root["balance_minor"] === "number" && Number.isFinite(root["balance_minor"])
       ? Math.round(root["balance_minor"])
@@ -727,10 +747,35 @@ export function decodePortTradeFeed(
 
   const hullObj = asObj(root["ship"]) ?? asObj(root["hull"]);
   const shipCleared = "ship" in root && root["ship"] === null && !hullObj;
-  const stowage =
+  const parsedStowage =
     parseStowageNode(root["stowage"], goodsById) ??
-    (hullObj ? parseStowageNode(hullObj["stowage"], goodsById) : null) ??
-    previous.stowage;
+    (hullObj ? parseStowageNode(hullObj["stowage"], goodsById) : null);
+  const stowageCleared =
+    shipCleared ||
+    ("stowage" in root && root["stowage"] === null) ||
+    Boolean(hullObj && "stowage" in hullObj && hullObj["stowage"] === null);
+  // Review B-174: Never synthesize phantom 100t hold capacity when `ship: null` or stowage is unhydrated.
+  const stowage: StowageSnapshot = parsedStowage
+    ? parsedStowage
+    : stowageCleared
+      ? {
+          cargoKg: 0,
+          cargoMaxKg: 0,
+          cargoL: 0,
+          cargoMaxL: 0,
+          propellantKg: 0,
+          propellantMaxKg: 0,
+          provisionsCrewDays: 0,
+          provisionsMaxCrewDays: 0,
+          cargoLines: [],
+          supplyLines: [],
+        }
+      : previous.stowage;
+  const hasAuthoritativeStowage = parsedStowage
+    ? true
+    : stowageCleared
+      ? false
+      : Boolean(previous.hasAuthoritativeStowage);
 
   let berth: BerthGallerySnapshot | null = previous.berth;
   const berthObj = asObj(root["berth"]);
@@ -1007,12 +1052,14 @@ export function decodePortTradeFeed(
     portName,
     creditsMinor,
     creditsText,
+    hasCreditBalance,
     asks,
     bids,
     hasMore,
     nextAfterId,
     quotes,
     stowage,
+    hasAuthoritativeStowage,
     hullId: hullObj
       ? asStr(hullObj["hull_id"]) || previous.hullId
       : shipCleared
@@ -1023,7 +1070,17 @@ export function decodePortTradeFeed(
       : shipCleared
         ? null
         : previous.hullName,
-    hullDocked: hullObj ? asBool(hullObj["docked"], previous.hullDocked) : previous.hullDocked,
+    hullClass: hullObj
+      ? asStr(hullObj["class"], asStr(hullObj["hull_class"])) || (previous.hullClass ?? null)
+      : shipCleared
+        ? null
+        : (previous.hullClass ?? null),
+    hullUnit: hullObj
+      ? asStr(hullObj["unit"]) || (previous.hullUnit ?? null)
+      : shipCleared
+        ? null
+        : (previous.hullUnit ?? null),
+    hullDocked: hullObj ? asBool(hullObj["docked"], previous.hullDocked) : shipCleared ? false : previous.hullDocked,
     hullPort: hullObj
       ? asStr(hullObj["port"]) || null
       : shipCleared
