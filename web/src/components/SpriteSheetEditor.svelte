@@ -11,12 +11,15 @@
     type SpriteFacing,
     type SpriteFrameTarget,
     type SpriteSheetModel,
+    type SpriteStarterKind,
     type TeamSwatchId,
     addMovingFrame,
+    analyzeSpriteContrast,
     applySpriteSheetToDoc,
     auditSpriteMuzzlesAgainstUnits,
     buildStarterSpriteSheet,
     copyStillToMovingFrame,
+    enhanceSpriteContrast,
     flipSpriteFrameHorizontal,
     floodFillSpriteFrame,
     getSpriteFrameRows,
@@ -75,6 +78,7 @@
       ? auditSpriteMuzzlesAgainstUnits(sheet, boundWeaponSlots)
       : null,
   );
+  const contrastReport = $derived(sheet ? analyzeSpriteContrast(sheet) : null);
 
   const definedFacings = $derived<SpriteFacing[]>(
     sheet ? ALL_FACINGS.filter((f) => Boolean(sheet.facings[f])) : [],
@@ -144,7 +148,7 @@
     if (msg) onStatus?.(msg);
   }
 
-  function handleCreateStarter(kind: "vehicle" | "walker" | "drone"): void {
+  function handleCreateStarter(kind: SpriteStarterKind): void {
     const starter = buildStarterSpriteSheet(kind, effectiveWeaponId);
     selectedFacing = "front";
     frameMode = "still";
@@ -206,6 +210,9 @@
       <button type="button" onclick={() => handleCreateStarter("vehicle")}>Vehicle Sheet</button>
       <button type="button" onclick={() => handleCreateStarter("walker")}>Walker Sheet</button>
       <button type="button" onclick={() => handleCreateStarter("drone")}>Drone Sheet</button>
+      <button type="button" onclick={() => handleCreateStarter("corvette")}>Corvette Sheet</button>
+      <button type="button" onclick={() => handleCreateStarter("freighter")}>Freighter Sheet</button>
+      <button type="button" onclick={() => handleCreateStarter("turret")}>Turret Sheet</button>
       {#if sheet}
         <button type="button" class="danger-btn" onclick={() => commit(null, "Removed hand-drawn sprites.")}>
           Remove Sprites
@@ -273,6 +280,24 @@
           <span class="status-badge" class:err={errorCount > 0}>
             {errorCount === 0 ? "Sheet Valid" : `${errorCount} Sheet Error(s)`}
           </span>
+          {#if contrastReport}
+            <span class="status-badge" class:err={contrastReport.contrastScore < 70} data-testid="sprite-contrast-bar">
+              Contrast {contrastReport.contrastScore}% · Span {contrastReport.luminanceSpan} · Team {contrastReport.teamPixelPct}%
+            </span>
+            {#if contrastReport.contrastScore < 100}
+              <button
+                type="button"
+                onclick={() => {
+                  const res = enhanceSpriteContrast(sheet);
+                  if (res.modifiedPixels > 0) {
+                    commit(res.sheet, `Enhanced sprite contrast (${res.modifiedPixels} pixels updated).`);
+                  }
+                }}
+              >
+                Boost Contrast
+              </button>
+            {/if}
+          {/if}
         </div>
 
         <div class="toolbar-row">

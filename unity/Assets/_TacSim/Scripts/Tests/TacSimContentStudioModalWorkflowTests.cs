@@ -886,5 +886,50 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void LookStudioView_SpriteArchetypesAndContrastBooster_UpgradeFlatSheetTo100()
+        {
+            var host = new GameObject("SpriteContrastHost");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimLookStudioView(host.transform, null, (doc, _) => latest = doc);
+                var flatDoc = JsonNode.Parse(@"{
+                    ""units"": [""tacsim.unit.corvette""],
+                    ""label"": ""Corvette"",
+                    ""short"": ""CRV"",
+                    ""size_cm"": [3200, 1200],
+                    ""sprites"": {
+                        ""size"": [8, 8],
+                        ""anchor"": [4, 7],
+                        ""palette"": { ""m"": ""steel"" },
+                        ""facings"": {
+                            ""front"": { ""still"": [""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""], ""moving"": [[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""],[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""]] },
+                            ""rear"": { ""still"": [""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""], ""moving"": [[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""],[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""]] },
+                            ""right"": { ""still"": [""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""], ""moving"": [[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""],[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""]] }
+                        },
+                        ""wreck"": [[""........"","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."","".mmmmmm."",""........""]]
+                    }
+                }");
+                view.Refresh(flatDoc, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastSpriteContrastReport);
+                Assert.AreEqual(0, view.LastSpriteContrastReport.ContrastScore);
+
+                int modPx = view.TriggerEnhanceSpriteContrast();
+                Assert.AreEqual(324, modPx);
+                Assert.AreEqual(100, view.LastSpriteContrastReport.ContrastScore);
+                StringAssert.Contains("Contrast: 100%", view.SummaryText);
+
+                view.CreateStarterSpriteSheet("corvette", "cannon");
+                Assert.IsNotNull(latest);
+                Assert.AreEqual(100, view.LastSpriteContrastReport.ContrastScore);
+                Assert.AreEqual(108, view.LastSpriteContrastReport.FilledPixels);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

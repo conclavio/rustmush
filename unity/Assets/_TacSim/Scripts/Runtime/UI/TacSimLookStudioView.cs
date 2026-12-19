@@ -49,6 +49,7 @@ namespace TacSim.UI
         public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
         public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
         public StudioSpriteMuzzleAuditReport LastSpriteMuzzleAudit { get; private set; }
+        public StudioSpriteContrastReport LastSpriteContrastReport { get; private set; }
         public StudioDollCoverageReport LastDollCoverageReport { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
@@ -601,6 +602,18 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public int TriggerEnhanceSpriteContrast()
+        {
+            if (_sheet == null) return 0;
+            int modified = TacSimSpriteSheetModel.EnhanceContrast(_sheet);
+            if (modified <= 0) return 0;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Enhanced sprite contrast ({modified} pixel(s) updated).");
+            return modified;
+        }
+
         private List<string> CollectBoundWeaponSlots()
         {
             var slots = new List<string>();
@@ -754,14 +767,16 @@ namespace TacSim.UI
                 LastSpriteMuzzleAudit = boundSlots.Count > 0
                     ? TacSimSpriteSheetModel.AuditMuzzlesAgainstUnits(_sheet, boundSlots)
                     : null;
+                LastSpriteContrastReport = TacSimSpriteSheetModel.AnalyzeContrast(_sheet);
                 string muzzleSuffix = LastSpriteMuzzleAudit != null
                     ? $" | Muzzles: {LastSpriteMuzzleAudit.Score}%"
                     : string.Empty;
-                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")}{muzzleSuffix}");
+                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")} | Contrast: {LastSpriteContrastReport.ContrastScore}%{muzzleSuffix}");
             }
             else
             {
                 LastSpriteMuzzleAudit = null;
+                LastSpriteContrastReport = null;
             }
             if (_catalog != null && _catalog.Models.Count > 0)
             {

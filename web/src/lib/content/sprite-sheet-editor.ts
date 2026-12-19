@@ -737,12 +737,243 @@ export function validateSpriteSheet(sheet: SpriteSheetModel): SpriteValidationIs
   return issues;
 }
 
+export type SpriteStarterKind =
+  | "vehicle"
+  | "walker"
+  | "drone"
+  | "corvette"
+  | "freighter"
+  | "turret";
+
 /** Generate a crisp 16x14 starter sprite sheet that immediately passes `Look::parse` & `validateSpriteSheet`. */
 export function buildStarterSpriteSheet(
-  kind: "vehicle" | "walker" | "drone",
+  kind: SpriteStarterKind,
   weaponId = "cannon",
 ): SpriteSheetModel {
   const palette = DEFAULT_STARTER_PALETTE.map((e) => ({ ...e }));
+
+  if (kind === "corvette") {
+    const frontStill = [
+      ".......kk.......",
+      "......khhk......",
+      ".....kllllk.....",
+      ".....ktggtk.....",
+      "....kdtlltdk....",
+      "...kkttttttkk...",
+      "..ksmttttttmsk..",
+      ".kssddttttddssk.",
+      ".kkddddttttddkk.",
+      "..kkddddddddkk..",
+      "....kssssssk....",
+      "....ksk..ksk....",
+      "....kkk..kkk....",
+      "................",
+    ];
+    const frontMoveA = [
+      ...frontStill.slice(0, 12),
+      "....kgk..kgk....",
+      "....kpk..kpk....",
+    ];
+    const sideStill = [
+      "................",
+      "................",
+      "................",
+      ".....kkkkk......",
+      "....klllltk.....",
+      "...kddttttttkk..",
+      "..ksddttttttghhk",
+      "..ksddddtttttttk",
+      "...kdddddddddkk.",
+      "....ksssssskk...",
+      ".....kkkkkk.....",
+      "................",
+      "................",
+      "................",
+    ];
+    const sideMoveA = [
+      ...sideStill.slice(0, 6),
+      ".gksddttttttghhk",
+      ".pksddddtttttttk",
+      ...sideStill.slice(8),
+    ];
+    const wreck = [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....kk..kk.....",
+      "...ksddkkddsk...",
+      "..kddsskkssddk..",
+      ".kssddksskkddsk.",
+      "..kkkkkkkkkkkk..",
+      "................",
+      "................",
+      "................",
+      "................",
+    ];
+    return {
+      width: 16,
+      height: 14,
+      anchor: [8, 12],
+      palette,
+      facings: {
+        front: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: { [weaponId]: [8, 1] } },
+        rear: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: {} },
+        right: { still: sideStill, moving: [sideMoveA, sideStill], wreck: null, muzzles: { [weaponId]: [14, 6] } },
+      },
+      wreck: [wreck],
+    };
+  }
+
+  if (kind === "freighter") {
+    const frontStill = [
+      "................",
+      ".....kkkkkk.....",
+      "....kllggllk....",
+      "....kttttttk....",
+      "..kkkddddddkkk..",
+      ".kmmkttttttkmmk.",
+      ".kmhkttttttkhmk.",
+      ".kmmkddddddkmmk.",
+      ".ksskddddddkssk.",
+      ".kmmkttttttkmmk.",
+      ".kssksssssskssk.",
+      "..kkksskksskkk..",
+      "....kkk..kkk....",
+      "................",
+    ];
+    const frontMoveA = [
+      ...frontStill.slice(0, 12),
+      "....kgk..kgk....",
+      "....kpk..kpk....",
+    ];
+    const sideStill = [
+      "................",
+      "................",
+      "................",
+      "...kkkkkkkkkk...",
+      "..kmmkmmkllllk..",
+      ".ksddkmmktttggk.",
+      ".ksddkhhktttttk.",
+      ".ksddkmmkdddddk.",
+      "..kssksskddddk..",
+      "...kkkkkkkkkk...",
+      "................",
+      "................",
+      "................",
+      "................",
+    ];
+    const sideMoveA = [
+      ...sideStill.slice(0, 5),
+      "gksddkmmktttggk.",
+      "pksddkhhktttttk.",
+      ...sideStill.slice(7),
+    ];
+    const wreck = [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "...kkk....kkk...",
+      "..kmmksskkmmk...",
+      ".kssddkmmkddssk.",
+      ".kmmkssddkssmmk.",
+      "..kkkkkkkkkkkk..",
+      "................",
+      "................",
+      "................",
+      "................",
+    ];
+    return {
+      width: 16,
+      height: 14,
+      anchor: [8, 12],
+      palette,
+      facings: {
+        front: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: { [weaponId]: [8, 2] } },
+        rear: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: {} },
+        right: { still: sideStill, moving: [sideMoveA, sideStill], wreck: null, muzzles: { [weaponId]: [14, 5] } },
+      },
+      wreck: [wreck],
+    };
+  }
+
+  if (kind === "turret") {
+    const frontStill = [
+      "................",
+      "......khhk......",
+      "......kmmk......",
+      ".....kkmmkk.....",
+      "....kllllllk....",
+      "...kdtlggltdk...",
+      "...kdttttttdk...",
+      "...kddddddddk...",
+      "..kksssssssskk..",
+      ".ksmmddddddmmsk.",
+      ".kssddddddddssk.",
+      ".kssssssssssssk.",
+      "..kkkkkkkkkkkk..",
+      "................",
+    ];
+    const frontMoveA = [
+      "................",
+      "................",
+      "......khhk......",
+      ".....kkggkk.....",
+      ...frontStill.slice(4),
+    ];
+    const sideStill = [
+      "................",
+      "................",
+      "................",
+      "....kkkkkk......",
+      "...kllllttk.....",
+      "...kdtttttkhhhhk",
+      "...kdtttttkkkkk.",
+      "...kddddddk.....",
+      "..kksssssskk....",
+      ".ksmmddddmmsk...",
+      ".kssddddddssk...",
+      ".kssssssssssk...",
+      "..kkkkkkkkkk....",
+      "................",
+    ];
+    const sideMoveA = [
+      ...sideStill.slice(0, 5),
+      "...kdttttkggk...",
+      ...sideStill.slice(6),
+    ];
+    const wreck = [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "....kk....kk....",
+      "...kssk..kddk...",
+      "..kddsskkssddk..",
+      ".ksmmddssddmmsk.",
+      ".kssssssssssssk.",
+      "..kkkkkkkkkkkk..",
+      "................",
+      "................",
+    ];
+    return {
+      width: 16,
+      height: 14,
+      anchor: [8, 12],
+      palette,
+      facings: {
+        front: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: { [weaponId]: [8, 1] } },
+        rear: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: {} },
+        right: { still: sideStill, moving: [sideMoveA, sideStill], wreck: null, muzzles: { [weaponId]: [15, 5] } },
+      },
+      wreck: [wreck],
+    };
+  }
 
   if (kind === "walker") {
     const frontStill = [
@@ -1386,4 +1617,280 @@ export function syncSpriteMuzzlesToUnits(
   }
 
   return { sheet: fixedCount > 0 ? { ...sheet, facings: nextFacings } : sheet, fixedCount };
+}
+
+const MATERIAL_LUMA: Record<SpriteMaterial, number> = {
+  black: 22,
+  rubber: 49,
+  "team-dark": 71,
+  "steel-dark": 79,
+  "rubber-light": 80,
+  team: 122,
+  steel: 137,
+  "team-light": 188,
+  "steel-light": 197,
+  lamp: 212,
+  pale: 243,
+};
+
+function isTeamMaterial(mat: SpriteMaterial): boolean {
+  return mat === "team-dark" || mat === "team" || mat === "team-light";
+}
+
+export interface SpriteContrastReport {
+  filledPixels: number;
+  minLuma: number;
+  maxLuma: number;
+  luminanceSpan: number;
+  hasDarkOutline: boolean;
+  hasHighlight: boolean;
+  teamPixelPct: number;
+  contrastScore: number;
+  warnings: string[];
+}
+
+/** Audit perceptual luminance span, outline readability, highlight presence, and team color coverage on `front.still`. */
+export function analyzeSpriteContrast(sheet: SpriteSheetModel): SpriteContrastReport {
+  const front = sheet.facings.front ?? Object.values(sheet.facings)[0];
+  if (!front || front.still.length === 0) {
+    return {
+      filledPixels: 0,
+      minLuma: 0,
+      maxLuma: 0,
+      luminanceSpan: 0,
+      hasDarkOutline: false,
+      hasHighlight: false,
+      teamPixelPct: 0,
+      contrastScore: 0,
+      warnings: ["No front still frame authored."],
+    };
+  }
+  const matByGlyph = new Map<string, SpriteMaterial>();
+  for (const p of sheet.palette) matByGlyph.set(p.glyph, p.material);
+
+  let filledPixels = 0;
+  let teamPixels = 0;
+  let minLuma = 255;
+  let maxLuma = 0;
+  let hasDarkOutline = false;
+  let hasHighlight = false;
+
+  for (const row of front.still) {
+    for (const ch of row) {
+      if (ch === ".") continue;
+      const mat = matByGlyph.get(ch);
+      if (!mat) continue;
+      filledPixels++;
+      const lum = MATERIAL_LUMA[mat];
+      if (lum < minLuma) minLuma = lum;
+      if (lum > maxLuma) maxLuma = lum;
+      if (lum <= 75) hasDarkOutline = true;
+      if (lum >= 185) hasHighlight = true;
+      if (isTeamMaterial(mat)) teamPixels++;
+    }
+  }
+
+  if (filledPixels === 0) {
+    return {
+      filledPixels: 0,
+      minLuma: 0,
+      maxLuma: 0,
+      luminanceSpan: 0,
+      hasDarkOutline: false,
+      hasHighlight: false,
+      teamPixelPct: 0,
+      contrastScore: 0,
+      warnings: ["Front still frame has zero painted pixels."],
+    };
+  }
+
+  const luminanceSpan = Math.max(0, maxLuma - minLuma);
+  const teamPixelPct = Math.round((teamPixels / filledPixels) * 100);
+  const warnings: string[] = [];
+  let score = 100;
+  if (!hasDarkOutline) {
+    score -= 30;
+    warnings.push("Missing dark outline material (black/rubber/team-dark) for silhouette contrast.");
+  }
+  if (!hasHighlight) {
+    score -= 25;
+    warnings.push("Missing highlight material (team-light/steel-light/lamp/pale).");
+  }
+  if (teamPixelPct < 10) {
+    score -= 20;
+    warnings.push(`Low faction color coverage (${teamPixelPct}% team pixels; recommend >= 10%).`);
+  }
+  if (luminanceSpan < 100) {
+    score -= 25;
+    warnings.push(`Narrow luminance span (${luminanceSpan}; recommend >= 140).`);
+  } else if (luminanceSpan < 140) {
+    score -= 10;
+    warnings.push(`Moderate luminance span (${luminanceSpan}; recommend >= 140).`);
+  }
+
+  return {
+    filledPixels,
+    minLuma,
+    maxLuma,
+    luminanceSpan,
+    hasDarkOutline,
+    hasHighlight,
+    teamPixelPct,
+    contrastScore: Math.max(0, score),
+    warnings,
+  };
+}
+
+/**
+ * One-click sprite palette contrast booster: guarantees dark outline, top-edge highlight,
+ * and team-colored interior pixels across every facing's still & moving frames.
+ */
+export function enhanceSpriteContrast(sheet: SpriteSheetModel): {
+  sheet: SpriteSheetModel;
+  modifiedPixels: number;
+} {
+  const palette = sheet.palette.map((e) => ({ ...e }));
+  const usedGlyphs = new Set(palette.map((e) => e.glyph));
+
+  const ensureMaterial = (
+    matches: (m: SpriteMaterial) => boolean,
+    preferredGlyph: string,
+    fallbackMaterial: SpriteMaterial,
+  ): string => {
+    const existing = palette.find((e) => matches(e.material));
+    if (existing) return existing.glyph;
+    let glyph = preferredGlyph;
+    if (usedGlyphs.has(glyph)) {
+      const candidates = "kltdhsmrupgabcxyz";
+      for (const c of candidates) {
+        if (!usedGlyphs.has(c)) {
+          glyph = c;
+          break;
+        }
+      }
+    }
+    usedGlyphs.add(glyph);
+    palette.push({ glyph, material: fallbackMaterial });
+    return glyph;
+  };
+
+  const darkGlyph = ensureMaterial((m) => MATERIAL_LUMA[m] <= 75, "k", "black");
+  const lightGlyph = ensureMaterial((m) => MATERIAL_LUMA[m] >= 185, "l", "team-light");
+  const teamGlyph = ensureMaterial((m) => isTeamMaterial(m), "t", "team");
+
+  const matByGlyph = new Map<string, SpriteMaterial>();
+  for (const p of palette) matByGlyph.set(p.glyph, p.material);
+
+  let modifiedPixels = 0;
+
+  const enhanceFrame = (srcRows: string[]): string[] => {
+    const grid = padOrCropRows(srcRows, sheet.width, sheet.height).map((r) => [...r]);
+    const filled: Array<[number, number]> = [];
+    let hasDark = false;
+    let hasLight = false;
+    let teamCount = 0;
+
+    for (let y = 0; y < sheet.height; y++) {
+      for (let x = 0; x < sheet.width; x++) {
+        const ch = grid[y]![x]!;
+        if (ch === ".") continue;
+        const mat = matByGlyph.get(ch);
+        if (!mat) continue;
+        filled.push([x, y]);
+        const lum = MATERIAL_LUMA[mat];
+        if (lum <= 75) hasDark = true;
+        if (lum >= 185) hasLight = true;
+        if (isTeamMaterial(mat)) teamCount++;
+      }
+    }
+    if (filled.length === 0) return srcRows;
+
+    const border: Array<[number, number]> = [];
+    const interior: Array<[number, number]> = [];
+    for (const [x, y] of filled) {
+      const isEdge =
+        x === 0 ||
+        x === sheet.width - 1 ||
+        y === 0 ||
+        y === sheet.height - 1 ||
+        grid[y - 1]![x] === "." ||
+        grid[y + 1]![x] === "." ||
+        grid[y]![x - 1] === "." ||
+        grid[y]![x + 1] === ".";
+      if (isEdge) border.push([x, y]);
+      else interior.push([x, y]);
+    }
+
+    if (!hasDark) {
+      if (interior.length > 0) {
+        for (const [x, y] of border) {
+          if (grid[y]![x] !== darkGlyph) {
+            grid[y]![x] = darkGlyph;
+            modifiedPixels++;
+          }
+        }
+      } else {
+        const maxY = filled[filled.length - 1]![1];
+        for (const [x, y] of filled) {
+          if (y === maxY && grid[y]![x] !== darkGlyph) {
+            grid[y]![x] = darkGlyph;
+            modifiedPixels++;
+          }
+        }
+      }
+    }
+
+    if (!hasLight) {
+      const candidates = interior.length > 0 ? interior : filled.filter(([x, y]) => grid[y]![x] !== darkGlyph);
+      const picks = (candidates.length > 0 ? candidates : filled).slice(0, 2);
+      for (const [x, y] of picks) {
+        if (grid[y]![x] !== lightGlyph) {
+          grid[y]![x] = lightGlyph;
+          modifiedPixels++;
+        }
+      }
+    }
+
+    const needTeam = Math.round((teamCount / filled.length) * 100) < 10;
+    if (needTeam) {
+      let paintedTeam = 0;
+      for (const [x, y] of interior) {
+        const cur = grid[y]![x]!;
+        if (cur !== darkGlyph && cur !== lightGlyph && cur !== teamGlyph) {
+          grid[y]![x] = teamGlyph;
+          modifiedPixels++;
+          paintedTeam++;
+        }
+      }
+      if (paintedTeam === 0) {
+        for (const [x, y] of filled) {
+          const cur = grid[y]![x]!;
+          if (cur !== darkGlyph && cur !== lightGlyph && cur !== teamGlyph) {
+            grid[y]![x] = teamGlyph;
+            modifiedPixels++;
+            break;
+          }
+        }
+      }
+    }
+
+    return grid.map((r) => r.join(""));
+  };
+
+  const nextFacings: Partial<Record<SpriteFacing, SpriteFacingModel>> = {};
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    nextFacings[fName] = {
+      still: enhanceFrame(f.still),
+      moving: f.moving.map((m) => enhanceFrame(m)),
+      wreck: f.wreck,
+      muzzles: f.muzzles,
+    };
+  }
+
+  return {
+    sheet: modifiedPixels > 0 ? { ...sheet, palette, facings: nextFacings } : sheet,
+    modifiedPixels,
+  };
 }

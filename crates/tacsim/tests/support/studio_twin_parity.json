@@ -734,5 +734,23 @@
         { "toId": "kuiper_dwarf_world", "distanceAu": 41.897, "durationDays": 26.17, "totalDeltaVKms": 11087.4, "drayPropellantNeedT": 174.0, "exceedsDrayTankage": true }
       ]
     }
+  },
+  "spriteSheetArchetypesAndContrast": {
+    "starters": [
+      { "kind": "vehicle", "filledPixels": 118, "luminanceSpan": 190, "teamPixelPct": 34, "contrastScore": 100 },
+      { "kind": "walker", "filledPixels": 98, "luminanceSpan": 190, "teamPixelPct": 35, "contrastScore": 100 },
+      { "kind": "drone", "filledPixels": 72, "luminanceSpan": 190, "teamPixelPct": 28, "contrastScore": 100 },
+      { "kind": "corvette", "filledPixels": 108, "luminanceSpan": 190, "teamPixelPct": 46, "contrastScore": 100 },
+      { "kind": "freighter", "filledPixels": 136, "luminanceSpan": 190, "teamPixelPct": 34, "contrastScore": 100 },
+      { "kind": "turret", "filledPixels": 118, "luminanceSpan": 190, "teamPixelPct": 36, "contrastScore": 100 }
+    ],
+    "flatBoost": {
+      "beforeScore": 0,
+      "beforeSpan": 0,
+      "modifiedPixels": 324,
+      "afterScore": 100,
+      "afterSpan": 166,
+      "afterTeamPct": 44
+    }
   }
 }
