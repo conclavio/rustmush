@@ -46,4 +46,66 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     await fireEvent.click(getByRole("button", { name: /Jump to Top Priority/i }));
     expect(onOpenPack).toHaveBeenCalledWith("market/goods.json");
   });
+
+  it("filters findings by executive pillar and search query, and formats audit Markdown report", async () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      audit: {
+        checked_packs: 12,
+        error_count: 1,
+        warning_count: 1,
+        drift_count: 1,
+        findings: [
+          {
+            severity: "error",
+            category: "station",
+            pack_id: "neighborhood.ceres_freeport",
+            entry_id: "room.missing",
+            message: "Port dock points to missing room.",
+            suggestion: "Add room.missing.",
+          },
+          {
+            severity: "warning",
+            category: "industry",
+            pack_id: "tacsim.industry.recipes",
+            entry_id: "fittings",
+            message: "Underwater alloy margin.",
+            suggestion: "Adjust recipe outputs.",
+          },
+        ],
+        drift: [
+          {
+            pack_id: "lane/ceres_phobos.json",
+            repo_path: "lane/ceres_phobos.json",
+            status: "version_drift",
+            shipped_version: 4,
+            live_version: 3,
+            detail: "Live v3 differs from shipped v4.",
+          },
+        ],
+      },
+    };
+    const { getByRole, getByLabelText, queryByText, getByText } = render(IntegrityAuditPanel, {
+      props: { catalog: cat, stagedFiles: [], onOpenPack: vi.fn() },
+    });
+
+    // Both findings initially visible
+    expect(getByText("Port dock points to missing room.")).toBeTruthy();
+    expect(getByText("Underwater alloy margin.")).toBeTruthy();
+
+    // Filter to Stations & Decks pillar -> hides industry finding
+    await fireEvent.click(getByRole("button", { name: "Filter Stations & Decks" }));
+    expect(getByText("Port dock points to missing room.")).toBeTruthy();
+    expect(queryByText("Underwater alloy margin.")).toBeNull();
+
+    // Reset filters, then search by query "alloy"
+    await fireEvent.click(getByRole("button", { name: "Reset Filters" }));
+    await fireEvent.input(getByLabelText("Search audit findings"), { target: { value: "alloy" } });
+    expect(queryByText("Port dock points to missing room.")).toBeNull();
+    expect(getByText("Underwater alloy margin.")).toBeTruthy();
+
+    // Copy Audit Markdown button renders feedback status
+    await fireEvent.click(getByRole("button", { name: "Copy Audit Markdown" }));
+    expect(getByRole("status")).toBeTruthy();
+  });
 });
