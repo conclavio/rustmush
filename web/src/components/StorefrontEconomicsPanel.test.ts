@@ -70,4 +70,48 @@ describe("CorridorStudio StorefrontEconomicsPanel", () => {
     );
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("stamps a canonical storefront preset and switches 30-day solvency stress traffic load", async () => {
+    const onChange = vi.fn();
+    const { getByLabelText, getByRole, getByText } = render(CorridorStudio, {
+      props: {
+        documentJson: makePortPack(),
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    expect(getByText(/30d Solvency:/i)).toBeTruthy();
+
+    await fireEvent.click(getByRole("button", { name: "100%" }));
+    expect(getByText(/Stockout: metals d21/i)).toBeTruthy();
+
+    const presetSelect = getByLabelText(
+      /Storefront vendor archetype preset/i,
+    ) as HTMLSelectElement;
+    await fireEvent.change(presetSelect, { target: { value: "alloy_foundry" } });
+    await fireEvent.click(
+      getByRole("button", { name: /\+ Stamp Storefront/i }),
+    );
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const nextDoc = onChange.mock.calls[0]?.[0] as {
+      entries: {
+        ceres_port: {
+          def: {
+            orgs: Array<{ id: string }>;
+            vendors: Array<{ org: string }>;
+          };
+        };
+      };
+    };
+    expect(
+      nextDoc.entries.ceres_port.def.orgs.some((o) => o.id === "alloy_foundry"),
+    ).toBe(true);
+    expect(
+      nextDoc.entries.ceres_port.def.vendors.some(
+        (v) => v.org === "alloy_foundry",
+      ),
+    ).toBe(true);
+  });
 });

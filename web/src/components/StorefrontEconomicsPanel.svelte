@@ -1,24 +1,39 @@
 <script lang="ts">
   // Visual Station Storefront P&L, Bid/Ask Spread Exploit Guard, Capital Coverage,
-  // and Ore Mill Daily Throughput Telemetry inside CorridorStudio (PR 33).
+  // Ore Mill Daily Throughput, Vendor Archetype Presets, and 30d Solvency Stress Telemetry.
   import type { GoodCatalogEntry } from "../lib/content/store";
   import {
+    STOREFRONT_VENDOR_PRESETS,
     analyzePortStorefrontEconomics,
     repairPortInvertedSpreads,
     repairPortStorefrontIssues,
+    simulatePortSolvencyStress,
+    stampStorefrontVendorPreset,
+    type StorefrontVendorPresetId,
   } from "../lib/content/storefront-economics";
 
   let {
     portDef,
+    portId = "",
     goods = [],
     onPatchDef,
   }: {
     portDef: Record<string, unknown>;
+    portId?: string;
     goods?: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">>;
     onPatchDef: (nextDef: Record<string, unknown>) => void;
   } = $props();
 
+  let selectedPreset = $state<StorefrontVendorPresetId>("water_chandlery");
+  let stressFillPct = $state<number>(50);
+
   const report = $derived(analyzePortStorefrontEconomics(portDef, goods));
+  const solvency = $derived(
+    simulatePortSolvencyStress(portDef, goods, 30, stressFillPct),
+  );
+  const solvencyByVendorIndex = $derived(
+    new Map(solvency.vendors.map((vs) => [vs.vendorIndex, vs])),
+  );
 
   function handleFixSpreads() {
     const { nextDef, fixedCount } = repairPortInvertedSpreads(portDef, 10);
@@ -33,51 +48,123 @@
       onPatchDef(nextDef);
     }
   }
+
+  function handleStampPreset() {
+    const { nextDef } = stampStorefrontVendorPreset(portDef, selectedPreset, portId);
+    onPatchDef(nextDef);
+  }
 </script>
 
-{#if report.vendors.length > 0}
-  <div class="sf-econ" aria-label="Storefront economics and mill throughput">
-    <div class="sf-head">
-      <strong>
-        Storefront Economics &amp; Mill Yield ({report.vendors.length} storefront{report.vendors.length === 1 ? "" : "s"})
-      </strong>
-      <div class="sf-pills">
-        <span class="pill">
-          Stock Value: <strong>{report.totalStockValuationCr.toLocaleString()} cr</strong>
+<div class="sf-econ" aria-label="Storefront economics and mill throughput">
+  <div class="sf-head">
+    <strong>
+      Storefront Economics &amp; Mill Yield ({report.vendors.length} storefront{report.vendors.length === 1 ? "" : "s"})
+    </strong>
+    <div class="preset-bar">
+      <select
+        class="preset-select"
+        aria-label="Storefront vendor archetype preset"
+        bind:value={selectedPreset}
+      >
+        {#each STOREFRONT_VENDOR_PRESETS as preset (preset.id)}
+          <option value={preset.id}>{preset.label}</option>
+        {/each}
+      </select>
+      <button type="button" class="stamp-btn" onclick={handleStampPreset}>
+        + Stamp Storefront
+      </button>
+    </div>
+  </div>
+
+  {#if report.vendors.length > 0}
+    <div class="sf-pills">
+      <span class="pill">
+        Stock Value: <strong>{report.totalStockValuationCr.toLocaleString()} cr</strong>
+      </span>
+      <span class="pill">
+        Bid Liability: <strong>{report.totalBidLiabilityCr.toLocaleString()} cr</strong>
+      </span>
+      <span class="pill" class:ok={report.totalDailyMillProfitCr > 0}>
+        Mill Profit: <strong>{report.totalDailyMillProfitCr >= 0 ? "+" : ""}{report.totalDailyMillProfitCr.toLocaleString()} cr/day</strong>
+      </span>
+      {#if report.samePortArbitrageGoods.length > 0}
+        <span class="pill err">
+          Exploit Loop: {report.samePortArbitrageGoods.join(", ")}
+        </span>
+        <button type="button" class="fix-btn" onclick={handleFixSpreads}>
+          Fix Inverted Spreads
+        </button>
+      {:else}
+        <span class="pill ok">Spreads Clean</span>
+      {/if}
+      {#if report.samePortArbitrageGoods.length > 0 || report.totalUnstockedAsks > 0 || report.totalUnpricedQuotes > 0}
+        <button type="button" class="fix-btn heal" onclick={handleHealAll}>
+          Heal Storefronts
+        </button>
+      {/if}
+    </div>
+
+    <div class="stress-bar" aria-label="30-day port solvency stress test">
+      <div class="stress-metrics">
+        <span
+          class="pill"
+          class:ok={solvency.solvencyHealthScore >= 90}
+          class:warn={solvency.solvencyHealthScore >= 60 && solvency.solvencyHealthScore < 90}
+          class:err={solvency.solvencyHealthScore < 60}
+        >
+          30d Solvency: <strong>{solvency.solvencyHealthScore}%</strong>
         </span>
         <span class="pill">
-          Bid Liability: <strong>{report.totalBidLiabilityCr.toLocaleString()} cr</strong>
+          Net Cashflow: <strong>{solvency.totalNetDailyCashflowCr >= 0 ? "+" : ""}{solvency.totalNetDailyCashflowCr.toLocaleString()} cr/day</strong>
         </span>
-        <span class="pill" class:ok={report.totalDailyMillProfitCr > 0}>
-          Mill Profit: <strong>{report.totalDailyMillProfitCr >= 0 ? "+" : ""}{report.totalDailyMillProfitCr.toLocaleString()} cr/day</strong>
+        <span class="muted">
+          {solvency.healthyVendorCount} healthy · {solvency.stockoutVendorCount} stockout · {solvency.insolventVendorCount} insolvent
         </span>
-        {#if report.samePortArbitrageGoods.length > 0}
-          <span class="pill err">
-            Exploit Loop: {report.samePortArbitrageGoods.join(", ")}
-          </span>
-          <button type="button" class="fix-btn" onclick={handleFixSpreads}>
-            Fix Inverted Spreads
+      </div>
+      <div class="stress-load" role="group" aria-label="Demand load intensity">
+        <span class="muted">Traffic:</span>
+        {#each [25, 50, 100] as pct (pct)}
+          <button
+            type="button"
+            class="load-btn"
+            class:active={stressFillPct === pct}
+            onclick={() => (stressFillPct = pct)}
+          >
+            {pct}%
           </button>
-        {:else}
-          <span class="pill ok">Spreads Clean</span>
-        {/if}
-        {#if report.samePortArbitrageGoods.length > 0 || report.totalUnstockedAsks > 0 || report.totalUnpricedQuotes > 0}
-          <button type="button" class="fix-btn heal" onclick={handleHealAll}>
-            Heal Storefronts
-          </button>
-        {/if}
+        {/each}
       </div>
     </div>
 
     <div class="sf-cards">
       {#each report.vendors as v (v.vendorIndex)}
-        <div class="v-card" class:warn-border={v.warnings.length > 0}>
+        {@const vs = solvencyByVendorIndex.get(v.vendorIndex)}
+        <div
+          class="v-card"
+          class:warn-border={v.warnings.length > 0 || vs?.status === "insolvent"}
+        >
           <div class="v-top">
             <strong>{v.org}</strong>
             <span class="muted">
               Cap {v.orgCapitalCr.toLocaleString()} cr ({v.capitalCoveragePct}% cover)
             </span>
           </div>
+          {#if vs}
+            <div class="solvency-line" class:insolvent={vs.status === "insolvent"} class:stockout={vs.status === "stockout"}>
+              <span>
+                30d @ {stressFillPct}%: {vs.netDailyCashflowCr >= 0 ? "+" : ""}{vs.netDailyCashflowCr.toLocaleString()} cr/d · end {vs.projectedEndingCapitalCr.toLocaleString()} cr
+              </span>
+              {#if vs.daysToInsolvency !== null}
+                <span class="tag err">Insolvent d{vs.daysToInsolvency}</span>
+              {:else if vs.stockoutGoods.length > 0}
+                <span class="tag warn">
+                  Stockout: {vs.stockoutGoods.map((s) => `${s.good} d${s.stockoutDay}`).join(", ")}
+                </span>
+              {:else}
+                <span class="tag ok">Solvent</span>
+              {/if}
+            </div>
+          {/if}
           {#if v.mills.length > 0}
             <div class="mill-rows">
               {#each v.mills as m, mIdx (mIdx)}
@@ -100,8 +187,12 @@
         </div>
       {/each}
     </div>
-  </div>
-{/if}
+  {:else}
+    <div class="muted">
+      No vendor storefronts configured yet. Stamp a canonical storefront archetype above to add a pre-balanced org, stock, bids/asks, and mill.
+    </div>
+  {/if}
+</div>
 
 <style>
   .sf-econ {
@@ -116,13 +207,60 @@
   }
   .sf-head,
   .sf-pills,
+  .preset-bar,
+  .stress-bar,
+  .stress-metrics,
+  .stress-load,
   .v-top,
+  .solvency-line,
   .mill-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+  }
+  .preset-bar,
+  .stress-metrics,
+  .stress-load {
+    justify-content: flex-start;
+  }
+  .preset-select {
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #e2e8f0;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .stamp-btn {
+    background: rgba(14, 165, 233, 0.22);
+    border: 1px solid #38bdf8;
+    color: #bae6fd;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .stress-bar {
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+  }
+  .load-btn {
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    color: #cbd5e1;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .load-btn.active {
+    background: rgba(56, 189, 248, 0.25);
+    border-color: #38bdf8;
+    color: #e0f2fe;
   }
   .pill {
     padding: 2px 6px;
@@ -131,13 +269,26 @@
     border: 1px solid rgba(148, 163, 184, 0.25);
     color: #e2e8f0;
   }
-  .pill.ok {
+  .pill.ok,
+  .tag.ok {
     border-color: rgba(52, 211, 153, 0.5);
     color: #a7f3d0;
   }
-  .pill.err {
+  .pill.warn,
+  .tag.warn {
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+  }
+  .pill.err,
+  .tag.err {
     border-color: rgba(248, 113, 113, 0.55);
     color: #fecaca;
+  }
+  .tag {
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    font-size: 10px;
   }
   .fix-btn {
     background: rgba(245, 158, 11, 0.24);
@@ -164,6 +315,16 @@
   }
   .v-card.warn-border {
     border-color: rgba(248, 113, 113, 0.5);
+  }
+  .solvency-line {
+    color: #cbd5e1;
+    font-size: 10px;
+  }
+  .solvency-line.stockout {
+    color: #fde68a;
+  }
+  .solvency-line.insolvent {
+    color: #fecaca;
   }
   .mill-rows {
     display: flex;

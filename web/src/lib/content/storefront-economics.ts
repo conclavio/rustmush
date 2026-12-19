@@ -583,3 +583,471 @@ export function repairPortStorefrontIssues(
     totalFixed,
   };
 }
+
+// =========================================================================
+// Storefront Vendor Archetype Presets & 30-Day Solvency Stress-Test (PR 149)
+// =========================================================================
+
+export type StorefrontVendorPresetId =
+  | "water_chandlery"
+  | "ore_smelter"
+  | "alloy_foundry"
+  | "munitions_commissary";
+
+export interface StorefrontVendorPresetMeta {
+  id: StorefrontVendorPresetId;
+  label: string;
+  orgName: string;
+  faction: string;
+  capitalMajor: number;
+  summary: string;
+}
+
+export const STOREFRONT_VENDOR_PRESETS: ReadonlyArray<StorefrontVendorPresetMeta> = [
+  {
+    id: "water_chandlery",
+    label: "Water Chandlery",
+    orgName: "Water & Propellant Chandlery",
+    faction: "freeport",
+    capitalMajor: 250000,
+    summary: "Volatiles & propellant asks, ice ore intake, 5:2 ice smelter (+200 cr/day).",
+  },
+  {
+    id: "ore_smelter",
+    label: "Ore Smelter",
+    orgName: "Ore Smelter & Exchange",
+    faction: "freeport",
+    capitalMajor: 400000,
+    summary: "Metals concentrate asks, metal ore intake, 5:2 ore smelter (+400 cr/day).",
+  },
+  {
+    id: "alloy_foundry",
+    label: "Alloy Foundry",
+    orgName: "Structural Alloy Foundry",
+    faction: "freeport",
+    capitalMajor: 600000,
+    summary: "Structural alloys & industrial parts asks, metals intake, 2:1 alloy refinery (+600 cr/day).",
+  },
+  {
+    id: "munitions_commissary",
+    label: "Commissary",
+    orgName: "Provisions & Munitions Commissary",
+    faction: "freeport",
+    capitalMajor: 300000,
+    summary: "Crew provisions & 30mm/105mm ammo asks, industrial parts chandlery intake.",
+  },
+];
+
+export interface StorefrontPresetStampResult {
+  nextDef: Record<string, unknown>;
+  createdOrgId: string;
+  presetId: StorefrontVendorPresetId;
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function slugifyPort(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || "port";
+}
+
+function allocateUniqueOrgId(
+  portDef: Record<string, unknown>,
+  baseId: string,
+): string {
+  const used = new Set<string>();
+  for (const rawOrg of asArr(portDef.orgs)) {
+    const o = asObj(rawOrg);
+    const id = o ? asStr(o.id) : "";
+    if (id) used.add(id);
+  }
+  for (const rawV of asArr(portDef.vendors)) {
+    const v = asObj(rawV);
+    const id = v ? asStr(v.org) : "";
+    if (id) used.add(id);
+  }
+  if (!used.has(baseId)) return baseId;
+  let suffix = 2;
+  while (used.has(`${baseId}_${suffix}`)) suffix += 1;
+  return `${baseId}_${suffix}`;
+}
+
+/**
+ * Immutably stamps a canonical zero-warning, non-inverted storefront vendor
+ * archetype (and its collision-free backing org) onto a port definition.
+ */
+export function stampStorefrontVendorPreset(
+  portDef: Record<string, unknown>,
+  presetId: StorefrontVendorPresetId,
+  portId = "",
+): StorefrontPresetStampResult {
+  const meta =
+    STOREFRONT_VENDOR_PRESETS.find((p) => p.id === presetId) ??
+    STOREFRONT_VENDOR_PRESETS[0]!;
+  const nextDef = JSON.parse(JSON.stringify(portDef)) as Record<string, unknown>;
+  const orgId = allocateUniqueOrgId(nextDef, meta.id);
+  const area = asStr(nextDef.area).trim() || "neighborhood.station";
+  const portSlug = slugifyPort(portId || asStr(nextDef.venue, "port"));
+
+  const orgs = Array.isArray(nextDef.orgs) ? (nextDef.orgs as unknown[]) : [];
+  orgs.push({
+    id: orgId,
+    name: meta.orgName,
+    capital_major: meta.capitalMajor,
+    faction: meta.faction,
+    roles: ["acceptor"],
+  });
+  nextDef.orgs = orgs;
+
+  const vendor: Record<string, unknown> = {
+    org: orgId,
+    storefront: `${area}.item.${orgId}_counter`,
+    agent: `${portSlug}.clerk`,
+    signatory: `${area}.npc.${orgId}_factor`,
+    stock: [],
+    asks: [],
+    bids: [],
+  };
+
+  if (meta.id === "water_chandlery") {
+    vendor.stock = [
+      { good: "volatiles", qty: 2400, grade: 50, issue: 1 },
+      { good: "propellant", qty: 3000, grade: 50, issue: 1 },
+    ];
+    vendor.asks = [
+      { good: "volatiles", price_major: 100, boards: ["exchange"] },
+      { good: "propellant", price_major: 40, boards: ["exchange"] },
+    ];
+    vendor.bids = [
+      {
+        good: "ice_ore",
+        price_major: 35,
+        intake: 240,
+        boards: ["exchange"],
+        refresh: { per_ic_day: 40, cap: 240 },
+      },
+    ];
+    vendor.mill = [
+      {
+        kind: "smelt",
+        ore: "ice_ore",
+        into: "volatiles",
+        ratio: { ore: 5, product: 2 },
+        batch_t: 20,
+        per_ic_day_t: 40,
+      },
+    ];
+  } else if (meta.id === "ore_smelter") {
+    vendor.stock = [{ good: "metals", qty: 2000, grade: 50, issue: 1 }];
+    vendor.asks = [{ good: "metals", price_major: 200, boards: ["exchange"] }];
+    vendor.bids = [
+      {
+        good: "metal_ore",
+        price_major: 70,
+        intake: 240,
+        boards: ["exchange"],
+        refresh: { per_ic_day: 40, cap: 240 },
+      },
+    ];
+    vendor.mill = [
+      {
+        kind: "smelt",
+        ore: "metal_ore",
+        into: "metals",
+        ratio: { ore: 5, product: 2 },
+        batch_t: 20,
+        per_ic_day_t: 40,
+      },
+    ];
+  } else if (meta.id === "alloy_foundry") {
+    vendor.stock = [
+      { good: "structural_alloys", qty: 1200, grade: 50, issue: 1 },
+      { good: "industrial_parts", qty: 600, grade: 50, issue: 1 },
+    ];
+    vendor.asks = [
+      { good: "structural_alloys", price_major: 400, boards: ["exchange"] },
+      { good: "industrial_parts", price_major: 420, boards: ["exchange"] },
+    ];
+    vendor.bids = [
+      {
+        good: "metals",
+        price_major: 180,
+        intake: 200,
+        boards: ["exchange"],
+        refresh: { per_ic_day: 30, cap: 200 },
+      },
+    ];
+    vendor.mill = [
+      {
+        kind: "refine",
+        ore: "metals",
+        into: "structural_alloys",
+        ratio: { ore: 2, product: 1 },
+        batch_t: 10,
+        per_ic_day_t: 30,
+      },
+    ];
+  } else {
+    vendor.stock = [
+      { good: "provisions", qty: 2600, grade: 50, issue: 1 },
+      { good: "ammo_ap_30", qty: 4800, grade: 50, issue: 1 },
+      { good: "ammo_he_105", qty: 600, grade: 50, issue: 1 },
+    ];
+    vendor.asks = [
+      { good: "provisions", price_major: 10, boards: ["chandlery"] },
+      { good: "ammo_ap_30", price_major: 12, boards: ["chandlery"] },
+      { good: "ammo_he_105", price_major: 150, boards: ["chandlery"] },
+    ];
+    vendor.bids = [
+      {
+        good: "industrial_parts",
+        price_major: 360,
+        intake: 120,
+        boards: ["chandlery"],
+        refresh: { per_ic_day: 20, cap: 120 },
+      },
+    ];
+  }
+
+  const vendors = Array.isArray(nextDef.vendors)
+    ? (nextDef.vendors as unknown[])
+    : [];
+  vendors.push(vendor);
+  nextDef.vendors = vendors;
+
+  return {
+    nextDef,
+    createdOrgId: orgId,
+    presetId: meta.id,
+  };
+}
+
+export interface VendorStockoutEntry {
+  good: string;
+  stockoutDay: number;
+}
+
+export type VendorSolvencyStatus = "healthy" | "stockout" | "insolvent";
+
+export interface VendorSolvencySummary {
+  vendorIndex: number;
+  org: string;
+  startingCapitalCr: number;
+  projectedEndingCapitalCr: number;
+  netDailyCashflowCr: number;
+  daysToInsolvency: number | null;
+  stockoutGoods: VendorStockoutEntry[];
+  status: VendorSolvencyStatus;
+}
+
+export interface PortSolvencyStressReport {
+  venue: string;
+  horizonDays: number;
+  demandFillPct: number;
+  vendors: VendorSolvencySummary[];
+  healthyVendorCount: number;
+  stockoutVendorCount: number;
+  insolventVendorCount: number;
+  totalNetDailyCashflowCr: number;
+  totalProjectedEndingCapitalCr: number;
+  solvencyHealthScore: number;
+}
+
+/**
+ * Deterministic multi-day port storefront solvency & stockout stress simulator.
+ * Models sustained player/hauler trade traffic (demandFillPct 10..100%) across
+ * horizonDays (1..365), factoring in bid refresh caps, daily mill ore-to-product
+ * replenishment, and ask drawdowns.
+ */
+export function simulatePortSolvencyStress(
+  portDef: Record<string, unknown>,
+  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">> = [],
+  horizonDays = 30,
+  demandFillPct = 50,
+): PortSolvencyStressReport {
+  const horizon = Math.max(1, Math.min(365, roundAwayFromZero(horizonDays)));
+  const fillPct = Math.max(10, Math.min(100, roundAwayFromZero(demandFillPct)));
+  const econ = analyzePortStorefrontEconomics(portDef, goods);
+  const rawVendors = asArr(portDef.vendors);
+
+  const vendors: VendorSolvencySummary[] = [];
+  let healthyVendorCount = 0;
+  let stockoutVendorCount = 0;
+  let insolventVendorCount = 0;
+  let totalNetDailyCashflowCr = 0;
+  let totalProjectedEndingCapitalCr = 0;
+
+  for (const v of econ.vendors) {
+    const rawV = asObj(rawVendors[v.vendorIndex]);
+    const refreshByGood = new Map<string, number>();
+    if (rawV) {
+      for (const rawBid of asArr(rawV.bids)) {
+        const b = asObj(rawBid);
+        if (!b) continue;
+        const g = asStr(b.good);
+        if (!g) continue;
+        const refObj = asObj(b.refresh);
+        const perDay = refObj ? Math.max(0, asNum(refObj.per_ic_day, 0)) : 0;
+        if (perDay > 0) {
+          refreshByGood.set(g, (refreshByGood.get(g) ?? 0) + perDay);
+        }
+      }
+    }
+
+    const startingCapitalCr = roundAwayFromZero(v.orgCapitalCr);
+    let cash = startingCapitalCr;
+    const stock = new Map<string, number>();
+    const askPriceByGood = new Map<string, number>();
+    const dailyAskQty = new Map<string, number>();
+    const bidPriceByGood = new Map<string, number>();
+    const dailyBidQty = new Map<string, number>();
+    const bidHasRefresh = new Map<string, boolean>();
+    const remainingBidIntake = new Map<string, number>();
+
+    for (const s of v.spreads) {
+      stock.set(s.good, Math.max(0, Math.floor(s.stockQty)));
+      if (s.askCr !== null && s.askCr > 0) {
+        askPriceByGood.set(s.good, s.askCr);
+        const baseAsk = Math.max(1, Math.floor(s.stockQty * 0.05));
+        dailyAskQty.set(
+          s.good,
+          Math.max(1, Math.floor((baseAsk * fillPct + 50) / 100)),
+        );
+      }
+      if (s.bidCr !== null && s.bidCr > 0 && s.intakeQty > 0) {
+        bidPriceByGood.set(s.good, s.bidCr);
+        const explicitRefresh = refreshByGood.get(s.good) ?? 0;
+        const hasRef = explicitRefresh > 0;
+        bidHasRefresh.set(s.good, hasRef);
+        const baseBid = hasRef
+          ? Math.floor(explicitRefresh)
+          : Math.max(1, Math.floor(s.intakeQty / 6));
+        dailyBidQty.set(
+          s.good,
+          Math.max(1, Math.floor((baseBid * fillPct + 50) / 100)),
+        );
+        remainingBidIntake.set(s.good, Math.floor(s.intakeQty));
+      }
+    }
+
+    const bidGoods = [...bidPriceByGood.keys()].sort();
+    const askGoods = [...askPriceByGood.keys()].sort();
+    const stockoutDayByGood = new Map<string, number>();
+    let daysToInsolvency: number | null = null;
+
+    for (let day = 1; day <= horizon; day++) {
+      // 1. Bid deliveries arrive
+      for (const g of bidGoods) {
+        const target = dailyBidQty.get(g) ?? 0;
+        const hasRef = bidHasRefresh.get(g) ?? false;
+        const rem = remainingBidIntake.get(g) ?? 0;
+        const buyQty = hasRef ? target : Math.min(target, rem);
+        if (buyQty > 0) {
+          cash -= roundAwayFromZero(buyQty * (bidPriceByGood.get(g) ?? 0));
+          stock.set(g, (stock.get(g) ?? 0) + buyQty);
+          if (!hasRef) remainingBidIntake.set(g, rem - buyQty);
+        }
+      }
+
+      // 2. Mills refine available ore stock into finished goods
+      for (const m of v.mills) {
+        if (!m.ore || !m.into || m.perIcDayT <= 0) continue;
+        const availOre = Math.max(0, stock.get(m.ore) ?? 0);
+        const maxOre = Math.min(Math.floor(m.perIcDayT), availOre);
+        let cycles = Math.floor(maxOre / m.ratioOre);
+        if (m.withGood && m.withPerRatio > 0) {
+          const availWith = Math.max(0, stock.get(m.withGood) ?? 0);
+          cycles = Math.min(cycles, Math.floor(availWith / m.withPerRatio));
+        }
+        if (cycles > 0) {
+          stock.set(m.ore, availOre - cycles * m.ratioOre);
+          if (m.withGood && m.withPerRatio > 0) {
+            stock.set(
+              m.withGood,
+              (stock.get(m.withGood) ?? 0) - cycles * m.withPerRatio,
+            );
+          }
+          stock.set(m.into, (stock.get(m.into) ?? 0) + cycles * m.ratioProduct);
+        }
+      }
+
+      // 3. Ask sales depart
+      for (const g of askGoods) {
+        const avail = Math.max(0, stock.get(g) ?? 0);
+        const target = dailyAskQty.get(g) ?? 0;
+        const soldQty = Math.min(avail, target);
+        if (soldQty > 0) {
+          cash += roundAwayFromZero(soldQty * (askPriceByGood.get(g) ?? 0));
+          stock.set(g, avail - soldQty);
+        }
+        if ((stock.get(g) ?? 0) <= 0 && !stockoutDayByGood.has(g)) {
+          stockoutDayByGood.set(g, day);
+        }
+      }
+
+      // 4. Solvency check
+      if (cash < 0 && daysToInsolvency === null) {
+        daysToInsolvency = day;
+      }
+    }
+
+    const stockoutGoods: VendorStockoutEntry[] = [...stockoutDayByGood.entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+      .map(([good, stockoutDay]) => ({ good, stockoutDay }));
+
+    const netDailyCashflowCr = roundAwayFromZero(
+      (cash - startingCapitalCr) / horizon,
+    );
+    const status: VendorSolvencyStatus =
+      daysToInsolvency !== null
+        ? "insolvent"
+        : stockoutGoods.length > 0
+          ? "stockout"
+          : "healthy";
+
+    if (status === "insolvent") insolventVendorCount += 1;
+    else if (status === "stockout") stockoutVendorCount += 1;
+    else healthyVendorCount += 1;
+
+    totalNetDailyCashflowCr += netDailyCashflowCr;
+    totalProjectedEndingCapitalCr += cash;
+
+    vendors.push({
+      vendorIndex: v.vendorIndex,
+      org: v.org,
+      startingCapitalCr,
+      projectedEndingCapitalCr: cash,
+      netDailyCashflowCr,
+      daysToInsolvency,
+      stockoutGoods,
+      status,
+    });
+  }
+
+  const solvencyHealthScore =
+    vendors.length === 0
+      ? 100
+      : Math.max(
+          0,
+          100 - insolventVendorCount * 35 - stockoutVendorCount * 15,
+        );
+
+  return {
+    venue: econ.venue,
+    horizonDays: horizon,
+    demandFillPct: fillPct,
+    vendors,
+    healthyVendorCount,
+    stockoutVendorCount,
+    insolventVendorCount,
+    totalNetDailyCashflowCr,
+    totalProjectedEndingCapitalCr,
+    solvencyHealthScore,
+  };
+}

@@ -75,6 +75,12 @@ import {
   type SpriteSheetModel,
   type SpriteStarterKind,
 } from "./sprite-sheet-editor";
+import {
+  analyzePortStorefrontEconomics,
+  simulatePortSolvencyStress,
+  stampStorefrontVendorPreset,
+  type StorefrontVendorPresetId,
+} from "./storefront-economics";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
@@ -1070,5 +1076,74 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     for (const p of ["aggressive", "balanced", "defensive"] as const) {
       expect(envRep.presets[p]).toEqual(FIXTURE.mindTemplatesAndEnvelopePostures.postures[p]);
     }
+
+    // Storefront Vendor Archetype Presets & 30-Day Solvency Stress-Test (engine #31)
+    const sfSec = FIXTURE.storefrontPresetsAndSolvency;
+    let sfPort: Record<string, unknown> = {
+      venue: "Pallas Outpost",
+      area: "neighborhood.pallas_outpost",
+      orgs: [],
+      vendors: [],
+    };
+    for (const pid of sfSec.presets as StorefrontVendorPresetId[]) {
+      sfPort = stampStorefrontVendorPreset(sfPort, pid, "pallas_port").nextDef;
+    }
+    const sfEcon = analyzePortStorefrontEconomics(sfPort, []);
+    expect(sfEcon.vendors).toHaveLength(sfSec.expectedAllFour.vendorCount);
+    expect(sfEcon.totalWarnings).toBe(sfSec.expectedAllFour.totalWarnings);
+    expect(sfEcon.samePortArbitrageGoods).toHaveLength(0);
+    expect(sfEcon.totalStockValuationCr).toBe(sfSec.expectedAllFour.totalStockValuationCr);
+    expect(sfEcon.totalBidLiabilityCr).toBe(sfSec.expectedAllFour.totalBidLiabilityCr);
+    expect(sfEcon.totalDailyMillProfitCr).toBe(sfSec.expectedAllFour.totalDailyMillProfitCr);
+
+    const sfSolv50 = simulatePortSolvencyStress(sfPort, [], 30, 50);
+    expect(sfSolv50.solvencyHealthScore).toBe(sfSec.expectedAllFour.solvency50.solvencyHealthScore);
+    expect(sfSolv50.healthyVendorCount).toBe(sfSec.expectedAllFour.solvency50.healthyVendorCount);
+    expect(sfSolv50.stockoutVendorCount).toBe(sfSec.expectedAllFour.solvency50.stockoutVendorCount);
+    expect(sfSolv50.insolventVendorCount).toBe(sfSec.expectedAllFour.solvency50.insolventVendorCount);
+    expect(sfSolv50.totalNetDailyCashflowCr).toBe(sfSec.expectedAllFour.solvency50.totalNetDailyCashflowCr);
+    expect(sfSolv50.totalProjectedEndingCapitalCr).toBe(sfSec.expectedAllFour.solvency50.totalProjectedEndingCapitalCr);
+
+    const dupStamp = stampStorefrontVendorPreset(sfPort, "water_chandlery", "pallas_port");
+    expect(dupStamp.createdOrgId).toBe(sfSec.expectedAllFour.duplicateOrgId);
+
+    let distressedPort: Record<string, unknown> = {
+      venue: "Thin Hub",
+      area: "neighborhood.thin_hub",
+      orgs: [{ id: "thin_buyer", name: "Thin Buyer", capital_major: 10000, faction: "freeport" }],
+      vendors: [
+        {
+          org: "thin_buyer",
+          storefront: "neighborhood.thin_hub.item.thin",
+          stock: [],
+          asks: [],
+          bids: [
+            {
+              good: "structural_alloys",
+              price_major: 500,
+              intake: 60,
+              boards: ["exchange"],
+              refresh: { per_ic_day: 10, cap: 60 },
+            },
+          ],
+        },
+      ],
+    };
+    const dist50 = simulatePortSolvencyStress(distressedPort, [], 30, 50);
+    expect(dist50.vendors[0]?.daysToInsolvency).toBe(sfSec.expectedDistressed.at50InsolvencyDay);
+    expect(dist50.vendors[0]?.projectedEndingCapitalCr).toBe(sfSec.expectedDistressed.at50EndingCapitalCr);
+
+    distressedPort = stampStorefrontVendorPreset(distressedPort, "water_chandlery", "thin_hub").nextDef;
+    const dist100 = simulatePortSolvencyStress(distressedPort, [], 30, 100);
+    expect(dist100.solvencyHealthScore).toBe(sfSec.expectedDistressed.at100Score);
+    expect(dist100.insolventVendorCount).toBe(sfSec.expectedDistressed.at100InsolventCount);
+    expect(dist100.stockoutVendorCount).toBe(sfSec.expectedDistressed.at100StockoutCount);
+    expect(dist100.vendors[0]?.daysToInsolvency).toBe(sfSec.expectedDistressed.at100ThinInsolvencyDay);
+    expect(dist100.vendors[0]?.projectedEndingCapitalCr).toBe(sfSec.expectedDistressed.at100ThinEndingCapitalCr);
+    expect(dist100.vendors[1]?.projectedEndingCapitalCr).toBe(sfSec.expectedDistressed.at100ChandleryEndingCapitalCr);
+    expect(dist100.vendors[1]?.netDailyCashflowCr).toBe(sfSec.expectedDistressed.at100ChandleryNetDailyCr);
+    expect(dist100.vendors[1]?.stockoutGoods).toEqual(sfSec.expectedDistressed.at100ChandleryStockouts);
+    expect(dist100.totalNetDailyCashflowCr).toBe(sfSec.expectedDistressed.at100TotalNetDailyCashflowCr);
+    expect(dist100.totalProjectedEndingCapitalCr).toBe(sfSec.expectedDistressed.at100TotalProjectedEndingCapitalCr);
   });
 });

@@ -760,6 +760,7 @@
             </div>
             <StorefrontEconomicsPanel
               portDef={activeEntry.def}
+              portId={activeEntry.id}
               goods={catalog?.goods ?? []}
               onPatchDef={(nextDef) => commitDef(nextDef)}
             />

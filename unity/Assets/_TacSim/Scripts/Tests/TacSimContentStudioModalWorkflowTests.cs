@@ -973,5 +973,56 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void CorridorView_StorefrontPresetsAndSolvencyStress_StampZeroWarningVendorsAndUpdateTelemetry()
+        {
+            var host = new GameObject("StorefrontPresetHost");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimCorridorView(host.transform, null, (d, _) => latest = d, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.test"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""pallas_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Pallas Outpost"",
+                                ""area"": ""neighborhood.pallas_outpost"",
+                                ""orgs"": [],
+                                ""vendors"": []
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(doc, "pallas_port", ContentStudioCatalog.Empty());
+                string org1 = view.TriggerStampStorefrontPreset("water_chandlery");
+                Assert.AreEqual("water_chandlery", org1);
+                Assert.IsNotNull(latest);
+
+                view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
+                string org2 = view.TriggerStampStorefrontPreset("alloy_foundry");
+                Assert.AreEqual("alloy_foundry", org2);
+
+                view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastStorefrontEconomics);
+                Assert.AreEqual(2, view.LastStorefrontEconomics.Vendors.Count);
+                Assert.AreEqual(0, view.LastStorefrontEconomics.TotalWarnings);
+                Assert.IsNotNull(view.LastSolvencyStress);
+                Assert.AreEqual(100, view.LastSolvencyStress.SolvencyHealthScore);
+                StringAssert.Contains("Solvency 30d@50%: 100%", view.TelemetryText);
+
+                view.SetSolvencyStressParams(30, 100);
+                Assert.AreEqual(100, view.SolvencyDemandFillPct);
+                Assert.AreEqual(2, view.LastSolvencyStress.StockoutVendorCount);
+                StringAssert.Contains("Solvency 30d@100%: 70%", view.TelemetryText);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
