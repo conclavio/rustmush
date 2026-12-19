@@ -9,6 +9,7 @@
     clampAndSyncEnvelopePresets,
     duplicateEnvelopePreset,
     formatEnvelopeValue,
+    generateEnvelopePosturePreset,
     removeEnvelopePreset,
     repairDoctrineManifest,
     updateEnvelopePresetValue,
@@ -160,6 +161,45 @@
           + Add Preset
         </button>
       </div>
+      <button
+        type="button"
+        class="mini-btn"
+        onclick={() => {
+          const res = generateEnvelopePosturePreset(documentJson, "aggressive");
+          if (res.presetName) {
+            selectedPreset = res.presetName;
+            onChange(res.doc);
+          }
+        }}
+      >
+        + Aggressive
+      </button>
+      <button
+        type="button"
+        class="mini-btn"
+        onclick={() => {
+          const res = generateEnvelopePosturePreset(documentJson, "balanced");
+          if (res.presetName) {
+            selectedPreset = res.presetName;
+            onChange(res.doc);
+          }
+        }}
+      >
+        + Balanced
+      </button>
+      <button
+        type="button"
+        class="mini-btn"
+        onclick={() => {
+          const res = generateEnvelopePosturePreset(documentJson, "defensive");
+          if (res.presetName) {
+            selectedPreset = res.presetName;
+            onChange(res.doc);
+          }
+        }}
+      >
+        + Defensive
+      </button>
     </div>
 
     {#each envelope.sections as sec (sec.id)}

@@ -931,5 +931,47 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_MindDoctrineTemplatesAndEnvelopePostures_CommitValidZeroWarningDocs()
+        {
+            var host = new GameObject("MindPostureHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var mindDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""repo_path"": ""minds/custom.rhai"", ""source"": ""fn think(v, c) { hold(); }"" }");
+                view.Refresh(mindDoc, "", ContentStudioCatalog.Empty());
+                view.TriggerApplyMindTemplate("flanker");
+                Assert.IsNotNull(committed);
+                var analysis = TacSimMindScriptModel.Analyze(committed.Str("source", ""));
+                Assert.AreEqual(0, analysis.Warnings.Count);
+                Assert.AreEqual("I", analysis.RecommendedClass);
+                Assert.AreEqual(474, analysis.EstimatedOps);
+
+                committed = null;
+                var envDoc = JsonNode.Parse(@"{
+                    ""declared_class"": ""II"",
+                    ""mind_abi"": ""tacsim.mind.v2"",
+                    ""schema"": { ""sections"": [{ ""id"": ""combat"", ""label"": ""Combat"", ""station"": ""weapons"", ""fields"": [
+                        { ""id"": ""stand_off_m"", ""label"": ""Stand-Off"", ""widget"": { ""kind"": ""slider"", ""min"": 200, ""max"": 1000, ""step"": 100, ""default"": 600, ""unit"": ""m"" } },
+                        { ""id"": ""doctrine_mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""screen"", ""assault""], ""default"": ""screen"" } },
+                        { ""id"": ""emcon_auto"", ""label"": ""EMCON"", ""widget"": { ""kind"": ""toggle"", ""default"": true } }
+                    ] }] },
+                    ""presets"": {}
+                }");
+                view.Refresh(envDoc, "", ContentStudioCatalog.Empty());
+                string pname = view.TriggerGenerateEnvelopePosturePreset("aggressive");
+                Assert.AreEqual("aggressive", pname);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastMindEnvelopeReport.Score);
+                Assert.AreEqual(800, view.LastMindEnvelopeReport.Presets["aggressive"]["stand_off_m"].AsInt(-1));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

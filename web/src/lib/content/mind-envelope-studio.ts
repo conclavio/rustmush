@@ -752,6 +752,73 @@ export function addEnvelopePreset(doc: JsonValue, presetName: string): JsonValue
   return next as JsonValue;
 }
 
+export type EnvelopePostureKind = "aggressive" | "balanced" | "defensive";
+
+/**
+ * Synthesize a step-snapped, schema-valid posture preset (`aggressive`, `balanced`, `defensive`)
+ * tailored to the envelope's slider bounds, choices, and toggles while respecting preset/profile caps.
+ */
+export function generateEnvelopePosturePreset(
+  doc: JsonValue,
+  posture: EnvelopePostureKind,
+): { doc: JsonValue; presetName: string } {
+  const report = analyzeMindEnvelope(doc);
+  const next = cloneDoc(doc);
+  const presets = asRecord(next.presets);
+  const profiles = asRecord(next.profiles);
+  const presetCount = Object.keys(presets).length;
+  const profileCount = Object.keys(profiles).length;
+  const profileCap = maxProfilesForClass(report.declaredClass);
+
+  const canAddPreset = presetCount < MAX_ENVELOPE_PRESETS;
+  const canAddProfile = profileCount > 0 && profileCount < profileCap;
+  if (!canAddPreset && !canAddProfile) {
+    return { doc, presetName: "" };
+  }
+
+  const lowerSeen = new Set(report.presetNames.map((n) => n.toLowerCase()));
+  let presetName: string = posture;
+  let suffix = 2;
+  while (lowerSeen.has(presetName.toLowerCase())) {
+    presetName = `${posture}_${suffix}`;
+    suffix++;
+  }
+
+  const ratio = posture === "aggressive" ? 0.75 : posture === "defensive" ? 0.25 : 0.5;
+  const values: Record<string, number | string | boolean> = {};
+  for (const f of report.fields) {
+    if (f.kind === "slider") {
+      const step = f.step > 0 ? f.step : 1;
+      const raw = f.min + (f.max - f.min) * ratio;
+      const k = Math.round((raw - f.min) / step);
+      let snapped = f.min + k * step;
+      while (snapped > f.max && snapped - step >= f.min) snapped -= step;
+      snapped = Math.max(f.min, Math.min(f.max, snapped));
+      values[f.id] = Number(snapped.toFixed(6));
+    } else if (f.kind === "choice") {
+      if (f.choices.length === 0) {
+        values[f.id] = String(f.defaultValue);
+      } else if (posture === "aggressive") {
+        values[f.id] = f.choices[f.choices.length - 1]!;
+      } else if (posture === "defensive") {
+        values[f.id] = f.choices[0]!;
+      } else {
+        values[f.id] = f.choices[Math.floor((f.choices.length - 1) / 2)]!;
+      }
+    } else {
+      values[f.id] = posture === "aggressive" ? true : posture === "defensive" ? false : Boolean(f.defaultValue);
+    }
+  }
+
+  if (canAddPreset && (presetCount > 0 || profileCount === 0 || !canAddProfile)) {
+    next.presets = { ...presets, [presetName]: { ...values } };
+  }
+  if (canAddProfile) {
+    next.profiles = { ...profiles, [presetName]: { ...values } };
+  }
+  return { doc: next as JsonValue, presetName };
+}
+
 /** Duplicate an existing preset/profile with a case-insensitively collision-free name. */
 export function duplicateEnvelopePreset(
   doc: JsonValue,

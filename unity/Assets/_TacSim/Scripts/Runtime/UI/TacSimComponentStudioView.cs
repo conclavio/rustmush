@@ -229,14 +229,17 @@ namespace TacSim.UI
 
             if (_shape == ComponentDocShape.MindScript)
             {
-                string tmpl = slot == 1 ? "picket" : slot == 2 ? "escort" : slot == 3 ? "miner" : string.Empty;
+                string tmpl = slot == 1 ? "picket" : slot == 2 ? "escort" : slot == 3 ? "miner" : slot == 4 ? "flanker" : string.Empty;
                 if (!string.IsNullOrEmpty(tmpl))
-                {
-                    var next = _doc.Clone();
-                    next["source"] = JsonNode.FromString(TacSimMindScriptModel.BuildStarterTemplate(tmpl));
-                    _onCommitDoc?.Invoke(next, $"Applied {tmpl} Rhai mind template.");
-                }
+                    TriggerApplyMindTemplate(tmpl);
                 return;
+            }
+            if (_shape == ComponentDocShape.MindEnvelope)
+            {
+                if (slot == 1) { TriggerClampAndSyncEnvelope(); return; }
+                if (slot == 2) { TriggerGenerateEnvelopePosturePreset("aggressive"); return; }
+                if (slot == 3) { TriggerGenerateEnvelopePosturePreset("balanced"); return; }
+                if (slot == 4) { TriggerGenerateEnvelopePosturePreset("defensive"); return; }
             }
 
             if (_shape == ComponentDocShape.RulesPack && _doc["entries"].IsObject && !string.IsNullOrEmpty(_entryId))
@@ -912,7 +915,7 @@ namespace TacSim.UI
             _detailText.text = rep.Findings.Count > 0
                 ? $"Findings ({rep.ErrorCount} err, {rep.WarningCount} warn): {rep.Findings[0].Message}"
                 : "All envelope bounds, choices, and presets verified.";
-            SetActionLabels("Clamp & Sync", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Clamp & Sync", "+ Aggressive", "+ Balanced", "+ Defensive");
         }
 
         private void RenderMindManifest(List<(string label, float pct, string value, Color color)> bars)
@@ -944,6 +947,23 @@ namespace TacSim.UI
             var next = TacSimMindEnvelopeModel.AddPreset(_doc, presetName);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, $"Added mind envelope preset '{presetName.Trim()}'.");
+        }
+
+        public void TriggerApplyMindTemplate(string templateKind)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindScript || string.IsNullOrWhiteSpace(templateKind)) return;
+            var next = _doc.Clone();
+            next["source"] = JsonNode.FromString(TacSimMindScriptModel.BuildStarterTemplate(templateKind));
+            _onCommitDoc?.Invoke(next, $"Applied {templateKind} Rhai mind template.");
+        }
+
+        public string TriggerGenerateEnvelopePosturePreset(string posture)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindEnvelope) return string.Empty;
+            var next = TacSimMindEnvelopeModel.GeneratePosturePreset(_doc, posture, out string createdName);
+            if (!string.IsNullOrEmpty(createdName))
+                _onCommitDoc?.Invoke(next, $"Generated '{createdName}' posture preset.");
+            return createdName;
         }
 
         public string TriggerDuplicateEnvelopePreset(string presetName)

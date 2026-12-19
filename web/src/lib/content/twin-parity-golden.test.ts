@@ -37,7 +37,16 @@ import {
   paintDollCell,
 } from "./look-editor";
 import { auditLookSilhouette } from "./look-silhouette-audit";
-import { analyzeMindScript } from "./mind-script-editor";
+import {
+  analyzeMindEnvelope,
+  generateEnvelopePosturePreset,
+  type EnvelopePostureKind,
+} from "./mind-envelope-studio";
+import {
+  analyzeMindScript,
+  buildMindStarterTemplate,
+  type MindStarterKind,
+} from "./mind-script-editor";
 import {
   analyzeQuestPacing,
   assembleNpcPromptPreview,
@@ -1011,5 +1020,55 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(flatAfter.contrastScore).toBe(expFlat.afterScore);
     expect(flatAfter.luminanceSpan).toBe(expFlat.afterSpan);
     expect(flatAfter.teamPixelPct).toBe(expFlat.afterTeamPct);
+
+    // Mind Combat Doctrine Templates & Envelope Posture Presets (engine #30)
+    for (const t of FIXTURE.mindTemplatesAndEnvelopePostures.templates as Array<{
+      kind: MindStarterKind;
+      ops: number;
+      recommendedClass: string;
+      apis: number;
+      memKeys: number;
+      cardParams: number;
+    }>) {
+      const a = analyzeMindScript(buildMindStarterTemplate(t.kind));
+      expect(a.hasThinkFn, `mind=${t.kind}`).toBe(true);
+      expect(a.warnings, `mind=${t.kind} warnings`).toHaveLength(0);
+      expect(a.unknownCalls, `mind=${t.kind} unknown`).toHaveLength(0);
+      expect(a.forbiddenSymbols, `mind=${t.kind} forbidden`).toHaveLength(0);
+      expect(a.estimatedOps, `mind=${t.kind} ops`).toBe(t.ops);
+      expect(a.recommendedClass, `mind=${t.kind} cls`).toBe(t.recommendedClass);
+      expect(a.apiCalls.length, `mind=${t.kind} apis`).toBe(t.apis);
+      expect(a.memoryKeys.length, `mind=${t.kind} mem`).toBe(t.memKeys);
+      expect(a.cardParams.length, `mind=${t.kind} card`).toBe(t.cardParams);
+    }
+
+    let envDoc: JsonValue = {
+      declared_class: "II",
+      mind_abi: "tacsim.mind.v2",
+      schema: {
+        sections: [
+          {
+            id: "combat",
+            label: "Combat",
+            station: "weapons",
+            fields: [
+              { id: "stand_off_m", label: "Stand-Off", widget: { kind: "slider", min: 200, max: 1000, step: 100, default: 600, unit: "m" } },
+              { id: "doctrine_mode", label: "Mode", widget: { kind: "choice", choices: ["hold", "screen", "assault"], default: "screen" } },
+              { id: "emcon_auto", label: "EMCON", widget: { kind: "toggle", default: true } },
+            ],
+          },
+        ],
+      },
+      presets: {},
+    };
+    for (const p of ["aggressive", "balanced", "defensive"] as EnvelopePostureKind[]) {
+      envDoc = generateEnvelopePosturePreset(envDoc, p).doc;
+    }
+    const envRep = analyzeMindEnvelope(envDoc);
+    expect(envRep.score).toBe(100);
+    expect(envRep.findings).toHaveLength(0);
+    for (const p of ["aggressive", "balanced", "defensive"] as const) {
+      expect(envRep.presets[p]).toEqual(FIXTURE.mindTemplatesAndEnvelopePostures.postures[p]);
+    }
   });
 });

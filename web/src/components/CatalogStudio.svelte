@@ -3421,6 +3421,30 @@
             >
               Miner Template
             </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("flanker") } as JsonValue)}
+            >
+              Flanker Template
+            </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("heavy_anchor") } as JsonValue)}
+            >
+              Anchor Template
+            </button>
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() =>
+                onChange({ ...mindDoc, source: buildMindStarterTemplate("brawler_kiter") } as JsonValue)}
+            >
+              Kiter Template
+            </button>
           </div>
         </div>
 
