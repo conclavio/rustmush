@@ -90,10 +90,12 @@ export interface PicketCastReport {
   droneSha256: string;
   droneDigestValid: boolean;
   intercept: PicketInterceptMetrics | null;
+  interdictorIntercept: PicketInterceptMetrics | null;
   warnings: string[];
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/;
+const HEX64_ANYCASE_RE = /^[0-9a-fA-F]{64}$/;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -331,6 +333,33 @@ export function mutateScenarioSpawn(
   return clone as JsonValue;
 }
 
+function computePairIntercept(
+  a: PicketActorSummary,
+  b: PicketActorSummary,
+): PicketInterceptMetrics {
+  const dx = b.posM[0] - a.posM[0];
+  const dy = b.posM[1] - a.posM[1];
+  const dz = b.posM[2] - a.posM[2];
+  const vx = (b.velMmps[0] - a.velMmps[0]) / 1000;
+  const vy = (b.velMmps[1] - a.velMmps[1]) / 1000;
+  const vz = (b.velMmps[2] - a.velMmps[2]) / 1000;
+  const initDist = Math.hypot(dx, dy, dz);
+  const vSq = vx * vx + vy * vy + vz * vz;
+  const dot = dx * vx + dy * vy + dz * vz;
+  const tca = vSq > 1e-6 ? Math.max(0, -dot / vSq) : 0;
+  const cx = dx + vx * tca;
+  const cy = dy + vy * tca;
+  const cz = dz + vz * tca;
+  const closestM = Math.hypot(cx, cy, cz);
+  const closingSpeedMs = initDist > 1e-6 ? -(dot / initDist) : 0;
+  return {
+    initialRangeKm: Math.round((initDist / 1000) * 10) / 10,
+    closingSpeedMs: Math.round(closingSpeedMs * 10) / 10,
+    timeToClosestApproachS: Math.round(tca),
+    closestApproachKm: Math.round((closestM / 1000) * 100) / 100,
+  };
+}
+
 /** Analyze `space/picket_cast.json`, validating 64-hex doctrine digests and computing orbital closest approach. */
 export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
   if (!isRecord(doc)) {
@@ -340,6 +369,7 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
       droneSha256: "",
       droneDigestValid: false,
       intercept: null,
+      interdictorIntercept: null,
       warnings: ["Document is not a JSON object."],
     };
   }
@@ -382,32 +412,12 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
     warnings.push("drone: doctrine_sha256 is not 64 lowercase hex characters.");
   }
 
-  let intercept: PicketInterceptMetrics | null = null;
   const corvette = actors.find((a) => a.key === "corvette");
   const raider = actors.find((a) => a.key === "raider");
-  if (corvette && raider) {
-    const dx = raider.posM[0] - corvette.posM[0];
-    const dy = raider.posM[1] - corvette.posM[1];
-    const dz = raider.posM[2] - corvette.posM[2];
-    const vx = (raider.velMmps[0] - corvette.velMmps[0]) / 1000;
-    const vy = (raider.velMmps[1] - corvette.velMmps[1]) / 1000;
-    const vz = (raider.velMmps[2] - corvette.velMmps[2]) / 1000;
-    const initDist = Math.hypot(dx, dy, dz);
-    const vSq = vx * vx + vy * vy + vz * vz;
-    const dot = dx * vx + dy * vy + dz * vz;
-    const tca = vSq > 1e-6 ? Math.max(0, -dot / vSq) : 0;
-    const cx = dx + vx * tca;
-    const cy = dy + vy * tca;
-    const cz = dz + vz * tca;
-    const closestM = Math.hypot(cx, cy, cz);
-    const closingSpeedMs = initDist > 1e-6 ? -(dot / initDist) : 0;
-    intercept = {
-      initialRangeKm: Math.round((initDist / 1000) * 10) / 10,
-      closingSpeedMs: Math.round(closingSpeedMs * 10) / 10,
-      timeToClosestApproachS: Math.round(tca),
-      closestApproachKm: Math.round((closestM / 1000) * 100) / 100,
-    };
-  }
+  const interdictor = actors.find((a) => a.key === "interdictor");
+  const intercept = corvette && raider ? computePairIntercept(corvette, raider) : null;
+  const interdictorIntercept =
+    corvette && interdictor ? computePairIntercept(corvette, interdictor) : null;
 
   return {
     actors,
@@ -415,6 +425,7 @@ export function analyzePicketCast(doc: JsonValue | null): PicketCastReport {
     droneSha256,
     droneDigestValid,
     intercept,
+    interdictorIntercept,
     warnings,
   };
 }
@@ -442,6 +453,8 @@ export function updatePicketActor(
 }
 
 export type EncounterAuditFindingCode =
+  | "INVALID_RAIDER_SCHEMA"
+  | "DUPLICATE_RAIDER_ID"
   | "UNKNOWN_RAIDER_SITE"
   | "UNKNOWN_CARRIER_UNIT"
   | "UNKNOWN_RAIDER_UNIT"
@@ -449,6 +462,7 @@ export type EncounterAuditFindingCode =
   | "INVALID_RESOLVE"
   | "THREAT_EXCEEDS_HULLS"
   | "INVALID_COOLDOWN"
+  | "INVALID_DIRECTOR_THRESHOLD"
   | "INVALID_UNIT_COUNT"
   | "UNKNOWN_CHASSIS_UNIT"
   | "ASYMMETRIC_SPAWN_COUNT"
@@ -490,7 +504,27 @@ export function auditRaidersEncounter(
   const knownPorts = new Set((catalog?.ports ?? []).map((p) => p.id));
   const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
 
+  if (report.schema !== 5) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_RAIDER_SCHEMA",
+      subject: "schema",
+      message: `Raiders table schema must be 5 (found ${report.schema}).`,
+    });
+  }
+
+  const seenIds = new Set<string>();
   for (const p of report.parties) {
+    if (seenIds.has(p.id)) {
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_RAIDER_ID",
+        subject: p.id,
+        message: `Duplicate raider party id "${p.id}".`,
+      });
+    } else {
+      seenIds.add(p.id);
+    }
     if (knownPorts.size > 0 && p.site && !knownPorts.has(p.site)) {
       findings.push({
         severity: "error",
@@ -535,6 +569,19 @@ export function auditRaidersEncounter(
         message: `Raider "${p.label}" resolve_permille (${p.resolvePermille}) outside 0..=1000.`,
       });
     }
+    for (const u of p.units) {
+      if (
+        u.resolvePermille !== null &&
+        (u.resolvePermille < 0 || u.resolvePermille > 1000)
+      ) {
+        findings.push({
+          severity: "error",
+          code: "INVALID_RESOLVE",
+          subject: p.id,
+          message: `Raider hull "${u.name}" resolve_permille (${u.resolvePermille}) outside 0..=1000.`,
+        });
+      }
+    }
     if (p.units.length === 0 || p.units.length > 22) {
       findings.push({
         severity: "error",
@@ -559,19 +606,46 @@ export function auditRaidersEncounter(
         message: `Raider "${p.label}" director cooldown_ic_s (${p.director.cooldownIcS}) must be positive.`,
       });
     }
+    if (p.director.presenceFlights <= 0 || p.director.oreKg < 0) {
+      findings.push({
+        severity: "warning",
+        code: "INVALID_DIRECTOR_THRESHOLD",
+        subject: p.id,
+        message: `Raider "${p.label}" director thresholds (presence_flights=${p.director.presenceFlights}, ore_kg=${p.director.oreKg}) are out of range.`,
+      });
+    }
   }
   return finalizeEncounterAudit(findings);
 }
 
-/** 1-click normalizer snapping out-of-reach raider ramps, resolve bounds, threat caps, and cooldowns. */
+/** 1-click normalizer snapping out-of-reach raider ramps, Schema 5 resolve bounds, carrier/unit headings, threat caps, and cooldowns. */
 export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !Array.isArray(doc.raiders)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const raiders = next.raiders as Array<Record<string, unknown>>;
   let fixedCount = 0;
 
-  for (const r of raiders) {
+  if (Number(next.schema ?? 0) !== 5) {
+    next.schema = 5;
+    fixedCount++;
+  }
+
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raiders.length; i++) {
+    const r = raiders[i];
     if (!isRecord(r)) continue;
+    const baseId = String(r.id ?? `raider_${i}`).trim() || `raider_${i}`;
+    let uniqueId = baseId;
+    let suffix = 2;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`;
+    }
+    if (uniqueId !== r.id) {
+      r.id = uniqueId;
+      fixedCount++;
+    }
+    seenIds.add(uniqueId);
+
     const carrier = isRecord(r.carrier) ? r.carrier : {};
     r.carrier = carrier;
     const cCell = readPair(carrier.cell, [20, 0]);
@@ -579,6 +653,11 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
     const dist = Math.max(Math.abs(rCell[0] - cCell[0]), Math.abs(rCell[1] - cCell[1]));
     if (dist < 1 || dist > RAMP_REACH_CELLS) {
       carrier.ramp = [cCell[0] + 3, cCell[1]];
+      fixedCount++;
+    }
+    const cHdg = Number(carrier.heading_mdeg ?? 0);
+    if (!Number.isFinite(cHdg) || cHdg < 0 || cHdg >= 360000) {
+      carrier.heading_mdeg = ((Math.round(cHdg || 0) % 360000) + 360000) % 360000;
       fixedCount++;
     }
     const rawRes = Number(r.resolve_permille ?? 500);
@@ -600,11 +679,25 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
       dir.cooldown_ic_s = 43200;
       fixedCount++;
     }
+    const pf = Number(dir.presence_flights ?? 3);
+    if (!Number.isFinite(pf) || pf <= 0) {
+      dir.presence_flights = 3;
+      fixedCount++;
+    }
+    const oreKg = Number(dir.ore_kg ?? 1000);
+    if (!Number.isFinite(oreKg) || oreKg < 0) {
+      dir.ore_kg = 1000;
+      fixedCount++;
+    }
     for (const u of units) {
       if (!isRecord(u)) continue;
       const hdg = Number(u.heading_mdeg ?? 0);
       if (!Number.isFinite(hdg) || hdg < 0 || hdg >= 360000) {
         u.heading_mdeg = ((Math.round(hdg || 0) % 360000) + 360000) % 360000;
+        fixedCount++;
+      }
+      if (typeof u.resolve_permille === "number" && (u.resolve_permille < 0 || u.resolve_permille > 1000)) {
+        u.resolve_permille = Math.max(0, Math.min(1000, Math.round(u.resolve_permille)));
         fixedCount++;
       }
     }
@@ -669,7 +762,33 @@ export function auditProvingScenarios(
   return finalizeEncounterAudit(findings);
 }
 
-/** 1-click normalizer clamping spawn cells to 0..=255, deduplicating cells, and mirroring asymmetric Red -> Blue spawns. */
+function pickFreeCell(
+  prefX: number,
+  prefY: number,
+  occupied: Set<string>,
+): [number, number] {
+  const x0 = Math.max(0, Math.min(255, prefX));
+  const y0 = Math.max(0, Math.min(255, prefY));
+  if (!occupied.has(`${x0},${y0}`)) {
+    occupied.add(`${x0},${y0}`);
+    return [x0, y0];
+  }
+  for (let d = 1; d <= 255; d++) {
+    const right = x0 + d;
+    if (right <= 255 && !occupied.has(`${right},${y0}`)) {
+      occupied.add(`${right},${y0}`);
+      return [right, y0];
+    }
+    const left = x0 - d;
+    if (left >= 0 && !occupied.has(`${left},${y0}`)) {
+      occupied.add(`${left},${y0}`);
+      return [left, y0];
+    }
+  }
+  return [x0, y0];
+}
+
+/** 1-click normalizer clamping spawn cells to 0..=255, deduplicating intra- and cross-team cells, and mirroring asymmetric Red -> Blue spawns safely around the centerline. */
 export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return { doc, fixedCount: 0 };
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
@@ -699,18 +818,35 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
       return out;
     };
 
-    const red = dedupClamp(rawRed);
+    let red = dedupClamp(rawRed);
     let blue = dedupClamp(rawBlue);
     if (red.length !== blue.length) {
       if (red.length > 0) {
-        blue = red.map(([rx, ry]) => [Math.max(0, Math.min(255, 256 - rx)), ry]);
+        const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
+        blue = red.map(([rx, ry]) => pickFreeCell(256 - rx, ry, occupied));
         fixedCount++;
       } else if (blue.length > 0) {
-        sc.red = blue.map(([bx, by]) => [Math.max(0, Math.min(255, 256 - bx)), by]);
+        const occupied = new Set(blue.map(([x, y]) => `${x},${y}`));
+        red = blue.map(([bx, by]) => pickFreeCell(256 - bx, by, occupied));
         fixedCount++;
       }
+    } else if (red.length > 0) {
+      // Resolve cross-team cell collisions while preserving equal team counts
+      const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
+      const resolvedBlue: Array<[number, number]> = [];
+      for (const [bx, by] of blue) {
+        const key = `${bx},${by}`;
+        if (occupied.has(key)) {
+          resolvedBlue.push(pickFreeCell(256 - bx, by, occupied));
+          fixedCount++;
+        } else {
+          occupied.add(key);
+          resolvedBlue.push([bx, by]);
+        }
+      }
+      blue = resolvedBlue;
     }
-    if (red.length > 0 || blue.length === 0) sc.red = red;
+    sc.red = red;
     sc.blue = blue;
   }
   return { doc: next as JsonValue, fixedCount };
@@ -771,34 +907,53 @@ export function auditPicketCast(
   return finalizeEncounterAudit(findings);
 }
 
-/** 1-click orbital intercept aligner pointing the raider velocity directly toward the corvette's position. */
+/**
+ * 1-click orbital intercept aligner setting the raider onto a true relative-velocity
+ * collision course against the moving corvette (guaranteed CPA = 0 km) and
+ * normalizing any uppercase 64-hex doctrine_sha256 digests to lowercase.
+ */
 export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
-  if (!isRecord(doc) || !isRecord(doc.corvette) || !isRecord(doc.raider)) {
+  if (!isRecord(doc)) {
     return { doc, fixedCount: 0 };
   }
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const corv = next.corvette as Record<string, unknown>;
-  const raid = next.raider as Record<string, unknown>;
-  const cPos = readTriple(corv.pos_m);
-  const rPos = readTriple(raid.pos_m);
-  const rVel = readTriple(raid.vel_mmps);
+  let fixedCount = 0;
 
-  const dx = cPos[0] - rPos[0];
-  const dy = cPos[1] - rPos[1];
-  const dz = cPos[2] - rPos[2];
-  const dist = Math.hypot(dx, dy, dz);
-  if (dist < 1) return { doc: next as JsonValue, fixedCount: 0 };
-
-  const curSpeedMmps = Math.hypot(rVel[0], rVel[1], rVel[2]);
-  const targetSpeedMmps = curSpeedMmps >= 5000 ? curSpeedMmps : 20000;
-  const newVel: [number, number, number] = [
-    Math.round((dx / dist) * targetSpeedMmps),
-    Math.round((dy / dist) * targetSpeedMmps),
-    Math.round((dz / dist) * targetSpeedMmps),
-  ];
-  if (newVel[0] === rVel[0] && newVel[1] === rVel[1] && newVel[2] === rVel[2]) {
-    return { doc: next as JsonValue, fixedCount: 0 };
+  for (const key of ["corvette", "raider", "interdictor", "drone"] as const) {
+    const node = next[key];
+    if (!isRecord(node) || typeof node.doctrine_sha256 !== "string") continue;
+    const trimmed = node.doctrine_sha256.trim();
+    if (HEX64_ANYCASE_RE.test(trimmed) && trimmed !== trimmed.toLowerCase()) {
+      node.doctrine_sha256 = trimmed.toLowerCase();
+      fixedCount++;
+    }
   }
-  raid.vel_mmps = newVel;
-  return { doc: next as JsonValue, fixedCount: 1 };
+
+  if (isRecord(next.corvette) && isRecord(next.raider)) {
+    const corv = next.corvette as Record<string, unknown>;
+    const raid = next.raider as Record<string, unknown>;
+    const cPos = readTriple(corv.pos_m);
+    const cVel = readTriple(corv.vel_mmps);
+    const rPos = readTriple(raid.pos_m);
+    const rVel = readTriple(raid.vel_mmps);
+
+    const dx = cPos[0] - rPos[0];
+    const dy = cPos[1] - rPos[1];
+    const dz = cPos[2] - rPos[2];
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist >= 1) {
+      const curSpeedMmps = Math.hypot(rVel[0], rVel[1], rVel[2]);
+      const closingSpeedMmps = Math.max(10000, curSpeedMmps >= 5000 ? curSpeedMmps : 20000);
+      const newVel: [number, number, number] = [
+        Math.round(cVel[0] + (dx / dist) * closingSpeedMmps),
+        Math.round(cVel[1] + (dy / dist) * closingSpeedMmps),
+        Math.round(cVel[2] + (dz / dist) * closingSpeedMmps),
+      ];
+      if (newVel[0] !== rVel[0] || newVel[1] !== rVel[1] || newVel[2] !== rVel[2]) {
+        raid.vel_mmps = newVel;
+        fixedCount++;
+      }
+    }
+  }
+  return { doc: next as JsonValue, fixedCount };
 }
