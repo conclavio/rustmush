@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeRegionBiome,
+  auditRegionBiome,
   findBannedTermsInText,
   lintStationProse,
   patchRegionBackground,
@@ -90,11 +91,56 @@ describe("station-prose-linter & region-biome-studio", () => {
     expect(sum.surface).toBe("regolith");
     expect(sum.bannedTerms).toEqual(["warp", "FTL"]);
 
-    const patchedBg = patchRegionBackground(def, { surface: "basalt", relief_cm: 80 });
+    const patchedBg = patchRegionBackground(def, { surface: "rock", relief_cm: 80 });
     const patchedTheme = patchRegionTheme(patchedBg, { banned: ["warp", "FTL", "teleport"] });
     const sum2 = analyzeRegionBiome(patchedTheme);
-    expect(sum2.surface).toBe("basalt");
+    expect(sum2.surface).toBe("rock");
     expect(sum2.reliefCm).toBe(80);
     expect(sum2.bannedTerms).toContain("teleport");
+
+    // Canonical mush-atlas TerrainClass palette check: basalt/dust are invalid; rock/sand/ground are valid
+    const withBasalt = patchRegionBackground(def, { surface: "basalt" });
+    expect(auditRegionBiome(withBasalt).findings.some((f) => f.code === "UNKNOWN_SURFACE")).toBe(true);
+    const withSand = patchRegionBackground(def, { surface: "sand" });
+    expect(auditRegionBiome(withSand).findings.some((f) => f.code === "UNKNOWN_SURFACE")).toBe(false);
+
+    // Byte-cap checks for mush-atlas short_desc (>256B) and desc (>8192B)
+    const oversizedBp: StationBlueprint = {
+      packId: "neighborhood.cap",
+      name: "Cap",
+      region: "region.cap",
+      setting: "station",
+      siteKind: "site.transit",
+      category: "station",
+      crossPackExits: [],
+      primaryStructureId: "s",
+      primarySiteId: "site",
+      decks: [{ structureId: "s", index: 0, name: "D0", zOffsetM: 0, heightM: 4 }],
+      rooms: [
+        {
+          id: "room.long",
+          name: "Long Room",
+          kind: "indoor",
+          access: "public",
+          shortDesc: "x".repeat(260),
+          desc: "y".repeat(8200),
+          floorIndex: 0,
+          structureId: "s",
+          hasRect: true,
+          rect: [0, 0, 10, 10],
+          markers: [],
+          tags: [],
+          details: {},
+          site: "",
+        },
+      ],
+      exits: [],
+      features: [],
+      items: [],
+      bounds: { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+    };
+    const capReport = lintStationProse(oversizedBp);
+    expect(capReport.findings.some((f) => f.field === "short_desc" && f.severity === "error")).toBe(true);
+    expect(capReport.findings.some((f) => f.field === "desc" && f.severity === "error")).toBe(true);
   });
 });

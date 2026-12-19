@@ -151,5 +151,48 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(after.warningCount).toBe(0);
     expect(after.bindingScore).toBe(100);
     expect(after.galleryHasDockMarker).toBe(true);
+
+    // Qualified exit room refs traverse cleanly during port reachability audit
+    const qualifiedExitDoc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": { kind: "structure", def: { floors: [{ index: 1, name: "Public", z_offset_m: 6, height_m: 4 }] } },
+        "room.c01_berth_gallery": {
+          kind: "room",
+          def: { name: "Berth", markers: ["port.dock"], surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[0, 0], [20, 20]] } },
+        },
+        "room.c03_arrivals": {
+          kind: "room",
+          def: { name: "Arrivals", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[20, 0], [40, 20]] } },
+        },
+        "room.c07_exchange": {
+          kind: "room",
+          def: { name: "Exchange", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[40, 0], [60, 20]] } },
+        },
+        "room.c15_maintenance": {
+          kind: "room",
+          def: { name: "Spine", access: "staff", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[60, 0], [80, 20]] } },
+        },
+        "exit.q1": {
+          kind: "exit",
+          def: {
+            from: "neighborhood.ceres_freeport.room.c01_berth_gallery",
+            to: "neighborhood.ceres_freeport.room.c03_arrivals",
+            names: ["In;in", "Out;out"],
+          },
+        },
+        "exit.q2": {
+          kind: "exit",
+          def: {
+            from: "neighborhood.ceres_freeport.room.c03_arrivals",
+            to: "neighborhood.ceres_freeport.room.c07_exchange",
+            names: ["Exchange;x", "Arrivals;w"],
+          },
+        },
+      },
+    };
+    const qRep = auditStationPortBindings(extractStationBlueprint(qualifiedExitDoc), cat);
+    expect(qRep.unreachableRoles).toBe(0);
+    expect(qRep.bindingScore).toBe(100);
   });
 });

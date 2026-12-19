@@ -33,6 +33,50 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.EmptyRoomCount);
             Assert.AreEqual(100, after.CoveragePct);
             Assert.AreEqual(2, after.TotalDetails);
+
+            // Canonical mush-atlas markers, byte caps, self-loop/empty exit checks, blank detail key, and workshop detail parity
+            var badAtlas = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.bad_atlas"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""D0"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.a"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Repair Workshop"",
+                            ""short_desc"": """ + new string('x', 260) + @""",
+                            ""desc"": ""Heavy hull workshop."",
+                            ""markers"": [""port.dock"", ""port.dock"", ""bogus.marker""],
+                            ""surface"": { ""floor"": [""structure.hub"", 0] },
+                            ""footprint"": { ""rect"": [[0, 0], [20, 20]] },
+                            ""details"": { ""  "": ""Blank key should be flagged."" }
+                        }
+                    },
+                    ""room.shop"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Engineering Repair Bay"",
+                            ""short_desc"": ""Bay"",
+                            ""desc"": ""Repair gantry bay."",
+                            ""surface"": { ""floor"": [""structure.hub"", 0] },
+                            ""footprint"": { ""rect"": [[25, 0], [45, 20]] },
+                            ""details"": {}
+                        }
+                    },
+                    ""exit.loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.a"", ""to"": ""room.a"", ""names"": [] } }
+                }
+            }");
+            var badBp = TacSimStationLayoutModel.ParseBlueprint(badAtlas);
+            var layoutIssues = TacSimStationLayoutModel.Validate(badBp);
+            Assert.IsTrue(layoutIssues.Exists(i => i.Code == "invalid_room_marker"));
+            Assert.IsTrue(layoutIssues.Exists(i => i.Code == "duplicate_room_marker"));
+            Assert.IsTrue(layoutIssues.Exists(i => i.Code == "short_desc_too_long"));
+            Assert.IsTrue(layoutIssues.Exists(i => i.Code == "self_loop_exit"));
+            Assert.IsTrue(layoutIssues.Exists(i => i.Code == "empty_exit_names"));
+            Assert.IsTrue(TacSimStationDetailAuditModel.Audit(badBp).Findings.Exists(f => f.Code == "EMPTY_DETAIL_KEYWORD"));
+
+            var seededShop = TacSimStationDetailAuditModel.SeedMissingDetails(badAtlas, badBp, out int sCount, out _);
+            Assert.AreEqual(1, sCount);
+            Assert.IsTrue(seededShop["entries"]["room.shop"]["def"]["details"].ContainsKey("work bench"));
         }
     }
 }

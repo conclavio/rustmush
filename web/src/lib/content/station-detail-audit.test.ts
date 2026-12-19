@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { extractStationBlueprint } from "./station-layout-editor";
+import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { auditStationDetails, seedMissingStationDetails } from "./station-detail-audit";
 
 const SAMPLE_STATION: JsonValue = {
@@ -77,5 +77,37 @@ describe("station-detail-audit", () => {
     expect(after.emptyRoomCount).toBe(0);
     expect(after.coveragePct).toBe(100);
     expect(after.totalDetails).toBe(3);
+
+    // Canonical mush-atlas markers, byte limits, self-loop/empty exit checks, and blank detail keys
+    const invalidAtlas: JsonValue = {
+      manifest: { id: "neighborhood.bad_atlas", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": { kind: "structure", def: { floors: [{ index: 0, name: "D0", z_offset_m: 0, height_m: 4 }] } },
+        "room.a": {
+          kind: "room",
+          def: {
+            name: "Repair Workshop",
+            short_desc: "s".repeat(260),
+            desc: "Solid hull workshop with spare drives and benches.",
+            markers: ["port.dock", "port.dock", "bogus.marker"],
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[0, 0], [20, 20]] },
+            details: { "   ": "Blank keyword detail should be flagged." },
+          },
+        },
+        "exit.loop": {
+          kind: "exit",
+          def: { from: "room.a", to: "room.a", names: [] },
+        },
+      },
+    };
+    const badBp = extractStationBlueprint(invalidAtlas)!;
+    const layoutIssues = validateStationBlueprint(badBp);
+    expect(layoutIssues.some((i) => i.code === "invalid_room_marker")).toBe(true);
+    expect(layoutIssues.some((i) => i.code === "duplicate_room_marker")).toBe(true);
+    expect(layoutIssues.some((i) => i.code === "short_desc_too_long")).toBe(true);
+    expect(layoutIssues.some((i) => i.code === "self_loop_exit")).toBe(true);
+    expect(layoutIssues.some((i) => i.code === "empty_exit_names")).toBe(true);
+    expect(auditStationDetails(badBp).findings.some((f) => f.code === "EMPTY_DETAIL_KEYWORD")).toBe(true);
   });
 });

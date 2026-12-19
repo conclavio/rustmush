@@ -102,10 +102,14 @@
           )}
       >
         <option value="regolith">regolith</option>
-        <option value="basalt">basalt</option>
-        <option value="ice">ice</option>
-        <option value="dust">dust</option>
         <option value="rock">rock</option>
+        <option value="ice">ice</option>
+        <option value="sand">sand</option>
+        <option value="ground">ground</option>
+        <option value="rubble">rubble</option>
+        <option value="paved">paved</option>
+        <option value="grass">grass</option>
+        <option value="void">void</option>
       </select>
     </label>
     <label class="r-field">

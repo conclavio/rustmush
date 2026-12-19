@@ -94,8 +94,10 @@ namespace TacSim.UI
             for (int i = 0; i < blueprint.Exits.Count; i++)
             {
                 var ex = blueprint.Exits[i];
-                if (adj.TryGetValue(ex.From, out var fromList)) fromList.Add(ex.To);
-                if (ex.Names.Count >= 2 && adj.TryGetValue(ex.To, out var toList)) toList.Add(ex.From);
+                string from = StripPackPrefix(ex.From, blueprint.PackId);
+                string to = StripPackPrefix(ex.To, blueprint.PackId);
+                if (adj.TryGetValue(from, out var fromList)) fromList.Add(to);
+                if (ex.Names.Count >= 2 && adj.TryGetValue(to, out var toList)) toList.Add(from);
             }
             var visited = new HashSet<string>(StringComparer.Ordinal);
             if (string.IsNullOrEmpty(startRoomId) || !adj.ContainsKey(startRoomId)) return visited;
@@ -362,6 +364,29 @@ namespace TacSim.UI
                                 if (cur[i].AsString(string.Empty) == "port.dock") { has = true; break; }
                             if (!has) { cur.Add(JsonNode.FromString("port.dock")); count++; }
                         }
+                    }
+                }
+            }
+            else if (rep.Findings.Exists(f => f.Code == "NO_DOCK_MARKER_IN_PORT") && blueprint.Rooms.Count > 0)
+            {
+                string firstRoomId = blueprint.Rooms[0].Id;
+                if (entriesObj.TryGetValue(firstRoomId, out var rEntry) && rEntry["def"].IsObject)
+                {
+                    var rDef = rEntry["def"].AsObject();
+                    var cur = rEntry["def"]["markers"].AsArray();
+                    if (cur == null)
+                    {
+                        var arr = JsonNode.NewArray();
+                        arr.AsArray().Add(JsonNode.FromString("port.dock"));
+                        rDef["markers"] = arr;
+                        count++;
+                    }
+                    else
+                    {
+                        bool has = false;
+                        for (int i = 0; i < cur.Count; i++)
+                            if (cur[i].AsString(string.Empty) == "port.dock") { has = true; break; }
+                        if (!has) { cur.Add(JsonNode.FromString("port.dock")); count++; }
                     }
                 }
             }

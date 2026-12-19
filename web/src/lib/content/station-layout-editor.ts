@@ -638,7 +638,16 @@ export function buildStationOverlays(
   };
 }
 
-/** Validate station layout geometry, exit connectivity, items, and port/storefront cross-refs. */
+export const VALID_ATLAS_ROOM_MARKERS: readonly string[] = ["port.dock"];
+export const MAX_ATLAS_NAME_BYTES = 128;
+export const MAX_ATLAS_SHORT_DESC_BYTES = 256;
+export const MAX_ATLAS_TEXT_BYTES = 8192;
+
+function utf8ByteLength(s: string): number {
+  return new TextEncoder().encode(s).length;
+}
+
+/** Validate station layout geometry, exit connectivity, mush-atlas schema bounds, items, and port/storefront cross-refs. */
 export function validateStationBlueprint(
   blueprint: StationBlueprint,
   overlays?: StationOverlays | null,
@@ -655,6 +664,51 @@ export function validateStationBlueprint(
         message: `Room ${r.id} has non-positive dimensions (${x0},${y0} to ${x1},${y1}).`,
         focusId: r.id,
       });
+    }
+    if (utf8ByteLength(r.name) > MAX_ATLAS_NAME_BYTES) {
+      issues.push({
+        severity: "error",
+        code: "room_name_too_long",
+        message: `Room ${r.id} name exceeds mush-atlas limit (${MAX_ATLAS_NAME_BYTES} bytes).`,
+        focusId: r.id,
+      });
+    }
+    if (utf8ByteLength(r.shortDesc) > MAX_ATLAS_SHORT_DESC_BYTES) {
+      issues.push({
+        severity: "error",
+        code: "short_desc_too_long",
+        message: `Room ${r.id} short_desc exceeds mush-atlas limit (${MAX_ATLAS_SHORT_DESC_BYTES} bytes).`,
+        focusId: r.id,
+      });
+    }
+    if (utf8ByteLength(r.desc) > MAX_ATLAS_TEXT_BYTES) {
+      issues.push({
+        severity: "error",
+        code: "desc_too_long",
+        message: `Room ${r.id} desc exceeds mush-atlas limit (${MAX_ATLAS_TEXT_BYTES} bytes).`,
+        focusId: r.id,
+      });
+    }
+    // Canonical mush-atlas D-18-19 closed room marker registry check
+    const seenMarkers = new Set<string>();
+    for (const marker of r.markers) {
+      if (!VALID_ATLAS_ROOM_MARKERS.includes(marker)) {
+        issues.push({
+          severity: "error",
+          code: "invalid_room_marker",
+          message: `Room ${r.id} declares unknown marker "${marker}" (allowed: ${VALID_ATLAS_ROOM_MARKERS.join(", ")}).`,
+          focusId: r.id,
+        });
+      } else if (seenMarkers.has(marker)) {
+        issues.push({
+          severity: "error",
+          code: "duplicate_room_marker",
+          message: `Room ${r.id} lists marker "${marker}" more than once.`,
+          focusId: r.id,
+        });
+      } else {
+        seenMarkers.add(marker);
+      }
     }
   }
 
@@ -684,6 +738,14 @@ export function validateStationBlueprint(
 
   let limboEntry: string | null = null;
   for (const ex of blueprint.exits) {
+    if (ex.names.length === 0 || ex.names.every((n) => !n.trim())) {
+      issues.push({
+        severity: "error",
+        code: "empty_exit_names",
+        message: `Exit ${ex.id} has no exit names (must declare 1 one-way or 2 bidirectional names).`,
+        focusId: ex.id,
+      });
+    }
     if (ex.from === "limbo") {
       if (!roomById.has(ex.to)) {
         issues.push({
@@ -695,6 +757,15 @@ export function validateStationBlueprint(
       } else {
         limboEntry = ex.to;
       }
+      continue;
+    }
+    if (ex.from === ex.to) {
+      issues.push({
+        severity: "error",
+        code: "self_loop_exit",
+        message: `Exit ${ex.id} loops room ${ex.from} back to itself.`,
+        focusId: ex.id,
+      });
       continue;
     }
     const hasFrom = roomById.has(ex.from);

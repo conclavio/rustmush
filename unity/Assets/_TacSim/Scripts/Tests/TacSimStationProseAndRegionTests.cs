@@ -105,6 +105,33 @@ namespace TacSim.Tests
             Assert.AreEqual(40, view.LastRegionBiomeAudit.GridRows);
 
             Object.DestroyImmediate(host);
+
+            // Canonical TerrainClass surface check: basalt/dust rejected, sand/rock accepted
+            var basaltDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""basalt"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
+            Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(basaltDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
+            var sandDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""mars"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""sand"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
+            Assert.IsFalse(TacSimStationProseLinterModel.AuditRegionBiome(sandDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
+
+            // mush-atlas byte limit checks for short_desc (>256B) and desc (>8192B)
+            var longDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.cap"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""D0"", ""z_offset_m"": 0 }] } },
+                    ""room.long"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Long Room"",
+                            ""short_desc"": """ + new string('a', 260) + @""",
+                            ""desc"": """ + new string('b', 8200) + @""",
+                            ""surface"": { ""floor"": [""structure.hub"", 0] },
+                            ""footprint"": { ""rect"": [[0,0],[20,20]] }
+                        }
+                    }
+                }
+            }");
+            var longLint = TacSimStationProseLinterModel.LintStationProse(TacSimStationLayoutModel.ParseBlueprint(longDoc));
+            Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "short_desc"));
+            Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "desc"));
         }
     }
 }

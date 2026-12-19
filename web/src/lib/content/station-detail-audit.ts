@@ -1,7 +1,11 @@
 // Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor & 1-Click Starter
 // Detail Seeder (Content Studio PR 42).
 import type { JsonValue } from "../proto";
-import type { StationBlueprint, StationRoomNode } from "./station-layout-editor";
+import {
+  MAX_ATLAS_TEXT_BYTES,
+  type StationBlueprint,
+  type StationRoomNode,
+} from "./station-layout-editor";
 
 export interface StationDetailFinding {
   severity: "error" | "warning";
@@ -50,10 +54,16 @@ function defaultDetailForRoom(
   room: StationRoomNode,
 ): { keyword: string; prose: string } {
   const hay = `${room.kind} ${room.name}`.toLowerCase();
-  if (hay.includes("dock") || hay.includes("berth") || hay.includes("airlock") || hay.includes("bay")) {
+  if (hay.includes("dock") || hay.includes("berth") || hay.includes("airlock")) {
     return {
       keyword: "berth manifest",
       prose: `Stamped cargo chits and arrival timestamps pinned beside the ${room.name} pressure seal.`,
+    };
+  }
+  if (hay.includes("yard") || hay.includes("workshop") || hay.includes("repair") || hay.includes("engineering")) {
+    return {
+      keyword: "work bench",
+      prose: `Heavy torque drivers, weld spools, and hull inspection tags racked along the ${room.name} bulkhead.`,
     };
   }
   if (hay.includes("market") || hay.includes("exchange") || hay.includes("trade") || hay.includes("concourse")) {
@@ -62,10 +72,10 @@ function defaultDetailForRoom(
       prose: `Chalked commodity bids and freight schedules mounted across the ${room.name} gallery wall.`,
     };
   }
-  if (hay.includes("yard") || hay.includes("workshop") || hay.includes("repair") || hay.includes("engineering")) {
+  if (hay.includes("bay")) {
     return {
-      keyword: "work bench",
-      prose: `Heavy torque drivers, weld spools, and hull inspection tags racked along the ${room.name} bulkhead.`,
+      keyword: "berth manifest",
+      prose: `Stamped cargo chits and arrival timestamps pinned beside the ${room.name} pressure seal.`,
     };
   }
   return {
@@ -95,11 +105,13 @@ export function auditStationDetails(
     };
   }
 
+  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
   const storefrontsByRoom = new Map<string, string[]>();
   for (const item of blueprint.items) {
-    const list = storefrontsByRoom.get(item.room) ?? [];
+    const rmId = prefix && item.room.startsWith(prefix) ? item.room.slice(prefix.length) : item.room;
+    const list = storefrontsByRoom.get(rmId) ?? [];
     list.push(item.name);
-    storefrontsByRoom.set(item.room, list);
+    storefrontsByRoom.set(rmId, list);
   }
 
   const rooms: StationRoomDetailMetric[] = [];
@@ -149,8 +161,28 @@ export function auditStationDetails(
     } else {
       const seenProse = new Map<string, string>();
       for (const [kw, text] of detailEntries) {
+        if (!kw.trim()) {
+          findings.push({
+            severity: "error",
+            code: "EMPTY_DETAIL_KEYWORD",
+            roomId: room.id,
+            roomName: room.name,
+            deckIndex: room.floorIndex,
+            message: `${room.name} contains a blank examine detail keyword.`,
+          });
+        }
         const trimmed = text.trim();
-        if (trimmed.length < 20) {
+        const byteLen = new TextEncoder().encode(trimmed).length;
+        if (byteLen > MAX_ATLAS_TEXT_BYTES) {
+          findings.push({
+            severity: "error",
+            code: "DETAIL_TOO_LONG",
+            roomId: room.id,
+            roomName: room.name,
+            deckIndex: room.floorIndex,
+            message: `${room.name} detail '${kw}' exceeds mush-atlas limit (${byteLen}/${MAX_ATLAS_TEXT_BYTES} bytes).`,
+          });
+        } else if (trimmed.length < 20) {
           findings.push({
             severity: "warning",
             code: "SHORT_DETAIL_PROSE",
@@ -235,11 +267,13 @@ export function seedMissingStationDetails(
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(next.entries);
 
+  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
   const storefrontsByRoom = new Map<string, string[]>();
   for (const item of blueprint.items) {
-    const list = storefrontsByRoom.get(item.room) ?? [];
+    const rmId = prefix && item.room.startsWith(prefix) ? item.room.slice(prefix.length) : item.room;
+    const list = storefrontsByRoom.get(rmId) ?? [];
     list.push(item.name);
-    storefrontsByRoom.set(item.room, list);
+    storefrontsByRoom.set(rmId, list);
   }
 
   let seededRoomCount = 0;
