@@ -32,6 +32,24 @@ namespace TacSim.Tests
             Assert.IsTrue(md.Contains("crates/tacsim/content/units/line_tank.json"));
             Assert.IsTrue(md.Contains("(+40)"));
             Assert.IsFalse(md.Contains("manifest.digest"));
+
+            // Numeric equality across Int vs Float (10 vs 10.0) must produce 0 changes
+            var intDoc = JsonNode.Parse(@"{""mass"":10}");
+            var floatDoc = JsonNode.Parse(@"{""mass"":10.0}");
+            Assert.AreEqual(0, TacSimSemanticDiffModel.Compute(intDoc, floatDoc).Changes.Count);
+
+            // BuildPrMarkdownSummary uses SignedDoc when present
+            var signedStage = new StagedContentFile
+            {
+                Id = "tacsim.pack.signed_test",
+                RepoPath = "units/signed_test.json",
+                BaselinePrettyJson = @"{""armor"":100}",
+                CurrentDoc = JsonNode.Parse(@"{""armor"":100}"),
+                SignedDoc = JsonNode.Parse(@"{""armor"":150}"),
+                IsChecked = true,
+            };
+            string signedMd = TacSimSemanticDiffModel.BuildPrMarkdownSummary(new[] { signedStage });
+            Assert.IsTrue(signedMd.Contains("(+50)"));
         }
 
         [Test]
@@ -109,6 +127,23 @@ namespace TacSim.Tests
             Assert.IsTrue(clonedCast.Primary.Doc["entries"].ContainsKey("npc.pallas_hub_dockmaster"));
             Assert.IsTrue(clonedCast.Primary.Doc["entries"].ContainsKey("npc.pallas_hub_factor"));
             Assert.IsFalse(clonedCast.Primary.Doc["entries"].ContainsKey("npc.vesta_outpost_dockmaster"));
+
+            // Flat tool with full repo path & compound .envelope.json mind suffix parity
+            var toolDoc = JsonNode.Parse(@"{ ""version"": 1, ""id"": ""tacsim.tool.drill_core_mk1"", ""label"": ""Mk1 core drill"" }");
+            var clonedTool = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                toolDoc, "tacsim.tool.drill_core_mk1", "crates/tacsim/content/tools/drill_core_mk1.json", "drill_core_mk2", "Mk2 Core Drill");
+            Assert.AreEqual("tacsim.tool.drill_core_mk2", clonedTool.Primary.Id);
+            Assert.AreEqual("tools/drill_core_mk2.json", clonedTool.Primary.RepoPath);
+            Assert.AreEqual("tacsim.tool.drill_core_mk2", clonedTool.Primary.Doc.Str("id", string.Empty));
+            Assert.AreEqual("Mk2 Core Drill", clonedTool.Primary.Doc.Str("label", string.Empty));
+
+            var envDoc = JsonNode.Parse(@"{ ""id"": ""line_tank"", ""name"": ""Line Tank"", ""rated_class"": ""I"" }");
+            var clonedEnv = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                envDoc, "minds/line_tank.envelope.json", "minds/line_tank.envelope.json", "heavy_escort", "Heavy Escort Doctrine");
+            Assert.AreEqual("minds/heavy_escort.envelope.json", clonedEnv.Primary.Id);
+            Assert.AreEqual("minds/heavy_escort.envelope.json", clonedEnv.Primary.RepoPath);
+            Assert.AreEqual("heavy_escort", clonedEnv.Primary.Doc.Str("id", string.Empty));
+            Assert.AreEqual("Heavy Escort Doctrine", clonedEnv.Primary.Doc.Str("name", string.Empty));
         }
 
         [Test]

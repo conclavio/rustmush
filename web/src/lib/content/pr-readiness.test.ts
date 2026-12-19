@@ -185,4 +185,50 @@ describe("pr-readiness", () => {
     expect(multi.title).toBe("feat(content): update ceres_freeport and 1 other file");
     expect(multi.branchSlug).toBe("ceres-freeport-station-unit");
   });
+
+  it("blocks non-object manifests, zero manifest versions, and source+repo_path .rhai wrappers, and classifies atlas/neighborhood as station", () => {
+    const cleanPreflight = {
+      ok: true,
+      base_branch: "main",
+      base_sha: "abc1234",
+      has_conflicts: false,
+      has_errors: false,
+      files: [],
+      studio_branches: [],
+    };
+    const badManifest = makeStaged({
+      id: "broken.manifest",
+      repoPath: "units/broken.json",
+      baselineDoc: null,
+      currentDoc: { manifest: "not-an-object", entries: {} },
+    });
+    expect(evaluatePrReadiness([badManifest], [], [], cleanPreflight).verdict).toBe("blocked");
+
+    const zeroVer = makeStaged({
+      id: "zero.ver",
+      repoPath: "units/zero.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "tacsim.pack.zero", version: 0 }, entries: {} },
+    });
+    expect(evaluatePrReadiness([zeroVer], [], [], cleanPreflight).verdict).toBe("blocked");
+
+    const stealthWrapper = makeStaged({
+      id: "minds/stealth.rhai",
+      repoPath: "minds/stealth.rhai",
+      baselineDoc: null,
+      currentDoc: { repo_path: "minds/stealth.rhai", source: "" },
+    });
+    expect(evaluatePrReadiness([stealthWrapper], [], [], cleanPreflight).verdict).toBe("blocked");
+
+    const stationEdit = makeStaged({
+      id: "neighborhood.ceres_freeport",
+      repoPath: "atlas/neighborhood.ceres_freeport.json",
+      baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4 }, entries: {} },
+      currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5 }, entries: {} },
+    });
+    const meta = suggestPrMetadata([stationEdit]);
+    expect(meta.families).toEqual(["station"]);
+    expect(meta.title).toBe("feat(station): update ceres_freeport");
+    expect(meta.branchSlug).toBe("station-ceres-freeport-update");
+  });
 });

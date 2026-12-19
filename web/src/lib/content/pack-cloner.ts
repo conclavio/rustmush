@@ -57,8 +57,16 @@ function inferTabForPath(repoPath: string): StudioSubTab {
   return "components";
 }
 
+function normalizeContentRepoPath(raw: string): string {
+  const trimmed = raw.trim().replace(/\\/g, "/");
+  if (trimmed.startsWith("crates/tacsim/content/")) {
+    return trimmed.slice("crates/tacsim/content/".length);
+  }
+  return trimmed;
+}
+
 function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
-  const clean = originalRepoPath.trim();
+  const clean = normalizeContentRepoPath(originalRepoPath);
   if (clean.startsWith("atlas/neighborhood.")) {
     return `atlas/neighborhood.${slug}.json`;
   }
@@ -72,6 +80,14 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
     const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
     return `${dir}${slug}.rhai`;
   }
+  if (clean.endsWith(".envelope.json")) {
+    const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
+    return `${dir}${slug}.envelope.json`;
+  }
+  if (clean.endsWith(".manifest.json")) {
+    const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
+    return `${dir}${slug}.manifest.json`;
+  }
   if (clean.includes("/")) {
     const dir = clean.slice(0, clean.lastIndexOf("/") + 1);
     return `${dir}${slug}.json`;
@@ -80,12 +96,24 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
 }
 
 function deriveNewPackId(originalId: string, originalRepoPath: string, slug: string): string {
-  const cleanRepo = originalRepoPath.trim();
+  const cleanRepo = normalizeContentRepoPath(originalRepoPath);
   if (cleanRepo.startsWith("crates/mush-pixel/looks/")) {
     return `crates/mush-pixel/looks/${slug}.json`;
   }
   if (cleanRepo.endsWith(".rhai")) {
     return `minds/${slug}.rhai`;
+  }
+  if (cleanRepo.endsWith(".envelope.json")) {
+    return `minds/${slug}.envelope.json`;
+  }
+  if (cleanRepo.endsWith(".manifest.json")) {
+    return `minds/${slug}.manifest.json`;
+  }
+  if (cleanRepo.startsWith("minds/")) {
+    return `minds/${slug}.json`;
+  }
+  if (cleanRepo.startsWith("tools/")) {
+    return `tacsim.tool.${slug}`;
   }
   if (originalId.startsWith("neighborhood.") || cleanRepo.startsWith("atlas/neighborhood.")) {
     return `neighborhood.${slug}`;
@@ -158,7 +186,7 @@ export function cloneDocumentWithNewSlug(
     originalRepoPath,
     rawNewSlug,
   );
-  const cleanRepo = originalRepoPath.trim();
+  const cleanRepo = normalizeContentRepoPath(originalRepoPath);
   const label = rawNewLabel?.trim() || "";
   const remappedNotes: string[] = [];
 
@@ -234,6 +262,7 @@ export function cloneDocumentWithNewSlug(
     ["weapons/", "tacsim.weapon."],
     ["sensors/", "tacsim.sensor."],
     ["ammunition/", "tacsim.ammunition."],
+    ["plants/", "tacsim.plant."],
     ["space/", "tacsim.space_mount."],
     ["arenas/", "tacsim.arena."],
   ];
@@ -314,10 +343,28 @@ export function cloneDocumentWithNewSlug(
     cloned.units = [`tacsim.unit.${slug}`];
   }
 
-  // 5. Mind script wrapper
+  // 5. Mind script wrapper, mind envelope/manifest JSON, or flat tool JSON
   if (cleanRepo.endsWith(".rhai") && isRecord(cloned)) {
     cloned.repo_path = newRepoPath;
     cloned.sha256 = ZERO_DIGEST;
+  } else if (cleanRepo.startsWith("minds/") && isRecord(cloned)) {
+    if (label && typeof cloned.name === "string") cloned.name = label;
+    else if (label && typeof cloned.label === "string") cloned.label = label;
+    if (typeof cloned.id === "string" && cloned.id.trim()) {
+      const oldMindId = cloned.id;
+      if (oldMindId !== slug) {
+        cloned.id = slug;
+        remappedNotes.push(`${oldMindId} -> ${slug}`);
+      }
+    }
+  } else if (cleanRepo.startsWith("tools/") && isRecord(cloned) && !isRecord(cloned.entries)) {
+    const oldToolId = typeof cloned.id === "string" ? cloned.id : "";
+    const nextToolId = `tacsim.tool.${slug}`;
+    cloned.id = nextToolId;
+    if (oldToolId && oldToolId !== nextToolId) {
+      remappedNotes.push(`${oldToolId} -> ${nextToolId}`);
+    }
+    if (label) cloned.label = label;
   }
 
   // 6. Standard signed pack manifest reset (`id`, `version: 1`, `digest`)

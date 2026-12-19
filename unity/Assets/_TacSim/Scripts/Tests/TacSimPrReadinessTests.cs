@@ -166,6 +166,37 @@ namespace TacSim.Tests
             var metaBatch = TacSimPrReadinessModel.SuggestPrMetadata(new List<StagedContentFile> { withHist, dupA });
             Assert.AreEqual("feat(content): update ceres_freeport and 1 other file", metaBatch.Title);
             Assert.AreEqual("ceres-freeport-station-unit", metaBatch.BranchSlug);
+
+            // Non-object manifest, zero manifest version, and atlas/neighborhood station family parity
+            var badManifest = new StagedContentFile
+            {
+                Id = "broken.manifest",
+                RepoPath = "units/broken.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": ""bad"", ""entries"": {} }"),
+                IsChecked = true,
+            };
+            Assert.AreEqual("blocked", TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { badManifest }).Verdict);
+
+            var zeroVer = new StagedContentFile
+            {
+                Id = "zero.ver",
+                RepoPath = "units/zero.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.zero"", ""version"": 0 }, ""entries"": {} }"),
+                IsChecked = true,
+            };
+            Assert.AreEqual("blocked", TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { zeroVer }).Verdict);
+
+            var stationEdit = new StagedContentFile
+            {
+                Id = "neighborhood.ceres_freeport",
+                RepoPath = "atlas/neighborhood.ceres_freeport.json",
+                BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4 }, ""entries"": {} }",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 5 }, ""entries"": {} }"),
+                IsChecked = true,
+            };
+            var stMeta = TacSimPrReadinessModel.SuggestPrMetadata(new List<StagedContentFile> { stationEdit });
+            Assert.AreEqual("feat(station): update ceres_freeport", stMeta.Title);
+            Assert.AreEqual("station-ceres-freeport-update", stMeta.BranchSlug);
         }
     }
 }
