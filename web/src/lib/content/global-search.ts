@@ -60,6 +60,7 @@ function matchScore(queryLower: string, primary: string, secondary: string): num
 
 function tabForPackFamily(family: string, id: string, repoPath: string): StudioSubTab {
   if (id.startsWith("neighborhood.") || repoPath.startsWith("atlas/neighborhood.")) return "stations";
+  if (id.startsWith("region.") || repoPath.startsWith("atlas/region.")) return "corridor";
   if (family === "npc") return "npcs";
   if (family === "quest") return "quests";
   if (family === "unit" || repoPath.startsWith("units/")) return "units";
@@ -84,16 +85,27 @@ export function searchCatalog(
   if (allow("station") || allow("room")) {
     for (const st of catalog.stations) {
       if (allow("station")) {
-        const sc = matchScore(q, st.pack_id, `${st.repo_path ?? ""} ${st.rooms.length} rooms`);
+        const displayTitle = st.name?.trim() || st.pack_id;
+        const catBadge =
+          st.category === "relay_compound"
+            ? "Relay Compound"
+            : st.category === "surface_site"
+              ? "Surface Site"
+              : "Station";
+        const sc = matchScore(
+          q,
+          displayTitle,
+          `${st.pack_id} ${st.category ?? ""} ${st.repo_path ?? ""} ${st.rooms.length} rooms`,
+        );
         if (sc > 0) {
           hits.push({
             kind: "station",
             entityId: st.pack_id,
-            title: st.pack_id,
-            subtitle: `${st.rooms.length} rooms · ${st.floors?.length ?? 1} deck(s) · v${st.version}`,
+            title: displayTitle,
+            subtitle: `${st.pack_id} · ${st.rooms.length} rooms · ${st.floors?.length ?? 1} deck(s) · v${st.version}`,
             packId: st.pack_id,
             tab: "stations",
-            badge: "Station",
+            badge: catBadge,
             score: sc + 2,
           });
         }
@@ -140,7 +152,7 @@ export function searchCatalog(
 
   if (allow("unit")) {
     for (const u of catalog.units) {
-      const sec = `${u.unit_id} ${u.pack_id} ${u.class} ${u.is_ship ? "ship spacecraft" : "ground vehicle"}`;
+      const sec = `${u.unit_id} ${u.pack_id} ${u.class} ${u.is_ship ? "ship spacecraft" : "ground vehicle"} ${(u.sections ?? []).join(" ")} ${(u.weapon_slots ?? []).join(" ")}`;
       const sc = matchScore(q, u.label, sec);
       if (sc > 0) {
         hits.push({

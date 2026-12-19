@@ -58,18 +58,24 @@ namespace TacSim.UI
                     var st = catalog.Stations[i];
                     if (Allow("station"))
                     {
-                        int sc = MatchScore(q, st.PackId, st.RepoPath);
+                        string displayTitle = !string.IsNullOrWhiteSpace(st.Name) ? st.Name : st.PackId;
+                        string catBadge = st.Category == "relay_compound"
+                            ? "Relay Compound"
+                            : st.Category == "surface_site"
+                                ? "Surface Site"
+                                : "Station";
+                        int sc = MatchScore(q, displayTitle, $"{st.PackId} {st.Category} {st.RepoPath} {st.Rooms.Count} rooms");
                         if (sc > 0)
                         {
                             hits.Add(new StudioGlobalSearchHit
                             {
                                 Kind = "station",
                                 EntityId = st.PackId,
-                                Title = st.PackId,
-                                Subtitle = $"{st.Rooms.Count} rooms | v{st.Version}",
+                                Title = displayTitle,
+                                Subtitle = $"{st.PackId} | {st.Rooms.Count} rooms | v{st.Version}",
                                 PackId = st.PackId,
                                 Tab = ContentStudioTab.Stations,
-                                Badge = "Station",
+                                Badge = catBadge,
                                 Score = sc + 2,
                             });
                         }
@@ -129,7 +135,7 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Units.Count; i++)
                 {
                     var u = catalog.Units[i];
-                    string sec = $"{u.UnitId} {u.PackId} {u.UnitClass}";
+                    string sec = $"{u.UnitId} {u.PackId} {u.UnitClass} {(u.IsShip ? "ship spacecraft" : "ground vehicle")} {string.Join(" ", u.Sections)} {string.Join(" ", u.WeaponSlots)}";
                     int sc = MatchScore(q, u.Label, sec);
                     if (sc > 0)
                     {
@@ -251,6 +257,29 @@ namespace TacSim.UI
                 }
             }
 
+            if (Allow("pack"))
+            {
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    int sc = MatchScore(q, pk.RepoPath, $"{pk.Id} {pk.Family} {pk.Kind}");
+                    if (sc > 0)
+                    {
+                        hits.Add(new StudioGlobalSearchHit
+                        {
+                            Kind = "pack",
+                            EntityId = pk.Id,
+                            Title = pk.RepoPath,
+                            Subtitle = $"{pk.Id} | {pk.Family} | v{pk.Version}",
+                            PackId = pk.Id,
+                            Tab = TabForPackFamily(pk.Family, pk.Id, pk.RepoPath),
+                            Badge = pk.Family,
+                            Score = sc - 4,
+                        });
+                    }
+                }
+            }
+
             hits.Sort((a, b) =>
             {
                 int cmp = b.Score.CompareTo(a.Score);
@@ -294,6 +323,17 @@ namespace TacSim.UI
                             Relation = $"Port role '{kv.Key}' points to {kv.Value}",
                         });
                     }
+                }
+                if (p.Vendors.Contains(id) || p.Orgs.Contains(id))
+                {
+                    report.References.Add(new StudioEntityReferenceHit
+                    {
+                        SourceKind = "Port Vendor/Org",
+                        SourcePackId = "tacsim.lane.ceres_phobos",
+                        SourceTab = ContentStudioTab.Corridor,
+                        SourceLabel = p.Id,
+                        Relation = "Listed in port orgs/vendors",
+                    });
                 }
             }
 
@@ -370,7 +410,40 @@ namespace TacSim.UI
                 }
             }
 
+            for (int i = 0; i < catalog.LorePools.Count; i++)
+            {
+                var lp = catalog.LorePools[i];
+                if (string.Equals(lp.PackId, id, StringComparison.Ordinal) ||
+                    string.Equals(lp.EntryId, id, StringComparison.Ordinal))
+                {
+                    report.References.Add(new StudioEntityReferenceHit
+                    {
+                        SourceKind = "Lore Pool",
+                        SourcePackId = lp.PackId,
+                        SourceTab = ContentStudioTab.Npcs,
+                        SourceLabel = $"{lp.EntryId} (#{lp.Tag})",
+                        Relation = $"{lp.EntryCount} lore lines",
+                    });
+                }
+            }
+
             return report;
+        }
+
+        private static ContentStudioTab TabForPackFamily(string family, string id, string repoPath)
+        {
+            string cid = id ?? string.Empty;
+            string rp = repoPath ?? string.Empty;
+            if (cid.StartsWith("neighborhood.", StringComparison.Ordinal) || rp.StartsWith("atlas/neighborhood.", StringComparison.Ordinal))
+                return ContentStudioTab.Stations;
+            if (cid.StartsWith("region.", StringComparison.Ordinal) || rp.StartsWith("atlas/region.", StringComparison.Ordinal))
+                return ContentStudioTab.Corridor;
+            if (family == "npc") return ContentStudioTab.Npcs;
+            if (family == "quest") return ContentStudioTab.Quests;
+            if (family == "unit" || rp.StartsWith("units/", StringComparison.Ordinal)) return ContentStudioTab.Units;
+            if (family == "look" || rp.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal)) return ContentStudioTab.Looks;
+            if (family == "corridor") return ContentStudioTab.Corridor;
+            return ContentStudioTab.Components;
         }
 
         private static int MatchScore(string q, string primary, string secondary)
@@ -382,6 +455,21 @@ namespace TacSim.UI
             if (p.StartsWith(q, StringComparison.Ordinal)) return 80;
             if (p.Contains(q)) return 60;
             if (s.Contains(q)) return 35;
+            string[] tokens = q.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length > 1)
+            {
+                string combined = p + " " + s;
+                bool all = true;
+                for (int i = 0; i < tokens.Length; i++)
+                {
+                    if (!combined.Contains(tokens[i]))
+                    {
+                        all = false;
+                        break;
+                    }
+                }
+                if (all) return 45;
+            }
             return 0;
         }
     }

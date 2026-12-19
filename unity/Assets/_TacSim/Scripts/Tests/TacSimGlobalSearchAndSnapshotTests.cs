@@ -75,6 +75,42 @@ namespace TacSim.Tests
 
             var unusedImpact = TacSimGlobalSearchModel.FindEntityReferences("room.empty_bay", cat);
             Assert.IsTrue(unusedImpact.SafeToRename);
+
+            // Pack search, region routing, relay category badges, multi-word match, and vendor/lore reverse refs
+            cat.Stations.Add(new StudioStationEntry
+            {
+                PackId = "neighborhood.phobos_exchange",
+                Name = "Phobos Exchange Compound",
+                Category = "relay_compound",
+                RepoPath = "atlas/neighborhood.phobos_exchange.json",
+                Version = 1,
+            });
+            cat.Packs.Add(new StudioPackSummary
+            {
+                Id = "region.ceres_freeport",
+                RepoPath = "atlas/region.ceres_freeport.json",
+                Family = "corridor",
+                Kind = "region",
+                Version = 1,
+            });
+            cat.Ports[0].Vendors.Add("occator");
+            cat.LorePools.Add(new StudioLorePoolEntry { PackId = "tacsim.cast.ceres_freeport", EntryId = "lore.ceres", Tag = "ceres", EntryCount = 4 });
+
+            var relayHits = TacSimGlobalSearchModel.SearchCatalog(cat, "phobos compound", "station");
+            Assert.AreEqual(1, relayHits.Count);
+            Assert.AreEqual("Relay Compound", relayHits[0].Badge);
+
+            var packHits = TacSimGlobalSearchModel.SearchCatalog(cat, "region.ceres_freeport", "pack");
+            Assert.AreEqual(1, packHits.Count);
+            Assert.AreEqual(ContentStudioTab.Corridor, packHits[0].Tab);
+
+            var vendorImpact = TacSimGlobalSearchModel.FindEntityReferences("occator", cat);
+            Assert.IsFalse(vendorImpact.SafeToRename);
+            Assert.AreEqual("Port Vendor/Org", vendorImpact.References[0].SourceKind);
+
+            var loreImpact = TacSimGlobalSearchModel.FindEntityReferences("lore.ceres", cat);
+            Assert.IsFalse(loreImpact.SafeToRename);
+            Assert.AreEqual("Lore Pool", loreImpact.References[0].SourceKind);
         }
 
         [Test]
