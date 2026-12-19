@@ -70,6 +70,16 @@ namespace TacSim.Tests
             var fixedReport = TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(fixedDoc));
             Assert.AreEqual(0, fixedReport.OneWayTrapRoomIds.Count);
             Assert.AreEqual(0, fixedReport.AsymmetricExits.Count);
+
+            // One-click whole-station walkability healer resolves traps, isolated islands, and overlaps to 100%
+            var healedDoc = TacSimStationWalkabilityModel.RepairAllWalkabilityIssues(doc, out int healCount);
+            Assert.GreaterOrEqual(healCount, 4);
+            var healedReport = TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(healedDoc));
+            Assert.AreEqual(100, healedReport.WalkabilityScore);
+            Assert.AreEqual(0, healedReport.UnreachableRoomIds.Count);
+            Assert.AreEqual(0, healedReport.OneWayTrapRoomIds.Count);
+            Assert.AreEqual(0, healedReport.AsymmetricExits.Count);
+            Assert.AreEqual(0, healedReport.OverlappingPairs.Count);
         }
 
         [Test]
@@ -86,6 +96,11 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(view.TriggerRepairFirstOneWayExit());
                 Assert.IsNotNull(committed);
+
+                int healed = view.TriggerRepairAllWalkability();
+                Assert.GreaterOrEqual(healed, 4);
+                var afterHeal = TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(committed));
+                Assert.AreEqual(100, afterHeal.WalkabilityScore);
             }
             finally
             {

@@ -1,7 +1,13 @@
 // Pure DOM-free Station Walkability, Reachability Heatmap, Shortest-Path Finder,
 // Asymmetric Exit Detector, and Same-Deck Spatial Overlap Analyzer (Content Studio PR 17).
 import type { JsonValue } from "../proto";
-import { addStationExit, type StationBlueprint, type StationRoomNode } from "./station-layout-editor";
+import { autoArrangeStationDeck } from "./station-autolayout";
+import {
+  addStationExit,
+  extractStationBlueprint,
+  type StationBlueprint,
+  type StationRoomNode,
+} from "./station-layout-editor";
 
 export interface AsymmetricExitFinding {
   exitId: string;
@@ -324,4 +330,84 @@ export function repairMissingReturnExit(
     forwardName: returnName,
   });
   return res.doc;
+}
+
+/**
+ * One-click whole-station walkability healer:
+ * 1. Adds missing return exits for every asymmetric 1-way portal (preserving opposite direction names).
+ * 2. Connects every unreachable isolated room to the nearest reachable room on its deck (or start room).
+ * 3. Runs `autoArrangeStationDeck` on every deck that has overlapping room footprints.
+ */
+export function repairAllWalkabilityIssues(
+  doc: JsonValue,
+  preferredStartRoomId?: string,
+): { doc: JsonValue; fixedCount: number } {
+  let curDoc = doc;
+  let fixedCount = 0;
+
+  let bp = extractStationBlueprint(curDoc);
+  if (!bp) return { doc: curDoc, fixedCount: 0 };
+  let report = analyzeStationWalkability(bp, preferredStartRoomId);
+
+  // 1. Repair all asymmetric one-way exits
+  for (const asym of report.asymmetricExits) {
+    curDoc = repairMissingReturnExit(
+      curDoc,
+      asym.fromRoomId,
+      asym.toRoomId,
+      asym.suggestedReturnName,
+    );
+    fixedCount++;
+  }
+
+  // 2. Connect unreachable isolated rooms back to the reachable network
+  bp = extractStationBlueprint(curDoc);
+  if (bp) {
+    report = analyzeStationWalkability(bp, preferredStartRoomId);
+    const reachableIds = new Set(Object.keys(report.hopDistance));
+    for (const orphanId of report.unreachableRoomIds) {
+      const orphan = bp.rooms.find((r) => r.id === orphanId);
+      if (!orphan) continue;
+      // Pick closest reachable room on the same deck, falling back to startRoomId
+      let anchor: StationRoomNode | null = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+      const ox = (orphan.rect[0] + orphan.rect[2]) / 2;
+      const oy = (orphan.rect[1] + orphan.rect[3]) / 2;
+      for (const cand of bp.rooms) {
+        if (!reachableIds.has(cand.id) || cand.floorIndex !== orphan.floorIndex) continue;
+        const cx = (cand.rect[0] + cand.rect[2]) / 2;
+        const cy = (cand.rect[1] + cand.rect[3]) / 2;
+        const dist = Math.hypot(cx - ox, cy - oy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          anchor = cand;
+        }
+      }
+      const targetId = anchor?.id ?? report.startRoomId;
+      if (!targetId || targetId === orphanId) continue;
+      const crossDeck = anchor ? false : true;
+      const fwd = crossDeck ? "up" : "passage";
+      const rev = crossDeck ? "down" : "back";
+      curDoc = addStationExit(curDoc, { from: targetId, to: orphanId, forwardName: fwd }).doc;
+      curDoc = addStationExit(curDoc, { from: orphanId, to: targetId, forwardName: rev }).doc;
+      reachableIds.add(orphanId);
+      fixedCount += 2;
+    }
+  }
+
+  // 3. Eliminate same-deck spatial overlaps
+  bp = extractStationBlueprint(curDoc);
+  if (bp) {
+    report = analyzeStationWalkability(bp, preferredStartRoomId);
+    const overlappingDecks = new Set(report.overlappingPairs.map((p) => p.floorIndex));
+    for (const deckIdx of overlappingDecks) {
+      const arranged = autoArrangeStationDeck(curDoc, deckIdx, 5, 5);
+      if (arranged.movedCount > 0) {
+        curDoc = arranged.doc;
+        fixedCount += arranged.movedCount;
+      }
+    }
+  }
+
+  return { doc: curDoc, fixedCount };
 }

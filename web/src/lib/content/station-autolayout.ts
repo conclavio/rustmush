@@ -12,7 +12,7 @@ import {
   updateStationRoomRect,
 } from "./station-layout-editor";
 
-export type StationWingKind = "market_wing" | "dock_airlock" | "repair_bay";
+export type StationWingKind = "market_wing" | "dock_airlock" | "repair_bay" | "hab_quarters";
 
 export interface WingStampResult {
   doc: JsonValue;
@@ -94,6 +94,7 @@ interface WingRoomSpec {
   h: number;
   markers?: string[];
   access?: string;
+  details: Record<string, string>;
 }
 
 /**
@@ -134,6 +135,10 @@ export function stampStationWingTemplate(
         w: 25,
         h: 15,
         markers: ["port.dock"],
+        details: {
+          clamps: "Hydraulic mooring jaws scarred by repeated freighter berthings.",
+          collar: "A ribbed pressure sleeve bolted to the outer station flange.",
+        },
       },
       {
         name: "Pressure Lock",
@@ -143,6 +148,10 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 20,
         h: 15,
+        details: {
+          gauges: "Matched barometric dials steadied at 101 kPa.",
+          grates: "Perforated alloy grating set over drainage channels.",
+        },
       },
       {
         name: "Dockmaster Office",
@@ -153,6 +162,10 @@ export function stampStationWingTemplate(
         w: 20,
         h: 15,
         access: "staff",
+        details: {
+          consoles: "Backlit berth schedules and radio log terminals.",
+          window: "Reinforced sight glass overlooking the umbilical bay.",
+        },
       },
     ];
     edges = [
@@ -169,6 +182,10 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 25,
         h: 15,
+        details: {
+          pipes: "Insulated glycol and compressed-air trunks bolted along the bulkhead.",
+          hoists: "Chain falls rated for two-tonne thruster assemblies.",
+        },
       },
       {
         name: "Drydock Fitting Bay",
@@ -178,6 +195,10 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 30,
         h: 20,
+        details: {
+          cradle: "Heavy hydraulic jacks scored by tracked and legged hulls.",
+          crane: "An overhead bridge trolley parked above the main service pit.",
+        },
       },
       {
         name: "Parts Crib",
@@ -187,11 +208,61 @@ export function stampStationWingTemplate(
         dy: 20,
         w: 25,
         h: 15,
+        details: {
+          bins: "Barcoded drawers packed with gaskets, bearings, and drive belts.",
+          bench: "A grounded diagnostic bench with torque wrenches racked above it.",
+        },
       },
     ];
     edges = [
       [0, 1, "bay", "spine"],
       [0, 2, "crib", "spine"],
+    ];
+  } else if (kind === "hab_quarters") {
+    specs = [
+      {
+        name: "Quarters Corridor",
+        shortDesc: "Quiet residential ring passage.",
+        desc: "Numbered cabin doors and acoustic wall panels soften the hum of the station fans.",
+        dx: 0,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          panels: "Perforated acoustic cladding painted in muted slate.",
+          vents: "Low-velocity air grilles circulating warm filtered air.",
+        },
+      },
+      {
+        name: "Crew Cabins",
+        shortDesc: "Compact shift-berth sleeping bay.",
+        desc: "Stacked bunk alcoves and bolted kit lockers serve off-watch crews between runs.",
+        dx: 30,
+        dy: 0,
+        w: 25,
+        h: 15,
+        details: {
+          bunks: "Curtained sleeping berths with individual reading lamps.",
+          lockers: "Stamped aluminum footlockers anchored to the deck frame.",
+        },
+      },
+      {
+        name: "Galley Mess",
+        shortDesc: "Communal dining and hot-brew hall.",
+        desc: "Bolted alloy tables and a steam-vented serving counter anchor the off-duty lounge.",
+        dx: 0,
+        dy: 20,
+        w: 25,
+        h: 15,
+        details: {
+          counter: "A stainless serving line smelling of roasted grain tea and broth.",
+          tables: "Magnetic tray strips inlaid along narrow bolted mess tables.",
+        },
+      },
+    ];
+    edges = [
+      [0, 1, "cabins", "corridor"],
+      [0, 2, "galley", "corridor"],
     ];
   } else {
     // market_wing
@@ -204,6 +275,10 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 30,
         h: 15,
+        details: {
+          tickers: "Amber LED strips scrolling spot commodity lots along the lintel.",
+          lockers: "Numbered freight parcel lockers fitted with brass seal plates.",
+        },
       },
       {
         name: "Exchange Floor",
@@ -213,6 +288,10 @@ export function stampStationWingTemplate(
         dy: 0,
         w: 25,
         h: 20,
+        details: {
+          boards: "Columnar freight ledgers listing bid and ask lots per tonne.",
+          desks: "Bolted factor counters equipped with receipt printers.",
+        },
       },
       {
         name: "Chandlery Counter",
@@ -222,6 +301,10 @@ export function stampStationWingTemplate(
         dy: 20,
         w: 25,
         h: 15,
+        details: {
+          counters: "Scratch-proof display cases holding suit patches and filter cartridges.",
+          shelves: "Wire racks stocked with dehydrated rations and coolant jugs.",
+        },
       },
     ];
     edges = [
@@ -243,6 +326,7 @@ export function stampStationWingTemplate(
       floorIndex: deckIndex,
       rect: [originX + s.dx, originY + s.dy, originX + s.dx + s.w, originY + s.dy + s.h],
       markers: s.markers,
+      details: s.details,
     });
     curDoc = added.doc;
     createdRoomIds.push(added.roomId);
@@ -262,7 +346,13 @@ export function stampStationWingTemplate(
   // Wire the first new room back into the existing anchor room (if provided and valid)
   if (anchorRoomId && createdRoomIds[0] && bp.rooms.some((r) => r.id === anchorRoomId)) {
     const wingLabel =
-      kind === "dock_airlock" ? "gantry" : kind === "repair_bay" ? "maintenance" : "arcade";
+      kind === "dock_airlock"
+        ? "gantry"
+        : kind === "repair_bay"
+          ? "maintenance"
+          : kind === "hab_quarters"
+            ? "quarters"
+            : "arcade";
     curDoc = addStationExit(curDoc, {
       from: anchorRoomId,
       to: createdRoomIds[0],

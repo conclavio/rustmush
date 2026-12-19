@@ -874,6 +874,7 @@ export function addStationRoom(
     floorIndex: number;
     rect: Rect2D;
     markers?: string[];
+    details?: Record<string, string>;
   },
 ): { doc: JsonValue; roomId: string } {
   const next = cloneDoc(doc);
@@ -913,7 +914,7 @@ export function addStationRoom(
         [rx1, ry1],
       ],
     },
-    details: {},
+    details: params.details ? { ...params.details } : {},
   };
   if (params.access?.trim()) def.access = params.access.trim();
   if (params.markers && params.markers.length > 0) def.markers = [...params.markers];
