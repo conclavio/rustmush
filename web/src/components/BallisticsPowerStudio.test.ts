@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import { emptyCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
@@ -39,7 +39,9 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     };
     const r1 = render(CatalogStudio, { props: { documentJson: ammoDoc, catalog: emptyCatalog(), onChange: () => {} } });
     expect(screen.getByLabelText("Armor breach benchmark matrix")).toBeTruthy();
+    expect(screen.getByLabelText("Kill-shot armor penetration matrix")).toBeTruthy();
     expect(screen.getByText(/2,880 dmg/)).toBeTruthy();
+    expect(screen.getByText(/4 br \/ 5 kill/)).toBeTruthy();
     r1.unmount();
 
     const coreDoc: JsonValue = {
@@ -54,5 +56,40 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     render(CatalogStudio, { props: { documentJson: coreDoc, catalog: emptyCatalog(), onChange: () => {} } });
     expect(screen.getByText("4,500")).toBeTruthy();
     expect(screen.getByText(/Class III · Governed/)).toBeTruthy();
+  });
+
+  it("applies ammunition beam preset (with 1/5th armor rule) and power plant hull mass-budget presets", async () => {
+    const onAmmoChange = vi.fn();
+    const ammoDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.laser_charge", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.ammunition.laser_charge": {
+          kind: "ammunition",
+          def: { label: "laser charge", damage: 120, penetration_class: "beam", count_per_load: 500 },
+        },
+      },
+    };
+    const r1 = render(CatalogStudio, { props: { documentJson: ammoDoc, catalog: emptyCatalog(), onChange: onAmmoChange } });
+    expect(screen.getByText(/Beam 1\/5th Armor \(24 dmg\/hit\)/i)).toBeTruthy();
+    expect(screen.getByText(/17 br \/ 19 kill/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "ATGM" }));
+    expect(onAmmoChange).toHaveBeenCalledTimes(1);
+    r1.unmount();
+
+    const onPlantChange = vi.fn();
+    const plantDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.plants", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.plant.vehicle_mk1": {
+          kind: "plant",
+          def: { label: "vehicle power plant", mass_kg: 1800, states: ["off", "starting", "online"] },
+        },
+      },
+    };
+    render(CatalogStudio, { props: { documentJson: plantDoc, catalog: emptyCatalog(), onChange: onPlantChange } });
+    expect(screen.getByLabelText("Power plant hull mass-budget fit")).toBeTruthy();
+    expect(screen.getByText(/4\/6 hulls/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Hauler 30t" }));
+    expect(onPlantChange).toHaveBeenCalledTimes(1);
   });
 });

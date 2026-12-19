@@ -803,5 +803,58 @@
       "at100TotalNetDailyCashflowCr": 7200,
       "at100TotalProjectedEndingCapitalCr": 476000
     }
+  },
+  "ammoPowerPlantPresetsAndKillMatrix": {
+    "ammoPresets": [
+      {
+        "id": "he_105",
+        "isBeam": false,
+        "effectiveArmorDamage": 120,
+        "totalLoadDamage": 2880,
+        "drone": { "breach": 1, "kill": 1, "killsPerLoad": 24, "killLoadPct": 4 },
+        "tankFront": { "breach": 4, "kill": 5, "killsPerLoad": 4, "killLoadPct": 21 },
+        "heavyFront": { "breach": 6, "kill": 9, "killsPerLoad": 2, "killLoadPct": 38 }
+      },
+      {
+        "id": "laser_charge",
+        "isBeam": true,
+        "effectiveArmorDamage": 24,
+        "totalLoadDamage": 60000,
+        "drone": { "breach": 3, "kill": 3, "killsPerLoad": 166, "killLoadPct": 1 },
+        "tankFront": { "breach": 17, "kill": 19, "killsPerLoad": 26, "killLoadPct": 4 },
+        "heavyFront": { "breach": 30, "kill": 32, "killsPerLoad": 15, "killLoadPct": 6 }
+      },
+      {
+        "id": "missile_round",
+        "isBeam": false,
+        "effectiveArmorDamage": 350,
+        "totalLoadDamage": 1400,
+        "drone": { "breach": 1, "kill": 1, "killsPerLoad": 4, "killLoadPct": 25 },
+        "tankFront": { "breach": 2, "kill": 2, "killsPerLoad": 2, "killLoadPct": 50 },
+        "heavyFront": { "breach": 2, "kill": 3, "killsPerLoad": 1, "killLoadPct": 75 }
+      },
+      {
+        "id": "ap_30",
+        "isBeam": false,
+        "effectiveArmorDamage": 20,
+        "totalLoadDamage": 2400,
+        "drone": { "breach": 3, "kill": 6, "killsPerLoad": 20, "killLoadPct": 5 },
+        "tankFront": { "breach": 20, "kill": 30, "killsPerLoad": 4, "killLoadPct": 25 },
+        "heavyFront": { "breach": 35, "kill": 51, "killsPerLoad": 2, "killLoadPct": 43 }
+      }
+    ],
+    "weakBeam": { "damage": 4, "effectiveArmorDamage": 0, "cannotBreach": true, "warningCount": 1 },
+    "plantPresets": [
+      { "id": "light_mk1", "massKg": 300, "sizeTier": "Light / Drone", "fittingHullCount": 6, "dronePct": 20.0, "tankPct": 1.1 },
+      { "id": "vehicle_mk1", "massKg": 1800, "sizeTier": "Armored Vehicle", "fittingHullCount": 4, "dronePct": 120.0, "tankPct": 6.4 },
+      { "id": "hauler_mk1", "massKg": 30000, "sizeTier": "Orbital Hauler", "fittingHullCount": 2, "dronePct": 2000.0, "tankPct": 107.1 },
+      { "id": "capital_mk1", "massKg": 60000, "sizeTier": "Capital Ship", "fittingHullCount": 1, "dronePct": 4000.0, "tankPct": 214.3 }
+    ],
+    "corePresets": [
+      { "id": "doctrine", "coreClass": "I", "governed": true, "opsPerThink": 1500 },
+      { "id": "line", "coreClass": "II", "governed": true, "opsPerThink": 3000 },
+      { "id": "command", "coreClass": "III", "governed": true, "opsPerThink": 4500 },
+      { "id": "command_ungoverned", "coreClass": "III", "governed": false, "opsPerThink": 4500 }
+    ]
   }
 }

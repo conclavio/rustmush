@@ -2,14 +2,23 @@
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
   import {
+    AMMUNITION_PRESETS,
+    COMPUTE_CORE_PRESETS,
+    POWER_PLANT_PRESETS,
     analyzeAmmunition,
     analyzeComputeCore,
     analyzePowerPlant,
     analyzeResolution,
+    buildAmmunitionPresetPatch,
+    buildComputeCorePresetPatch,
+    buildPowerPlantPresetPatch,
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     normalizePowerPlant,
     normalizeResolutionCurve,
+    type AmmunitionPresetId,
+    type ComputeCorePresetId,
+    type PowerPlantPresetId,
   } from "$lib/content/ballistics-power-studio";
 
   let {
@@ -87,6 +96,18 @@
   function handleNormalizePlant(): void {
     const res = normalizePowerPlant(def);
     if (res.fixedCount > 0) onPatch(res.patch);
+  }
+
+  function handleApplyAmmoPreset(presetId: AmmunitionPresetId): void {
+    onPatch(buildAmmunitionPresetPatch(presetId));
+  }
+
+  function handleApplyCorePreset(presetId: ComputeCorePresetId): void {
+    onPatch(buildComputeCorePresetPatch(presetId));
+  }
+
+  function handleApplyPlantPreset(presetId: PowerPlantPresetId): void {
+    onPatch(buildPowerPlantPresetPatch(presetId));
   }
 </script>
 
@@ -282,7 +303,26 @@
   <div class="bp-card">
     <div class="bp-head">
       <strong>Ordnance &amp; Armor Breach Estimator</strong>
-      <span class="bp-pill">Total Load Output: {ammo.totalLoadDamage.toLocaleString()} dmg</span>
+      <div class="bp-pills">
+        {#if ammo.isBeam}
+          <span class="bp-pill warn-pill">
+            Beam 1/5th Armor ({ammo.effectiveArmorDamage} dmg/hit)
+          </span>
+        {/if}
+        <span class="bp-pill">Total Load Output: {ammo.totalLoadDamage.toLocaleString()} dmg</span>
+      </div>
+    </div>
+    <div class="preset-strip" role="group" aria-label="Ammunition archetype presets">
+      <span class="preset-lbl">Presets:</span>
+      {#each AMMUNITION_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="bp-small-btn"
+          onclick={() => handleApplyAmmoPreset(preset.id)}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
     </div>
     <div class="bp-grid">
       <label class="bp-field">
@@ -300,10 +340,12 @@
           value={ammo.penetrationClass}
           onchange={(e) => onPatch({ penetration_class: (e.currentTarget as HTMLSelectElement).value })}
         >
-          <option value="he">he</option>
+          <option value="ball">ball</option>
           <option value="ap">ap</option>
-          <option value="ke">ke</option>
+          <option value="he">he</option>
+          <option value="shaped">shaped</option>
           <option value="beam">beam</option>
+          <option value="ke">ke</option>
           <option value="missile">missile</option>
         </select>
       </label>
@@ -317,6 +359,13 @@
         />
       </label>
     </div>
+    {#if ammo.warnings.length > 0}
+      <div class="bp-audit-warn">
+        {#each ammo.warnings as w, idx (idx)}
+          <div class="bp-warn">Warning: {w}</div>
+        {/each}
+      </div>
+    {/if}
     <div class="breach-list" aria-label="Armor breach benchmark matrix">
       {#each ammo.benchmarks as b (b.plateLabel)}
         <div class="breach-row">
@@ -328,6 +377,30 @@
         </div>
       {/each}
     </div>
+    <div class="bp-subbox" aria-label="Kill-shot armor penetration matrix">
+      <strong>Kernel Kill-Shot Matrix (Armor + Internals)</strong>
+      <div class="breach-list">
+        {#each ammo.killMatrix as row (row.targetLabel)}
+          <div class="breach-row kill-row">
+            <span class="breach-lbl">{row.targetLabel} ({row.armorPoints}/{row.internalsPoints})</span>
+            <div class="bar-track">
+              <div
+                class="bar-fill"
+                class:hit-fill={!row.cannotBreach && row.killLoadPct <= 50}
+                style={`width: ${row.cannotBreach ? 0 : Math.min(100, row.killLoadPct)}%`}
+              ></div>
+            </div>
+            <span class="breach-val">
+              {#if row.cannotBreach}
+                Cannot breach
+              {:else}
+                {row.roundsToBreach} br / {row.roundsToKill} kill ({row.killsPerLoad}/load)
+              {/if}
+            </span>
+          </div>
+        {/each}
+      </div>
+    </div>
   </div>
 {:else if kind === "core" && core}
   <div class="bp-card">
@@ -336,6 +409,18 @@
       <span class="bp-pill" class:warn-pill={!core.governed}>
         Class {core.spec.coreClass} · {core.governed ? "Governed" : "Ungoverned"}
       </span>
+    </div>
+    <div class="preset-strip" role="group" aria-label="Compute core archetype presets">
+      <span class="preset-lbl">Presets:</span>
+      {#each COMPUTE_CORE_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="bp-small-btn"
+          onclick={() => handleApplyCorePreset(preset.id)}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
     </div>
     <div class="bp-grid">
       <label class="bp-field">
@@ -370,7 +455,19 @@
   <div class="bp-card">
     <div class="bp-head">
       <strong>Power Plant Mass &amp; Lifecycle</strong>
-      <span class="bp-pill">{plant.massTons} t · {plant.sizeTier}</span>
+      <span class="bp-pill">{plant.massTons} t · {plant.sizeTier} · {plant.fittingHullCount}/{plant.hullFits.length} hulls</span>
+    </div>
+    <div class="preset-strip" role="group" aria-label="Power plant archetype presets">
+      <span class="preset-lbl">Presets:</span>
+      {#each POWER_PLANT_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="bp-small-btn"
+          onclick={() => handleApplyPlantPreset(preset.id)}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
     </div>
     <div class="bp-grid">
       <label class="bp-field">
@@ -397,6 +494,24 @@
             })}
         />
       </label>
+    </div>
+    <div class="bp-subbox" aria-label="Power plant hull mass-budget fit">
+      <strong>Chassis Mass-Budget Fit (&le; 25% Hull Mass)</strong>
+      <div class="breach-list">
+        {#each plant.hullFits as hf (hf.hullLabel)}
+          <div class="breach-row">
+            <span class="breach-lbl">{hf.hullLabel}</span>
+            <div class="bar-track">
+              <div
+                class="bar-fill"
+                class:hit-fill={hf.fits}
+                style={`width: ${Math.min(100, hf.massPct)}%`}
+              ></div>
+            </div>
+            <span class="breach-val">{hf.massPct.toFixed(1)}% ({hf.fits ? "Fit" : "Heavy"})</span>
+          </div>
+        {/each}
+      </div>
     </div>
     {#if plant.warnings.length > 0}
       <div class="bp-audit-warn" data-testid="plant-lifecycle-warnings">
@@ -591,5 +706,19 @@
   }
   .hit-fill {
     background: #3fb950;
+  }
+  .bp-pills,
+  .preset-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .preset-lbl {
+    font-size: 11px;
+    color: #8b949e;
+  }
+  .kill-row {
+    grid-template-columns: 140px 1fr 140px;
   }
 </style>

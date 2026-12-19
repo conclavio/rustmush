@@ -40,14 +40,29 @@ namespace TacSim.UI
         public int LoadPctUsed;
     }
 
+    public sealed class StudioAmmoKillShotRow
+    {
+        public string TargetLabel = string.Empty;
+        public int ArmorPoints;
+        public int InternalsPoints;
+        public int RoundsToBreach;
+        public int RoundsToKill;
+        public int KillLoadPct;
+        public int KillsPerLoad;
+        public bool CannotBreach;
+    }
+
     public sealed class StudioAmmunitionAnalysis
     {
         public string Label = string.Empty;
         public int Damage;
         public string PenetrationClass = "he";
+        public bool IsBeam;
+        public int EffectiveArmorDamage;
         public int CountPerLoad;
         public int TotalLoadDamage;
         public readonly List<StudioArmorBreachBenchmark> Benchmarks = new List<StudioArmorBreachBenchmark>();
+        public readonly List<StudioAmmoKillShotRow> KillMatrix = new List<StudioAmmoKillShotRow>();
         public readonly List<string> Warnings = new List<string>();
     }
 
@@ -64,13 +79,23 @@ namespace TacSim.UI
         public int MemoryKeys = 32;
     }
 
+    public sealed class StudioPowerPlantHullFitRow
+    {
+        public string HullLabel = string.Empty;
+        public double HullMassKg;
+        public double MassPct;
+        public bool Fits;
+    }
+
     public sealed class StudioPowerPlantAnalysis
     {
         public string Label = string.Empty;
         public double MassKg;
         public double MassTons;
         public string SizeTier = string.Empty;
+        public int FittingHullCount;
         public readonly List<string> States = new List<string>();
+        public readonly List<StudioPowerPlantHullFitRow> HullFits = new List<StudioPowerPlantHullFitRow>();
         public readonly List<string> Warnings = new List<string>();
     }
 
@@ -92,6 +117,8 @@ namespace TacSim.UI
     /// </summary>
     public static class TacSimBallisticsPowerModel
     {
+        public const int BeamArmorPermille = 200;
+
         private static readonly (string label, int armor)[] Benchmarks =
         {
             ("Light Plate", 100),
@@ -99,6 +126,25 @@ namespace TacSim.UI
             ("Tank Side", 250),
             ("Tank Front", 400),
             ("Heavy Glacis", 600),
+        };
+
+        private static readonly (string label, int armor, int internals)[] KillShotBenchmarks =
+        {
+            ("Drone Front", 60, 60),
+            ("Tank Rear", 150, 200),
+            ("Tank Side", 250, 200),
+            ("Tank Front", 400, 200),
+            ("Heavy Front", 700, 320),
+        };
+
+        private static readonly (string label, double hullMassKg)[] HullMassBenchmarks =
+        {
+            ("Recon Drone", 1500.0),
+            ("Scout Buggy", 6000.0),
+            ("Biped Walker", 18000.0),
+            ("Line Tank", 28000.0),
+            ("Dray Hauler", 160000.0),
+            ("Corvette Hull", 420000.0),
         };
 
         public static StudioResolutionAnalysis AnalyzeResolution(JsonNode def)
@@ -212,6 +258,94 @@ namespace TacSim.UI
             };
         }
 
+        public static List<StudioAmmoKillShotRow> EvaluateAmmoKillShotMatrix(
+            int damage,
+            string penetrationClass,
+            int countPerLoad)
+        {
+            int safeDamage = Math.Max(0, damage);
+            int safeLoad = Math.Max(0, countPerLoad);
+            bool isBeam = string.Equals(penetrationClass, "beam", StringComparison.Ordinal);
+            const int maxShots = 1000;
+            var rows = new List<StudioAmmoKillShotRow>(KillShotBenchmarks.Length);
+
+            for (int i = 0; i < KillShotBenchmarks.Length; i++)
+            {
+                var target = KillShotBenchmarks[i];
+                int armor = target.armor;
+                int internals = target.internals;
+                int roundsToBreach = 0;
+                int roundsToKill = 0;
+                bool cannotBreach = safeDamage <= 0;
+
+                if (!cannotBreach && isBeam)
+                {
+                    int against = (safeDamage * BeamArmorPermille) / 1000;
+                    if (against <= 0 && armor > 0) cannotBreach = true;
+                }
+
+                if (!cannotBreach)
+                {
+                    for (int shot = 1; shot <= maxShots; shot++)
+                    {
+                        int spent;
+                        int overflow;
+                        if (isBeam)
+                        {
+                            int against = (safeDamage * BeamArmorPermille) / 1000;
+                            if (against < armor)
+                            {
+                                spent = against;
+                                overflow = 0;
+                            }
+                            else
+                            {
+                                int used = (armor * 1000 + BeamArmorPermille - 1) / BeamArmorPermille;
+                                spent = armor;
+                                overflow = Math.Max(0, safeDamage - used);
+                            }
+                        }
+                        else
+                        {
+                            spent = Math.Min(safeDamage, armor);
+                            overflow = Math.Max(0, safeDamage - spent);
+                        }
+
+                        armor = Math.Max(0, armor - spent);
+                        internals = Math.Max(0, internals - Math.Min(overflow, internals));
+
+                        if (armor <= 0 && roundsToBreach == 0) roundsToBreach = shot;
+                        if (internals <= 0)
+                        {
+                            roundsToKill = shot;
+                            break;
+                        }
+                    }
+                    if (roundsToKill == 0) cannotBreach = true;
+                }
+
+                int killLoadPct = !cannotBreach && safeLoad > 0 && roundsToKill > 0
+                    ? Math.Min(999, (int)Math.Round((double)roundsToKill / safeLoad * 100.0, MidpointRounding.AwayFromZero))
+                    : 0;
+                int killsPerLoad = !cannotBreach && safeLoad > 0 && roundsToKill > 0
+                    ? safeLoad / roundsToKill
+                    : 0;
+
+                rows.Add(new StudioAmmoKillShotRow
+                {
+                    TargetLabel = target.label,
+                    ArmorPoints = target.armor,
+                    InternalsPoints = target.internals,
+                    RoundsToBreach = cannotBreach ? 0 : roundsToBreach,
+                    RoundsToKill = cannotBreach ? 0 : roundsToKill,
+                    KillLoadPct = killLoadPct,
+                    KillsPerLoad = killsPerLoad,
+                    CannotBreach = cannotBreach,
+                });
+            }
+            return rows;
+        }
+
         public static StudioAmmunitionAnalysis AnalyzeAmmunition(JsonNode def)
         {
             var res = new StudioAmmunitionAnalysis();
@@ -219,14 +353,20 @@ namespace TacSim.UI
             res.Label = def.Str("label", "Ammunition");
             res.Damage = Math.Max(0, def.Int("damage", 0));
             res.PenetrationClass = def.Str("penetration_class", "he");
+            res.IsBeam = string.Equals(res.PenetrationClass, "beam", StringComparison.Ordinal);
+            res.EffectiveArmorDamage = res.IsBeam ? (res.Damage * BeamArmorPermille) / 1000 : res.Damage;
             res.CountPerLoad = Math.Max(0, def.Int("count_per_load", 0));
             res.TotalLoadDamage = res.Damage * res.CountPerLoad;
             if (res.Damage <= 0) res.Warnings.Add("Ammunition damage is zero.");
             if (res.CountPerLoad <= 0) res.Warnings.Add("count_per_load is zero.");
+            if (res.IsBeam && res.Damage > 0 && res.EffectiveArmorDamage <= 0)
+                res.Warnings.Add("Beam damage under 5 deals 0 armor damage under the 1/5th beam armor rule.");
 
             for (int i = 0; i < Benchmarks.Length; i++)
             {
-                int rounds = res.Damage > 0 ? (int)Math.Ceiling((double)Benchmarks[i].armor / res.Damage) : 0;
+                int rounds = res.EffectiveArmorDamage > 0
+                    ? (int)Math.Ceiling((double)Benchmarks[i].armor / res.EffectiveArmorDamage)
+                    : 0;
                 int pct = res.CountPerLoad > 0 && rounds > 0
                     ? Math.Min(100, (int)Math.Round((double)rounds / res.CountPerLoad * 100.0, MidpointRounding.AwayFromZero))
                     : 0;
@@ -238,6 +378,7 @@ namespace TacSim.UI
                     LoadPctUsed = pct,
                 });
             }
+            res.KillMatrix.AddRange(EvaluateAmmoKillShotMatrix(res.Damage, res.PenetrationClass, res.CountPerLoad));
             return res;
         }
 
@@ -271,6 +412,25 @@ namespace TacSim.UI
             return res;
         }
 
+        public static List<StudioPowerPlantHullFitRow> EvaluatePowerPlantHullFit(double massKg)
+        {
+            double safeMass = !double.IsNaN(massKg) && !double.IsInfinity(massKg) && massKg > 0.0 ? massKg : 0.0;
+            var rows = new List<StudioPowerPlantHullFitRow>(HullMassBenchmarks.Length);
+            for (int i = 0; i < HullMassBenchmarks.Length; i++)
+            {
+                var h = HullMassBenchmarks[i];
+                double pct = Math.Round((safeMass / h.hullMassKg) * 100.0, 1, MidpointRounding.AwayFromZero);
+                rows.Add(new StudioPowerPlantHullFitRow
+                {
+                    HullLabel = h.label,
+                    HullMassKg = h.hullMassKg,
+                    MassPct = pct,
+                    Fits = safeMass > 0.0 && pct <= 25.0,
+                });
+            }
+            return rows;
+        }
+
         public static StudioPowerPlantAnalysis AnalyzePowerPlant(JsonNode def)
         {
             var res = new StudioPowerPlantAnalysis();
@@ -299,6 +459,9 @@ namespace TacSim.UI
                 : res.MassKg <= 15000 ? "Station / Aux"
                 : res.MassKg <= 40000 ? "Orbital Hauler"
                 : "Capital Ship";
+            res.HullFits.AddRange(EvaluatePowerPlantHullFit(res.MassKg));
+            for (int i = 0; i < res.HullFits.Count; i++)
+                if (res.HullFits[i].Fits) res.FittingHullCount++;
             return res;
         }
 
@@ -488,6 +651,128 @@ namespace TacSim.UI
             def["states"] = statesNode;
 
             fixedCount = fixes;
+            return next;
+        }
+
+        // =========================================================================
+        // Ammunition, Compute Core, & Power Plant Archetype Presets (PR 150)
+        // =========================================================================
+
+        public static JsonNode ApplyAmmunitionPreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var next = doc.Clone();
+            var def = next["entries"][entryId]["def"];
+            switch (presetId)
+            {
+                case "ap_30":
+                    def["label"] = JsonNode.FromString("30 mm AP");
+                    def["damage"] = JsonNode.FromLong(20L);
+                    def["penetration_class"] = JsonNode.FromString("ap");
+                    def["count_per_load"] = JsonNode.FromLong(120L);
+                    break;
+                case "he_105":
+                    def["label"] = JsonNode.FromString("105 mm HE");
+                    def["damage"] = JsonNode.FromLong(120L);
+                    def["penetration_class"] = JsonNode.FromString("he");
+                    def["count_per_load"] = JsonNode.FromLong(24L);
+                    break;
+                case "laser_charge":
+                    def["label"] = JsonNode.FromString("laser charge");
+                    def["damage"] = JsonNode.FromLong(120L);
+                    def["penetration_class"] = JsonNode.FromString("beam");
+                    def["count_per_load"] = JsonNode.FromLong(500L);
+                    break;
+                case "missile_round":
+                    def["label"] = JsonNode.FromString("anti-armor missile");
+                    def["damage"] = JsonNode.FromLong(350L);
+                    def["penetration_class"] = JsonNode.FromString("shaped");
+                    def["count_per_load"] = JsonNode.FromLong(4L);
+                    break;
+                default:
+                    def["label"] = JsonNode.FromString("7.62 mm ball");
+                    def["damage"] = JsonNode.FromLong(3L);
+                    def["penetration_class"] = JsonNode.FromString("ball");
+                    def["count_per_load"] = JsonNode.FromLong(600L);
+                    break;
+            }
+            return next;
+        }
+
+        public static JsonNode ApplyComputeCorePreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var next = doc.Clone();
+            var def = next["entries"][entryId]["def"];
+            switch (presetId)
+            {
+                case "line":
+                    def["label"] = JsonNode.FromString("line core");
+                    def["class"] = JsonNode.FromString("II");
+                    def["governed"] = JsonNode.FromBool(true);
+                    break;
+                case "command":
+                    def["label"] = JsonNode.FromString("command core");
+                    def["class"] = JsonNode.FromString("III");
+                    def["governed"] = JsonNode.FromBool(true);
+                    break;
+                case "command_ungoverned":
+                    def["label"] = JsonNode.FromString("command core");
+                    def["class"] = JsonNode.FromString("III");
+                    def["governed"] = JsonNode.FromBool(false);
+                    break;
+                default:
+                    def["label"] = JsonNode.FromString("doctrine core");
+                    def["class"] = JsonNode.FromString("I");
+                    def["governed"] = JsonNode.FromBool(true);
+                    break;
+            }
+            return next;
+        }
+
+        public static JsonNode ApplyPowerPlantPreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var next = doc.Clone();
+            var def = next["entries"][entryId]["def"];
+            string label = "light power plant";
+            long massKg = 300L;
+            switch (presetId)
+            {
+                case "vehicle_mk1":
+                    label = "vehicle power plant";
+                    massKg = 1800L;
+                    break;
+                case "walker_mk1":
+                    label = "walker power plant";
+                    massKg = 2500L;
+                    break;
+                case "station_mk1":
+                    label = "station power plant";
+                    massKg = 8000L;
+                    break;
+                case "hauler_mk1":
+                    label = "hauler power plant";
+                    massKg = 30000L;
+                    break;
+                case "capital_mk1":
+                    label = "capital power plant";
+                    massKg = 60000L;
+                    break;
+            }
+            def["label"] = JsonNode.FromString(label);
+            def["mass_kg"] = JsonNode.FromLong(massKg);
+            var states = JsonNode.NewArray();
+            states.Add(JsonNode.FromString("off"));
+            states.Add(JsonNode.FromString("starting"));
+            states.Add(JsonNode.FromString("online"));
+            def["states"] = states;
             return next;
         }
     }
