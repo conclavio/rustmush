@@ -3572,7 +3572,9 @@ namespace TacSim.UI
             RefreshChatOfferBarVisuals();
         }
 
-        public void ObserveChatOfferLine(string plainLine, string speakerName = null)
+        public int ActiveChatOfferCount => _activeChatOffers.Count;
+
+        public void ObserveChatOfferLine(string plainLine, string speakerName = null, bool signedOnly = false)
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
 
@@ -3622,8 +3624,8 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 2. Short passage accept hint (only when no full-token offer is already active for this NPC)
-                Match passShort = OfferPassageShortRegex.Match(line);
+                // 2. Short passage accept hint (only when no full-token offer is already active for this NPC; B-29: sys lines only)
+                Match passShort = !signedOnly ? OfferPassageShortRegex.Match(line) : Match.Empty;
                 if (passShort.Success)
                 {
                     string npcId = "#" + passShort.Groups[1].Value;
@@ -3647,8 +3649,8 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 3. Passage boarding invite: +passage/board #801
-                Match passBoard = OfferPassageBoardRegex.Match(line);
+                // 3. Passage boarding invite: +passage/board #801 (B-29: sys lines only)
+                Match passBoard = !signedOnly ? OfferPassageBoardRegex.Match(line) : Match.Empty;
                 if (passBoard.Success)
                 {
                     string npcId = "#" + passBoard.Groups[1].Value;
@@ -3673,6 +3675,7 @@ namespace TacSim.UI
                 {
                     string npcId = "#" + crewHire.Groups[1].Value;
                     string hash = crewHire.Groups[2].Success ? crewHire.Groups[2].Value : string.Empty;
+                    if (signedOnly && string.IsNullOrEmpty(hash)) continue;
                     string who = FormatOfferActorShortName(npcId, speakerName);
                     UpsertChatOffer(new ChatOfferChip
                     {
@@ -3687,8 +3690,8 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 5. Crew boarding invite: +sortie/board #802
-                Match crewBoard = OfferCrewBoardRegex.Match(line);
+                // 5. Crew boarding invite: +sortie/board #802 (B-29: sys lines only)
+                Match crewBoard = !signedOnly ? OfferCrewBoardRegex.Match(line) : Match.Empty;
                 if (crewBoard.Success)
                 {
                     string npcId = "#" + crewBoard.Groups[1].Value;
@@ -3745,7 +3748,8 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 7. Survey / Core / Market explicit accept commands
+                // 7. Survey / Core / Market explicit accept commands (B-29: server sys lines only, never narrative speech)
+                if (signedOnly) continue;
                 Match surveyAcc = OfferSurveyAcceptRegex.Match(line);
                 if (surveyAcc.Success)
                 {

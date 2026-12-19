@@ -80,22 +80,24 @@
   let buildFeedbackDraft = $state("");
   let buildAnswerDrafts = $state<Record<number, string>>({});
   let armedWithdrawId = $state("");
+  let armedPayFineId = $state("");
 
   const BUILD_KIND_PRESETS = ["shop", "park", "house", "cantina", "workshop", "office"] as const;
 
   function refreshCurrentTab(): void {
     armedClearIntel = false;
     armedWithdrawId = "";
+    armedPayFineId = "";
     if (activeTab === "compliance") {
-      app.tacsim.refreshComplianceAndTickets();
+      app.tacsim.refreshComplianceAndTickets(true);
     } else if (activeTab === "scene") {
-      app.tacsim.refreshSceneAndRecap();
+      app.tacsim.refreshSceneAndRecap(true);
     } else if (activeTab === "intel") {
-      app.tacsim.refreshIntelLog(intelFilter);
+      app.tacsim.refreshIntelLog(intelFilter, true);
     } else if (activeTab === "build") {
-      app.tacsim.refreshWorldgenBuilder();
+      app.tacsim.refreshWorldgenBuilder(true);
     } else {
-      app.tacsim.refreshWorldAffairs(activeTab);
+      app.tacsim.refreshWorldAffairs(activeTab, true);
     }
   }
 
@@ -103,16 +105,17 @@
     activeTab = tab;
     armedClearIntel = false;
     armedWithdrawId = "";
+    armedPayFineId = "";
     if (tab === "compliance") {
-      app.tacsim.refreshComplianceAndTickets();
+      app.tacsim.refreshComplianceAndTickets(false);
     } else if (tab === "scene") {
-      app.tacsim.refreshSceneAndRecap();
+      app.tacsim.refreshSceneAndRecap(false);
     } else if (tab === "intel") {
-      app.tacsim.refreshIntelLog(intelFilter);
+      app.tacsim.refreshIntelLog(intelFilter, false);
     } else if (tab === "build") {
-      app.tacsim.refreshWorldgenBuilder();
+      app.tacsim.refreshWorldgenBuilder(false);
     } else {
-      app.tacsim.refreshWorldAffairs(tab);
+      app.tacsim.refreshWorldAffairs(tab, false);
     }
   }
 
@@ -180,6 +183,12 @@
   }
 
   function payFine(fineId: string): void {
+    // Review B-28: Paid fine settlements require a 2-click confirm before dispatching.
+    if (armedPayFineId !== fineId) {
+      armedPayFineId = fineId;
+      return;
+    }
+    armedPayFineId = "";
     const cmd = buildPayFineCommand(fineId);
     if (cmd) onCmd(cmd);
   }
@@ -706,10 +715,10 @@
                         {#each res.unpaidFineIds as fid (fid)}
                           <button
                             type="button"
-                            class="wm-btn-accent"
+                            class={armedPayFineId === fid ? "wm-btn-danger" : "wm-btn-accent"}
                             onclick={() => payFine(fid)}
                           >
-                            Pay Fine #{fid}
+                            {armedPayFineId === fid ? `Confirm Pay #${fid}` : `Pay Fine #${fid}`}
                           </button>
                         {/each}
                       </div>

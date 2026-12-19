@@ -46,13 +46,19 @@ function upsertOffer(list: ChatOfferAction[], next: ChatOfferAction): ChatOfferA
   return copy;
 }
 
+export type ChatOfferSource = "sys" | "npc_narrative" | "player_narrative";
+
 export function foldChatOffersFromLine(
   current: readonly ChatOfferAction[],
   knownActorNames: Map<string, string>,
   rawText: string,
   speakerName?: string | null,
+  source: ChatOfferSource = "sys",
 ): ChatOfferAction[] {
+  // Review B-29: Never synthesize clickable offer chips from player say/page/pose/channel lines.
+  if (source === "player_narrative") return current as ChatOfferAction[];
   if (!rawText || !rawText.trim()) return current as ChatOfferAction[];
+  const signedOnly = source === "npc_narrative";
   let next: ChatOfferAction[] = current as ChatOfferAction[];
   let changed = false;
 
@@ -98,7 +104,7 @@ export function foldChatOffersFromLine(
       continue;
     }
 
-    const passShort = PASSAGE_SHORT_RE.exec(line);
+    const passShort = !signedOnly ? PASSAGE_SHORT_RE.exec(line) : null;
     if (passShort) {
       const npcId = `#${passShort[1]}`;
       remember(npcId, speakerName);
@@ -119,7 +125,7 @@ export function foldChatOffersFromLine(
       continue;
     }
 
-    const passBoard = PASSAGE_BOARD_RE.exec(line);
+    const passBoard = !signedOnly ? PASSAGE_BOARD_RE.exec(line) : null;
     if (passBoard) {
       const npcId = `#${passBoard[1]}`;
       remember(npcId, speakerName);
@@ -140,6 +146,7 @@ export function foldChatOffersFromLine(
     if (crewHire) {
       const npcId = `#${crewHire[1]}`;
       const hash = crewHire[2] ?? "";
+      if (signedOnly && !hash) continue;
       const who = labelActor(npcId);
       next = upsertOffer(next, {
         key: `crew:${npcId}`,
@@ -153,7 +160,7 @@ export function foldChatOffersFromLine(
       continue;
     }
 
-    const crewBoard = CREW_BOARD_RE.exec(line);
+    const crewBoard = !signedOnly ? CREW_BOARD_RE.exec(line) : null;
     if (crewBoard) {
       const npcId = `#${crewBoard[1]}`;
       const who = labelActor(npcId);
@@ -202,6 +209,10 @@ export function foldChatOffersFromLine(
       changed = true;
       continue;
     }
+
+    // Review B-29: Unsigned commerce / contract offers (`+survey/accept`, `+core/accept`,
+    // `+market/accept`) are only accepted from authoritative server system lines, never narrative speech.
+    if (signedOnly) continue;
 
     const surveyAcc = SURVEY_ACCEPT_RE.exec(line);
     if (surveyAcc && surveyAcc[1]) {

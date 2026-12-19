@@ -219,6 +219,16 @@
   let lockerTransferQty = $state<number | "all">(1);
   let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
+  let armedCoreAction = $state<string>("");
+
+  function confirmCoreAction(key: string, cmd: string): void {
+    if (armedCoreAction !== key) {
+      armedCoreAction = key;
+      return;
+    }
+    armedCoreAction = "";
+    onCmd(cmd);
+  }
 
   function copySimReceipt(receipt: string): void {
     if (!receipt) return;
@@ -4559,9 +4569,12 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => onCmd(`+core/buy ${tier.coreClass} go`)}
+                          onclick={() =>
+                            confirmCoreAction(`order:${tier.coreClass}`, `+core/buy ${tier.coreClass} go`)}
                         >
-                          Order Class {tier.coreClass}
+                          {armedCoreAction === `order:${tier.coreClass}`
+                            ? `Confirm Order Class ${tier.coreClass}`
+                            : `Order Class ${tier.coreClass}`}
                         </button>
                       </div>
                     </div>
@@ -4590,9 +4603,15 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            onclick={() => onCmd(`+core/fit ${core.coreRef}=${bayHullTarget} go`)}
+                            onclick={() =>
+                              confirmCoreAction(
+                                `fit:${core.coreRef}:${bayHullTarget}`,
+                                `+core/fit ${core.coreRef}=${bayHullTarget} go`,
+                              )}
                           >
-                            Fit to Hull
+                            {armedCoreAction === `fit:${core.coreRef}:${bayHullTarget}`
+                              ? "Confirm Fit to Hull"
+                              : "Fit to Hull"}
                           </button>
                           <button
                             type="button"
@@ -4632,9 +4651,12 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            onclick={() => onCmd(offer.acceptCommand)}
+                            onclick={() =>
+                              confirmCoreAction(`accept:${offer.coreId}`, offer.acceptCommand)}
                           >
-                            Accept Offer
+                            {armedCoreAction === `accept:${offer.coreId}`
+                              ? "Confirm Accept Offer"
+                              : "Accept Offer"}
                           </button>
                         </div>
                       </div>

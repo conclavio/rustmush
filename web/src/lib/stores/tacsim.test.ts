@@ -92,6 +92,7 @@ describe("+market/history capture (48e L8, clients:G5)", () => {
   it("keeps a 24-week reply whole, heading and newest week included", () => {
     const { store } = storeWithCalls();
     store.openModal("trade");
+    store.recordOutboundCommand("+market/history volatiles");
     store.observeSys("You check the board.");
     store.observeSys("House prices of Volatiles here, by IC week, newest first (24):");
     store.observeSys("  this IC week: ask 100.00 cr, bid 90.00 cr");
