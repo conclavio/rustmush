@@ -291,6 +291,15 @@ namespace TacSim.UI
             target[y] = new string(chars);
         }
 
+        public static char SamplePixel(StudioSpriteSheetModel sheet, string facing, string pose, int frameIndex, int x, int y)
+        {
+            if (sheet == null || x < 0 || x >= sheet.Width || y < 0 || y >= sheet.Height) return '.';
+            List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
+            if (target == null || y >= target.Count) return '.';
+            string row = target[y] ?? string.Empty;
+            return x < row.Length ? row[x] : '.';
+        }
+
         public static void SetAnchor(StudioSpriteSheetModel sheet, int x, int y)
         {
             if (sheet == null) return;

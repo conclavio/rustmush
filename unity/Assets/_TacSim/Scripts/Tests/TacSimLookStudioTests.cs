@@ -284,5 +284,47 @@ namespace TacSim.Tests
             Assert.AreEqual("105", parsed.Weapons["cannon"]);
             Assert.AreEqual(0, TacSimLookStudioModel.SyncLookToBoundUnits(parsed, catalogUnits));
         }
+
+        [Test]
+        public void LookStudioViewAndModels_SupportDollFloodFillShiftFlipAndEyedropperParity()
+        {
+            var rootGo = new GameObject("TestLookPainterTools");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimLookStudioView(rootGo.transform, null, (doc, _) => latest = doc);
+                var doc = JsonNode.Parse(TankLookJson);
+                view.Refresh(doc, ContentStudioCatalog.Empty());
+
+                // Eyedropper samples 'H' at (2, 1) and switches tool back to paint
+                view.SetActiveTool("eyedropper");
+                Assert.AreEqual("eyedropper", view.ActiveTool);
+                char picked = view.SampleDollGlyphAt(2, 1);
+                Assert.AreEqual('H', picked);
+                Assert.AreEqual('H', view.ActiveBrushGlyph);
+                Assert.AreEqual("paint", view.ActiveTool);
+
+                // Mirror-aware FloodFill from (0, 0) fills both top corners
+                view.FloodFillDollAt(0, 0);
+                Assert.AreEqual("HHFFHH", view.CurrentLook.Doll.Rows[0]);
+                Assert.AreEqual("HLHHHR", view.CurrentLook.Doll.Rows[1]);
+
+                // Shift right 1 and Flip horizontal
+                view.ShiftDollGrid(1, 0);
+                Assert.AreEqual(".HHFFH", view.CurrentLook.Doll.Rows[0]);
+                view.FlipDollHorizontal();
+                Assert.AreEqual("HFFHH.", view.CurrentLook.Doll.Rows[0]);
+                Assert.IsNotNull(latest);
+
+                // Sprite eyedropper samples pixel glyph cleanly
+                view.CreateStarterSpriteSheet("vehicle", "cannon");
+                view.PaintSpritePixel("front", "still", 0, 1, 1, 't');
+                Assert.AreEqual('t', view.SampleSpriteGlyphAt("front", "still", 0, 1, 1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

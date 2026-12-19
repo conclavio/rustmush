@@ -56,7 +56,9 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     const sprites = (latestDoc as Record<string, Record<string, unknown>>).sprites!;
     expect(Object.keys(sprites.facings as Record<string, unknown>).length).toBe(8);
 
-    // Fill tool & frame transform controls
+    // Fill tool, Eyedropper, & frame transform controls
+    await fireEvent.click(screen.getByRole("button", { name: "Eyedropper" }));
+    await fireEvent.mouseDown(cells[0]!);
     await fireEvent.click(screen.getByRole("button", { name: "Fill" }));
     await fireEvent.click(screen.getByRole("button", { name: "Flip H" }));
   });
