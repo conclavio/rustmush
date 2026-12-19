@@ -495,6 +495,29 @@ namespace TacSim.UI
             return Workspace.ExportSnapshotJson();
         }
 
+        public StudioBatchMacroPreview PreviewBatchRebalanceMacro(StudioBatchMacroSpec spec)
+        {
+            return TacSimBatchRebalanceModel.PreviewBatchMacro(Workspace.GetAllFiles(), spec);
+        }
+
+        public int ApplyBatchRebalanceMacro(StudioBatchMacroSpec spec, out StudioBatchMacroPreview preview)
+        {
+            int count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out preview);
+            if (count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
+            {
+                var updated = Workspace.GetAllFiles();
+                for (int i = 0; i < updated.Count; i++)
+                {
+                    if (string.Equals(updated[i].Id, SelectedDocumentId, StringComparison.Ordinal))
+                    {
+                        ActiveDocument = JsonNode.Parse(updated[i].CurrentPrettyJson);
+                        break;
+                    }
+                }
+            }
+            return count;
+        }
+
         public bool RestoreWorkspaceSnapshot(string rawJson)
         {
             if (!Workspace.ImportSnapshotJson(rawJson, out int count, out string err))

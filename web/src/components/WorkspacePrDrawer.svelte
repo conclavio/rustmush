@@ -20,6 +20,12 @@
     computeSemanticDiff,
     type SemanticDiffReport,
   } from "$lib/content/semantic-diff";
+  import {
+    BATCH_MACRO_OPTIONS,
+    type BatchMacroKind,
+    previewBatchMacro,
+  } from "$lib/content/batch-rebalance";
+  import type { JsonValue } from "$lib/proto";
 
   let {
     stagedFiles,
@@ -28,6 +34,7 @@
     onSelectFile,
     onRevertFile,
     onToggleHistorical,
+    onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
     onStatus,
@@ -39,11 +46,42 @@
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
+    onApplyBatchEdits?: (
+      updates: Array<{ id: string; nextDoc: JsonValue }>,
+      summary: string,
+    ) => void;
     onExportSnapshot?: () => void;
     onImportSnapshot?: (rawJson?: string) => void;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
+
+  let showBatchTools = $state<boolean>(false);
+  let batchMacroKind = $state<BatchMacroKind>("scale_goods_prices");
+  let batchDeltaPct = $state<number>(10);
+  let batchFilterText = $state<string>("");
+
+  const activeMacroOption = $derived(
+    BATCH_MACRO_OPTIONS.find((o) => o.kind === batchMacroKind) ?? BATCH_MACRO_OPTIONS[0]!,
+  );
+  const batchPreview = $derived(
+    showBatchTools
+      ? previewBatchMacro(stagedFiles, {
+          kind: batchMacroKind,
+          deltaPct: batchDeltaPct,
+          filterText: batchFilterText,
+        })
+      : null,
+  );
+
+  function applyBatchPreview(): void {
+    if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
+    onApplyBatchEdits(
+      batchPreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
+      batchPreview.summary,
+    );
+    localNotice = `Applied batch macro: ${batchPreview.summary}`;
+  }
 
   let selectedId = $state<string>("");
   let branchSlug = $state<string>("content-update");
@@ -213,6 +251,15 @@
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
         Copy PR Commands
       </button>
+      {#if onApplyBatchEdits}
+        <button
+          type="button"
+          disabled={stagedFiles.length === 0}
+          onclick={() => (showBatchTools = !showBatchTools)}
+        >
+          {showBatchTools ? "Hide Batch Macros" : "Batch Macros"}
+        </button>
+      {/if}
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
           Save Snapshot
@@ -231,6 +278,55 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if showBatchTools && onApplyBatchEdits}
+    <div class="batch-box" aria-label="Batch rebalance macros">
+      <div class="batch-controls">
+        <label class="batch-field">
+          <span>Macro</span>
+          <select bind:value={batchMacroKind}>
+            {#each BATCH_MACRO_OPTIONS as opt (opt.kind)}
+              <option value={opt.kind}>{opt.label}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="batch-field pct-field">
+          <span>Delta %</span>
+          <input type="number" min="-90" max="500" step="5" bind:value={batchDeltaPct} />
+        </label>
+        <label class="batch-field filter-field">
+          <span>Filter</span>
+          <input
+            type="text"
+            placeholder={activeMacroOption.filterPlaceholder}
+            bind:value={batchFilterText}
+          />
+        </label>
+        <button
+          type="button"
+          class="primary-btn"
+          disabled={!batchPreview || batchPreview.affectedFiles.length === 0}
+          onclick={applyBatchPreview}
+        >
+          Apply Batch to Workspace
+        </button>
+      </div>
+      {#if batchPreview}
+        <div class="batch-preview">
+          <div class="batch-summary">{batchPreview.summary}</div>
+          {#if batchPreview.affectedFiles.length > 0}
+            <ul class="semantic-list">
+              {#each batchPreview.affectedFiles as af (af.id)}
+                <li class="sem-row changed">
+                  <strong>{af.repoPath}</strong> ({af.changesCount} change{af.changesCount === 1 ? "" : "s"}): {af.sampleChanges.slice(0, 3).join("; ")}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   <div class="ws-grid">
@@ -648,5 +744,52 @@
     padding: 2px 7px;
     font-size: 10.5px;
     cursor: pointer;
+  }
+  .batch-box {
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .batch-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .batch-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .batch-field select,
+  .batch-field input {
+    background: #0b1120;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font: inherit;
+  }
+  .pct-field input {
+    width: 72px;
+  }
+  .filter-field {
+    flex: 1;
+    min-width: 180px;
+  }
+  .batch-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .batch-summary {
+    font-size: 11.5px;
+    color: #fde68a;
   }
 </style>

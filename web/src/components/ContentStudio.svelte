@@ -119,6 +119,29 @@
     errorMessage = "";
   }
 
+  function applyBatchWorkspaceEdits(
+    updates: Array<{ id: string; nextDoc: JsonValue }>,
+    summary: string,
+  ): void {
+    for (const u of updates) {
+      const existing = workspace.get(u.id);
+      if (!existing) continue;
+      workspace.stageEdit(
+        existing.id,
+        existing.repoPath,
+        existing.baselineDoc,
+        u.nextDoc,
+        existing.latchedVersion,
+      );
+      if (u.id === selectedPackId) {
+        documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
+        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+      }
+    }
+    syncWorkspaceSnapshot();
+    statusMessage = `Batch rebalance staged: ${summary}`;
+  }
+
   function submitCloneActive(): void {
     if (!documentJson || !selectedPackId) return;
     const slug = cloneSlug.trim();
@@ -758,6 +781,7 @@
             workspace.setPreserveHistorical(id, preserve);
             syncWorkspaceSnapshot();
           }}
+          onApplyBatchEdits={applyBatchWorkspaceEdits}
           onExportSnapshot={exportWorkspaceSnapshot}
           onImportSnapshot={(raw) => restoreWorkspaceSnapshot(raw)}
           onStatus={(msg) => (statusMessage = msg)}

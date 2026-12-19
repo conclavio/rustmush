@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { previewBatchMacro } from "./batch-rebalance";
+import type { JsonValue } from "../proto";
+
+describe("batch-rebalance macro engine", () => {
+  it("previews and scales commodity prices, unit armor, weapons, vendor spreads, and recipes without mutating inputs", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "market.goods",
+        repoPath: "market/goods.json",
+        currentDoc: {
+          goods: [
+            { id: "iron_ore", label: "Iron Ore", class: "raw", stowage: "stow.bulk", reference_major: 100 },
+            { id: "optics", label: "Optics", class: "manufactured", stowage: "stow.general", reference_major: 500 },
+          ],
+        },
+      },
+      {
+        id: "units.line_tank",
+        repoPath: "units/line_tank.json",
+        currentDoc: {
+          entries: {
+            "tacsim.unit.line_tank": {
+              kind: "unit",
+              def: {
+                label: "Line Tank",
+                class: "tank",
+                sections: [{ id: "hull", facets: [{ id: "front", armor: 200, armor_max: 200 }] }],
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "weapons.cannon",
+        repoPath: "weapons/cannon.json",
+        currentDoc: {
+          entries: {
+            "tacsim.weapon.cannon_105": {
+              kind: "weapon",
+              def: { label: "105mm Cannon", cycle_ms: 4000, heat_per_shot: 20 },
+            },
+          },
+        },
+      },
+      {
+        id: "lane.ceres_phobos",
+        repoPath: "lane/ceres_phobos.json",
+        currentDoc: {
+          entries: {
+            ceres_port: {
+              kind: "port",
+              def: {
+                vendors: [
+                  {
+                    asks: [{ good: "water", price_major: 50 }],
+                    bids: [{ good: "water", price_major: 40 }],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "industry.recipes",
+        repoPath: "industry/recipes-v2.json",
+        currentDoc: {
+          entries: {
+            refine_alloys: {
+              kind: "recipe",
+              def: { label: "Refine Alloys", work_units: 20 },
+            },
+          },
+        },
+      },
+    ];
+
+    const goodsPrev = previewBatchMacro(staged, {
+      kind: "scale_goods_prices",
+      deltaPct: 20,
+      filterText: "raw",
+    });
+    expect(goodsPrev.totalFieldsChanged).toBe(1);
+    expect(goodsPrev.affectedFiles[0]!.sampleChanges[0]).toContain("iron_ore: 100 -> 120");
+    // Input doc untouched
+    expect((staged[0]!.currentDoc as { goods: Array<{ reference_major: number }> }).goods[0]!.reference_major).toBe(100);
+
+    const armorPrev = previewBatchMacro(staged, {
+      kind: "scale_unit_armor",
+      deltaPct: -10,
+      filterText: "tank",
+    });
+    expect(armorPrev.totalFieldsChanged).toBe(1);
+    expect(armorPrev.affectedFiles[0]!.sampleChanges[0]).toContain("200 -> 180");
+
+    const weaponPrev = previewBatchMacro(staged, {
+      kind: "scale_weapon_cycle_heat",
+      deltaPct: 25,
+      filterText: "cannon",
+    });
+    expect(weaponPrev.totalFieldsChanged).toBe(2);
+
+    const vendorPrev = previewBatchMacro(staged, {
+      kind: "scale_vendor_spreads",
+      deltaPct: 10,
+      filterText: "water",
+    });
+    expect(vendorPrev.totalFieldsChanged).toBe(2);
+
+    const recipePrev = previewBatchMacro(staged, {
+      kind: "scale_recipe_work_units",
+      deltaPct: 50,
+      filterText: "",
+    });
+    expect(recipePrev.totalFieldsChanged).toBe(1);
+    expect(recipePrev.affectedFiles[0]!.sampleChanges[0]).toContain("20 -> 30");
+  });
+});

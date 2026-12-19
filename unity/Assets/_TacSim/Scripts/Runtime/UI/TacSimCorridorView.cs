@@ -45,6 +45,7 @@ namespace TacSim.UI
         public CorridorVisualMode ActiveMode { get; private set; } = CorridorVisualMode.Map;
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
+        public StudioRelayNetworkReport LastRelayReport { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -125,6 +126,12 @@ namespace TacSim.UI
 
         private void RenderMap()
         {
+            if (TryFindRelayNetworkDef(out var relayDef))
+            {
+                RenderRelayNetwork(relayDef);
+                return;
+            }
+            LastRelayReport = null;
             var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
             int hubs = 0, sites = 0;
             for (int i = 0; i < map.Ports.Count; i++)
@@ -170,6 +177,59 @@ namespace TacSim.UI
             }
 
             _detailText.text = "Click any port or mining site tile to select it. Switch to Arbitrage or Claims A-P above.";
+        }
+
+        private bool TryFindRelayNetworkDef(out JsonNode relayDef)
+        {
+            relayDef = null;
+            if (_doc == null || !_doc["entries"].IsObject) return false;
+            foreach (var kv in _doc["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "relay_network" && kv.Value["def"].IsObject)
+                {
+                    relayDef = kv.Value["def"];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void RenderRelayNetwork(JsonNode relayDef)
+        {
+            var report = TacSimHardwareRelayModel.AnalyzeRelayNetwork(relayDef);
+            LastRelayReport = report;
+            _headerText.text = $"Entanglement Relay Network — {report.OperatorName} ({report.Nodes.Count} nodes, {report.Links.Count} pairs)";
+            _telemetryText.text =
+                $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations" +
+                (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty);
+
+            int count = Math.Min(report.Nodes.Count, MaxTiles);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+            int cols = Math.Max(1, Math.Min(4, count));
+            int rows = Math.Max(1, (count + cols - 1) / cols);
+            float w = 1f / cols;
+            float h = 1f / rows;
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var nd = report.Nodes[i];
+                int col = i % cols;
+                int row = i / cols;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+                _tileKeys[i] = nd.Id;
+                _tileImages[i].color = nd.IsIsolated
+                    ? new Color(0.45f, 0.14f, 0.16f)
+                    : nd.IsHub ? new Color(0.16f, 0.36f, 0.56f) : new Color(0.12f, 0.30f, 0.22f);
+                _tileLabels[i].text = $"{nd.Id}{(nd.IsHub ? " [HUB]" : string.Empty)}\n{nd.CoveredRoomCount} rooms | {nd.TotalBandwidth:0.#} u/s";
+            }
+            _detailText.text = report.Warnings.Count > 0
+                ? string.Join("\n", report.Warnings)
+                : "All relay endpoints connected with valid station room coverage.";
         }
 
         private void RenderArbitrage()
