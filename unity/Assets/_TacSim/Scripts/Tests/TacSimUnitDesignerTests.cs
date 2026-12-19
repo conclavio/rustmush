@@ -81,6 +81,69 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void UnitDesignerModel_ValidatesFacetsDeduplicatesIdsAndSupportsFullMutatorParity()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.dray"", ""version"": 5, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.unit.dray"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Dray"", ""class"": ""hauler"",
+                            ""heat_max"": 0, ""heat_dissipation_per_s"": 0,
+                            ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 120 }], ""internals"": 400 }],
+                            ""components"": [{ ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""plant"": ""tacsim.plant.hauler_mk1"" } }],
+                            ""mobility"": { ""tracked"": { ""max_speed_cms"": 100, ""accel_cms2"": 50, ""brake_cms2"": 50, ""turn_rate_mdeg_s"": 500 } },
+                            ""facets"": [{ ""band"": ""front"", ""sections"": [{ ""section"": ""hull"", ""weight"": 70 }, { ""section"": ""ghost"", ""weight"": 10 }] }],
+                            ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 1800, ""height_cm"": 1600 }],
+                            ""logistics"": { ""dry_mass_t"": 240, ""stowage"": { ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 80000 } } } },
+                            ""interior"": {
+                                ""space"": ""airlock"",
+                                ""rooms"": [
+                                    { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                                    { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" }
+                                ],
+                                ""exits"": [{ ""from"": ""airlock"", ""to"": ""bridge"", ""names"": [""Bridge""] }],
+                                ""gauges"": { ""cargo"": [""airlock"", ""bridge""] }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var parsed = TacSimUnitDesignerModel.Parse(doc);
+            Assert.AreEqual(1, parsed.FacetBands.Count);
+            Assert.AreEqual(1, parsed.Silhouettes.Count);
+            var issues = TacSimUnitDesignerModel.Validate(parsed);
+            Assert.IsTrue(issues.Exists(i => i.Code == "bad_hit_weights"));
+            Assert.IsTrue(issues.Exists(i => i.Code == "dangling_weight_section"));
+
+            // Duplicate id auto-suffixes and laser auto-seeds zero thermal sink
+            var next = TacSimUnitDesignerModel.AddComponent(doc, "power", "hull", "weapon", "tacsim.weapon.laser_mk1");
+            next = TacSimUnitDesignerModel.UpdateUnitIdentity(next, label: "Dray Mk2", note: "Refitted");
+            next = TacSimUnitDesignerModel.UpdateSectionArmor(next, "hull", "front", 200);
+            next = TacSimUnitDesignerModel.UpdateSectionInternals(next, "hull", 500);
+            next = TacSimUnitDesignerModel.UpdateMobility(next, maxSpeedCms: 400);
+            next = TacSimUnitDesignerModel.UpdateStowageBay(next, "propellant", maxMassKg: 95000);
+            next = TacSimUnitDesignerModel.RemoveInteriorRoom(next, "bridge");
+
+            var post = TacSimUnitDesignerModel.Parse(next);
+            Assert.AreEqual("Dray Mk2", post.Label);
+            Assert.AreEqual("Refitted", post.Note);
+            Assert.AreEqual(200, post.TotalArmor);
+            Assert.AreEqual(500, post.TotalInternals);
+            Assert.AreEqual(400, post.MaxSpeedCms);
+            Assert.AreEqual(100, post.HeatMax);
+            Assert.AreEqual("power_2", post.Components[1].Id);
+            Assert.AreEqual(95000.0, post.Stowage[0].MaxMassKg ?? 0.0, 0.01);
+            Assert.AreEqual(1, post.InteriorRooms.Count);
+            Assert.AreEqual(1, next["entries"]["tacsim.unit.dray"]["def"]["interior"]["gauges"]["cargo"].AsArray().Count);
+
+            var removedComp = TacSimUnitDesignerModel.RemoveComponent(next, 1);
+            Assert.AreEqual(1, TacSimUnitDesignerModel.Parse(removedComp).Components.Count);
+        }
+
+        [Test]
         public void ContentStudioModal_MountsUnitDesignerViewAndMutatesLiveShipPack()
         {
             var go = new GameObject("StudioUnitModalTest");

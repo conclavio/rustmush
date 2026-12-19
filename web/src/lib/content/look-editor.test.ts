@@ -190,4 +190,36 @@ describe("look-editor", () => {
     expect(synced.weapons).toEqual({ laser: "LSR" });
     expect(auditLookUnitBinding(synced, units).findings).toEqual([]);
   });
+
+  it("pads ragged doll rows when painting and catches duplicate legend glyphs and duplicate/blank unit bindings", () => {
+    const raggedDoll = {
+      view: "top" as const,
+      width: 6,
+      height: 2,
+      rows: ["..FF..", "H"],
+      legend: [
+        { glyph: "F", section: "hull", facet: "front" },
+        { glyph: "H", section: "hull", facet: null },
+        { glyph: "H", section: "turret", facet: null },
+      ],
+    };
+    const painted = paintDollCell(raggedDoll, 5, 1, "F", false);
+    expect(painted.rows[1]).toBe("H....F");
+
+    const issues = validateUnitLook({
+      units: ["tacsim.unit.line_tank", "tacsim.unit.line_tank", "  "],
+      label: "Tank",
+      short: "TK",
+      model: "",
+      sizeWidthCm: 400,
+      sizeHeightCm: 200,
+      weapons: {},
+      doll: painted,
+      hasSprites: false,
+    });
+    expect(issues.some((i) => i.message.includes("blank unit id"))).toBe(true);
+    expect(issues.some((i) => i.message.includes("Duplicate unit binding"))).toBe(true);
+    expect(issues.some((i) => i.message.includes('Legend glyph "H" is declared more than once'))).toBe(true);
+    expect(issues.some((i) => i.message.includes("neither a baked model nor hand-drawn sprites"))).toBe(true);
+  });
 });

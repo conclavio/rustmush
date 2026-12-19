@@ -119,6 +119,10 @@ namespace TacSim.UI
             {
                 sheet.Anchor = new StudioPixelCoord(anc[0].AsInt(0), anc[1].AsInt(0));
             }
+            else
+            {
+                sheet.Anchor = new StudioPixelCoord(sheet.Width / 2, Math.Max(0, sheet.Height - 1));
+            }
 
             var palObj = sp["palette"].AsObject();
             if (palObj != null)
@@ -271,8 +275,9 @@ namespace TacSim.UI
             List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
             if (target == null || y >= target.Count) return;
 
-            char[] chars = target[y].ToCharArray();
-            if (x >= chars.Length) return;
+            string row = target[y] ?? string.Empty;
+            if (row.Length < sheet.Width) row = row + new string('.', sheet.Width - row.Length);
+            char[] chars = row.ToCharArray();
             chars[x] = glyph;
             if (mirrorX)
             {
@@ -447,17 +452,25 @@ namespace TacSim.UI
                 if (f.Wreck != null)
                     fixedCount += SanitizeFrameInPlace(f.Wreck, w, h, seenPalette);
                 var mKeys = new List<string>(f.Muzzles.Keys);
+                var cleanedMuzzles = new Dictionary<string, StudioPixelCoord>(StringComparer.Ordinal);
                 for (int i = 0; i < mKeys.Count; i++)
                 {
-                    var mc = f.Muzzles[mKeys[i]];
+                    string rawKey = mKeys[i];
+                    var mc = f.Muzzles[rawKey];
+                    string cleanKey = (rawKey ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(cleanKey))
+                    {
+                        fixedCount++;
+                        continue;
+                    }
                     int cx = Math.Max(0, Math.Min(w - 1, mc.X));
                     int cy = Math.Max(0, Math.Min(h - 1, mc.Y));
-                    if (cx != mc.X || cy != mc.Y)
-                    {
-                        f.Muzzles[mKeys[i]] = new StudioPixelCoord(cx, cy);
+                    if (cleanKey != rawKey || cx != mc.X || cy != mc.Y)
                         fixedCount++;
-                    }
+                    cleanedMuzzles[cleanKey] = new StudioPixelCoord(cx, cy);
                 }
+                f.Muzzles.Clear();
+                foreach (var mkv in cleanedMuzzles) f.Muzzles[mkv.Key] = mkv.Value;
             }
 
             List<string> fallbackStill = null;
@@ -648,7 +661,8 @@ namespace TacSim.UI
         public static void UpgradeToEightFacings(StudioSpriteSheetModel sheet)
         {
             if (sheet == null) return;
-            if (!sheet.Facings.TryGetValue("right", out var right)) return;
+            if (!sheet.Facings.ContainsKey("front") || !sheet.Facings.ContainsKey("rear") ||
+                !sheet.Facings.TryGetValue("right", out var right)) return;
             if (!sheet.Facings.ContainsKey("left"))
                 sheet.Facings["left"] = CloneFacing(right, sheet.Width, true);
             var left = sheet.Facings["left"];
@@ -711,16 +725,16 @@ namespace TacSim.UI
             if (f == null) return null;
 
             List<string> src;
-            int safeStep = Math.Max(0, step);
+            int NormStep(int len) => ((step % len) + len) % len;
             if (mode == "wreck")
             {
                 src = f.Wreck != null && f.Wreck.Count > 0
                     ? f.Wreck
-                    : (sheet.Wreck.Count > 0 ? sheet.Wreck[safeStep % sheet.Wreck.Count] : f.Still);
+                    : (sheet.Wreck.Count > 0 ? sheet.Wreck[NormStep(sheet.Wreck.Count)] : f.Still);
             }
             else if (mode == "moving" && f.Moving.Count > 0)
             {
-                src = f.Moving[safeStep % f.Moving.Count];
+                src = f.Moving[NormStep(f.Moving.Count)];
             }
             else
             {
@@ -954,6 +968,21 @@ namespace TacSim.UI
                     ".kkkkkkkkkkkkkk.", ".krurururururuk.", ".krurururururuk.", "..kkkkkkkkkkkk..",
                     "................", "................",
                 };
+            string[] sideMove = isWalker
+                ? new[]
+                {
+                    "......kkkk......", ".....kllllk.....", ".....ktttggk....", "....kkttttkk....",
+                    "....kdttttmhhk..", "....kdttttmkk...", "....kkddddkk....", "......kddk......",
+                    ".....ks..sk.....", "....ksm..msk....", "...kdk....kdk...", "...krk....krk...",
+                    "..krrk....krrk..", "..kkkk....kkkk..",
+                }
+                : new[]
+                {
+                    "................", "................", ".....kkkkk......", "....klllltkhhhhk",
+                    "....ktttttkkkkk.", "..kkdttttttdkk..", ".kddttttttttggk.", ".kddddddddddddk.",
+                    ".kkkkkkkkkkkkkk.", ".kururururururk.", ".kururururururk.", "..kkkkkkkkkkkk..",
+                    "................", "................",
+                };
             string[] wreck = isWalker
                 ? new[]
                 {
@@ -983,7 +1012,7 @@ namespace TacSim.UI
 
             var fRight = new StudioSpriteFacingModel();
             fRight.Still.AddRange(sideStill);
-            fRight.Moving.Add(new List<string>(sideStill));
+            fRight.Moving.Add(new List<string>(sideMove));
             fRight.Moving.Add(new List<string>(sideStill));
             fRight.Muzzles[wKey] = isWalker ? new StudioPixelCoord(13, 4) : new StudioPixelCoord(15, 3);
 
@@ -1091,7 +1120,9 @@ namespace TacSim.UI
                     copy.Wreck.Add(mirror ? ReverseString(src.Wreck[r]) : src.Wreck[r]);
             }
             foreach (var kv in src.Muzzles)
-                copy.Muzzles[kv.Key] = mirror ? new StudioPixelCoord(Math.Max(0, width - 1 - kv.Value.X), kv.Value.Y) : kv.Value;
+                copy.Muzzles[kv.Key] = mirror
+                    ? new StudioPixelCoord(Math.Max(0, Math.Min(width - 1, width - 1 - kv.Value.X)), kv.Value.Y)
+                    : kv.Value;
             return copy;
         }
 
@@ -1108,6 +1139,7 @@ namespace TacSim.UI
                 issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"{label} has {rows.Count} rows, expected {h}." });
                 return;
             }
+            var badChars = new HashSet<char>();
             for (int y = 0; y < rows.Count; y++)
             {
                 if (rows[y].Length != w)
@@ -1116,11 +1148,15 @@ namespace TacSim.UI
                 {
                     char c = rows[y][x];
                     if (c != '.' && !palKeys.Contains(c))
-                    {
-                        issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"{label} uses unmapped palette glyph '{c}'." });
-                        return;
-                    }
+                        badChars.Add(c);
                 }
+            }
+            if (badChars.Count > 0)
+            {
+                var sorted = new List<string>();
+                foreach (char bc in badChars) sorted.Add(bc.ToString());
+                sorted.Sort(StringComparer.Ordinal);
+                issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"{label} uses unmapped palette glyph(s): {string.Join(", ", sorted)}." });
             }
         }
 

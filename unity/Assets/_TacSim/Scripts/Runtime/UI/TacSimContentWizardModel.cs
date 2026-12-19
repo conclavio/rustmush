@@ -532,13 +532,13 @@ namespace TacSim.UI
             string slug = SanitizeSlug(rawSlug, "custom_component");
             string label = string.IsNullOrWhiteSpace(rawLabel) ? slug : rawLabel.Trim();
             string packId = "tacsim.pack." + slug;
-            string folder = archetype == "weapon"
-                ? "weapons"
+            string folder = archetype == "recipe"
+                ? "industry"
                 : archetype == "sensor_ecm"
                     ? "sensors"
                     : archetype == "space_mount"
                         ? "space"
-                        : "industry";
+                        : "weapons";
             string repoPath = $"{folder}/{slug}.json";
             var entries = JsonNode.NewObject();
             var def = JsonNode.NewObject();
@@ -632,6 +632,120 @@ namespace TacSim.UI
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
                 Summary = $"Generated {archetype} pack {label} ({repoPath}).",
+            };
+        }
+
+        public static WizardResult BuildNewLookDraft(
+            string rawSlug,
+            string rawLabel,
+            string unitId = null,
+            string shortCode = null,
+            IReadOnlyList<string> sections = null,
+            IReadOnlyList<string> weaponSlots = null,
+            string spriteKind = "vehicle",
+            bool includeStarterSprites = true)
+        {
+            string slug = SanitizeSlug(rawSlug, "custom_look");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? slug : rawLabel.Trim();
+            string resolvedUnit = string.IsNullOrWhiteSpace(unitId) ? "tacsim.unit." + slug : unitId.Trim();
+            string kind = string.Equals(spriteKind, "walker", StringComparison.OrdinalIgnoreCase)
+                ? "walker"
+                : string.Equals(spriteKind, "drone", StringComparison.OrdinalIgnoreCase)
+                    ? "drone"
+                    : "vehicle";
+            string view = kind == "walker" ? "upright" : "top";
+
+            string badge;
+            if (!string.IsNullOrWhiteSpace(shortCode))
+            {
+                string trimmed = shortCode.Trim().ToUpperInvariant();
+                badge = trimmed.Length > 4 ? trimmed.Substring(0, 4) : trimmed;
+            }
+            else
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < slug.Length && sb.Length < 3; i++)
+                {
+                    char c = slug[i];
+                    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                        sb.Append(char.ToUpperInvariant(c));
+                }
+                badge = sb.Length > 0 ? sb.ToString() : "UNT";
+            }
+
+            var secList = new List<string>();
+            if (sections != null && sections.Count > 0)
+            {
+                for (int i = 0; i < sections.Count; i++)
+                    if (!string.IsNullOrWhiteSpace(sections[i])) secList.Add(sections[i].Trim());
+            }
+            if (secList.Count == 0)
+            {
+                if (kind == "walker") secList.AddRange(new[] { "head", "torso", "left_arm", "right_arm", "left_leg", "right_leg" });
+                else if (kind == "drone") secList.Add("body");
+                else secList.AddRange(new[] { "hull", "turret" });
+            }
+
+            var slotList = new List<string>();
+            if (weaponSlots != null && weaponSlots.Count > 0)
+            {
+                for (int i = 0; i < weaponSlots.Count; i++)
+                    if (!string.IsNullOrWhiteSpace(weaponSlots[i])) slotList.Add(weaponSlots[i].Trim());
+            }
+            if (slotList.Count == 0) slotList.Add("primary_weapon");
+
+            var lookModel = new StudioUnitLookModel
+            {
+                Label = label,
+                Short = badge,
+                SizeWidthCm = kind == "walker" ? 520 : (kind == "drone" ? 150 : 350),
+                SizeHeightCm = kind == "walker" ? 1100 : (kind == "drone" ? 100 : 250),
+                Doll = TacSimLookStudioModel.BuildUnitFittedDoll(secList, view),
+                HasSprites = includeStarterSprites,
+            };
+            lookModel.Units.Add(resolvedUnit);
+
+            for (int i = 0; i < slotList.Count; i++)
+            {
+                string slot = slotList[i];
+                string low = slot.ToLowerInvariant();
+                string wBadge;
+                if (low.Contains("autocannon")) wBadge = "30MM";
+                else if (low.Contains("cannon")) wBadge = "105";
+                else if (low.Contains("laser")) wBadge = "LSR";
+                else if (low.Contains("missile")) wBadge = "MSL";
+                else
+                {
+                    var wb = new StringBuilder();
+                    for (int k = 0; k < slot.Length && wb.Length < 4; k++)
+                    {
+                        if (char.IsLetterOrDigit(slot[k])) wb.Append(char.ToUpperInvariant(slot[k]));
+                    }
+                    wBadge = wb.Length > 0 ? wb.ToString() : "WPN";
+                }
+                lookModel.Weapons[slot] = wBadge;
+            }
+
+            JsonNode doc = TacSimLookStudioModel.ApplyToDoc(null, lookModel);
+            if (includeStarterSprites)
+            {
+                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, slotList[0]);
+                TacSimSpriteSheetModel.SyncMuzzlesToUnits(sheet, slotList);
+                doc = TacSimSpriteSheetModel.ApplyToDoc(doc, sheet);
+            }
+
+            string repoPath = $"crates/mush-pixel/looks/{slug}.json";
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = repoPath,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Looks,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(repoPath, repoPath),
+                },
+                Summary = $"Generated {kind} unit look {label} ({repoPath}).",
             };
         }
 
