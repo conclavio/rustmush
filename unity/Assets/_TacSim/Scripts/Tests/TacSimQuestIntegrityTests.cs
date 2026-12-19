@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 
 namespace TacSim.Tests
@@ -39,6 +40,134 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "UNKNOWN_TRADE_COMMODITY"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "SINGLE_BRANCH_CHOICE_GROUP"));
             Assert.Less(rep.PackScore, 100);
+        }
+
+        [Test]
+        public void QuestModel_RoundTripsGuidedMetadataAndShippedObjectives_AndHealsIntegrity()
+        {
+            const string GuidedJson = @"{
+              ""manifest"": { ""id"": ""tacsim.quests.guided_onboarding"", ""version"": 3, ""kind"": ""campaign_seed"", ""requires"": [] },
+              ""entries"": {
+                ""quest.guide_full"": {
+                  ""kind"": ""quest"",
+                  ""def"": {
+                    ""npc"": ""npc.oduya"",
+                    ""npc_pack"": ""neighborhood.ceres_freeport"",
+                    ""turn_in_npc"": ""npc.achterberg"",
+                    ""turn_in_npc_pack"": ""neighborhood.stickney_yards"",
+                    ""turn_in_destination"": ""stickney"",
+                    ""prerequisite"": ""open"",
+                    ""category"": ""guided"",
+                    ""allow_restart"": true,
+                    ""reward_summary"": ""Guided Step +10 trust"",
+                    ""title"": ""Guided Full Loop"",
+                    ""destination"": ""ceres"",
+                    ""introduction"": ""Try market, refit, and mining."",
+                    ""completion"": ""Done."",
+                    ""checkpoints"": [
+                      {
+                        ""id"": ""buy_fuel"", ""title"": ""Buy fuel"",
+                        ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c07_exchange"",
+                        ""instructions"": ""Buy propellant."",
+                        ""objective"": { ""kind"": ""market_purchase"", ""market"": ""ceres"", ""commodity"": ""propellant"", ""quantity"": 70 }
+                      },
+                      {
+                        ""id"": ""refit_ship"", ""title"": ""Refit"",
+                        ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c14_dockmaster"",
+                        ""instructions"": ""Refit to Dray-P."",
+                        ""objective"": { ""kind"": ""ship_refit"", ""unit"": ""tacsim.unit.dray_p"" }
+                      },
+                      {
+                        ""id"": ""mine_ore"", ""title"": ""Mine"",
+                        ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c01_berth_gallery"",
+                        ""instructions"": ""Mine carbon ore."",
+                        ""objective"": { ""kind"": ""surface_mine"", ""commodity"": ""carbon_ore"", ""quantity"": 10 }
+                      }
+                    ]
+                  }
+                }
+              }
+            }";
+
+            var doc = JsonNode.Parse(GuidedJson);
+            var extracted = TacSimContentStudioModel.ExtractQuestModels(doc);
+            Assert.AreEqual(1, extracted.Count);
+            var q = extracted[0];
+            Assert.AreEqual("guided", q.Category);
+            Assert.IsTrue(q.AllowRestart);
+            Assert.AreEqual("npc.achterberg", q.TurnInNpc);
+            Assert.AreEqual("market_purchase", q.Checkpoints[0].Objective.Kind);
+            Assert.AreEqual("ship_refit", q.Checkpoints[1].Objective.Kind);
+            Assert.AreEqual("tacsim.unit.dray_p", q.Checkpoints[1].Objective.Unit);
+            Assert.AreEqual("surface_mine", q.Checkpoints[2].Objective.Kind);
+
+            var saved = TacSimContentStudioModel.ApplyQuestModelToDoc(doc, q);
+            var reloaded = TacSimContentStudioModel.ExtractQuestModels(saved)[0];
+            Assert.AreEqual("guided", reloaded.Category);
+            Assert.AreEqual("ceres", reloaded.Checkpoints[0].Objective.Market);
+            Assert.AreEqual("tacsim.unit.dray_p", reloaded.Checkpoints[1].Objective.Unit);
+
+            // Integrity audit & 1-click heal
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+            var rm = new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry Desk" };
+            rm.Details.Add("hull registry board");
+            st.Rooms.Add(rm);
+            cat.Stations.Add(st);
+
+            var broken = new StudioQuestModel
+            {
+                EntryId = "quest.self_cycle",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.sample/quest.self_cycle",
+                TurnInDestination = "stickney",
+                Title = "Broken",
+                Completion = new string('x', 520),
+            };
+            broken.Checkpoints.Add(new StudioQuestCheckpoint { Id = "dup", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.missing", Detail = "", Instructions = new string('a', 700), Objective = new StudioQuestObjective { Kind = "observation" } });
+            broken.Checkpoints.Add(new StudioQuestCheckpoint { Id = "dup", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry", Instructions = "Mine.", Objective = new StudioQuestObjective { Kind = "surface_mine", Commodity = "carbon_ore", Quantity = 0 } });
+
+            var audit = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { broken }, cat);
+            Assert.IsFalse(audit.Findings.Exists(f => f.Code == "INSTRUCTIONS_TOO_LONG"));
+            Assert.IsTrue(audit.Findings.Exists(f => f.Code == "COMPLETION_TOO_LONG"));
+            Assert.IsTrue(audit.Findings.Exists(f => f.Code == "SELF_PREREQUISITE_CYCLE"));
+            Assert.IsTrue(audit.Findings.Exists(f => f.Code == "ORPHAN_TURN_IN_DEST"));
+            Assert.IsTrue(audit.Findings.Exists(f => f.Code == "DUPLICATE_CHECKPOINT_ID"));
+            Assert.IsTrue(audit.Findings.Exists(f => f.Code == "EMPTY_OBSERVATION_DETAIL"));
+
+            int fixedCount = TacSimQuestIntegrityModel.RepairQuestIntegrity(broken, cat);
+            Assert.GreaterOrEqual(fixedCount, 6);
+            Assert.AreEqual("open", broken.PrerequisiteKind);
+            Assert.AreEqual("room.c05_registry", broken.Checkpoints[0].RoomEntry);
+            Assert.AreEqual("hull registry board", broken.Checkpoints[0].Detail);
+            Assert.AreEqual("dup_2", broken.Checkpoints[1].Id);
+            Assert.AreEqual(1, broken.Checkpoints[1].Objective.Quantity);
+        }
+
+        [Test]
+        public void NpcDialogueSim_AttachesSharedLorePoolsAndHonorsExtraTierBudget()
+        {
+            var npc = new StudioNpcModel
+            {
+                EntryId = "npc.akintola",
+                Name = "Dov Akintola",
+                Tier = "extra",
+                RoomPack = "neighborhood.ceres_freeport",
+                Room = "room.c08_chandlery",
+            };
+            npc.Tags.Add("port_ceres");
+
+            var pool = new StudioLorePoolModel { EntryId = "lore.port_ceres", Tag = "port_ceres" };
+            pool.Entries.Add(new StudioLoreFact { Subject = "Occator water", Fact = "Extraction and electrolysis at Occator crater supplies Phobos." });
+
+            var preview = TacSimNpcDialogueSimModel.AssemblePromptPreview(npc, new[] { pool });
+            Assert.AreEqual(450, preview.TierTokenCap);
+            Assert.AreEqual(1, preview.AttachedLoreCount);
+            Assert.IsTrue(preview.AssembledPrompt.Contains("[#port_ceres]"));
+
+            var probe = TacSimNpcDialogueSimModel.ProbeDialogue(npc, "Where does Occator electrolysis happen?", new[] { pool });
+            Assert.AreEqual("lore_recall", probe.Verdict);
         }
     }
 }
