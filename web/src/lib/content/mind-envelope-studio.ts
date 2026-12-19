@@ -665,6 +665,74 @@ export function addEnvelopePreset(doc: JsonValue, presetName: string): JsonValue
   return next as JsonValue;
 }
 
+/** Duplicate an existing preset/profile with a case-insensitively collision-free name. */
+export function duplicateEnvelopePreset(
+  doc: JsonValue,
+  presetName: string,
+): { doc: JsonValue; presetName: string } {
+  const report = analyzeMindEnvelope(doc);
+  if (!presetName || !report.presetNames.includes(presetName)) {
+    return { doc, presetName: "" };
+  }
+  const lowerSeen = new Set(report.presetNames.map((n) => n.toLowerCase()));
+  const first = `${presetName}_copy`;
+  let nextName = first;
+  let suffix = 2;
+  while (lowerSeen.has(nextName.toLowerCase())) {
+    nextName = `${first}_${suffix}`;
+    suffix += 1;
+  }
+
+  const next = cloneDoc(doc);
+  const presets = asRecord(next.presets);
+  const profiles = asRecord(next.profiles);
+  const srcValues =
+    presetName in presets
+      ? asRecord(presets[presetName])
+      : presetName in profiles
+        ? asRecord(profiles[presetName])
+        : {};
+  const clonedValues = JSON.parse(JSON.stringify(srcValues)) as Record<string, unknown>;
+
+  if (Object.keys(presets).length > 0 || Object.keys(profiles).length === 0) {
+    next.presets = { ...presets, [nextName]: { ...clonedValues } };
+  }
+  if (Object.keys(profiles).length > 0) {
+    next.profiles = { ...profiles, [nextName]: { ...clonedValues } };
+  }
+  return { doc: next as JsonValue, presetName: nextName };
+}
+
+/** Remove a named preset/profile (preserves at least 1 preset). */
+export function removeEnvelopePreset(
+  doc: JsonValue,
+  presetName: string,
+): { doc: JsonValue; removed: boolean; nextPresetName: string } {
+  const report = analyzeMindEnvelope(doc);
+  if (!presetName || !report.presetNames.includes(presetName)) {
+    return { doc, removed: false, nextPresetName: report.presetNames[0] ?? "" };
+  }
+  if (report.presetNames.length <= 1) {
+    return { doc, removed: false, nextPresetName: presetName };
+  }
+
+  const idx = report.presetNames.indexOf(presetName);
+  const next = cloneDoc(doc);
+  if (next.presets && typeof next.presets === "object" && !Array.isArray(next.presets)) {
+    const pObj = { ...(next.presets as Record<string, unknown>) };
+    delete pObj[presetName];
+    next.presets = pObj;
+  }
+  if (next.profiles && typeof next.profiles === "object" && !Array.isArray(next.profiles)) {
+    const prObj = { ...(next.profiles as Record<string, unknown>) };
+    delete prObj[presetName];
+    next.profiles = prObj;
+  }
+  const remaining = report.presetNames.filter((n) => n !== presetName);
+  const nextPresetName = remaining[Math.min(idx, remaining.length - 1)] ?? "";
+  return { doc: next as JsonValue, removed: true, nextPresetName };
+}
+
 /**
  * Auto-repair schema widget bounds/defaults (inverted min/max, step <= 0,
  * out-of-range defaults, invalid choice defaults) plus out-of-range preset

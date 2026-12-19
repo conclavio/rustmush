@@ -177,6 +177,23 @@ namespace TacSim.Tests
             Assert.LessOrEqual(spAfter.WindowEndS, 30);
             Assert.AreSame(spFixed, TacSimRelayConductModel.RepairRelayServiceSla(spFixed, out int spNoop));
             Assert.AreEqual(0, spNoop);
+
+            // Relay government concession add/remove & duplicate guard
+            var withGov = TacSimRelayConductModel.AddRelayGovernment(spFixed, "titan_port", "Titan Authority", "relay_desk");
+            Assert.AreEqual(1, withGov["billing"]["governments"].Count);
+            Assert.AreSame(withGov, TacSimRelayConductModel.AddRelayGovernment(withGov, "titan_port", "Dup", "dup"));
+            var withoutGov = TacSimRelayConductModel.RemoveRelayGovernment(withGov, 0);
+            Assert.AreEqual(0, withoutGov["billing"]["governments"].Count);
+
+            // Proving conduct case add/remove & single-case guard + role cleanup
+            Assert.AreSame(cFixed, TacSimRelayConductModel.RemoveProvingConductCase(cFixed, "convoy"));
+            var withCase = TacSimRelayConductModel.AddProvingConductCase(cFixed, "ambush_ridge");
+            Assert.AreEqual(2, withCase["cases"].Count);
+            Assert.AreEqual(2, withCase["transit_cases"].Count);
+            Assert.AreSame(withCase, TacSimRelayConductModel.AddProvingConductCase(withCase, "ambush_ridge"));
+            var withoutCase = TacSimRelayConductModel.RemoveProvingConductCase(withCase, "ambush_ridge");
+            Assert.AreEqual(1, withoutCase["cases"].Count);
+            Assert.AreEqual(1, withoutCase["transit_cases"].Count);
         }
     }
 }

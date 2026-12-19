@@ -777,6 +777,46 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public void TriggerAddRelayGovernment(string port, string government, string institution)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RelayService) return;
+            var next = TacSimRelayConductModel.AddRelayGovernment(_doc, port, government, institution);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Added relay concession government for {port}.");
+        }
+
+        public void TriggerRemoveRelayGovernment(int index)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RelayService) return;
+            var next = TacSimRelayConductModel.RemoveRelayGovernment(_doc, index);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed relay concession government #{index + 1}.");
+        }
+
+        public void TriggerAddConductCase(string caseName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
+            var next = TacSimRelayConductModel.AddProvingConductCase(_doc, caseName);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Added proving conduct case '{caseName}'.");
+        }
+
+        public void TriggerRemoveConductCase(string caseName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
+            var next = TacSimRelayConductModel.RemoveProvingConductCase(_doc, caseName);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Removed proving conduct case '{caseName}'.");
+        }
+
+        public void TriggerToggleConductRoleCase(string roleKey, string caseName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return;
+            var next = TacSimRelayConductModel.ToggleConductRoleCase(_doc, roleKey, caseName);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Toggled '{caseName}' on {roleKey}.");
+        }
+
         public int TriggerNormalizeResolutionCurve()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
@@ -840,6 +880,32 @@ namespace TacSim.UI
             var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
             if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Repaired & synced {count} envelope field/preset item(s).");
             return count;
+        }
+
+        public void TriggerAddEnvelopePreset(string presetName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrWhiteSpace(presetName)) return;
+            var next = TacSimMindEnvelopeModel.AddPreset(_doc, presetName);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, $"Added mind envelope preset '{presetName.Trim()}'.");
+        }
+
+        public string TriggerDuplicateEnvelopePreset(string presetName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return string.Empty;
+            var next = TacSimMindEnvelopeModel.DuplicatePreset(_doc, presetName, out string newName);
+            if (!string.IsNullOrEmpty(newName))
+                _onCommitDoc?.Invoke(next, $"Duplicated mind envelope preset as '{newName}'.");
+            return newName;
+        }
+
+        public bool TriggerRemoveEnvelopePreset(string presetName)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindEnvelope || string.IsNullOrEmpty(presetName)) return false;
+            var next = TacSimMindEnvelopeModel.RemovePreset(_doc, presetName, out bool removed, out _);
+            if (removed)
+                _onCommitDoc?.Invoke(next, $"Removed mind envelope preset '{presetName}'.");
+            return removed;
         }
 
         public int TriggerRepairDoctrineManifest()
