@@ -505,6 +505,25 @@ namespace TacSim.UI
             return TacSimPackDependencyDagModel.BuildDag(Workspace.GetAllFiles(), Catalog?.Packs);
         }
 
+        public StudioPrReadinessReport EvaluateWorkspacePrReadiness()
+        {
+            var cb = new List<string>();
+            if (Catalog != null && Catalog.Npcs != null)
+            {
+                for (int i = 0; i < Catalog.Npcs.Count; i++)
+                {
+                    if (Catalog.Npcs[i].CodeBound) cb.Add(Catalog.Npcs[i].EntryId);
+                }
+            }
+            return TacSimPrReadinessModel.Evaluate(Workspace.GetAllFiles(), Catalog?.Packs, cb);
+        }
+
+        public string ComposeWorkspacePrReleaseNotes()
+        {
+            var rep = EvaluateWorkspacePrReadiness();
+            return TacSimPrReadinessModel.ComposeStructuredPrBody(Workspace.GetAllFiles(), rep);
+        }
+
         public int SyncWorkspaceDependencyPins(out int syncedPins)
         {
             int count = TacSimPackDependencyDagModel.SyncStagedRequiresVersions(Workspace, Catalog?.Packs, out syncedPins);

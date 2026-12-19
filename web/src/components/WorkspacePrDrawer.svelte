@@ -25,6 +25,10 @@
     type SemanticDiffReport,
   } from "$lib/content/semantic-diff";
   import {
+    composeStructuredPrBody,
+    evaluatePrReadiness,
+  } from "$lib/content/pr-readiness";
+  import {
     BATCH_MACRO_OPTIONS,
     type BatchMacroKind,
     previewBatchMacro,
@@ -36,6 +40,7 @@
   let {
     stagedFiles,
     catalogPacks = [],
+    codeBoundIds = [],
     checkingAll = false,
     onCheckAll,
     onSelectFile,
@@ -50,6 +55,7 @@
   }: {
     stagedFiles: StagedWorkspaceFile[];
     catalogPacks?: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">>;
+    codeBoundIds?: ReadonlyArray<string>;
     checkingAll?: boolean;
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
@@ -137,9 +143,21 @@
     activeFile ? computeSemanticDiff(activeFile.baselineDoc, activeFile.currentDoc, 40) : null,
   );
 
+  const readinessReport = $derived(
+    evaluatePrReadiness(stagedFiles, catalogPacks, codeBoundIds, preflightResult),
+  );
+  const riskById = $derived(
+    new Map(readinessReport.fileRisks.map((fr) => [fr.id, fr])),
+  );
+
   function autoFillPrSummary(): void {
     prBody = buildPrMarkdownSummary(stagedFiles);
     localNotice = "Populated PR description with semantic change summary.";
+  }
+
+  function composeReadinessBody(): void {
+    prBody = composeStructuredPrBody(stagedFiles, readinessReport);
+    localNotice = "Composed structured PR release notes with risk table and readiness checklist.";
   }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
@@ -414,10 +432,14 @@
       {:else}
         {#each stagedFiles as file (file.id)}
           {@const pf = preflightByPath.get(fullRepoPath(file.repoPath))}
+          {@const fr = riskById.get(file.id)}
           <div class="file-card" class:selected={file.id === activeFile?.id}>
             <button type="button" class="file-pick" onclick={() => (selectedId = file.id)}>
               <span class="file-path">{fullRepoPath(file.repoPath)}</span>
               <span class="file-meta">
+                {#if fr}
+                  <em class="risk-pill risk-{fr.risk}">{fr.risk}</em>
+                {/if}
                 {#if file.refusals.length > 0}
                   <em class="err-txt">Refused ({file.refusals.length})</em>
                 {:else if file.checked}
@@ -497,6 +519,33 @@
       {/if}
     </div>
   </div>
+
+  {#if stagedFiles.length > 0}
+    <div class="readiness-box" aria-label="Pull request readiness and risk gate">
+      <div class="readiness-head">
+        <strong>
+          Readiness Gate: {readinessReport.verdict === "ready" ? "Ready" : readinessReport.verdict === "blocked" ? "Blocked" : "Needs Review"} ({readinessReport.score}%)
+        </strong>
+        <span class="risk-pill risk-{readinessReport.highestRisk}">
+          Risk: {readinessReport.highestRisk}
+        </span>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          onclick={composeReadinessBody}
+        >
+          Compose Readiness Notes
+        </button>
+      </div>
+      <div class="gate-pills">
+        {#each readinessReport.gates as gate (gate.id)}
+          <span class="gate-pill gate-{gate.status}" title={gate.detail}>
+            {gate.label}: {gate.status}
+          </span>
+        {/each}
+      </div>
+    </div>
+  {/if}
 
   <div class="pr-form">
     <h4>Coordinate Source-Tree Branch &amp; GitHub PR</h4>
@@ -900,5 +949,53 @@
     border-radius: 5px;
     font-size: 11px;
     color: #bae6fd;
+  }
+  .readiness-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 6px;
+    font-size: 11px;
+  }
+  .readiness-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .gate-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .gate-pill,
+  .risk-pill {
+    font-style: normal;
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+  }
+  .gate-pass,
+  .risk-low {
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(34, 197, 94, 0.45);
+    color: #86efac;
+  }
+  .gate-warn,
+  .risk-medium {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+  }
+  .gate-block,
+  .risk-high {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #fca5a5;
   }
 </style>
