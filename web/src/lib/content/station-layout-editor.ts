@@ -1,7 +1,7 @@
 // Pure DOM-free model, geometry/reachability validator, and companion cast/lane
 // mutations for the visual Station Layout & Storefront Editor (Content Studio PR 3).
 import type { JsonValue } from "../proto";
-import type { CatalogData, NpcCatalogEntry } from "./store";
+import type { CatalogData, NpcCatalogEntry, StationCategory } from "./store";
 
 export type Rect2D = [number, number, number, number]; // [x0, y0, x1, y1]
 
@@ -65,14 +65,25 @@ export interface StationBlueprint {
   name: string;
   region: string;
   setting: string;
+  siteKind: string;
+  category: StationCategory;
   primaryStructureId: string;
   primarySiteId: string;
   decks: StationDeck[];
   rooms: StationRoomNode[];
   exits: StationExitEdge[];
+  crossPackExits: StationExitEdge[];
   features: StationFeatureShape[];
   items: StationStorefrontItem[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+/** True when an exit endpoint references a room in another neighborhood pack (e.g. `neighborhood.stickney_yards.room.p12_observation`). */
+export function isCrossPackRoomRef(ref: string, currentPackId: string): boolean {
+  const trimmed = ref.trim();
+  if (!trimmed.startsWith("neighborhood.")) return false;
+  if (currentPackId && trimmed.startsWith(`${currentPackId}.`)) return false;
+  return trimmed.includes(".room.");
 }
 
 export interface StationValidationIssue {
@@ -199,6 +210,7 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
 
   let primaryStructureId = "";
   let primarySiteId = "";
+  let siteKind = "";
 
   for (const [entryId, rawEntry] of Object.entries(entries)) {
     const entry = asObj(rawEntry);
@@ -207,8 +219,12 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
     const def = asObj(entry.def);
     if (!def) continue;
 
-    if (kind === "site" && !primarySiteId) {
-      primarySiteId = entryId;
+    if (kind === "site") {
+      if (!primarySiteId) primarySiteId = entryId;
+      const sk = asStr(def.site_kind);
+      if (sk && (!siteKind || sk === "relay_compound")) {
+        siteKind = sk;
+      }
     } else if (kind === "structure") {
       if (!primaryStructureId) primaryStructureId = entryId;
       const floors = Array.isArray(def.floors) ? def.floors : [];
@@ -376,16 +392,29 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
     maxY = 200;
   }
 
+  const category: StationCategory =
+    siteKind === "relay_compound"
+      ? "relay_compound"
+      : setting === "surface"
+        ? "surface_site"
+        : "station";
+  const crossPackExits = exits.filter(
+    (ex) => isCrossPackRoomRef(ex.from, packId) || isCrossPackRoomRef(ex.to, packId),
+  );
+
   return {
     packId,
     name,
     region,
     setting,
+    siteKind,
+    category,
     primaryStructureId,
     primarySiteId,
     decks,
     rooms,
     exits,
+    crossPackExits,
     features,
     items,
     bounds: { minX: minX - 15, minY: minY - 15, maxX: maxX + 15, maxY: maxY + 15 },
@@ -670,6 +699,16 @@ export function validateStationBlueprint(
     }
     const hasFrom = roomById.has(ex.from);
     const hasTo = roomById.has(ex.to);
+    const fromCrossPack = !hasFrom && isCrossPackRoomRef(ex.from, blueprint.packId);
+    const toCrossPack = !hasTo && isCrossPackRoomRef(ex.to, blueprint.packId);
+    if (fromCrossPack && hasTo) {
+      if (!limboEntry) limboEntry = ex.to;
+      continue;
+    }
+    if (toCrossPack && hasFrom) {
+      if (!limboEntry) limboEntry = ex.from;
+      continue;
+    }
     if (!hasFrom || !hasTo) {
       issues.push({
         severity: "error",

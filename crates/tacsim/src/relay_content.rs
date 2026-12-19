@@ -21,13 +21,32 @@ pub const HISTORICAL_JSON: &str = include_str!("../content/relays/luna_ceres-v1.
 pub const CHARTER: &str = "Concord-chartered neutral common carrier under the 2312 Settlement. The Exchange staffs the Luna star, publishes tariffs and records a named principal and reason for every service restriction. Independent sanctions survive an arrears cure.";
 pub const LEGACY_CHARTER: &str =
     "Concord-chartered relay operator; R1 installs topology, not paid service.";
+/// `crates/tacsim/content/atlas/neighborhood.malapert_exchange.json`.
+pub const MALAPERT_EXCHANGE_JSON: &str =
+    include_str!("../content/atlas/neighborhood.malapert_exchange.json");
+/// `crates/tacsim/content/atlas/neighborhood.phobos_exchange.json`.
+pub const PHOBOS_EXCHANGE_JSON: &str =
+    include_str!("../content/atlas/neighborhood.phobos_exchange.json");
+/// `crates/tacsim/content/atlas/neighborhood.kirkwood_depot.json`.
+pub const KIRKWOOD_DEPOT_JSON: &str =
+    include_str!("../content/atlas/neighborhood.kirkwood_depot.json");
+/// `crates/tacsim/content/atlas/neighborhood.mercury_relay.json`.
+pub const MERCURY_RELAY_JSON: &str =
+    include_str!("../content/atlas/neighborhood.mercury_relay.json");
+/// The four relay compound neighborhood packs (`atlas/neighborhood.*.json`) bundled with the Luna star.
+pub const RELAY_STATION_SOURCES: [(&str, &str); 4] = [
+    ("neighborhood.malapert_exchange", MALAPERT_EXCHANGE_JSON),
+    ("neighborhood.phobos_exchange", PHOBOS_EXCHANGE_JSON),
+    ("neighborhood.kirkwood_depot", KIRKWOOD_DEPOT_JSON),
+    ("neighborhood.mercury_relay", MERCURY_RELAY_JSON),
+];
 pub const GEOGRAPHY: [&str; 6] = [
     include_str!("../content/atlas/region.kirkwood_depot.json"),
     include_str!("../content/atlas/region.mercury_relay.json"),
-    include_str!("../content/atlas/neighborhood.malapert_exchange.json"),
-    include_str!("../content/atlas/neighborhood.phobos_exchange.json"),
-    include_str!("../content/atlas/neighborhood.kirkwood_depot.json"),
-    include_str!("../content/atlas/neighborhood.mercury_relay.json"),
+    MALAPERT_EXCHANGE_JSON,
+    PHOBOS_EXCHANGE_JSON,
+    KIRKWOOD_DEPOT_JSON,
+    MERCURY_RELAY_JSON,
 ];
 pub fn packs() -> Result<Vec<Pack>, String> {
     GEOGRAPHY

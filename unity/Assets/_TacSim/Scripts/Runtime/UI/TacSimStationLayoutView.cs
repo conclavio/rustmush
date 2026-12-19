@@ -394,7 +394,15 @@ namespace TacSim.UI
         private void RenderDiagnosticsAndInspector()
         {
             if (_headerText != null)
-                _headerText.text = $"{_blueprint.Name} — {_blueprint.Rooms.Count} rooms, {_blueprint.Exits.Count} exits, {_blueprint.Items.Count} manifolds";
+            {
+                string catTag = string.Equals(_blueprint.Category, "relay_compound", StringComparison.Ordinal)
+                    ? " [Relay Compound]"
+                    : (string.Equals(_blueprint.Category, "surface_site", StringComparison.Ordinal) ? " [Surface Site]" : " [Hub Station]");
+                string crossTag = _blueprint.CrossPackExitCount > 0
+                    ? $", {_blueprint.CrossPackExitCount} cross-pack portal(s)"
+                    : string.Empty;
+                _headerText.text = $"{_blueprint.Name}{catTag} — {_blueprint.Rooms.Count} rooms, {_blueprint.Exits.Count} exits, {_blueprint.Items.Count} manifolds{crossTag}";
+            }
 
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);

@@ -35,5 +35,30 @@ namespace TacSim.Tests
             Assert.That(dash.OverallScore, Is.LessThan(100));
             Assert.That(dash.FormatCompactDashboard(), Does.Contain("Executive Health:"));
         }
+
+        [Test]
+        public void ExecutiveDashboard_BreaksDownHubsRelayCompoundsAndSurfaceSites()
+        {
+            var rawCat = JsonNode.Parse(@"{
+                ""stations"": [
+                    { ""pack_id"": ""neighborhood.ceres_freeport"", ""name"": ""Ceres Freeport"", ""category"": ""station"", ""version"": 1, ""rooms"": [{ ""id"": ""room.c01"", ""name"": ""Gallery"", ""details"": [""glass""] }] },
+                    { ""pack_id"": ""neighborhood.malapert_exchange"", ""name"": ""Malapert Exchange"", ""category"": ""relay_compound"", ""version"": 1, ""rooms"": [{ ""id"": ""room.counter"", ""name"": ""Counter"", ""details"": [""charter""] }] },
+                    { ""pack_id"": ""neighborhood.freeport_commons"", ""name"": ""Freeport Commons"", ""category"": ""surface_site"", ""version"": 1, ""rooms"": [{ ""id"": ""room.pad"", ""name"": ""Pad"", ""details"": [""regolith""] }] }
+                ]
+            }");
+            var catalog = ContentStudioCatalog.Parse(rawCat);
+            Assert.That(catalog.Stations.Count, Is.EqualTo(3));
+            Assert.That(catalog.Stations[1].Category, Is.EqualTo("relay_compound"));
+            Assert.That(catalog.Stations[1].Name, Is.EqualTo("Malapert Exchange"));
+
+            var dash = TacSimStudioHealthDashboardModel.Build(catalog, new ContentWorkspaceChangeSet());
+            Assert.That(dash.TotalStations, Is.EqualTo(3));
+            Assert.That(dash.StationHubCount, Is.EqualTo(1));
+            Assert.That(dash.RelayCompoundCount, Is.EqualTo(1));
+            Assert.That(dash.SurfaceSiteCount, Is.EqualTo(1));
+            Assert.That(dash.Pillars[0].HeadlineMetric, Does.Contain("1 hubs"));
+            Assert.That(dash.Pillars[0].HeadlineMetric, Does.Contain("1 relays"));
+            Assert.That(dash.Pillars[0].HeadlineMetric, Does.Contain("1 sites"));
+        }
     }
 }

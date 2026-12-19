@@ -27,6 +27,9 @@ namespace TacSim.UI
         public string OverallGrade = "healthy";
         public int TotalPacks;
         public int TotalStations;
+        public int StationHubCount;
+        public int RelayCompoundCount;
+        public int SurfaceSiteCount;
         public int TotalNpcs;
         public int TotalUnits;
         public int TotalLooks;
@@ -97,6 +100,12 @@ namespace TacSim.UI
                 for (int i = 0; i < stations.Count; i++)
                 {
                     var st = stations[i];
+                    if (string.Equals(st.Category, "relay_compound", StringComparison.Ordinal))
+                        rep.RelayCompoundCount++;
+                    else if (string.Equals(st.Category, "surface_site", StringComparison.Ordinal))
+                        rep.SurfaceSiteCount++;
+                    else
+                        rep.StationHubCount++;
                     int stEmpty = 0;
                     for (int r = 0; r < st.Rooms.Count; r++)
                     {
@@ -114,13 +123,16 @@ namespace TacSim.UI
             int stErr = CountErrors(stF);
             int stWarn = (stF.Count - stErr) + (rep.EmptyDetailRoomCount > 0 ? 1 : 0);
             int stScore = ClampScore(100 - stErr * 18 - stWarn * 6);
+            string stHeadline = (rep.RelayCompoundCount > 0 || rep.SurfaceSiteCount > 0)
+                ? $"{rep.StationHubCount} hubs · {rep.RelayCompoundCount} relays · {rep.SurfaceSiteCount} sites · {totalRooms} rooms"
+                : $"{rep.TotalStations} stations · {totalRooms} rooms";
             rep.Pillars.Add(new StudioHealthPillarCard
             {
                 Id = "stations",
                 Label = "Stations & Decks",
                 Score = stScore,
                 Grade = Grade(stScore),
-                HeadlineMetric = $"{rep.TotalStations} stations · {totalRooms} rooms",
+                HeadlineMetric = stHeadline,
                 ErrorCount = stErr,
                 WarningCount = stWarn,
                 FocusPackId = worstStPack,
