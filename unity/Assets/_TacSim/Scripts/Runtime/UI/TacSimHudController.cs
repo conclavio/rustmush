@@ -178,6 +178,8 @@ namespace TacSim.UI
                        (_commsSearchInput != null && _commsSearchInput.isFocused) ||
                        (_exchangeSearchInput != null && _exchangeSearchInput.isFocused) ||
                        (_npcSayInput != null && _npcSayInput.isFocused) ||
+                       (_sailingLegQtyInput != null && _sailingLegQtyInput.isFocused) ||
+                       (_sailingLegLimitInput != null && _sailingLegLimitInput.isFocused) ||
                        (CommandPalette != null && CommandPalette.IsSearchFocused) ||
                        (KeybindHelp != null && KeybindHelp.IsAnyInputFocused) ||
                        (SocialModal != null && SocialModal.IsAnyInputFocused) ||
@@ -818,6 +820,33 @@ namespace TacSim.UI
         private string _sailingTurnInCmd = string.Empty;
         private RectTransform _sailingOrderRow1Rect;
         private RectTransform _sailingOrderRow2Rect;
+        private RectTransform _sailingOrderRow3Rect;
+        private RectTransform _sailingLegPreviewRect;
+        private GameObject _sailingLegPreviewStrip;
+        private Image _sailingLegPreviewBg;
+        private Text _sailingLegPreviewLabel;
+        private Button _sailingLegClampBtn;
+        private Text _sailingLegClampBtnLbl;
+        private Button _sailingLegActionBtn;
+        private Text _sailingLegActionBtnLbl;
+        private Button _sailingLegGoodBtn;
+        private Text _sailingLegGoodBtnLbl;
+        private Button _sailingLegQtyModeBtn;
+        private Text _sailingLegQtyModeBtnLbl;
+        private InputField _sailingLegQtyInput;
+        private InputField _sailingLegLimitInput;
+        private Button _sailingLegQueueBtn;
+        private bool _sailingLegIsBuy = true;
+        private int _sailingLegGoodIndex;
+        private string _sailingLegQtyMode = "count";
+        private int _sailingLegClampQty;
+        private string _sailingLegPreviewCmd = string.Empty;
+        private static readonly string[] SailingLegGoods =
+        {
+            "metals", "volatiles", "structural_alloys", "industrial_parts",
+            "fuel_cells", "rare_alloys", "propellant", "provisions",
+            "carbon_ore", "metal_ore", "ice_ore"
+        };
         private RectTransform _sailingOutputViewportRect;
         private Button _sailingViaToggleBtn;
         private Text _sailingViaToggleLbl;
@@ -892,6 +921,50 @@ namespace TacSim.UI
         public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
         public bool IsSailingQueueDepartInteractable => _sailingDepartBtn != null && _sailingDepartBtn.interactable;
         public string SailingQueueDepartLabelSnapshot => _sailingDepartBtnLbl != null ? _sailingDepartBtnLbl.text : string.Empty;
+        public bool IsSailingLegPreviewVisible => _sailingLegPreviewStrip != null && _sailingLegPreviewStrip.activeSelf;
+        public string SailingLegPreviewSummarySnapshot => _sailingLegPreviewLabel != null ? _sailingLegPreviewLabel.text : string.Empty;
+        public string SailingLegPreviewCommandSnapshot => _sailingLegPreviewCmd;
+        public int SailingLegClampQtySnapshot => _sailingLegClampQty;
+        public bool IsSailingLegClampVisible => _sailingLegClampBtn != null && _sailingLegClampBtn.gameObject.activeSelf;
+        public string SailingLegClampLabelSnapshot => _sailingLegClampBtnLbl != null ? _sailingLegClampBtnLbl.text : string.Empty;
+        public void SetSailingLegDraftForTests(bool isBuy, string goodSlug, int qty, string qtyMode = "count", int priceLimitMajor = 0)
+        {
+            _sailingLegIsBuy = isBuy;
+            if (!string.IsNullOrWhiteSpace(goodSlug))
+            {
+                string want = goodSlug.Trim().ToLowerInvariant();
+                for (int i = 0; i < SailingLegGoods.Length; i++)
+                {
+                    if (string.Equals(SailingLegGoods[i], want, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _sailingLegGoodIndex = i;
+                        break;
+                    }
+                }
+            }
+            _sailingLegQtyMode = string.IsNullOrWhiteSpace(qtyMode) ? "count" : qtyMode.Trim().ToLowerInvariant();
+            if (_sailingLegQtyInput != null && qty > 0)
+                _sailingLegQtyInput.text = qty.ToString(CultureInfo.InvariantCulture);
+            if (_sailingLegLimitInput != null)
+                _sailingLegLimitInput.text = priceLimitMajor > 0 ? priceLimitMajor.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            RefreshSailingLegPreview();
+        }
+        public bool TriggerClampSailingLegQtyForTests()
+        {
+            if (_sailingLegClampQty <= 0) return false;
+            _sailingLegQtyMode = "count";
+            if (_sailingLegQtyInput != null)
+                _sailingLegQtyInput.text = _sailingLegClampQty.ToString(CultureInfo.InvariantCulture);
+            RefreshSailingLegPreview();
+            return true;
+        }
+        public bool TriggerQueueCustomSailingLegForTests()
+        {
+            if (string.IsNullOrEmpty(_sailingLegPreviewCmd)) return false;
+            OnCommandSubmitted?.Invoke(_sailingLegPreviewCmd);
+            OnCommandSubmitted?.Invoke("+ship/orders");
+            return true;
+        }
         public Color SailingUndockColorSnapshot =>
             _sailingUndockBtn != null && _sailingUndockBtn.GetComponent<Image>() != null
                 ? _sailingUndockBtn.GetComponent<Image>().color
@@ -2681,7 +2754,65 @@ namespace TacSim.UI
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order clear"));
 
-            var sailViewport = CreatePanel(_sailingTabBody.transform, "SailingOutputViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, -144f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
+            // Wave NO: Custom Sailing Order Leg Builder row + live Hold Fit / Credit / Margin Preview strip
+            var row3 = CreatePanel(_sailingTabBody.transform, "OrderRow3", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -176f), new Vector2(0f, -140f), Color.clear);
+            _sailingOrderRow3Rect = row3.GetComponent<RectTransform>();
+            var r3Hlg = row3.AddComponent<HorizontalLayoutGroup>();
+            r3Hlg.spacing = 6f; r3Hlg.childControlWidth = true; r3Hlg.childControlHeight = true; r3Hlg.childForceExpandWidth = true;
+
+            _sailingLegActionBtn = CreateButton(row3.transform, "LEG: BUY", new Color(0.14f, 0.44f, 0.56f), () =>
+            {
+                _sailingLegIsBuy = !_sailingLegIsBuy;
+                if (_sailingLegIsBuy && _sailingLegQtyMode == "all") _sailingLegQtyMode = "count";
+                if (!_sailingLegIsBuy && _sailingLegQtyMode == "fill") _sailingLegQtyMode = "all";
+                RefreshSailingLegPreview();
+            });
+            _sailingLegActionBtnLbl = _sailingLegActionBtn.GetComponentInChildren<Text>();
+            _sailingLegGoodBtn = CreateButton(row3.transform, "Good: metals", new Color(0.16f, 0.34f, 0.44f), () =>
+            {
+                _sailingLegGoodIndex = (_sailingLegGoodIndex + 1) % SailingLegGoods.Length;
+                string g = SailingLegGoods[_sailingLegGoodIndex];
+                if (_sailingLegQtyMode == "fill" && g != "propellant" && g != "provisions")
+                    _sailingLegQtyMode = "count";
+                RefreshSailingLegPreview();
+            });
+            _sailingLegGoodBtnLbl = _sailingLegGoodBtn.GetComponentInChildren<Text>();
+            _sailingLegQtyModeBtn = CreateButton(row3.transform, "Mode: Qty", new Color(0.18f, 0.30f, 0.40f), () =>
+            {
+                string g = SailingLegGoods[_sailingLegGoodIndex];
+                bool isCons = g == "propellant" || g == "provisions";
+                if (_sailingLegIsBuy)
+                    _sailingLegQtyMode = (_sailingLegQtyMode == "count" && isCons) ? "fill" : "count";
+                else
+                    _sailingLegQtyMode = _sailingLegQtyMode == "count" ? "all" : "count";
+                RefreshSailingLegPreview();
+            });
+            _sailingLegQtyModeBtnLbl = _sailingLegQtyModeBtn.GetComponentInChildren<Text>();
+            _sailingLegQtyInput = CreateInputField(row3.transform, "Qty", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _sailingLegQtyInput.text = "10";
+            _sailingLegQtyInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
+            _sailingLegLimitInput = CreateInputField(row3.transform, "Max/Min cr", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _sailingLegLimitInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
+            _sailingLegQueueBtn = CreateButton(row3.transform, "+ Queue Leg", new Color(0.14f, 0.54f, 0.38f), () => TriggerQueueCustomSailingLegForTests());
+
+            _sailingLegPreviewStrip = CreatePanel(_sailingTabBody.transform, "OrderLegPreviewStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -212f), new Vector2(0f, -180f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
+            _sailingLegPreviewRect = _sailingLegPreviewStrip.GetComponent<RectTransform>();
+            _sailingLegPreviewBg = _sailingLegPreviewStrip.GetComponent<Image>();
+            CreatePanel(_sailingLegPreviewStrip.transform, "OrderLegPreviewAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.86f, 0.96f, 1f));
+            _sailingLegPreviewLabel = CreateText(_sailingLegPreviewStrip.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _sailingLegPreviewLabel.supportRichText = true;
+            _sailingLegPreviewLabel.resizeTextForBestFit = true;
+            _sailingLegPreviewLabel.resizeTextMinSize = 9;
+            _sailingLegPreviewLabel.resizeTextMaxSize = 11;
+            SetRect(_sailingLegPreviewLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-146f, -2f));
+            _sailingLegClampBtn = CreateButton(_sailingLegPreviewStrip.transform, "CLAMP QTY", new Color(0.56f, 0.36f, 0.12f), () => TriggerClampSailingLegQtyForTests());
+            _sailingLegClampBtnLbl = _sailingLegClampBtn.GetComponentInChildren<Text>();
+            if (_sailingLegClampBtnLbl != null) _sailingLegClampBtnLbl.fontSize = 10;
+            SetRect(_sailingLegClampBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-138f, 3f), new Vector2(-8f, -3f));
+            _sailingLegClampBtn.gameObject.SetActive(false);
+            _sailingLegPreviewStrip.SetActive(false);
+
+            var sailViewport = CreatePanel(_sailingTabBody.transform, "SailingOutputViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, -218f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             _sailingOutputViewportRect = sailViewport.GetComponent<RectTransform>();
             sailViewport.AddComponent<RectMask2D>();
 
@@ -7268,9 +7399,20 @@ namespace TacSim.UI
                 _sailingOrderRow2Rect.offsetMin = new Vector2(0f, -136f + shift);
                 _sailingOrderRow2Rect.offsetMax = new Vector2(0f, -94f + shift);
             }
+            if (_sailingOrderRow3Rect != null)
+            {
+                _sailingOrderRow3Rect.offsetMin = new Vector2(0f, -176f + shift);
+                _sailingOrderRow3Rect.offsetMax = new Vector2(0f, -140f + shift);
+            }
+            bool showLegPrev = _sailingLegPreviewStrip != null && _sailingLegPreviewStrip.activeSelf;
+            if (_sailingLegPreviewRect != null)
+            {
+                _sailingLegPreviewRect.offsetMin = new Vector2(0f, -212f + shift);
+                _sailingLegPreviewRect.offsetMax = new Vector2(0f, -180f + shift);
+            }
             if (_sailingOutputViewportRect != null)
             {
-                _sailingOutputViewportRect.offsetMax = new Vector2(0f, -144f + shift);
+                _sailingOutputViewportRect.offsetMax = new Vector2(0f, (showLegPrev ? -218f : -182f) + shift);
             }
 
             int selIdx = _boundTradeState != null ? CorridorDestinationIndex(_boundTradeState.SelectedDestinationPort) : -1;
@@ -7292,6 +7434,7 @@ namespace TacSim.UI
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            RefreshSailingLegPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
                 _lastQuickActionSeated.HasValue)
@@ -9277,8 +9420,83 @@ namespace TacSim.UI
             }
         }
 
+        private void RefreshSailingLegPreview()
+        {
+            string good = SailingLegGoods[Mathf.Clamp(_sailingLegGoodIndex, 0, SailingLegGoods.Length - 1)];
+            bool isCons = good == "propellant" || good == "provisions";
+            if (_sailingLegIsBuy && _sailingLegQtyMode == "all") _sailingLegQtyMode = "count";
+            if (_sailingLegIsBuy && _sailingLegQtyMode == "fill" && !isCons) _sailingLegQtyMode = "count";
+            if (!_sailingLegIsBuy && _sailingLegQtyMode == "fill") _sailingLegQtyMode = "all";
+
+            if (_sailingLegActionBtnLbl != null)
+                _sailingLegActionBtnLbl.text = _sailingLegIsBuy ? "LEG: BUY" : "LEG: SELL";
+            if (_sailingLegGoodBtnLbl != null)
+                _sailingLegGoodBtnLbl.text = $"Good: {good}";
+            if (_sailingLegQtyModeBtnLbl != null)
+                _sailingLegQtyModeBtnLbl.text = _sailingLegQtyMode == "fill"
+                    ? "Mode: Fill"
+                    : (_sailingLegQtyMode == "all" ? "Mode: All" : "Mode: Qty");
+
+            int qty = 10;
+            if (_sailingLegQtyInput != null && int.TryParse(_sailingLegQtyInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
+                qty = parsedQty;
+            int limitCr = 0;
+            if (_sailingLegLimitInput != null && int.TryParse(_sailingLegLimitInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedLim) && parsedLim > 0)
+                limitCr = parsedLim;
+
+            string qtyTok = _sailingLegQtyMode == "fill" ? "fill" : (_sailingLegQtyMode == "all" ? "all" : qty.ToString(CultureInfo.InvariantCulture));
+            string actTok = _sailingLegIsBuy ? "buy" : "sell";
+            string limTok = limitCr > 0 ? (_sailingLegIsBuy ? $" max={limitCr}" : $" min={limitCr}") : string.Empty;
+            _sailingLegPreviewCmd = $"+ship/order {actTok} {good} {qtyTok}{limTok} short=partial";
+
+            if (_sailingLegPreviewStrip == null || _sailingLegPreviewLabel == null || _boundTradeState == null)
+            {
+                _sailingLegClampQty = 0;
+                if (_sailingLegPreviewStrip != null) _sailingLegPreviewStrip.SetActive(false);
+                return;
+            }
+
+            string destCode = string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? "stickney"
+                : _boundTradeState.SelectedDestinationPort.Trim();
+            if (!_boundTradeState.TryEvaluateSailingOrderLegPreview(_sailingLegIsBuy, good, _sailingLegQtyMode, qty, limitCr, destCode, out var p))
+            {
+                _sailingLegClampQty = 0;
+                _sailingLegPreviewStrip.SetActive(false);
+                return;
+            }
+
+            _sailingLegClampQty = p.RecommendedClampQty;
+            bool warn = p.ExceedsCapacity || p.ShortCredits || p.NotHeld || p.ExceedsHold || p.CapMismatch || (p.IsBuy && p.DestBidMinor > 0L && p.UnitMarginMinor < 0L);
+            string tag = warn
+                ? "<color=#FFAA55><b>[LEG CHECK]</b></color>"
+                : "<color=#55EEAA><b>[LEG FIT]</b></color>";
+            _sailingLegPreviewLabel.text = $"{tag} {MushProtocol.EscapeUnityRichText(p.SummaryText)}";
+            bool hasClamp = _sailingLegClampQty > 0;
+            SetRect(_sailingLegPreviewLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(hasClamp ? -146f : -12f, -2f));
+            if (_sailingLegPreviewBg != null)
+            {
+                _sailingLegPreviewBg.color = warn
+                    ? new Color(0.24f, 0.13f, 0.08f, 0.96f)
+                    : new Color(0.05f, 0.16f, 0.22f, 0.96f);
+            }
+            if (_sailingLegClampBtn != null)
+            {
+                _sailingLegClampBtn.gameObject.SetActive(hasClamp);
+                if (hasClamp && _sailingLegClampBtnLbl != null)
+                    _sailingLegClampBtnLbl.text = $"CLAMP {_sailingLegClampQty}";
+            }
+            _sailingLegPreviewStrip.SetActive(true);
+            if (_sailingOutputViewportRect != null)
+            {
+                float shift = IsSailingQuestBannerVisible ? -32f : 0f;
+                _sailingOutputViewportRect.offsetMax = new Vector2(0f, -218f + shift);
+            }
+        }
+
         private void RefreshSailingOutputBox()
         {
+            RefreshSailingLegPreview();
             if (_sailingPlanOutputText == null || _boundTradeState == null) return;
             string origin = ResolveCurrentOriginPortForSailing();
             string destCode = string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)

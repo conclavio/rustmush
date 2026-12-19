@@ -6997,4 +6997,112 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
     r3.unmount();
   });
+
+  it("Wave NO: Sailing Plan custom order leg builder previews hold mass/volume fit, credit affordability, destination margin, and offers 1-click Clamp", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 80_000,
+      cargoMaxKg: 100_000,
+      cargoL: 96_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 60,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "volatiles", label: "Volatiles", qty: 12, unit: "t", massKg: 12_000 },
+      ],
+    });
+    (app.tacsim.trade.stowage.cargoLines[0] as { avgCostMinor?: number }).avgCostMinor = 10_000;
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 300_000;
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 501,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 44,
+      publishedIcSecs: 3_801_600,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 28_000,
+            bestBidText: "280.00cr",
+            bidQty: 80,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        volatiles: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 16_000,
+            bestBidText: "160.00cr",
+            bidQty: 60,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Entering qty 25 for metals exceeds 20t hold AND 15t credit budget -> shows Leg Check + Short 2,000.00 Cr + Clamp to 15
+    const qtyInput = screen.getByLabelText("order leg quantity") as HTMLInputElement;
+    await fireEvent.input(qtyInput, { target: { value: "25" } });
+    const strip = screen.getByRole("status", { name: "order leg budget and margin preview" });
+    expect(strip.textContent).toContain("Leg Check");
+    expect(strip.textContent).toContain("Over Hold");
+    expect(strip.textContent).toContain("Short 2,000.00 Cr");
+    expect(strip.textContent).toContain("Stickney Yards Bid 280.00 Cr (+80.00 Cr/t · Est +2,000.00 Cr)");
+
+    // 2. Clicking Clamp to 15 adjusts draft to 15t -> flips to Leg Fit (Est +1,200.00 Cr) and Queue Leg emits +ship/order buy metals 15 short=partial
+    await fireEvent.click(within(strip).getByRole("button", { name: "Clamp to 15" }));
+    expect(qtyInput.value).toBe("15");
+    expect(strip.textContent).toContain("Leg Fit");
+    expect(strip.textContent).toContain("Est 3,000.00 Cr");
+    expect(strip.textContent).toContain("Est +1,200.00 Cr");
+
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Queue Leg" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy metals 15 short=partial");
+
+    // 3. Switching to Sell volatiles while qty is 15 exceeds 12t held -> shows Exceeds Hold + Clamp to 12; clamping shows Leg Fit + Net +720.00 Cr
+    await fireEvent.click(screen.getByRole("button", { name: "Sell" }));
+    const goodSel = screen.getByLabelText("order leg commodity") as HTMLSelectElement;
+    await fireEvent.change(goodSel, { target: { value: "volatiles" } });
+    expect(strip.textContent).toContain("Leg Check");
+    expect(strip.textContent).toContain("Exceeds Hold (15/12t held)");
+    await fireEvent.click(within(strip).getByRole("button", { name: "Clamp to 12" }));
+    expect(strip.textContent).toContain("Leg Fit");
+    expect(strip.textContent).toContain("Hold 12t (selling 12t)");
+    expect(strip.textContent).toContain("Est 1,920.00 Cr @ Stickney Yards (Net +720.00 Cr)");
+    r.unmount();
+  });
 });

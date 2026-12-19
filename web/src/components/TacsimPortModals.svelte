@@ -107,6 +107,7 @@
     evaluatePersonalListingBookAudit,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
+    evaluateSailingOrderLegPreview,
     evaluateSailingPlanPnl,
     evaluateSailingTripEconomics,
     evaluateWorksRecipeMargin,
@@ -404,6 +405,21 @@
       app.tacsim.goodsById,
     ),
   );
+  const sailingLegPreview = $derived.by(() => {
+    if (legActionDraft !== "buy" && legActionDraft !== "sell") return null;
+    const parsedLimit = Number.parseInt(legPriceLimitDraft.trim(), 10);
+    return evaluateSailingOrderLegPreview(
+      legActionDraft,
+      legGoodDraft,
+      legQtyModeDraft,
+      legQtyDraft,
+      Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null,
+      app.tacsim.selectedDestination,
+      trade,
+      st,
+      app.tacsim.goodsById,
+    );
+  });
   const allQuestTradeNeeds = $derived(
     app.quests.activeTradeNeeds ?? (app.quests.activeTradeNeed ? [app.quests.activeTradeNeed] : []),
   );
@@ -5608,6 +5624,32 @@
                     Queue Leg
                   </button>
                 </div>
+                {#if sailingLegPreview}
+                  <div
+                    class="leg-preview-strip"
+                    class:warn={sailingLegPreview.hasWarning}
+                    role="status"
+                    aria-label="order leg budget and margin preview"
+                  >
+                    <span class="lps-pill" class:warn={sailingLegPreview.hasWarning}>
+                      {sailingLegPreview.hasWarning ? "Leg Check" : "Leg Fit"}
+                    </span>
+                    <span class="lps-text">{sailingLegPreview.summaryText}</span>
+                    {#if sailingLegPreview.recommendedClampQty > 0}
+                      {@const clampTarget = sailingLegPreview.recommendedClampQty}
+                      <button
+                        type="button"
+                        class="ghost sm lps-clamp-btn"
+                        onclick={() => {
+                          legQtyModeDraft = "count";
+                          legQtyDraft = clampTarget;
+                        }}
+                      >
+                        Clamp to {clampTarget}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
               </div>
             </section>
           </div>
@@ -11807,5 +11849,51 @@
 
   .hrb-econ strong.neg {
     color: #fca5a5;
+  }
+
+  .leg-preview-strip {
+    margin-top: 0.42rem;
+    padding: 0.36rem 0.56rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: rgba(10, 44, 38, 0.78);
+    color: #d1fae5;
+    font-size: 0.74rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.42rem;
+  }
+
+  .leg-preview-strip.warn {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(58, 28, 16, 0.84);
+    color: #fef3c7;
+  }
+
+  .lps-pill {
+    padding: 0.06rem 0.34rem;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    background: rgba(16, 102, 74, 0.9);
+    color: #a7f3d0;
+  }
+
+  .lps-pill.warn {
+    background: rgba(180, 83, 9, 0.88);
+    color: #fef3c7;
+  }
+
+  .lps-text {
+    flex: 1 1 auto;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .lps-clamp-btn {
+    margin-left: auto;
+    border-color: rgba(251, 191, 36, 0.65);
+    color: #fef08a;
   }
 </style>
