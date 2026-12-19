@@ -556,6 +556,77 @@ namespace TacSim.UI
             return report;
         }
 
+        public string TriggerAddOuterBody(
+            string preferredId = "",
+            string outerKind = "asteroid_cluster",
+            string parent = null,
+            double orbitAu = 0.0)
+        {
+            if (_doc == null) return string.Empty;
+            var next = TacSimOuterBodiesModel.AddOuterBody(_doc, out string createdId, preferredId, outerKind, parent, orbitAu);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Added outer body {createdId} ({outerKind}).");
+            _onSelectEntry?.Invoke(createdId);
+            return createdId;
+        }
+
+        public string TriggerDuplicateOuterBody(string sourceId = "")
+        {
+            if (_doc == null) return string.Empty;
+            string id = string.IsNullOrEmpty(sourceId) ? _selectedEntryId : sourceId;
+            var next = TacSimOuterBodiesModel.DuplicateOuterBody(_doc, id, out string createdId);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Duplicated outer body {id} -> {createdId}.");
+            _onSelectEntry?.Invoke(createdId);
+            return createdId;
+        }
+
+        public bool TriggerRemoveOuterBody(string bodyId, out string error)
+        {
+            error = string.Empty;
+            if (_doc == null)
+            {
+                error = "No outer bodies document loaded.";
+                return false;
+            }
+            string id = string.IsNullOrEmpty(bodyId) ? _selectedEntryId : bodyId;
+            var next = TacSimOuterBodiesModel.RemoveOuterBody(_doc, id, out error);
+            if (!string.IsNullOrEmpty(error) || ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Removed outer body {id}.");
+            return true;
+        }
+
+        public bool TriggerUpdateOuterBody(
+            string bodyId,
+            string outerKind = null,
+            string parent = null,
+            double? orbitAu = null,
+            double? periodDays = null,
+            double? phaseDegAtEpoch = null,
+            double? radiusKm = null,
+            double? surfaceMg = null,
+            bool recalcKeplerPeriod = false,
+            string zone = null)
+        {
+            if (_doc == null) return false;
+            string id = string.IsNullOrEmpty(bodyId) ? _selectedEntryId : bodyId;
+            if (string.IsNullOrEmpty(id)) return false;
+            var next = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(
+                _doc,
+                id,
+                zone: zone,
+                outerKind: outerKind,
+                parent: parent,
+                orbitAu: orbitAu,
+                periodDays: periodDays,
+                phaseDegAtEpoch: phaseDegAtEpoch,
+                radiusKm: radiusKm,
+                surfaceMg: surfaceMg,
+                recalcKeplerPeriod: recalcKeplerPeriod);
+            _onCommitDoc?.Invoke(next, $"Updated outer body {id}.");
+            return true;
+        }
+
         private void RenderArbitrage()
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);

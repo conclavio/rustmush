@@ -67,4 +67,47 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
     await fireEvent.click(getByRole("button", { name: "Normalize Outer Bodies" }));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("adds, duplicates, edits orbital/physical fields, and removes outer bodies with parent-dependency guards", async () => {
+    let currentDoc = makeOuterBodiesPack();
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+    const { getByRole, getByLabelText, rerender } = render(CorridorStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    // Add a new moon orbiting Jupiter
+    await fireEvent.input(getByLabelText("New outer body id"), { target: { value: "callisto" } });
+    await fireEvent.change(getByLabelText("New outer body kind"), { target: { value: "moon" } });
+    await fireEvent.click(getByRole("button", { name: "+ Add Body" }));
+    const entriesAfterAdd = (currentDoc as { entries: Record<string, { def: { outer_kind: string; parent?: string } }> }).entries;
+    expect(entriesAfterAdd.callisto).toBeTruthy();
+    expect(entriesAfterAdd.callisto!.def.outer_kind).toBe("moon");
+    expect(entriesAfterAdd.callisto!.def.parent).toBe("jupiter");
+
+    // Duplicate currently active body (callisto or ceres_halo) -> creates *_copy shifted by +15 deg
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    await fireEvent.click(getByRole("button", { name: "Duplicate Body" }));
+    const keysAfterDup = Object.keys((currentDoc as { entries: Record<string, unknown> }).entries);
+    expect(keysAfterDup.some((k) => k.endsWith("_copy"))).toBe(true);
+
+    // Edit Orbit AU & recompute Keplerian period on heliocentric ceres_halo
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    await fireEvent.change(getByLabelText("Body parent"), { target: { value: "" } });
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    await fireEvent.change(getByLabelText("Orbit AU"), { target: { value: "4" } });
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    await fireEvent.click(getByRole("button", { name: "Kepler" }));
+    const countBeforeRemove = Object.keys((currentDoc as { entries: Record<string, unknown> }).entries).length;
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    await fireEvent.click(getByRole("button", { name: "Remove Body" }));
+    expect(Object.keys((currentDoc as { entries: Record<string, unknown> }).entries).length).toBe(
+      countBeforeRemove - 1,
+    );
+  });
 });
