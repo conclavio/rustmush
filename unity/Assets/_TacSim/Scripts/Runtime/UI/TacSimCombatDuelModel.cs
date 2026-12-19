@@ -82,8 +82,85 @@ namespace TacSim.UI
 
     public static class TacSimCombatDuelModel
     {
+        public const string CatalogTargetPrefix = "catalog:";
         public const int BeamArmorPermille = 200; // crates/tacsim/src/arena/damage.rs:145
         public const double BeamArmorMultiplier = BeamArmorPermille / 1000.0;
+
+        /// <summary>
+        /// Build an approximate <see cref="UnitShipModel"/> duel target directly from a live
+        /// catalog summary entry (parity with Web <c>buildDuelTargetFromCatalogEntry</c>).
+        /// </summary>
+        public static UnitShipModel BuildDuelTargetFromCatalogEntry(StudioUnitCatalogEntry entry)
+        {
+            if (entry == null) return null;
+            int secCount = Math.Max(1, entry.SectionCount > 0 ? entry.SectionCount : 1);
+            int perSecArmor = Math.Max(40, (int)Math.Round(entry.TotalArmor / (double)secCount, MidpointRounding.AwayFromZero));
+            int frontArmor = entry.IsShip
+                ? Math.Max(40, (int)Math.Round(perSecArmor * 0.35, MidpointRounding.AwayFromZero))
+                : Math.Max(40, (int)Math.Round(perSecArmor * 0.42, MidpointRounding.AwayFromZero));
+            int sideArmor = entry.IsShip
+                ? Math.Max(40, (int)Math.Round(perSecArmor * 0.30, MidpointRounding.AwayFromZero))
+                : Math.Max(30, (int)Math.Round(perSecArmor * 0.25, MidpointRounding.AwayFromZero));
+            int rearArmor = entry.IsShip
+                ? Math.Max(30, (int)Math.Round(perSecArmor * 0.22, MidpointRounding.AwayFromZero))
+                : Math.Max(20, (int)Math.Round(perSecArmor * 0.14, MidpointRounding.AwayFromZero));
+            int internals = Math.Max(40, (int)Math.Round((entry.TotalInternals > 0 ? entry.TotalInternals : 160) / (double)secCount, MidpointRounding.AwayFromZero));
+
+            var model = new UnitShipModel
+            {
+                PackId = entry.PackId ?? string.Empty,
+                UnitId = entry.UnitId ?? string.Empty,
+                Label = !string.IsNullOrEmpty(entry.Label) ? entry.Label : (entry.UnitId ?? string.Empty),
+                UnitClass = !string.IsNullOrEmpty(entry.UnitClass) ? entry.UnitClass : (entry.IsShip ? "ship" : "armour"),
+                IsShip = entry.IsShip,
+                HasLogistics = entry.IsShip,
+                HasDrive = entry.IsShip,
+                DryMassT = entry.DryMassT,
+                HasInterior = entry.InteriorRoomCount > 0,
+                TotalArmor = entry.TotalArmor > 0 ? entry.TotalArmor : (frontArmor + sideArmor * 2 + rearArmor),
+                TotalInternals = entry.TotalInternals > 0 ? entry.TotalInternals : internals,
+            };
+            var sec = new UnitSectionInfo { Id = "hull", Internals = internals };
+            sec.Facets.Add(new UnitFacetArmor { Id = "front", Armor = frontArmor });
+            sec.Facets.Add(new UnitFacetArmor { Id = "left", Armor = sideArmor });
+            sec.Facets.Add(new UnitFacetArmor { Id = "right", Armor = sideArmor });
+            sec.Facets.Add(new UnitFacetArmor { Id = "rear", Armor = rearArmor });
+            model.Sections.Add(sec);
+            if (entry.IsShip)
+            {
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "front", WidthCm = 1800, HeightCm = 1200 });
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "left", WidthCm = 6000, HeightCm = 1200 });
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "rear", WidthCm = 1800, HeightCm = 1200 });
+            }
+            else
+            {
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "front", WidthCm = 350, HeightCm = 240 });
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "left", WidthCm = 700, HeightCm = 240 });
+                model.Silhouettes.Add(new UnitSilhouetteBand { Band = "rear", WidthCm = 350, HeightCm = 240 });
+            }
+            return model;
+        }
+
+        public static UnitShipModel ResolveCatalogDuelTarget(
+            string targetId,
+            IReadOnlyList<StudioUnitCatalogEntry> catalogUnits,
+            UnitShipModel loadedTarget = null)
+        {
+            if (string.IsNullOrEmpty(targetId) || !targetId.StartsWith(CatalogTargetPrefix, StringComparison.Ordinal))
+                return null;
+            string uid = targetId.Substring(CatalogTargetPrefix.Length);
+            if (loadedTarget != null && string.Equals(loadedTarget.UnitId, uid, StringComparison.Ordinal))
+                return loadedTarget;
+            if (catalogUnits != null)
+            {
+                for (int i = 0; i < catalogUnits.Count; i++)
+                {
+                    if (string.Equals(catalogUnits[i].UnitId, uid, StringComparison.Ordinal))
+                        return BuildDuelTargetFromCatalogEntry(catalogUnits[i]);
+                }
+            }
+            return null;
+        }
 
         /// <summary>Exact per-hit armor spend and internal overflow matching crates/tacsim/src/arena/damage.rs:1026-1047.</summary>
         public static void ResolveEngineHitDamage(int armorRemaining, int damage, bool isBeam, out int armorSpent, out int internalOverflow)

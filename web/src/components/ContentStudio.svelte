@@ -92,6 +92,42 @@
   const WORKSPACE_SNAPSHOT_KEY = "rustmush.content_studio.workspace_snapshot.v1";
   let loadRequestSeq = 0;
 
+  const activeStagedFile = $derived(
+    stagedFiles.find((f) => f.id === selectedPackId) ?? null,
+  );
+  const uncheckedStagedCount = $derived(
+    stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length,
+  );
+  const activeCheckStatus = $derived.by(() => {
+    if (checking) {
+      return { kind: "checking" as const, label: "Checking…", title: "Running server-side schema & loader checks" };
+    }
+    const refusalCount = refusals.length > 0 ? refusals.length : (activeStagedFile?.refusals.length ?? 0);
+    if (refusalCount > 0) {
+      return {
+        kind: "refused" as const,
+        label: `Refusals (${refusalCount})`,
+        title: "Server check reported refusals; resolve and re-run Check & Sign",
+      };
+    }
+    if (activeStagedFile && !activeStagedFile.checked) {
+      return {
+        kind: "unchecked" as const,
+        label: "Modified · Unchecked",
+        title: "Staged edits have not been server-checked yet — click to run Check & Sign",
+      };
+    }
+    const digest = computedDigest || activeStagedFile?.digest || null;
+    if ((activeStagedFile && activeStagedFile.checked) || digest) {
+      return {
+        kind: "checked" as const,
+        label: digest ? `Server Checked (${digest.slice(0, 8)})` : "Server Checked",
+        title: digest ? `Verified by server loader (digest ${digest})` : "Verified by server loader",
+      };
+    }
+    return { kind: "clean" as const, label: "Clean", title: "Matches repository baseline" };
+  });
+
   function isEditableTarget(target: EventTarget | null): boolean {
     if (!target || typeof (target as HTMLElement).tagName !== "string") return false;
     const el = target as HTMLElement;
@@ -928,6 +964,28 @@
       {#if retired}
         <span class="badge retired" title="Retired on the running world">RETIRED</span>
       {/if}
+      {#if documentJson}
+        <button
+          type="button"
+          class={`badge check-pill check-${activeCheckStatus.kind}`}
+          data-check-status={activeCheckStatus.kind}
+          aria-label={`Server check status: ${activeCheckStatus.label}`}
+          title={activeCheckStatus.title}
+          disabled={checking || loading}
+          onclick={() => void checkAndSign()}
+        >
+          {activeCheckStatus.label}
+        </button>
+      {/if}
+      {#if uncheckedStagedCount > 0}
+        <span
+          class="badge check-unchecked"
+          data-unchecked-count={uncheckedStagedCount}
+          title="Staged files awaiting Check & Sign before PR submission"
+        >
+          {uncheckedStagedCount} unchecked
+        </span>
+      {/if}
 
       <div class="actions">
         <button type="button" onclick={() => (showGlobalSearch = !showGlobalSearch)}>
@@ -1166,6 +1224,7 @@
         <ShipUnitStudio
           {documentJson}
           {catalog}
+          {rpc}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
         />
@@ -1335,6 +1394,41 @@
   .badge.retired {
     background: rgba(191, 97, 106, 0.2);
     color: #bf616a;
+  }
+
+  .badge.check-pill {
+    cursor: pointer;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    font-weight: 600;
+  }
+
+  .badge.check-checked {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(52, 211, 153, 0.5);
+    color: #6ee7b7;
+  }
+
+  .badge.check-unchecked {
+    background: rgba(245, 158, 11, 0.2);
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+
+  .badge.check-refused {
+    background: rgba(244, 63, 94, 0.22);
+    border-color: rgba(251, 113, 133, 0.55);
+    color: #fda4af;
+  }
+
+  .badge.check-checking {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+  }
+
+  .badge.check-clean {
+    background: rgba(100, 116, 139, 0.18);
+    color: #cbd5e1;
   }
 
   .banner {

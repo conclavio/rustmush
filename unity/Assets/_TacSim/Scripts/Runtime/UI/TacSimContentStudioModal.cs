@@ -84,6 +84,64 @@ namespace TacSim.UI
         public JsonNode BaselineDocument { get; private set; }
         public JsonNode ActiveDocument { get; private set; }
         public string ComputedDigest { get; private set; } = string.Empty;
+        public int UncheckedStagedCount
+        {
+            get
+            {
+                var files = Workspace.GetAllFiles();
+                int count = 0;
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (!files[i].IsChecked || files[i].Refusals.Count > 0)
+                        count++;
+                }
+                return count;
+            }
+        }
+        public string ActiveCheckStatusKind
+        {
+            get
+            {
+                if (_pending.Count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
+                {
+                    foreach (var p in _pending.Values)
+                        if (p.Op == PendingOp.Check &&
+                            string.Equals(p.TargetId, SelectedDocumentId, StringComparison.Ordinal))
+                            return "checking";
+                }
+                var staged = !string.IsNullOrEmpty(SelectedDocumentId) ? Workspace.Get(SelectedDocumentId) : null;
+                int refCount = _refusals.Count > 0 ? _refusals.Count : (staged != null ? staged.Refusals.Count : 0);
+                if (refCount > 0) return "refused";
+                if (staged != null && !staged.IsChecked) return "unchecked";
+                string digest = !string.IsNullOrEmpty(ComputedDigest)
+                    ? ComputedDigest
+                    : (staged != null ? staged.Digest : string.Empty);
+                if ((staged != null && staged.IsChecked) || !string.IsNullOrEmpty(digest)) return "checked";
+                return "clean";
+            }
+        }
+        public string ActiveCheckStatusLabel
+        {
+            get
+            {
+                string kind = ActiveCheckStatusKind;
+                if (kind == "checking") return "Checking...";
+                var staged = !string.IsNullOrEmpty(SelectedDocumentId) ? Workspace.Get(SelectedDocumentId) : null;
+                int refCount = _refusals.Count > 0 ? _refusals.Count : (staged != null ? staged.Refusals.Count : 0);
+                if (kind == "refused") return $"Refusals ({refCount})";
+                if (kind == "unchecked") return "Modified · Unchecked";
+                if (kind == "checked")
+                {
+                    string digest = !string.IsNullOrEmpty(ComputedDigest)
+                        ? ComputedDigest
+                        : (staged != null ? staged.Digest : string.Empty);
+                    return !string.IsNullOrEmpty(digest)
+                        ? $"Server Checked ({digest.Substring(0, Math.Min(8, digest.Length))})"
+                        : "Server Checked";
+                }
+                return "Clean";
+            }
+        }
         public bool ShowRawJson { get; private set; }
         public bool RelocateSelectedNpcLive { get; private set; }
         public string StatusMessage { get; private set; } = "Ready. Press Refresh Catalog or select a document.";
@@ -2422,7 +2480,8 @@ namespace TacSim.UI
             {
                 _bannerText.color = new Color(0.68f, 0.94f, 0.76f);
                 string cas = _cascadePacks.Count > 0 ? $"  |  Cascade re-signed: {_cascadePacks.Count} dependent pack(s)" : string.Empty;
-                _bannerText.text = (StatusMessage ?? "Ready.") + cas;
+                string statusPill = !string.IsNullOrEmpty(SelectedDocumentId) ? $"[{ActiveCheckStatusLabel}] " : string.Empty;
+                _bannerText.text = statusPill + (StatusMessage ?? "Ready.") + cas;
             }
         }
 

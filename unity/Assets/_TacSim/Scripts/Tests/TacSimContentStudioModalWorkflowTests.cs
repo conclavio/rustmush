@@ -139,5 +139,81 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void ModalCheckStatusPillAndUnitDesignerCatalogDuelTargetPicker_WorkWithWebParity()
+        {
+            var go = new GameObject("StudioStatusAndDuelHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    InjectCatalog(ws, JsonNode.Parse(catWire)["d"].ULong("id"));
+
+                    // Clean before staging
+                    Assert.AreEqual("clean", modal.ActiveCheckStatusKind);
+                    Assert.AreEqual(0, modal.UncheckedStagedCount);
+
+                    // Wizard stages unchecked pack -> status pill becomes "unchecked"
+                    modal.CreateNewUnitFromWizard("vanguard_mk1", "Vanguard Mk1", "line_tank");
+                    Assert.AreEqual("unchecked", modal.ActiveCheckStatusKind);
+                    Assert.AreEqual("Modified · Unchecked", modal.ActiveCheckStatusLabel);
+                    Assert.AreEqual(1, modal.UncheckedStagedCount);
+                    StringAssert.Contains("[Modified · Unchecked]", modal.BannerText);
+
+                    // Mark checked with digest -> status pill becomes "checked"
+                    var staged = modal.Workspace.Get(modal.SelectedDocumentId);
+                    modal.Workspace.MarkChecked(staged.Id, staged.RepoPath, staged.CurrentDoc, "abcdef1234567890", null, null);
+                    Assert.AreEqual("checked", modal.ActiveCheckStatusKind);
+                    Assert.AreEqual("Server Checked (abcdef12)", modal.ActiveCheckStatusLabel);
+                    Assert.AreEqual(0, modal.UncheckedStagedCount);
+
+                    // UnitDesignerView catalog duel target picker & facet cycling
+                    var unitHost = new GameObject("UnitDuelHost");
+                    try
+                    {
+                        var view = new TacSimUnitDesignerView(unitHost.transform, null, (_, __) => { });
+                        var catalogUnits = new System.Collections.Generic.List<StudioUnitCatalogEntry>
+                        {
+                            new StudioUnitCatalogEntry
+                            {
+                                PackId = "tacsim.unit.heavy_mk1",
+                                UnitId = "tacsim.unit.heavy_mk1",
+                                Label = "Heavy Tank Mk1",
+                                UnitClass = "armour",
+                                IsShip = false,
+                                TotalArmor = 1600,
+                                TotalInternals = 320,
+                                SectionCount = 4,
+                            }
+                        };
+                        view.Refresh(staged.CurrentDoc, catalogUnits);
+                        view.SetDuelParameters("catalog:tacsim.unit.heavy_mk1", 1200.0, "side");
+                        Assert.IsNotNull(view.LastDuelResult);
+                        Assert.AreEqual("Heavy Tank Mk1", view.LastDuelResult.TargetLabel);
+                        Assert.AreEqual("side", view.LastDuelResult.TargetFacet);
+                        Assert.AreEqual(1200.0, view.LastDuelResult.RangeM, 0.01);
+                        Assert.AreEqual(100, view.LastDuelResult.TargetArmor); // 1600/4=400 per sec * 0.25 side = 100
+
+                        Assert.AreEqual("rear", view.CycleDuelFacet());
+                        string nextTarget = view.CycleDuelTarget();
+                        Assert.IsFalse(string.IsNullOrEmpty(nextTarget));
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(unitHost);
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

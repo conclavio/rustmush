@@ -31,10 +31,14 @@ namespace TacSim.UI
         private JsonNode _doc;
         private UnitShipModel _model;
         private IReadOnlyList<StudioUnitCatalogEntry> _fleetUnits;
+        private UnitShipModel _loadedDuelTarget;
 
         public GameObject Root => _root;
         public UnitShipModel CurrentModel => _model;
         public DuelSimulationResult LastDuelResult { get; private set; }
+        public string DuelTargetId { get; private set; } = string.Empty;
+        public double DuelRangeM { get; private set; } = 1000.0;
+        public string DuelFacet { get; private set; } = "front";
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
@@ -56,6 +60,47 @@ namespace TacSim.UI
         public void SetVisible(bool visible)
         {
             if (_root != null) _root.SetActive(visible);
+        }
+
+        public void SetDuelParameters(
+            string targetId,
+            double rangeM = 1000.0,
+            string facet = "front",
+            UnitShipModel loadedTarget = null)
+        {
+            DuelTargetId = targetId ?? string.Empty;
+            DuelRangeM = Math.Max(50.0, Math.Min(4000.0, rangeM));
+            DuelFacet = facet == "side" || facet == "rear" ? facet : "front";
+            _loadedDuelTarget = loadedTarget;
+            if (_model != null) RenderTelemetry();
+        }
+
+        public string CycleDuelTarget()
+        {
+            var options = new List<string> { "mirror", "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
+            if (_fleetUnits != null)
+            {
+                for (int i = 0; i < _fleetUnits.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
+                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
+                }
+            }
+            string cur = string.IsNullOrEmpty(DuelTargetId)
+                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
+                : DuelTargetId;
+            int idx = options.IndexOf(cur);
+            DuelTargetId = options[(idx + 1) % options.Count];
+            _loadedDuelTarget = null;
+            if (_model != null) RenderTelemetry();
+            return DuelTargetId;
+        }
+
+        public string CycleDuelFacet()
+        {
+            DuelFacet = DuelFacet == "front" ? "side" : (DuelFacet == "side" ? "rear" : "front");
+            if (_model != null) RenderTelemetry();
+            return DuelFacet;
         }
 
         public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
@@ -419,9 +464,15 @@ namespace TacSim.UI
                 sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
-            LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(_model, _model.IsShip ? "corvette" : "line_tank", 1000.0, "front");
+            string effectiveTargetId = string.IsNullOrEmpty(DuelTargetId)
+                ? (_model.IsShip ? "corvette" : "line_tank")
+                : DuelTargetId;
+            UnitShipModel catalogTarget = TacSimCombatDuelModel.ResolveCatalogDuelTarget(
+                effectiveTargetId, _fleetUnits, _loadedDuelTarget);
+            LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(
+                _model, effectiveTargetId, DuelRangeM, DuelFacet, null, catalogTarget);
             string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
-            sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
             LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);
