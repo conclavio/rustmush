@@ -21,6 +21,10 @@
     type UnitLookModel,
     validateUnitLook,
   } from "$lib/content/look-editor";
+  import {
+    auditLookSilhouette,
+    autoCenterLookFrames,
+  } from "$lib/content/look-silhouette-audit";
 
   let {
     documentJson,
@@ -52,6 +56,9 @@
   const errorCount = $derived(issues.filter((i) => i.severity === "error").length);
   const glyphCounts = $derived(look?.doll ? countDollGlyphs(look.doll) : {});
   const coverage = $derived(computeUnitLookCoverage(catalog));
+  const silhouetteAudit = $derived(
+    documentJson ? auditLookSilhouette(documentJson, catalog.models) : null,
+  );
 
   const filteredModels = $derived<ModelCatalogEntry[]>(
     catalog.models.filter((m) => {
@@ -286,6 +293,42 @@
           <div class="issue-row" class:error={iss.severity === "error"}>
             <strong>{iss.severity === "error" ? "Error:" : "Note:"}</strong>
             {iss.message}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if silhouetteAudit}
+      <div class="issue-list" data-testid="look-silhouette-audit">
+        <div class="panel-head">
+          <strong>
+            Silhouette &amp; Palette Readability: {silhouetteAudit.readabilityScore}%
+            {#if silhouetteAudit.hasDoll}
+              · Doll Fill {silhouetteAudit.dollFillPct}% · Symmetry {silhouetteAudit.dollSymmetryPct}%
+            {/if}
+            {#if silhouetteAudit.hasSprites}
+              · Contrast ΔL {silhouetteAudit.luminanceSpan} · Team Livery {silhouetteAudit.teamPixelSharePct}%
+            {/if}
+          </strong>
+          {#if documentJson && silhouetteAudit.findings.some((f) => f.code === "OFF_CENTER_DOLL" || f.code === "OFF_CENTER_SPRITE")}
+            <button
+              type="button"
+              onclick={() => {
+                if (!documentJson) return;
+                const { doc: centered, fixedCount } = autoCenterLookFrames(documentJson);
+                if (fixedCount > 0) {
+                  onChange(centered);
+                  onStatus?.(`Auto-centered ${fixedCount} frame(s).`);
+                }
+              }}
+            >
+              Auto-Center Frames
+            </button>
+          {/if}
+        </div>
+        {#each silhouetteAudit.findings as f, idx (`${f.code}-${idx}`)}
+          <div class="issue-row" class:error={f.severity === "error"}>
+            <strong>[{f.code}]</strong> {f.message}
           </div>
         {/each}
       </div>
