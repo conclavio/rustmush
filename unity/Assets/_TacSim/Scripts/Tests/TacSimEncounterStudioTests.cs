@@ -247,5 +247,71 @@ namespace TacSim.Tests
             var rAuditDef = TacSimEncounterStudioModel.AuditRaiders(defaultCellRaider);
             Assert.IsFalse(rAuditDef.Findings.Exists(f => f.Code == "RAMP_OUT_OF_REACH"));
         }
+
+        [Test]
+        public void EncounterLifecycle_DuplicateRemovePartiesScenariosAndSpawnsMatchWebParity()
+        {
+            var raidersDoc = JsonNode.Parse(@"{
+                ""schema"": 5,
+                ""raiders"": [{
+                    ""id"": ""tacsim.raider.ahuna_skulks"",
+                    ""label"": ""Skulk raiders"",
+                    ""site"": ""ahuna_port"",
+                    ""carrier"": { ""cell"": [28, -2], ""ramp"": [31, -2] },
+                    ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Skulk One"" }],
+                    ""director"": { ""presence_flights"": 3, ""ore_kg"": 1000 }
+                }]
+            }");
+            Assert.AreSame(raidersDoc, TacSimEncounterStudioModel.RemoveRaiderParty(raidersDoc, 0, out bool remSingleParty, out _));
+            Assert.IsFalse(remSingleParty);
+
+            JsonNode committed = null;
+            var host = new GameObject("HostEncLife");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            view.Refresh(raidersDoc, string.Empty, ContentStudioCatalog.Empty());
+            string newPartyId = view.TriggerDuplicateRaiderParty(0);
+            Assert.AreEqual("tacsim.raider.ahuna_skulks_copy", newPartyId);
+            Assert.AreEqual(2, committed["raiders"].Count);
+            Assert.AreEqual("Skulk raiders (Copy)", committed["raiders"][1].Str("label"));
+
+            var movedRamp = TacSimEncounterStudioModel.UpdateRaiderPartyCells(committed, 1, rampX: 30);
+            Assert.AreEqual(30, movedRamp["raiders"][1]["carrier"]["ramp"][0].AsInt());
+
+            view.Refresh(movedRamp, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsTrue(view.TriggerRemoveRaiderParty(1));
+            Assert.AreEqual(1, committed["raiders"].Count);
+
+            // Proving scenarios lifecycle + spawn cell CRUD + single-spawn guard
+            var scDoc = JsonNode.Parse(@"{
+                ""format"": 1,
+                ""ground"": ""tacsim.arena.proving_ground"",
+                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" },
+                ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97], [102, 99]], ""blue"": [[150, 97]] }]
+            }");
+            Assert.AreSame(scDoc, TacSimEncounterStudioModel.RemoveProvingScenario(scDoc, 0, out bool remSingleSc, out _));
+            Assert.IsFalse(remSingleSc);
+            Assert.AreSame(scDoc, TacSimEncounterStudioModel.MutateScenarioSpawn(scDoc, 0, "blue", false, removeIndex: 0));
+
+            view.Refresh(scDoc, string.Empty, ContentStudioCatalog.Empty());
+            view.TriggerMutateScenarioSpawn(0, "red", false, removeIndex: 1);
+            Assert.AreEqual(1, committed["scenarios"][0]["red"].Count);
+
+            var editedCell = TacSimEncounterStudioModel.UpdateScenarioSpawnCell(committed, 0, "red", 0, 108, 95);
+            Assert.AreEqual(108, editedCell["scenarios"][0]["red"][0][0].AsInt());
+            var renamed = TacSimEncounterStudioModel.UpdateProvingScenarioMeta(editedCell, 0, "ridge_duel", "hold");
+            Assert.AreEqual("hold", renamed["scenarios"][0].Str("mode"));
+
+            view.Refresh(renamed, string.Empty, ContentStudioCatalog.Empty());
+            string newScName = view.TriggerDuplicateProvingScenario(0);
+            Assert.AreEqual("ridge_duel_copy", newScName);
+            Assert.AreEqual(2, committed["scenarios"].Count);
+
+            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
+            Assert.AreEqual(1, committed["scenarios"].Count);
+
+            Object.DestroyImmediate(host);
+        }
     }
 }

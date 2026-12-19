@@ -262,6 +262,64 @@ export function mutateRaiderUnits(
   return clone as JsonValue;
 }
 
+function nextUniqueEncounterKey(existing: Iterable<string>, base: string): string {
+  const seen = new Set(existing);
+  const clean = base.trim() || "item";
+  const first = `${clean}_copy`;
+  if (!seen.has(first)) return first;
+  let n = 2;
+  while (seen.has(`${first}_${n}`)) n += 1;
+  return `${first}_${n}`;
+}
+
+/** Duplicate a frontier raider party with a collision-free ID. */
+export function duplicateRaiderParty(
+  doc: JsonValue,
+  partyIndex: number,
+): { doc: JsonValue; partyIndex: number; partyId: string } {
+  if (!isRecord(doc) || !Array.isArray(doc.raiders)) {
+    return { doc, partyIndex: -1, partyId: "" };
+  }
+  const rawList = doc.raiders as Array<Record<string, unknown>>;
+  if (partyIndex < 0 || partyIndex >= rawList.length) {
+    return { doc, partyIndex: -1, partyId: "" };
+  }
+  const existingIds = rawList.map((r, i) => String(isRecord(r) ? (r.id ?? `raider_${i}`) : `raider_${i}`));
+  const src = isRecord(rawList[partyIndex]) ? rawList[partyIndex] : {};
+  const newId = nextUniqueEncounterKey(existingIds, String(src.id ?? `raider_${partyIndex}`));
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const list = clone.raiders as Array<Record<string, unknown>>;
+  const copy = JSON.parse(JSON.stringify(list[partyIndex])) as Record<string, unknown>;
+  copy.id = newId;
+  if (typeof copy.label === "string" && copy.label.trim().length > 0) {
+    copy.label = `${copy.label.trim()} (Copy)`;
+  }
+  list.splice(partyIndex + 1, 0, copy);
+  return { doc: clone as JsonValue, partyIndex: partyIndex + 1, partyId: newId };
+}
+
+/** Remove a frontier raider party (preserves at least 1 party). */
+export function removeRaiderParty(
+  doc: JsonValue,
+  partyIndex: number,
+): { doc: JsonValue; removed: boolean; nextIndex: number } {
+  if (!isRecord(doc) || !Array.isArray(doc.raiders)) {
+    return { doc, removed: false, nextIndex: 0 };
+  }
+  const rawList = doc.raiders;
+  if (rawList.length <= 1 || partyIndex < 0 || partyIndex >= rawList.length) {
+    return { doc, removed: false, nextIndex: Math.max(0, Math.min(partyIndex, rawList.length - 1)) };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const list = clone.raiders as unknown[];
+  list.splice(partyIndex, 1);
+  return {
+    doc: clone as JsonValue,
+    removed: true,
+    nextIndex: Math.min(partyIndex, list.length - 1),
+  };
+}
+
 /** Analyze `proving/scenarios.json` spawn balance and engagement distance (10 m / cell). */
 export function analyzeProvingScenarios(doc: JsonValue | null): ProvingScenariosReport {
   if (!isRecord(doc)) {
@@ -325,12 +383,102 @@ export function mutateScenarioSpawn(
   if (!sc) return doc;
   const cells = Array.isArray(sc[side]) ? [...(sc[side] as unknown[])] : [];
   if (action.type === "add") {
-    cells.push([Math.round(action.cell[0]), Math.round(action.cell[1])]);
+    cells.push([
+      Math.max(0, Math.min(255, Math.round(action.cell[0]))),
+      Math.max(0, Math.min(255, Math.round(action.cell[1]))),
+    ]);
   } else if (action.type === "remove") {
+    if (cells.length <= 1 || action.cellIndex < 0 || action.cellIndex >= cells.length) {
+      return doc;
+    }
     cells.splice(action.cellIndex, 1);
   }
   sc[side] = cells;
   return clone as JsonValue;
+}
+
+/** Update coordinates of a specific Red/Blue spawn cell in `proving/scenarios.json`. */
+export function updateScenarioSpawnCell(
+  doc: JsonValue,
+  scenarioIndex: number,
+  side: "red" | "blue",
+  cellIndex: number,
+  cell: [number, number],
+): JsonValue {
+  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return doc;
+  const rawSc = doc.scenarios[scenarioIndex];
+  if (!isRecord(rawSc) || !Array.isArray(rawSc[side])) return doc;
+  if (cellIndex < 0 || cellIndex >= (rawSc[side] as unknown[]).length) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const sc = (clone.scenarios as Array<Record<string, unknown>>)[scenarioIndex]!;
+  const cells = [...(sc[side] as unknown[])];
+  cells[cellIndex] = [
+    Math.max(0, Math.min(255, Math.round(cell[0]))),
+    Math.max(0, Math.min(255, Math.round(cell[1]))),
+  ];
+  sc[side] = cells;
+  return clone as JsonValue;
+}
+
+/** Update top-level metadata (`name`, `mode`) on a proving ground scenario. */
+export function updateProvingScenarioMeta(
+  doc: JsonValue,
+  scenarioIndex: number,
+  patch: { name?: string; mode?: "skirmish" | "hold" },
+): JsonValue {
+  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) return doc;
+  if (scenarioIndex < 0 || scenarioIndex >= doc.scenarios.length) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const sc = (clone.scenarios as Array<Record<string, unknown>>)[scenarioIndex];
+  if (!isRecord(sc)) return doc;
+  if (patch.name !== undefined) sc.name = patch.name;
+  if (patch.mode === "skirmish" || patch.mode === "hold") sc.mode = patch.mode;
+  return clone as JsonValue;
+}
+
+/** Duplicate a proving ground scenario with a collision-free name. */
+export function duplicateProvingScenario(
+  doc: JsonValue,
+  scenarioIndex: number,
+): { doc: JsonValue; scenarioIndex: number; scenarioName: string } {
+  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) {
+    return { doc, scenarioIndex: -1, scenarioName: "" };
+  }
+  const rawList = doc.scenarios as Array<Record<string, unknown>>;
+  if (scenarioIndex < 0 || scenarioIndex >= rawList.length) {
+    return { doc, scenarioIndex: -1, scenarioName: "" };
+  }
+  const existingNames = rawList.map((s, i) => String(isRecord(s) ? (s.name ?? `scenario_${i}`) : `scenario_${i}`));
+  const src = isRecord(rawList[scenarioIndex]) ? rawList[scenarioIndex] : {};
+  const newName = nextUniqueEncounterKey(existingNames, String(src.name ?? `scenario_${scenarioIndex}`));
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const list = clone.scenarios as Array<Record<string, unknown>>;
+  const copy = JSON.parse(JSON.stringify(list[scenarioIndex])) as Record<string, unknown>;
+  copy.name = newName;
+  list.splice(scenarioIndex + 1, 0, copy);
+  return { doc: clone as JsonValue, scenarioIndex: scenarioIndex + 1, scenarioName: newName };
+}
+
+/** Remove a proving ground scenario (preserves at least 1 scenario). */
+export function removeProvingScenario(
+  doc: JsonValue,
+  scenarioIndex: number,
+): { doc: JsonValue; removed: boolean; nextIndex: number } {
+  if (!isRecord(doc) || !Array.isArray(doc.scenarios)) {
+    return { doc, removed: false, nextIndex: 0 };
+  }
+  const rawList = doc.scenarios;
+  if (rawList.length <= 1 || scenarioIndex < 0 || scenarioIndex >= rawList.length) {
+    return { doc, removed: false, nextIndex: Math.max(0, Math.min(scenarioIndex, rawList.length - 1)) };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const list = clone.scenarios as unknown[];
+  list.splice(scenarioIndex, 1);
+  return {
+    doc: clone as JsonValue,
+    removed: true,
+    nextIndex: Math.min(scenarioIndex, list.length - 1),
+  };
 }
 
 function computePairIntercept(

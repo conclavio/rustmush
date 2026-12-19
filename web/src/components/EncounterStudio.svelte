@@ -13,12 +13,18 @@
     auditPicketCast,
     auditProvingScenarios,
     auditRaidersEncounter,
+    duplicateProvingScenario,
+    duplicateRaiderParty,
     mutateRaiderUnits,
     mutateScenarioSpawn,
+    removeProvingScenario,
+    removeRaiderParty,
     repairProvingScenarios,
     repairRaidersEncounter,
     updatePicketActor,
+    updateProvingScenarioMeta,
     updateRaiderParty,
+    updateScenarioSpawnCell,
   } from "$lib/content/encounter-studio";
 
   let {
@@ -92,6 +98,34 @@
             {p.label || p.id} ({p.units.length})
           </button>
         {/each}
+        {#if activeParty}
+          <button
+            type="button"
+            onclick={() => {
+              const res = duplicateRaiderParty(documentJson, activeParty.index);
+              if (res.partyIndex >= 0) {
+                selectedPartyIdx = res.partyIndex;
+                onChange(res.doc);
+              }
+            }}
+          >
+            Duplicate Party
+          </button>
+          <button
+            type="button"
+            class="danger-btn"
+            disabled={raidersReport.parties.length <= 1}
+            onclick={() => {
+              const res = removeRaiderParty(documentJson, activeParty.index);
+              if (res.removed) {
+                selectedPartyIdx = res.nextIndex;
+                onChange(res.doc);
+              }
+            }}
+          >
+            Remove Party
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -267,6 +301,85 @@
                   )}
               />
             </label>
+            <label class="field">
+              <span>Target Port / Site</span>
+              <input
+                type="text"
+                value={activeParty.site}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      site: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Carrier Cell X / Y</span>
+              <div class="pair-row">
+                <input
+                  type="number"
+                  aria-label="Carrier cell X"
+                  value={activeParty.carrierCell[0]}
+                  oninput={(e) =>
+                    onChange(
+                      updateRaiderParty(documentJson, activeParty.index, {
+                        carrierCell: [
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          activeParty.carrierCell[1],
+                        ],
+                      }),
+                    )}
+                />
+                <input
+                  type="number"
+                  aria-label="Carrier cell Y"
+                  value={activeParty.carrierCell[1]}
+                  oninput={(e) =>
+                    onChange(
+                      updateRaiderParty(documentJson, activeParty.index, {
+                        carrierCell: [
+                          activeParty.carrierCell[0],
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        ],
+                      }),
+                    )}
+                />
+              </div>
+            </label>
+            <label class="field">
+              <span>Ramp Cell X / Y</span>
+              <div class="pair-row">
+                <input
+                  type="number"
+                  aria-label="Ramp cell X"
+                  value={activeParty.rampCell[0]}
+                  oninput={(e) =>
+                    onChange(
+                      updateRaiderParty(documentJson, activeParty.index, {
+                        rampCell: [
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          activeParty.rampCell[1],
+                        ],
+                      }),
+                    )}
+                />
+                <input
+                  type="number"
+                  aria-label="Ramp cell Y"
+                  value={activeParty.rampCell[1]}
+                  oninput={(e) =>
+                    onChange(
+                      updateRaiderParty(documentJson, activeParty.index, {
+                        rampCell: [
+                          activeParty.rampCell[0],
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        ],
+                      }),
+                    )}
+                />
+              </div>
+            </label>
           </div>
 
           <div class="roster-block">
@@ -322,6 +435,34 @@
             {sc.name} ({sc.red.length}v{sc.blue.length})
           </button>
         {/each}
+        {#if activeScenario}
+          <button
+            type="button"
+            onclick={() => {
+              const res = duplicateProvingScenario(documentJson, activeScenario.index);
+              if (res.scenarioIndex >= 0) {
+                selectedScenarioIdx = res.scenarioIndex;
+                onChange(res.doc);
+              }
+            }}
+          >
+            Duplicate Scenario
+          </button>
+          <button
+            type="button"
+            class="danger-btn"
+            disabled={scenariosReport.scenarios.length <= 1}
+            onclick={() => {
+              const res = removeProvingScenario(documentJson, activeScenario.index);
+              if (res.removed) {
+                selectedScenarioIdx = res.nextIndex;
+                onChange(res.doc);
+              }
+            }}
+          >
+            Remove Scenario
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -396,6 +537,146 @@
             <circle cx={sx(pt[0])} cy={sy(pt[1])} r="4.5" fill="#58a6ff" stroke="#fff" stroke-width="0.8" />
           {/each}
         </svg>
+        <div class="field-grid">
+          <label class="field">
+            <span>Scenario Name</span>
+            <input
+              type="text"
+              aria-label="Scenario Name"
+              value={activeScenario.name}
+              oninput={(e) =>
+                onChange(
+                  updateProvingScenarioMeta(documentJson, activeScenario.index, {
+                    name: (e.currentTarget as HTMLInputElement).value,
+                  }),
+                )}
+            />
+          </label>
+          <label class="field">
+            <span>Scenario Mode</span>
+            <select
+              aria-label="Scenario Mode"
+              value={activeScenario.mode}
+              onchange={(e) =>
+                onChange(
+                  updateProvingScenarioMeta(documentJson, activeScenario.index, {
+                    mode: (e.currentTarget as HTMLSelectElement).value === "hold" ? "hold" : "skirmish",
+                  }),
+                )}
+            >
+              <option value="skirmish">skirmish</option>
+              <option value="hold">hold</option>
+            </select>
+          </label>
+        </div>
+        <div class="enc-grid">
+          <div class="roster-block">
+            <strong>Red Spawns ({activeScenario.red.length})</strong>
+            {#each activeScenario.red as pt, rIdx (`red-row-${rIdx}`)}
+              <div class="roster-row">
+                <span class="meta-line">R{rIdx + 1}</span>
+                <div class="pair-row">
+                  <input
+                    type="number"
+                    min="0"
+                    max="255"
+                    aria-label="Red spawn {rIdx + 1} X"
+                    value={pt[0]}
+                    onchange={(e) =>
+                      onChange(
+                        updateScenarioSpawnCell(documentJson, activeScenario.index, "red", rIdx, [
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          pt[1],
+                        ]),
+                      )}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    max="255"
+                    aria-label="Red spawn {rIdx + 1} Y"
+                    value={pt[1]}
+                    onchange={(e) =>
+                      onChange(
+                        updateScenarioSpawnCell(documentJson, activeScenario.index, "red", rIdx, [
+                          pt[0],
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        ]),
+                      )}
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="danger-btn"
+                  aria-label="Remove Red spawn {rIdx + 1}"
+                  disabled={activeScenario.red.length <= 1}
+                  onclick={() =>
+                    onChange(
+                      mutateScenarioSpawn(documentJson, activeScenario.index, "red", {
+                        type: "remove",
+                        cellIndex: rIdx,
+                      }),
+                    )}
+                >
+                  ×
+                </button>
+              </div>
+            {/each}
+          </div>
+          <div class="roster-block">
+            <strong>Blue Spawns ({activeScenario.blue.length})</strong>
+            {#each activeScenario.blue as pt, bIdx (`blue-row-${bIdx}`)}
+              <div class="roster-row">
+                <span class="meta-line">B{bIdx + 1}</span>
+                <div class="pair-row">
+                  <input
+                    type="number"
+                    min="0"
+                    max="255"
+                    aria-label="Blue spawn {bIdx + 1} X"
+                    value={pt[0]}
+                    onchange={(e) =>
+                      onChange(
+                        updateScenarioSpawnCell(documentJson, activeScenario.index, "blue", bIdx, [
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          pt[1],
+                        ]),
+                      )}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    max="255"
+                    aria-label="Blue spawn {bIdx + 1} Y"
+                    value={pt[1]}
+                    onchange={(e) =>
+                      onChange(
+                        updateScenarioSpawnCell(documentJson, activeScenario.index, "blue", bIdx, [
+                          pt[0],
+                          Number((e.currentTarget as HTMLInputElement).value) || 0,
+                        ]),
+                      )}
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="danger-btn"
+                  aria-label="Remove Blue spawn {bIdx + 1}"
+                  disabled={activeScenario.blue.length <= 1}
+                  onclick={() =>
+                    onChange(
+                      mutateScenarioSpawn(documentJson, activeScenario.index, "blue", {
+                        type: "remove",
+                        cellIndex: bIdx,
+                      }),
+                    )}
+                >
+                  ×
+                </button>
+              </div>
+            {/each}
+          </div>
+        </div>
         <div class="meta-line">
           Chassis Tiers: I={scenariosReport.chassis.I} · II={scenariosReport.chassis.II} · III={scenariosReport.chassis.III}
         </div>
@@ -653,13 +934,30 @@
     color: #c9d1d9;
   }
   .field input,
-  .add-row input {
+  .field select,
+  .add-row input,
+  .pair-row input {
     background: #090c10;
     color: #e6edf3;
     border: 1px solid #30363d;
     border-radius: 4px;
     padding: 4px 6px;
     font: inherit;
+  }
+  .pair-row {
+    display: flex;
+    gap: 4px;
+  }
+  .pair-row input {
+    width: 64px;
+  }
+  .danger-btn {
+    border-color: rgba(248, 81, 73, 0.5) !important;
+    color: #ff7b72 !important;
+  }
+  .enc-studio button:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
   }
   .roster-block {
     display: flex;

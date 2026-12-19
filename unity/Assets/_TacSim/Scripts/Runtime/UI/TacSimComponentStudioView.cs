@@ -672,6 +672,58 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public string TriggerDuplicateRaiderParty(int partyIndex = 0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return string.Empty;
+            var next = TacSimEncounterStudioModel.DuplicateRaiderParty(_doc, partyIndex, out _, out string newId);
+            if (!string.IsNullOrEmpty(newId))
+                _onCommitDoc?.Invoke(next, $"Duplicated raider party as {newId}.");
+            return newId;
+        }
+
+        public bool TriggerRemoveRaiderParty(int partyIndex)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return false;
+            var next = TacSimEncounterStudioModel.RemoveRaiderParty(_doc, partyIndex, out bool removed, out _);
+            if (removed)
+                _onCommitDoc?.Invoke(next, $"Removed raider party #{partyIndex + 1}.");
+            return removed;
+        }
+
+        public void TriggerMutateRaiderUnits(int partyIndex, bool add, string unit = "tacsim.unit.line_tank", string name = "Raider Hull", int removeIndex = -1)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return;
+            var next = TacSimEncounterStudioModel.MutateRaiderUnits(_doc, partyIndex, add, unit, name, removeIndex);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, add ? $"Added hull {name} to raider party #{partyIndex + 1}." : $"Removed hull #{removeIndex + 1} from raider party #{partyIndex + 1}.");
+        }
+
+        public string TriggerDuplicateProvingScenario(int scenarioIndex = 0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
+            var next = TacSimEncounterStudioModel.DuplicateProvingScenario(_doc, scenarioIndex, out _, out string newName);
+            if (!string.IsNullOrEmpty(newName))
+                _onCommitDoc?.Invoke(next, $"Duplicated proving scenario as {newName}.");
+            return newName;
+        }
+
+        public bool TriggerRemoveProvingScenario(int scenarioIndex)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return false;
+            var next = TacSimEncounterStudioModel.RemoveProvingScenario(_doc, scenarioIndex, out bool removed, out _);
+            if (removed)
+                _onCommitDoc?.Invoke(next, $"Removed proving scenario #{scenarioIndex + 1}.");
+            return removed;
+        }
+
+        public void TriggerMutateScenarioSpawn(int scenarioIndex, string side, bool add, int x = 104, int y = 97, int removeIndex = -1)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return;
+            var next = TacSimEncounterStudioModel.MutateScenarioSpawn(_doc, scenarioIndex, side, add, x, y, removeIndex);
+            if (!ReferenceEquals(next, _doc))
+                _onCommitDoc?.Invoke(next, add ? $"Added {side} spawn ({x}, {y}) to scenario #{scenarioIndex + 1}." : $"Removed {side} spawn #{removeIndex + 1} from scenario #{scenarioIndex + 1}.");
+        }
+
         private void RenderRelayService(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeRelayService(_doc);
