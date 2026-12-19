@@ -253,6 +253,17 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TriggerApplyLoadoutPreset(string presetId)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimUnitDesignerModel.ApplyUnitLoadoutPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            next = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(next, out _, out _);
+            next = TacSimUnitHardpointAuditModel.SyncManifestRequires(next, out _, out _);
+            _onCommitDoc?.Invoke(next, $"Applied loadout preset '{presetId}' with auto-tuned thermal sink and synced requires.");
+            return true;
+        }
+
         public int TriggerSyncUnitRequires()
         {
             if (_doc == null) return 0;

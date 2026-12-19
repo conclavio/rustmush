@@ -412,5 +412,128 @@
       "errorCount": 0,
       "luminanceSpan": 0.23
     }
+  },
+  "unitCompare": {
+    "leftPresetId": "heavy_mk1",
+    "rightPresetId": "scout_mk1",
+    "rangeM": 1000,
+    "facet": "front",
+    "expected": {
+      "verdict": "left_advantage",
+      "totalArmorDelta": 1270,
+      "frontArmorDelta": 500,
+      "topSpeedDelta": -34.2,
+      "ttkWinner": "left"
+    }
+  },
+  "weaponCompare": {
+    "leftLabel": "Railgun Mk2",
+    "leftDef": {
+      "label": "Railgun Mk2",
+      "delivery": "direct",
+      "cycle_ms": 15000,
+      "burst_rounds": 1,
+      "muzzle_speed_cms": 240000,
+      "heat_per_shot": 28,
+      "bands": [
+        { "max_range_cm": 100000, "dispersion_mrad": 1 },
+        { "max_range_cm": 320000, "dispersion_mrad": 4 }
+      ]
+    },
+    "compareTargetId": "tacsim.weapon.cannon_105",
+    "targetWidthM": 3.5,
+    "expected": {
+      "leftMaxRangeM": 3200,
+      "rightMaxRangeM": 2000,
+      "leftRpm": 4,
+      "rightRpm": 6,
+      "leftHeatPerMin": 112,
+      "rightHeatPerMin": 84,
+      "sampleCount": 8
+    }
+  },
+  "stationWalkRoute": {
+    "doc": {
+      "manifest": { "id": "neighborhood.twin_station", "kind": "neighborhood", "version": 1 },
+      "entries": {
+        "structure.hub": {
+          "kind": "structure",
+          "def": {
+            "floors": [
+              { "index": 0, "name": "Freight Deck", "height_m": 6, "z_offset_m": 0 },
+              { "index": 1, "name": "Public Deck", "height_m": 4.5, "z_offset_m": 6 }
+            ]
+          }
+        },
+        "room.berth": {
+          "kind": "room",
+          "def": {
+            "name": "Berth",
+            "short_desc": "Berth",
+            "desc": "Berth",
+            "kind": "indoor",
+            "markers": ["port.dock"],
+            "surface": { "floor": ["structure.hub", 1] },
+            "footprint": { "rect": [[110, 110], [210, 125]] }
+          }
+        },
+        "room.arrivals": {
+          "kind": "room",
+          "def": {
+            "name": "Arrivals",
+            "short_desc": "Arrivals",
+            "desc": "Arrivals",
+            "kind": "indoor",
+            "surface": { "floor": ["structure.hub", 1] },
+            "footprint": { "rect": [[110, 125], [140, 150]] }
+          }
+        },
+        "room.cargo": {
+          "kind": "room",
+          "def": {
+            "name": "Freight Vault",
+            "short_desc": "Vault",
+            "desc": "Vault",
+            "kind": "indoor",
+            "surface": { "floor": ["structure.hub", 0] },
+            "footprint": { "rect": [[110, 110], [160, 130]] }
+          }
+        },
+        "exit.berth_arrivals": {
+          "kind": "exit",
+          "def": {
+            "from": "room.berth",
+            "to": "room.arrivals",
+            "names": ["Arrivals <N>;n", "Berth <S>;s"],
+            "portal": { "mode": "door" }
+          }
+        },
+        "exit.arrivals_cargo": {
+          "kind": "exit",
+          "def": {
+            "from": "room.arrivals",
+            "to": "room.cargo",
+            "names": ["Down <D>;down", "Up <U>;up"],
+            "portal": { "mode": "stair", "dz_m": -6 }
+          }
+        }
+      }
+    },
+    "fromRoomId": "room.berth",
+    "toRoomId": "room.cargo",
+    "expected": {
+      "steps": 2,
+      "deckTransitions": 1,
+      "totalDistanceM": 66.5,
+      "estimatedWalkSeconds": 57.1,
+      "layerCount": 2,
+      "shaftCount": 1
+    }
+  },
+  "workspaceDiffFilter": {
+    "unifiedText": "--- a/foo.json\n+++ b/foo.json\n@@ -1,4 +1,4 @@\n   \"keep\": true,\n-  \"price\": 10,\n+  \"price\": 25,\n   \"tail\": false",
+    "changesOnly": true,
+    "searchQuery": "price",
+    "expectedLineCount": 5
   }
 }

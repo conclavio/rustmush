@@ -1356,6 +1356,120 @@ namespace TacSim.UI
             return next;
         }
 
+        public static readonly (string Id, string Label, (string Id, string SectionPref, string RoleKind, string RefId, bool Coaxial)[] Components)[] UnitLoadoutPresets =
+        {
+            (
+                "line_brawler",
+                "Line Brawler (105mm + Coax)",
+                new[]
+                {
+                    ("main_gun", "turret", "weapon", "tacsim.weapon.cannon_105", false),
+                    ("coax_mg", "turret", "weapon", "tacsim.weapon.mg_coax", true),
+                    ("optics_vis", "turret", "sensor", "tacsim.sensor.visual_mk1", false),
+                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
+                    ("core_main", "hull", "core", "tacsim.core.line", false),
+                    ("plant_main", "hull", "power", "tacsim.plant.vehicle_mk1", false),
+                }
+            ),
+            (
+                "aa_escort",
+                "Autocannon Escort (Twin 30mm + ECCM)",
+                new[]
+                {
+                    ("ac_port", "turret", "weapon", "tacsim.weapon.autocannon_30", false),
+                    ("ac_stbd", "turret", "weapon", "tacsim.weapon.autocannon_30", false),
+                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
+                    ("eccm_pod", "hull", "eccm", "tacsim.sensor.eccm_mk1", false),
+                    ("core_main", "hull", "core", "tacsim.core.line", false),
+                    ("plant_main", "hull", "power", "tacsim.plant.vehicle_mk1", false),
+                }
+            ),
+            (
+                "ew_recon",
+                "EW Recon Scout (ECM + ECCM + 30mm)",
+                new[]
+                {
+                    ("ac_main", "turret", "weapon", "tacsim.weapon.autocannon_30", false),
+                    ("optics_vis", "turret", "sensor", "tacsim.sensor.visual_mk1", false),
+                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
+                    ("ecm_jammer", "hull", "ecm", "tacsim.sensor.ecm_mk1", false),
+                    ("eccm_filter", "hull", "eccm", "tacsim.sensor.eccm_mk1", false),
+                    ("core_cmd", "hull", "core", "tacsim.core.command", false),
+                    ("plant_lt", "hull", "power", "tacsim.plant.light_mk1", false),
+                }
+            ),
+            (
+                "beam_skirmisher",
+                "Pulse Laser Skirmisher (Twin Laser)",
+                new[]
+                {
+                    ("laser_l", "turret", "weapon", "tacsim.weapon.laser_mk1", false),
+                    ("laser_r", "turret", "weapon", "tacsim.weapon.laser_mk1", false),
+                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
+                    ("core_main", "hull", "core", "tacsim.core.line", false),
+                    ("plant_wlk", "hull", "power", "tacsim.plant.walker_mk1", false),
+                }
+            ),
+            (
+                "missile_support",
+                "Long-Range Missile Support (LRM + Coax)",
+                new[]
+                {
+                    ("lrm_rack", "turret", "weapon", "tacsim.weapon.missile_lr", false),
+                    ("coax_mg", "turret", "weapon", "tacsim.weapon.mg_coax", true),
+                    ("optics_ir", "turret", "sensor", "tacsim.sensor.thermal_mk1", false),
+                    ("eccm_pod", "hull", "eccm", "tacsim.sensor.eccm_mk1", false),
+                    ("core_main", "hull", "core", "tacsim.core.line", false),
+                    ("plant_main", "hull", "power", "tacsim.plant.vehicle_mk1", false),
+                }
+            ),
+        };
+
+        public static JsonNode ApplyUnitLoadoutPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            (string Id, string Label, (string Id, string SectionPref, string RoleKind, string RefId, bool Coaxial)[] Components) preset = default;
+            bool foundPreset = false;
+            for (int i = 0; i < UnitLoadoutPresets.Length; i++)
+            {
+                if (string.Equals(UnitLoadoutPresets[i].Id, presetId, StringComparison.Ordinal))
+                {
+                    preset = UnitLoadoutPresets[i];
+                    foundPreset = true;
+                    break;
+                }
+            }
+            if (!foundPreset) return doc;
+            var model = Parse(doc);
+            if (model == null || model.Sections.Count == 0) return doc;
+
+            string hullSec = model.Sections[0].Id;
+            for (int i = 0; i < model.Sections.Count; i++)
+            {
+                string sid = model.Sections[i].Id;
+                if (sid == "hull" || sid == "torso" || sid == "chassis") { hullSec = sid; break; }
+            }
+            string turretSec = hullSec;
+            for (int i = 0; i < model.Sections.Count; i++)
+            {
+                string sid = model.Sections[i].Id;
+                if (sid == "turret" || sid == "head" || sid == "upper") { turretSec = sid; break; }
+            }
+
+            var cleared = doc.Clone();
+            if (!TryFindUnitDef(cleared, out _, out JsonNode def)) return doc;
+            def["components"] = JsonNode.NewArray();
+
+            JsonNode cur = cleared;
+            for (int i = 0; i < preset.Components.Length; i++)
+            {
+                var spec = preset.Components[i];
+                string sec = spec.SectionPref == "turret" ? turretSec : hullSec;
+                cur = AddComponent(cur, spec.Id, sec, spec.RoleKind, spec.RefId, spec.Coaxial);
+            }
+            return cur;
+        }
+
         private static bool HasRoomId(JsonNode roomsArr, string id)
         {
             for (int i = 0; i < roomsArr.Count; i++)

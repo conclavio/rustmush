@@ -147,7 +147,7 @@ function expectedPackForComponent(roleKind: string, refId: string): string | nul
   if (roleKind === "weapon") {
     return SHIPPED_WEAPON_SPECS[refId]?.packId ?? null;
   }
-  if (roleKind === "sensor") {
+  if (roleKind === "sensor" || roleKind === "ecm" || roleKind === "eccm") {
     return SHIPPED_SENSOR_SPECS[refId]?.packId ?? null;
   }
   if (roleKind === "core" && refId.startsWith("tacsim.core.")) {
@@ -300,7 +300,7 @@ export function analyzeUnitHardpoints(
         enduranceMin: spec?.enduranceMin ?? 0,
         sectionValid,
       });
-    } else if (kind === "sensor") {
+    } else if (kind === "sensor" || kind === "ecm" || kind === "eccm") {
       sensorCount += 1;
       refId = typeof role.sensor === "string" ? role.sensor.trim() : "";
       if (!refId) {
@@ -311,12 +311,12 @@ export function analyzeUnitHardpoints(
         });
       }
       const spec = SHIPPED_SENSOR_SPECS[refId];
-      if (spec?.primarySight) {
+      if (kind === "sensor" && spec?.primarySight) {
         hasPrimarySight = true;
         if (spec.sightRangeM > maxSightRangeM) maxSightRangeM = spec.sightRangeM;
       }
-      if (refId === "tacsim.sensor.ecm_mk1") hasEcm = true;
-      if (refId === "tacsim.sensor.eccm_mk1") hasEccm = true;
+      if (kind === "ecm" || refId === "tacsim.sensor.ecm_mk1") hasEcm = true;
+      if (kind === "eccm" || refId === "tacsim.sensor.eccm_mk1") hasEccm = true;
     } else if (kind === "power") {
       hasPowerPlant = true;
       refId = typeof role.plant === "string" ? role.plant.trim() : "";

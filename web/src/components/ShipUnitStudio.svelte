@@ -14,12 +14,14 @@
     KNOWN_WEAPONS,
     type UnitComponentRoleKind,
     UNIT_CLASSES,
+    UNIT_LOADOUT_PRESETS,
     type ShipPerformanceMetrics,
     type UnitSectionModel,
     type UnitShipModel,
     type UnitShipValidationIssue,
     addShipInteriorRoom,
     addUnitComponent,
+    applyUnitLoadoutPreset,
     computeShipPerformance,
     extractUnitShipModel,
     mirrorSymmetricArmor,
@@ -103,6 +105,7 @@
   let newCompId = $state<string>("");
   let newCompSection = $state<string>("");
   let newCompCoaxial = $state<boolean>(false);
+  let loadoutPresetId = $state<string>("line_brawler");
 
   // Add ship interior room form state
   let newRoomName = $state<string>("");
@@ -262,6 +265,17 @@
     onChange(next);
     onStatus?.(`Mounted ${newCompRef} (${compId}) on ${newCompSection}.`);
     newCompId = "";
+  }
+
+  function handleApplyLoadoutPreset(): void {
+    if (!documentJson) return;
+    const preset = UNIT_LOADOUT_PRESETS.find((p) => p.id === loadoutPresetId);
+    if (!preset) return;
+    let next = applyUnitLoadoutPreset(documentJson, preset.id);
+    next = autoTuneUnitThermalSink(next).updated;
+    next = syncUnitManifestRequires(next).updated;
+    onChange(next);
+    onStatus?.(`Applied loadout preset "${preset.label}" with auto-tuned thermal sink and synced requires.`);
   }
 
   function handleScaleHullArmor(factor: number, label: string): void {
@@ -595,6 +609,19 @@
           {/if}
         {:else if activeSectionTab === "hardpoints"}
           <div class="sub-card">
+            <div class="card-head" data-testid="unit-loadout-preset-bar">
+              <strong>Tactical Loadout Presets</strong>
+              <div class="field-row">
+                <select aria-label="Tactical loadout preset" bind:value={loadoutPresetId}>
+                  {#each UNIT_LOADOUT_PRESETS as lp (lp.id)}
+                    <option value={lp.id}>{lp.label}</option>
+                  {/each}
+                </select>
+                <button type="button" class="primary-btn" onclick={handleApplyLoadoutPreset}>
+                  Apply Loadout Preset
+                </button>
+              </div>
+            </div>
             <h4>Mounted Components</h4>
             {#each model.components as comp (comp.index)}
               <div class="list-row">
