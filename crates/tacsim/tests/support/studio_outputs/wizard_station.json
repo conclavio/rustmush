@@ -1,0 +1,356 @@
+{
+  "manifest": {
+    "id": "neighborhood.vesta_depot",
+    "version": 1,
+    "kind": "neighborhood",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": [
+      {
+        "id": "region.vesta_depot",
+        "version": 1
+      }
+    ]
+  },
+  "entries": {
+    "neighborhood": {
+      "kind": "neighborhood",
+      "def": {
+        "name": "Vesta Depot",
+        "locality": "locality.vesta_depot",
+        "region": "region.vesta_depot",
+        "setting": "station",
+        "representation": "authored",
+        "resolution_cm": 100,
+        "footprint": [
+          [
+            90,
+            90
+          ],
+          [
+            215,
+            90
+          ],
+          [
+            215,
+            135
+          ],
+          [
+            90,
+            135
+          ]
+        ],
+        "hydration": {
+          "enabled": false,
+          "max_player_sites": 0
+        },
+        "room_budget": {
+          "target": 5,
+          "maximum": 9
+        }
+      }
+    },
+    "site.main": {
+      "kind": "site",
+      "def": {
+        "name": "Vesta Depot",
+        "site_kind": "site.transit",
+        "footprint": [
+          [
+            90,
+            90
+          ],
+          [
+            215,
+            90
+          ],
+          [
+            215,
+            135
+          ],
+          [
+            90,
+            135
+          ]
+        ]
+      }
+    },
+    "structure.vesta_depot_hub": {
+      "kind": "structure",
+      "def": {
+        "site": "site.main",
+        "footprint": [
+          [
+            90,
+            90
+          ],
+          [
+            215,
+            90
+          ],
+          [
+            215,
+            135
+          ],
+          [
+            90,
+            135
+          ]
+        ],
+        "floors": [
+          {
+            "index": 0,
+            "name": "Docking Concourse",
+            "z_offset_m": 0,
+            "height_m": 4.5
+          },
+          {
+            "index": 1,
+            "name": "Public Exchange Deck",
+            "z_offset_m": 5,
+            "height_m": 4.5
+          }
+        ]
+      }
+    },
+    "room.vesta_depot_berth": {
+      "kind": "room",
+      "def": {
+        "name": "Vesta Depot Berth",
+        "kind": "circulation",
+        "site": "site.main",
+        "access": "public",
+        "surface": {
+          "floor": [
+            "structure.vesta_depot_hub",
+            0
+          ]
+        },
+        "footprint": {
+          "rect": [
+            [
+              100,
+              100
+            ],
+            [
+              135,
+              125
+            ]
+          ]
+        },
+        "short_desc": "Vesta Depot Berth aboard Vesta Depot.",
+        "desc": "Vesta Depot Berth occupies Docking Concourse of Vesta Depot. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+        "details": {
+          "berth manifest": "Stamped cargo chits, seal indicators, and berth clearance slips posted beside the Vesta Depot lock."
+        },
+        "markers": [
+          "port.dock"
+        ]
+      }
+    },
+    "room.vesta_depot_concourse": {
+      "kind": "room",
+      "def": {
+        "name": "Vesta Depot Concourse",
+        "kind": "circulation",
+        "site": "site.main",
+        "access": "public",
+        "surface": {
+          "floor": [
+            "structure.vesta_depot_hub",
+            0
+          ]
+        },
+        "footprint": {
+          "rect": [
+            [
+              135,
+              100
+            ],
+            [
+              170,
+              125
+            ]
+          ]
+        },
+        "short_desc": "Vesta Depot Concourse aboard Vesta Depot.",
+        "desc": "Vesta Depot Concourse occupies Docking Concourse of Vesta Depot. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+        "details": {
+          "status board": "Backlit transit schedule and corridor arrival board bolted along the central bulkhead of Vesta Depot."
+        }
+      }
+    },
+    "exit.vesta_depot_berth_to_concourse": {
+      "kind": "exit",
+      "def": {
+        "from": "room.vesta_depot_berth",
+        "to": "room.vesta_depot_concourse",
+        "names": [
+          "East <E>;e;east",
+          "West <W>;w;west"
+        ],
+        "portal": {
+          "mode": "door"
+        }
+      }
+    },
+    "room.vesta_depot_exchange": {
+      "kind": "room",
+      "def": {
+        "name": "Vesta Depot Storefront",
+        "kind": "indoor",
+        "site": "site.main",
+        "access": "public",
+        "surface": {
+          "floor": [
+            "structure.vesta_depot_hub",
+            0
+          ]
+        },
+        "footprint": {
+          "rect": [
+            [
+              170,
+              100
+            ],
+            [
+              205,
+              125
+            ]
+          ]
+        },
+        "short_desc": "Vesta Depot Storefront aboard Vesta Depot.",
+        "desc": "Vesta Depot Storefront occupies Docking Concourse of Vesta Depot. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+        "details": {
+          "trade counter": "Brass-edged ledger counter and spot commodity ticker serving active brokers at Vesta Depot."
+        }
+      }
+    },
+    "exit.vesta_depot_concourse_to_exchange": {
+      "kind": "exit",
+      "def": {
+        "from": "room.vesta_depot_concourse",
+        "to": "room.vesta_depot_exchange",
+        "names": [
+          "East <E>;e;east",
+          "West <W>;w;west"
+        ],
+        "portal": {
+          "mode": "door"
+        }
+      }
+    },
+    "room.vesta_depot_gallery": {
+      "kind": "room",
+      "def": {
+        "name": "Upper Gallery",
+        "kind": "circulation",
+        "site": "site.main",
+        "access": "public",
+        "surface": {
+          "floor": [
+            "structure.vesta_depot_hub",
+            1
+          ]
+        },
+        "footprint": {
+          "rect": [
+            [
+              135,
+              100
+            ],
+            [
+              170,
+              125
+            ]
+          ]
+        },
+        "short_desc": "Upper Gallery aboard Vesta Depot.",
+        "desc": "Upper Gallery occupies Public Exchange Deck of Vesta Depot. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+        "details": {
+          "deck directory": "Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for Vesta Depot."
+        }
+      }
+    },
+    "room.vesta_depot_registry": {
+      "kind": "room",
+      "def": {
+        "name": "Registry & Dispatch",
+        "kind": "indoor",
+        "site": "site.main",
+        "access": "public",
+        "surface": {
+          "floor": [
+            "structure.vesta_depot_hub",
+            1
+          ]
+        },
+        "footprint": {
+          "rect": [
+            [
+              170,
+              100
+            ],
+            [
+              205,
+              125
+            ]
+          ]
+        },
+        "short_desc": "Registry & Dispatch aboard Vesta Depot.",
+        "desc": "Registry & Dispatch occupies Public Exchange Deck of Vesta Depot. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+        "details": {
+          "registry terminal": "Sealed charter printer and customs clearance ledger bolted to the Vesta Depot dispatch counter."
+        }
+      }
+    },
+    "exit.vesta_depot_gallery_to_registry": {
+      "kind": "exit",
+      "def": {
+        "from": "room.vesta_depot_gallery",
+        "to": "room.vesta_depot_registry",
+        "names": [
+          "East <E>;e;east",
+          "West <W>;w;west"
+        ],
+        "portal": {
+          "mode": "door"
+        }
+      }
+    },
+    "exit.lift_0_to_1": {
+      "kind": "exit",
+      "def": {
+        "from": "room.vesta_depot_concourse",
+        "to": "room.vesta_depot_gallery",
+        "names": [
+          "Upper Deck <U>;u;up;lift",
+          "Lower Deck <D>;d;down;lift"
+        ],
+        "portal": {
+          "mode": "lift",
+          "dz_m": 5,
+          "at": [
+            [
+              152.5,
+              112.5,
+              0
+            ],
+            [
+              152.5,
+              112.5,
+              5
+            ]
+          ]
+        }
+      }
+    },
+    "item.vesta_depot_manifold": {
+      "kind": "item",
+      "def": {
+        "name": "Vesta Depot Exchange Manifold",
+        "room": "room.vesta_depot_exchange",
+        "desc": "Public trade terminal and manifest printer serving Vesta Depot."
+      }
+    }
+  }
+}

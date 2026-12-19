@@ -1,0 +1,35 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.test_laser_mount",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": []
+  },
+  "entries": {
+    "tacsim.space_mount.test_laser_mount": {
+      "kind": "space_mount",
+      "def": {
+        "label": "Test Space Laser",
+        "family": {
+          "laser": {
+            "base_damage": 35,
+            "falloff_half_m": 30000,
+            "max_range_m": 140000,
+            "defence_range_m": 45000,
+            "heat_per_shot_permille": 140,
+            "modes": {
+              "offence": {
+                "cycle_ms": 5000
+              },
+              "defence": {
+                "cycle_ms": 4000
+              }
+            }
+          }
+        },
+        "note": "Authored via Content Studio Component Wizard."
+      }
+    }
+  }
+}

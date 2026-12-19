@@ -1,0 +1,30 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.test_jammer",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": []
+  },
+  "entries": {
+    "tacsim.sensor.test_jammer": {
+      "kind": "sensor",
+      "def": {
+        "label": "Test ECM Pod",
+        "max_range_cells": 1,
+        "max_attenuation": 0,
+        "classify_after_ms": 0,
+        "sees_wrecks": false,
+        "share_range_cells": 0,
+        "signature": [],
+        "emission": null,
+        "jamming": {
+          "radius_cells": 8,
+          "attenuation_cost": 30,
+          "signature_permille": 140
+        },
+        "note": "Authored via Content Studio Component Wizard."
+      }
+    }
+  }
+}

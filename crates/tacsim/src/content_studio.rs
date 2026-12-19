@@ -6449,4 +6449,157 @@ mod tests {
             Ok(())
         })
     }
+
+    #[test]
+    fn t7_studio_outputs_pass_real_rust_loaders() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let fixtures_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/support/studio_outputs");
+
+            let json_cases: &[(&str, &str)] = &[
+                (
+                    "atlas/region.vesta_depot.json",
+                    "wizard_station_region.json",
+                ),
+                ("atlas/neighborhood.vesta_depot.json", "wizard_station.json"),
+                ("cast/vesta_depot.json", "wizard_station_cast.json"),
+                (
+                    "atlas/neighborhood.vesta_depot.json",
+                    "editor_station_stamped_wing.json",
+                ),
+                ("units/test_tank.json", "wizard_unit_tank.json"),
+                ("units/test_hauler.json", "wizard_unit_hauler.json"),
+                ("weapons/test_railgun.json", "wizard_component_weapon.json"),
+                ("sensors/test_jammer.json", "wizard_component_sensor.json"),
+                (
+                    "space/test_laser_mount.json",
+                    "wizard_component_space_mount.json",
+                ),
+                (
+                    "industry/test_alloy_recipe.json",
+                    "wizard_component_recipe.json",
+                ),
+                (
+                    "crates/mush-pixel/looks/test_tank_look.json",
+                    "wizard_look_centered.json",
+                ),
+                ("cast/ceres_freeport.json", "editor_cast_npc_terms.json"),
+                ("quests/first_steps.json", "editor_quest_updated.json"),
+                ("arenas/proving_ground.json", "editor_arena_mirrored.json"),
+                ("relays/service-v1.json", "repair_relay_service.json"),
+                ("units/line_tank.json", "batch_unit_armor_scaled.json"),
+                ("weapons/cannon_105.json", "batch_weapon_scaled.json"),
+            ];
+
+            for (doc_id, fixture_file) in json_cases {
+                let raw = std::fs::read_to_string(fixtures_dir.join(fixture_file))
+                    .map_err(|e| format!("read {fixture_file}: {e}"))?;
+                let content: Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("parse {fixture_file}: {e}"))?;
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals, ..
+                }) = check_document(ctx, doc_id, content, false)
+                else {
+                    return Err(format!("expected Checked response for {fixture_file}").into());
+                };
+                check!(
+                    refusals.is_empty(),
+                    "T-7 real Rust loader refused {fixture_file} ({doc_id}): {refusals:?}"
+                );
+            }
+
+            // Starter Rhai mind templates must compile through the real Rhai mind sandbox
+            let rhai_cases: &[(&str, &str)] = &[
+                ("minds/test_picket.rhai", "mind_starter_picket.rhai"),
+                ("minds/test_miner.rhai", "mind_starter_miner.rhai"),
+                ("minds/test_escort.rhai", "mind_starter_escort.rhai"),
+            ];
+            for (doc_id, fixture_file) in rhai_cases {
+                let source = std::fs::read_to_string(fixtures_dir.join(fixture_file))
+                    .map_err(|e| format!("read {fixture_file}: {e}"))?;
+                let content = json!({ "source": source });
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals, ..
+                }) = check_document(ctx, doc_id, content, false)
+                else {
+                    return Err(format!("expected Checked response for {fixture_file}").into());
+                };
+                check!(
+                    refusals.is_empty(),
+                    "T-7 real Rhai compiler refused {fixture_file} ({doc_id}): {refusals:?}"
+                );
+            }
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn t8_pin_engine_formulas_used_by_studio_simulators() -> Result<(), Box<dyn std::error::Error>>
+    {
+        // Pin resolution.json hit curve (B-131, B-136)
+        let res_val: Value = serde_json::from_str(crate::definitions::content::RESOLUTION_JSON)?;
+        let raw_def = res_val
+            .pointer("/entries/tacsim.resolution.stock/def")
+            .ok_or("missing stock resolution entry")?;
+        let def: crate::definitions::resolution::ResolutionDef =
+            serde_json::from_value(raw_def.clone())?;
+        check_eq!(def.p_min, 10);
+        check_eq!(def.p_max, 950);
+        check_eq!(def.hit_permille(0), 10);
+        check_eq!(def.hit_permille(875), 300);
+        check_eq!(def.hit_permille(16_000), 950);
+
+        // Pin beam-vs-armor permille (B-131)
+        check_eq!(crate::arena::damage::BEAM_ARMOR_PERMILLE, 200);
+
+        // Pin two-pod ECM stacking + ECCM recovery order (B-136)
+        let two_pod_sig = (150_u32 * 150_u32) / 1000;
+        check_eq!(two_pod_sig, 22);
+        let stacked = crate::arena::perception::Jamming {
+            attenuation_cost: 50,
+            signature_permille: two_pod_sig,
+        };
+        let recovered = stacked.recovered(Some(crate::arena::perception::Eccm {
+            attenuation_recovery: 25,
+            signature_recovery_permille: 75,
+        }));
+        check_eq!(recovered.budget(40), 15);
+        check!(
+            recovered.budget(40) < 25,
+            "2 pods + Mk1 filter must not pierce light woods (25)"
+        );
+        check_eq!(recovered.scale(540_000), 52_380);
+
+        // Pin shipped market/goods.json provisions ration & hull kit count (B-135, B-136)
+        let goods = goods_table()?;
+        let prov = goods
+            .goods
+            .iter()
+            .find(|g| g.id.as_str() == "provisions")
+            .ok_or("missing provisions good")?;
+        let prov_mass = prov
+            .measures
+            .iter()
+            .find(|(k, _)| k.as_str() == "si.mass_kg")
+            .map(|(_, v)| *v);
+        let prov_vol = prov
+            .measures
+            .iter()
+            .find(|(k, _)| k.as_str() == "si.volume_l")
+            .map(|(_, v)| *v);
+        check_eq!(prov_mass, Some(4));
+        check_eq!(prov_vol, Some(10));
+        let kit_count = goods
+            .goods
+            .iter()
+            .filter(|g| g.stowage.as_str() == "stow.kit")
+            .count();
+        check!(
+            kit_count >= 17,
+            "expected at least 17 hull kits, got {kit_count}"
+        );
+
+        Ok(())
+    }
 }

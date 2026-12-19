@@ -1,0 +1,248 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.test_tank",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "requires": [
+      {
+        "id": "tacsim.pack.cannon_105",
+        "version": 1
+      },
+      {
+        "id": "tacsim.pack.visual_mk1",
+        "version": 1
+      },
+      {
+        "id": "tacsim.pack.cores",
+        "version": 1
+      },
+      {
+        "id": "tacsim.pack.plants",
+        "version": 1
+      }
+    ]
+  },
+  "entries": {
+    "tacsim.unit.test_tank": {
+      "kind": "unit",
+      "def": {
+        "label": "Test Tank Mk1",
+        "class": "armour",
+        "sensor_height_cm": 180,
+        "heat_max": 100,
+        "heat_dissipation_per_s": 10,
+        "sections": [
+          {
+            "id": "hull",
+            "facets": [
+              {
+                "id": "front",
+                "armor": 400
+              },
+              {
+                "id": "left",
+                "armor": 250
+              },
+              {
+                "id": "right",
+                "armor": 250
+              },
+              {
+                "id": "rear",
+                "armor": 150
+              },
+              {
+                "id": "top",
+                "armor": 100
+              }
+            ],
+            "internals": 200,
+            "consequences": [
+              {
+                "kind": "destroy_unit"
+              }
+            ]
+          },
+          {
+            "id": "turret",
+            "facets": [
+              {
+                "id": "front",
+                "armor": 350
+              },
+              {
+                "id": "left",
+                "armor": 220
+              },
+              {
+                "id": "right",
+                "armor": 220
+              },
+              {
+                "id": "rear",
+                "armor": 140
+              }
+            ],
+            "internals": 150,
+            "consequences": [
+              {
+                "kind": "remove_weapons",
+                "section": "turret"
+              },
+              {
+                "kind": "destroy_core"
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "id": "primary_weapon",
+            "section": "turret",
+            "role": {
+              "kind": "weapon",
+              "weapon": "tacsim.weapon.cannon_105",
+              "coaxial": false
+            }
+          },
+          {
+            "id": "main_sensor",
+            "section": "turret",
+            "role": {
+              "kind": "sensor",
+              "sensor": "tacsim.sensor.visual_mk1"
+            }
+          },
+          {
+            "id": "core_unit",
+            "section": "hull",
+            "role": {
+              "kind": "core",
+              "core": "tacsim.core.line"
+            }
+          },
+          {
+            "id": "power_plant",
+            "section": "hull",
+            "role": {
+              "kind": "power",
+              "plant": "tacsim.plant.vehicle_mk1",
+              "capability": "tacsim.power",
+              "states": [
+                "off",
+                "starting",
+                "online"
+              ],
+              "initial": "off"
+            }
+          }
+        ],
+        "mobility": {
+          "tracked": {
+            "max_speed_cms": 1500,
+            "accel_cms2": 100,
+            "brake_cms2": 200,
+            "turn_rate_mdeg_s": 30000,
+            "reverse_factor_pct": 50
+          }
+        },
+        "facets": [
+          {
+            "band": "front",
+            "sections": [
+              {
+                "section": "hull",
+                "weight": 50
+              },
+              {
+                "section": "turret",
+                "weight": 50
+              }
+            ]
+          },
+          {
+            "band": "left",
+            "sections": [
+              {
+                "section": "hull",
+                "weight": 65
+              },
+              {
+                "section": "turret",
+                "weight": 35
+              }
+            ]
+          },
+          {
+            "band": "right",
+            "sections": [
+              {
+                "section": "hull",
+                "weight": 65
+              },
+              {
+                "section": "turret",
+                "weight": 35
+              }
+            ]
+          },
+          {
+            "band": "rear",
+            "sections": [
+              {
+                "section": "hull",
+                "weight": 70
+              },
+              {
+                "section": "turret",
+                "weight": 30
+              }
+            ]
+          },
+          {
+            "band": "top",
+            "sections": [
+              {
+                "section": "hull",
+                "weight": 50
+              },
+              {
+                "section": "turret",
+                "weight": 50
+              }
+            ]
+          }
+        ],
+        "silhouettes": [
+          {
+            "band": "front",
+            "width_cm": 350,
+            "height_cm": 250
+          },
+          {
+            "band": "left",
+            "width_cm": 700,
+            "height_cm": 250
+          },
+          {
+            "band": "right",
+            "width_cm": 700,
+            "height_cm": 250
+          },
+          {
+            "band": "rear",
+            "width_cm": 350,
+            "height_cm": 250
+          },
+          {
+            "band": "top",
+            "width_cm": 700,
+            "height_cm": 350
+          }
+        ],
+        "note": "Created via Content Studio Unit Wizard (line_tank)."
+      }
+    }
+  }
+}
