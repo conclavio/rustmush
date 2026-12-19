@@ -6536,4 +6536,44 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(lockedBtn.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave NF: Active Works orders offer 1-click Deliver from Hold (+works/deliver) and Collect All Ready batch collection", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 30_000,
+      cargoMaxKg: 100_000,
+      cargoL: 15_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 30, unit: "t", massKg: 30_000 },
+      ],
+    });
+    app.tacsim.industryOrderLines = [
+      "The works here: 3 slots, 1 free.",
+      "  Order 14: metals x5, booked, short 50 metal_ore.",
+      "  Order 15: carbon_feedstock x2, delivered, ready to collect.",
+      "  Order 16: volatiles x1, delivered, ready to collect.",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    // 1. Order 14 needs 50 metal_ore and hold carries 30t -> Deliver 30/50 metal_ore emits +works/deliver 14=metal_ore 30
+    const deliverBtn = screen.getByRole("button", { name: "Deliver 30/50 metal_ore" });
+    await fireEvent.click(deliverBtn);
+    expect(onCmd).toHaveBeenCalledWith("+works/deliver 14=metal_ore 30");
+
+    // 2. Collect All Ready (2) emits both +works/collect 15 and +works/collect 16
+    onCmd.mockClear();
+    const collectAllBtn = screen.getByRole("button", { name: "Collect All Ready (2)" });
+    await fireEvent.click(collectAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("+works/collect 15");
+    expect(onCmd).toHaveBeenCalledWith("+works/collect 16");
+    r.unmount();
+  });
 });

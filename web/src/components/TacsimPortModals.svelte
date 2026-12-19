@@ -54,6 +54,7 @@
     parseCoreLines,
     parseDebtLines,
     parseIndustryOrderLines,
+    resolveIndustryOrderHoldDelivery,
     parseJobBoardLines,
     parseMarketHistoryLines,
     parsePersonalMarketLines,
@@ -4216,12 +4217,26 @@
             {/if}
 
             {#if parsedIndustryBoard.slotsSummary || parsedIndustryBoard.orders.length > 0}
+              {@const readyIndustryOrders = parsedIndustryBoard.orders.filter((o) => o.phase === "ready")}
               <div class="card-section" aria-label="active industry orders">
                 <div class="card-section-head">
                   <h3>Active Works &amp; Shipyard Orders</h3>
-                  {#if parsedIndustryBoard.slotsSummary}
-                    <span class="pill-info">{parsedIndustryBoard.slotsSummary}</span>
-                  {/if}
+                  <div class="industry-head-right">
+                    {#if parsedIndustryBoard.slotsSummary}
+                      <span class="pill-info">{parsedIndustryBoard.slotsSummary}</span>
+                    {/if}
+                    {#if readyIndustryOrders.length >= 2}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() => {
+                          for (const rOrd of readyIndustryOrders) onCmd(rOrd.collectCommand);
+                        }}
+                      >
+                        Collect All Ready ({readyIndustryOrders.length})
+                      </button>
+                    {/if}
+                  </div>
                 </div>
                 {#if parsedIndustryBoard.orders.length === 0}
                   <p class="muted">No active orders booked here yet — start a recipe or hull below.</p>
@@ -4234,6 +4249,7 @@
                           : ord.phase === "ready"
                             ? 100
                             : 0}
+                      {@const holdDelivery = resolveIndustryOrderHoldDelivery(ord, app.tacsim.trade.stowage?.cargoLines)}
                       <div class="action-card" class:ready-card={ord.phase === "ready"}>
                         <div class="ac-main">
                           <div class="ac-top">
@@ -4248,6 +4264,16 @@
                           {/if}
                         </div>
                         <div class="ac-btns">
+                          {#if holdDelivery}
+                            <button
+                              type="button"
+                              class="buybtn sm deliver-hold-btn"
+                              title={`Deliver from docked ship hold (${holdDelivery.command})`}
+                              onclick={() => onCmd(holdDelivery.command)}
+                            >
+                              {holdDelivery.label}
+                            </button>
+                          {/if}
                           {#if ord.phase === "needs_bill"}
                             <button
                               type="button"
@@ -10039,6 +10065,19 @@
     background: rgba(14, 116, 144, 0.86);
     border-color: rgba(56, 189, 248, 0.72);
     color: #f0f9ff;
+  }
+
+  .industry-head-right {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .deliver-hold-btn {
+    background: rgba(16, 128, 84, 0.88);
+    border-color: rgba(52, 211, 153, 0.75);
+    color: #ecfdf5;
   }
 
   .chart-legend {

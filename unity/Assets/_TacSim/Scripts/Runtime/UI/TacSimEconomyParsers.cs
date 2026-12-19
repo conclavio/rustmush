@@ -49,6 +49,12 @@ namespace TacSim.UI
         Closed = 4
     }
 
+    public struct IndustryOrderShortfall
+    {
+        public string GoodSlug;
+        public int RequiredQty;
+    }
+
     public sealed class ParsedIndustryOrderCard
     {
         public string OrderId = string.Empty;
@@ -62,6 +68,7 @@ namespace TacSim.UI
         public string BuyCommand = string.Empty;
         public string CollectCommand = string.Empty;
         public string CancelCommand = string.Empty;
+        public List<IndustryOrderShortfall> Shortfalls = new List<IndustryOrderShortfall>();
     }
 
     public sealed class ParsedDebtCard
@@ -648,12 +655,37 @@ namespace TacSim.UI
                             ProgressTotal = total,
                             BuyCommand = $"{prefix}/buy {id}",
                             CollectCommand = $"{prefix}/collect {id}",
-                            CancelCommand = $"{prefix}/cancel {id}"
+                            CancelCommand = $"{prefix}/cancel {id}",
+                            Shortfalls = ParseIndustryOrderShortfalls(state)
                         });
                     }
                 }
             }
             return result;
+        }
+
+        private static readonly Regex RxOrderShortTail = new Regex(@"\bshort\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOrderShortItem = new Regex(@"^\s*(\d+)\s+([a-z0-9_:-]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static List<IndustryOrderShortfall> ParseIndustryOrderShortfalls(string stateText)
+        {
+            var list = new List<IndustryOrderShortfall>();
+            if (string.IsNullOrWhiteSpace(stateText)) return list;
+            var tm = RxOrderShortTail.Match(stateText);
+            if (!tm.Success) return list;
+            string[] parts = tm.Groups[1].Value.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var im = RxOrderShortItem.Match(parts[i]);
+                if (!im.Success) continue;
+                if (!int.TryParse(im.Groups[1].Value, out int qty) || qty <= 0) continue;
+                string slug = im.Groups[2].Value.Trim().ToLowerInvariant();
+                if (slug.StartsWith("tacsim:", StringComparison.Ordinal))
+                    slug = slug.Substring("tacsim:".Length);
+                if (string.IsNullOrEmpty(slug)) continue;
+                list.Add(new IndustryOrderShortfall { GoodSlug = slug, RequiredQty = qty });
+            }
+            return list;
         }
 
         public static List<ParsedDebtCard> ParseDebtLines(IReadOnlyList<string> rawLines, out bool settledEmpty)

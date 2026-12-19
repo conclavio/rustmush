@@ -536,6 +536,11 @@ export interface ParsedJobBoardCard {
   previewCommand: string | null;
 }
 
+export interface IndustryOrderShortfall {
+  goodSlug: string;
+  requiredQty: number;
+}
+
 export interface ParsedIndustryOrderCard {
   orderId: string;
   facility: "works" | "yard";
@@ -548,6 +553,7 @@ export interface ParsedIndustryOrderCard {
   buyCommand: string;
   collectCommand: string;
   cancelCommand: string;
+  shortfalls: IndustryOrderShortfall[];
 }
 
 export interface ParsedIndustryBoard {
@@ -982,12 +988,75 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
           buyCommand: `${prefix}/buy ${orderId}`,
           collectCommand: `${prefix}/collect ${orderId}`,
           cancelCommand: `${prefix}/cancel ${orderId}`,
+          shortfalls: parseIndustryOrderShortfalls(stateText),
         });
       }
     }
   }
 
   return { facilityKind, slotsSummary, orders };
+}
+
+const ORDER_SHORT_TAIL_RE = /\bshort\s+(.+)$/i;
+const ORDER_SHORT_ITEM_RE = /^\s*(\d+)\s+([a-z0-9_:-]+)/i;
+
+export function parseIndustryOrderShortfalls(stateText: string): IndustryOrderShortfall[] {
+  const tm = ORDER_SHORT_TAIL_RE.exec(stateText ?? "");
+  if (!tm || !tm[1]) return [];
+  const out: IndustryOrderShortfall[] = [];
+  for (const part of tm[1].split(",")) {
+    const im = ORDER_SHORT_ITEM_RE.exec(part);
+    if (!im || !im[1] || !im[2]) continue;
+    const requiredQty = Number.parseInt(im[1], 10);
+    if (!Number.isFinite(requiredQty) || requiredQty <= 0) continue;
+    const goodSlug = im[2].trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!goodSlug) continue;
+    out.push({ goodSlug, requiredQty });
+  }
+  return out;
+}
+
+export interface IndustryHoldDeliveryAction {
+  goodSlug: string;
+  deliverQty: number;
+  requiredQty: number;
+  label: string;
+  command: string;
+}
+
+export function resolveIndustryOrderHoldDelivery(
+  order: ParsedIndustryOrderCard,
+  cargoLines: readonly { good: string; label?: string; qty: number }[] | null | undefined,
+): IndustryHoldDeliveryAction | null {
+  if (order.phase !== "needs_bill" || !order.shortfalls || order.shortfalls.length === 0 || !cargoLines) {
+    return null;
+  }
+  const heldBySlug = new Map<string, number>();
+  for (const line of cargoLines) {
+    if (!line || line.qty <= 0) continue;
+    const slug = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!slug) continue;
+    heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
+  }
+  const prefix = order.facility === "yard" ? "+yard" : "+works";
+  for (const sf of order.shortfalls) {
+    const held = heldBySlug.get(sf.goodSlug) ?? 0;
+    if (held > 0) {
+      const deliverQty = Math.min(sf.requiredQty, held);
+      const label =
+        deliverQty >= sf.requiredQty
+          ? `Deliver ${deliverQty} ${sf.goodSlug}`
+          : `Deliver ${deliverQty}/${sf.requiredQty} ${sf.goodSlug}`;
+      return {
+        goodSlug: sf.goodSlug,
+        deliverQty,
+        requiredQty: sf.requiredQty,
+        label,
+        command: `${prefix}/deliver ${order.orderId}=${sf.goodSlug} ${deliverQty}`,
+      };
+    }
+  }
+  return null;
 }
 
 const DEBT_ROW_RE =
