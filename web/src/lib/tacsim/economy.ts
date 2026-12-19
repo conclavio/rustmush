@@ -1281,6 +1281,170 @@ export function resolveIndustryOrderHoldDelivery(
   return null;
 }
 
+export interface IndustryOrderBillAudit {
+  deliveries: IndustryHoldDeliveryAction[];
+  deliverAllLabel: string | null;
+  deliverAllCommands: string[];
+  fullBillAskMinor: number;
+  holdSavingsMinor: number;
+  nextLineAskMinor: number;
+  hasPricedShortfall: boolean;
+  canAffordNextLine: boolean;
+  nextLineShortfallMinor: number;
+  fullBillShortfallMinor: number;
+  isCancelPastHalf: boolean;
+  summaryBadge: string | null;
+}
+
+/**
+ * Wave NU: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff`
+ * (`progress_units * 2 > total_units`).
+ */
+export function isIndustryOrderCancelPastHalf(order: ParsedIndustryOrderCard): boolean {
+  return (
+    order.phase === "running" &&
+    order.progressTotal !== null &&
+    order.progressTotal > 0 &&
+    order.progressDone !== null &&
+    order.progressDone * 2 > order.progressTotal
+  );
+}
+
+/**
+ * Wave NU: Audits an active Works/Shipyard order for multi-input hold deliveries,
+ * live local ask buy-in cost, hold savings, credit affordability on `+works/buy`,
+ * and the server's past-half cancel cutoff.
+ */
+export function auditIndustryOrder(
+  order: ParsedIndustryOrderCard,
+  cargoLines: readonly { good: string; label?: string; qty: number }[] | null | undefined,
+  asks: readonly { goodId?: string; good?: string; goodCode?: string; unitPriceMinor?: number; quantity?: number; availableQty?: number; qty?: number }[] | null | undefined,
+  availableCreditsMinor: number | null | undefined,
+): IndustryOrderBillAudit {
+  const deliveries: IndustryHoldDeliveryAction[] = [];
+  const deliverAllCommands: string[] = [];
+  let fullBillAskMinor = 0;
+  let holdSavingsMinor = 0;
+  let nextLineAskMinor = 0;
+  const isCancelPastHalf = isIndustryOrderCancelPastHalf(order);
+
+  if (order.phase === "needs_bill" && order.shortfalls && order.shortfalls.length > 0) {
+    const heldBySlug = new Map<string, number>();
+    if (cargoLines) {
+      for (const line of cargoLines) {
+        if (!line || line.qty <= 0) continue;
+        const slug = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+        if (!slug) continue;
+        heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
+      }
+    }
+
+    const bestAskBySlug = new Map<string, number>();
+    if (asks) {
+      for (const ask of asks) {
+        if (!ask) continue;
+        const qty = ask.quantity ?? ask.availableQty ?? ask.qty ?? 0;
+        const price = ask.unitPriceMinor ?? 0;
+        if (qty <= 0 || price <= 0) continue;
+        const slug = (ask.goodId ?? ask.good ?? ask.goodCode ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+        if (!slug) continue;
+        const prev = bestAskBySlug.get(slug);
+        if (prev === undefined || price < prev) {
+          bestAskBySlug.set(slug, price);
+        }
+      }
+    }
+
+    const prefix = order.facility === "yard" ? "+yard" : "+works";
+    for (const sf of order.shortfalls) {
+      if (sf.requiredQty <= 0 || !sf.goodSlug) continue;
+      const held = heldBySlug.get(sf.goodSlug) ?? 0;
+      const deliverQty = Math.min(sf.requiredQty, held);
+      if (deliverQty > 0) {
+        const label =
+          deliverQty >= sf.requiredQty
+            ? `Deliver ${deliverQty} ${sf.goodSlug}`
+            : `Deliver ${deliverQty}/${sf.requiredQty} ${sf.goodSlug}`;
+        const command = `${prefix}/deliver ${order.orderId}=${sf.goodSlug} ${deliverQty}`;
+        deliveries.push({
+          goodSlug: sf.goodSlug,
+          deliverQty,
+          requiredQty: sf.requiredQty,
+          label,
+          command,
+        });
+        deliverAllCommands.push(command);
+      }
+
+      const unitAsk = bestAskBySlug.get(sf.goodSlug) ?? 0;
+      if (unitAsk > 0) {
+        const lineAsk = unitAsk * sf.requiredQty;
+        fullBillAskMinor += lineAsk;
+        if (nextLineAskMinor <= 0) nextLineAskMinor = lineAsk;
+        if (deliverQty > 0) holdSavingsMinor += unitAsk * deliverQty;
+      }
+    }
+  }
+
+  const deliverAllLabel =
+    deliveries.length === 1
+      ? deliveries[0]!.label
+      : deliveries.length >= 2
+        ? `Deliver All Held (${deliveries.length})`
+        : null;
+
+  const hasPricedShortfall = fullBillAskMinor > 0 || nextLineAskMinor > 0;
+  const hasKnownBalance =
+    typeof availableCreditsMinor === "number" &&
+    Number.isFinite(availableCreditsMinor) &&
+    availableCreditsMinor >= 0;
+
+  let canAffordNextLine = true;
+  let nextLineShortfallMinor = 0;
+  let fullBillShortfallMinor = 0;
+  if (hasPricedShortfall && hasKnownBalance) {
+    const avail = Math.max(0, Math.trunc(availableCreditsMinor));
+    if (nextLineAskMinor > 0 && avail < nextLineAskMinor) {
+      canAffordNextLine = false;
+      nextLineShortfallMinor = nextLineAskMinor - avail;
+    }
+    if (fullBillAskMinor > avail) {
+      fullBillShortfallMinor = fullBillAskMinor - avail;
+    }
+  }
+
+  let summaryBadge: string | null = null;
+  if (isCancelPastHalf) {
+    summaryBadge = "Past 50% (Cancel Locked)";
+  } else if (hasPricedShortfall) {
+    const parts: string[] = [`Bill ~${(fullBillAskMinor / 100).toFixed(2)}cr`];
+    if (holdSavingsMinor > 0) {
+      parts.push(`Hold saves ~${(holdSavingsMinor / 100).toFixed(2)}cr`);
+    }
+    if (!canAffordNextLine && nextLineShortfallMinor > 0) {
+      parts.push(`Short ${(nextLineShortfallMinor / 100).toFixed(2)}cr`);
+    } else if (fullBillShortfallMinor > 0) {
+      parts.push(`Full bill short ${(fullBillShortfallMinor / 100).toFixed(2)}cr`);
+    }
+    summaryBadge = parts.join(" · ");
+  }
+
+  return {
+    deliveries,
+    deliverAllLabel,
+    deliverAllCommands,
+    fullBillAskMinor,
+    holdSavingsMinor,
+    nextLineAskMinor,
+    hasPricedShortfall,
+    canAffordNextLine,
+    nextLineShortfallMinor,
+    fullBillShortfallMinor,
+    isCancelPastHalf,
+    summaryBadge,
+  };
+}
+
 const DEBT_ROW_RE =
   /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
 const FINE_ROW_RE =

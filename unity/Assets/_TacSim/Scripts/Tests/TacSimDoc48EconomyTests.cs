@@ -6306,5 +6306,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNU_IndustryOrderBillAuditBatchDeliverAndCancelGuards()
+        {
+            var rootGo = new GameObject("WaveNU_IndustryOrderAuditTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += c => emitted.Add(c);
+
+                // Hydrate 2500cr balance, local asks (metals @ 200cr, volatiles @ 100cr), and ship hold with 15 metals + 10 volatiles
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2,500.00cr"",
+                    ""listings"": [
+                        { ""id"": 901, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 100, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"" },
+                        { ""id"": 902, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Occator"", ""available_qty"": 100, ""unit_price_minor"": 10000, ""price_text"": ""100.00cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
+                            ""items"": [
+                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""unit"": ""t"" },
+                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "The works here: 3 slots, 0 free.",
+                    "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
+                    "  Order 22: metals x2, running, 6 of 10 work units.",
+                    "  Order 23: metals x2, running, 5 of 10 work units."
+                });
+
+                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) emitting both +works/deliver lines
+                Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
+                Assert.AreEqual(2, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
+                Assert.AreEqual("DELIVER ALL HELD (2)", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverAllForTests());
+                CollectionAssert.Contains(emitted, "+works/deliver 21=metals 15");
+                CollectionAssert.Contains(emitted, "+works/deliver 21=volatiles 10");
+                emitted.Clear();
+
+                // 2. Live bill audit: full bill = 20*200 + 10*100 = 5000cr, hold saves 15*200 + 10*100 = 4000cr,
+                //    next line (20 metals = 4000cr) exceeds 2500cr balance by 1500cr -> SHORT BILL disabled
+                StringAssert.Contains("Bill ~5000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
+                StringAssert.Contains("Hold saves ~4000.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
+                StringAssert.Contains("Short 1500.00cr", hud.EconomyPanels.IndustryOrdersSummarySnapshot);
+                Assert.IsFalse(hud.EconomyPanels.FirstOrderPayBillInteractableSnapshot);
+                Assert.AreEqual("SHORT BILL", hud.EconomyPanels.FirstOrderPayBillLabelSnapshot);
+
+                // 3. Past-half cancel cutoff: Order #22 (6/10 -> 12 > 10) is locked as PAST HALF; Order #23 (5/10 -> 10 <= 10) is still cancelable
+                Assert.IsTrue(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("22"));
+                Assert.AreEqual("PAST HALF", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("22"));
+                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("22"));
+                Assert.AreEqual(0, emitted.Count);
+
+                Assert.IsFalse(hud.EconomyPanels.IsIndustryOrderCancelPastHalfForTests("23"));
+                Assert.AreEqual("CANCEL", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("23"));
+
+                // 4. 2-click armed cancel forfeit guard on Order #21: first click arms CONFIRM CANCEL?, second click submits +works/cancel 21
+                Assert.IsFalse(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
+                Assert.AreEqual("CONFIRM CANCEL?", hud.EconomyPanels.GetIndustryOrderCancelLabelForTests("21"));
+                Assert.AreEqual(0, emitted.Count);
+
+                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryOrderCancelForTests("21"));
+                Assert.AreEqual(string.Empty, hud.EconomyPanels.ArmedIndustryCancelKeySnapshot);
+                CollectionAssert.Contains(emitted, "+works/cancel 21");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

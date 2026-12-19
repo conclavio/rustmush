@@ -29,6 +29,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
+    auditIndustryOrder,
     buildArbitrageLoopCommands,
     buildPriceChartGeometry,
     CORE_CATALOGUE_TIERS,
@@ -57,7 +58,6 @@
     parseCoreLines,
     parseDebtLines,
     parseIndustryOrderLines,
-    resolveIndustryOrderHoldDelivery,
     parseJobBoardLines,
     parseMarketDepthLines,
     parseMarketHistoryLines,
@@ -191,6 +191,7 @@
   let legAwaitRigSlotDraft = $state<number>(0);
   let legAwaitUntilHoursDraft = $state<string | number>("");
   let confirmClearPlanArmed = $state<boolean>(false);
+  let armedIndustryCancelKey = $state<string | null>(null);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -1037,6 +1038,9 @@
   $effect(() => {
     if (modal !== "sailing" || parsedSailingPlan.orders.length === 0) {
       confirmClearPlanArmed = false;
+    }
+    if (modal !== "trade" || tradeSubView !== "industry") {
+      armedIndustryCancelKey = null;
     }
   });
   const sailingPlanPnl = $derived(
@@ -4666,7 +4670,13 @@
                           : ord.phase === "ready"
                             ? 100
                             : 0}
-                      {@const holdDelivery = resolveIndustryOrderHoldDelivery(ord, app.tacsim.trade.stowage?.cargoLines)}
+                      {@const orderKey = `${ord.facility}-${ord.orderId}`}
+                      {@const orderAudit = auditIndustryOrder(
+                        ord,
+                        app.tacsim.trade.stowage?.cargoLines,
+                        app.tacsim.trade.asks,
+                        app.tacsim.trade.creditsMinor,
+                      )}
                       <div class="action-card" class:ready-card={ord.phase === "ready"}>
                         <div class="ac-main">
                           <div class="ac-top">
@@ -4676,28 +4686,44 @@
                             <strong>{ord.recipe} ×{ord.quantity}</strong>
                           </div>
                           <span class="muted">{ord.stateText}</span>
+                          {#if orderAudit.summaryBadge}
+                            <span class={orderAudit.canAffordNextLine && !orderAudit.isCancelPastHalf ? "muted" : "warn-txt"}>
+                              {orderAudit.summaryBadge}
+                            </span>
+                          {/if}
                           {#if ord.phase === "running" || ord.phase === "ready"}
                             <div class="ord-bar"><div class="ord-fill" style={`width: ${pct}%`}></div></div>
                           {/if}
                         </div>
                         <div class="ac-btns">
-                          {#if holdDelivery}
+                          {#if orderAudit.deliverAllLabel && orderAudit.deliverAllCommands.length > 0}
                             <button
                               type="button"
                               class="buybtn sm deliver-hold-btn"
-                              title={`Deliver from docked ship hold (${holdDelivery.command})`}
-                              onclick={() => onCmd(holdDelivery.command)}
+                              title={`Deliver from docked ship hold (${orderAudit.deliverAllCommands.join(" · ")})`}
+                              onclick={() => {
+                                for (const cmd of orderAudit.deliverAllCommands) onCmd(cmd);
+                              }}
                             >
-                              {holdDelivery.label}
+                              {orderAudit.deliverAllLabel}
                             </button>
                           {/if}
                           {#if ord.phase === "needs_bill"}
                             <button
                               type="button"
                               class="buybtn sm"
-                              onclick={() => onCmd(ord.buyCommand)}
+                              disabled={!orderAudit.canAffordNextLine}
+                              title={!orderAudit.canAffordNextLine
+                                ? `Short ${(orderAudit.nextLineShortfallMinor / 100).toFixed(2)}cr for next bill line`
+                                : orderAudit.hasPricedShortfall
+                                  ? `Estimated bill ~${(orderAudit.fullBillAskMinor / 100).toFixed(2)}cr (${ord.buyCommand})`
+                                  : ord.buyCommand}
+                              onclick={() => {
+                                if (!orderAudit.canAffordNextLine) return;
+                                onCmd(ord.buyCommand);
+                              }}
                             >
-                              Pay Bill
+                              {orderAudit.canAffordNextLine ? "Pay Bill" : "Short Bill"}
                             </button>
                           {/if}
                           {#if ord.phase === "ready"}
@@ -4710,13 +4736,34 @@
                             </button>
                           {/if}
                           {#if ord.phase !== "ready" && ord.phase !== "closed"}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => onCmd(ord.cancelCommand)}
-                            >
-                              Cancel
-                            </button>
+                            {#if orderAudit.isCancelPastHalf}
+                              <button
+                                type="button"
+                                class="ghost sm"
+                                disabled={true}
+                                title="Past 50% work units — server refuses cancel after halfway"
+                              >
+                                Past Half
+                              </button>
+                            {:else}
+                              <button
+                                type="button"
+                                class={armedIndustryCancelKey === orderKey ? "sellbtn sm" : "ghost sm"}
+                                title={armedIndustryCancelKey === orderKey
+                                  ? "Click again to cancel (forfeits booking fee & elapsed work)"
+                                  : "Cancel order (forfeits booking fee & elapsed work)"}
+                                onclick={() => {
+                                  if (armedIndustryCancelKey !== orderKey) {
+                                    armedIndustryCancelKey = orderKey;
+                                    return;
+                                  }
+                                  armedIndustryCancelKey = null;
+                                  onCmd(ord.cancelCommand);
+                                }}
+                              >
+                                {armedIndustryCancelKey === orderKey ? "Confirm Cancel?" : "Cancel"}
+                              </button>
+                            {/if}
                           {/if}
                         </div>
                       </div>

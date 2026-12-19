@@ -7284,4 +7284,72 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(refuelBtn.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave NU: Active Works & Shipyard orders offer Deliver All Held, bill buy-in & credit shortfall audit, Past Half cancel lock, and 2-click Confirm Cancel", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 25_000,
+      cargoMaxKg: 100_000,
+      cargoL: 20_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Refined Metals", qty: 15, unit: "t", massKg: 15_000 },
+        { good: "volatiles", label: "Volatiles", qty: 10, unit: "t", massKg: 10_000 },
+      ],
+    });
+    app.tacsim.trade.creditsMinor = 250_000;
+    app.tacsim.trade.asks = [
+      { listingId: 901, side: "ask", goodId: "metals", itemName: "Refined Metals", vendorName: "Ceres House", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 20_000, unitPriceText: "200.00cr", funded: true },
+      { listingId: 902, side: "ask", goodId: "volatiles", itemName: "Volatiles", vendorName: "Occator", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 10_000, unitPriceText: "100.00cr", funded: true },
+    ];
+    app.tacsim.industryOrderLines = [
+      "The works here: 3 slots, 0 free.",
+      "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
+      "  Order 22: metals x2, running, 6 of 10 work units.",
+      "  Order 23: metals x2, running, 5 of 10 work units.",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    const sec = screen.getByLabelText("active industry orders");
+    const cards = [...sec.querySelectorAll(".action-card")];
+    expect(cards.length).toBe(3);
+
+    // 1. Order #21: Deliver All Held (2) emits both +works/deliver lines; Bill ~5000.00cr & Hold saves ~4000.00cr; Short Bill disabled
+    const card21 = cards[0] as HTMLElement;
+    expect(card21.textContent).toContain("Bill ~5000.00cr");
+    expect(card21.textContent).toContain("Hold saves ~4000.00cr");
+    expect(card21.textContent).toContain("Short 1500.00cr");
+    const shortBillBtn = within(card21).getByRole("button", { name: "Short Bill" }) as HTMLButtonElement;
+    expect(shortBillBtn.disabled).toBe(true);
+
+    const deliverAllBtn = within(card21).getByRole("button", { name: "Deliver All Held (2)" });
+    await fireEvent.click(deliverAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=metals 15");
+    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=volatiles 10");
+    onCmd.mockClear();
+
+    // 2. Order #22 (6/10 -> 12 > 10): Cancel is locked as Past Half; Order #23 (5/10 -> 10 <= 10) remains cancelable
+    const card22 = cards[1] as HTMLElement;
+    expect(card22.textContent).toContain("Past 50% (Cancel Locked)");
+    const pastHalfBtn = within(card22).getByRole("button", { name: "Past Half" }) as HTMLButtonElement;
+    expect(pastHalfBtn.disabled).toBe(true);
+
+    const card23 = cards[2] as HTMLElement;
+    const cancel23 = within(card23).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    expect(cancel23.disabled).toBe(false);
+
+    // 3. 2-click Confirm Cancel forfeit guard on Order #21
+    await fireEvent.click(within(card21).getByRole("button", { name: "Cancel" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+works/cancel 21");
+    await fireEvent.click(within(card21).getByRole("button", { name: "Confirm Cancel?" }));
+    expect(onCmd).toHaveBeenCalledWith("+works/cancel 21");
+    r.unmount();
+  });
 });

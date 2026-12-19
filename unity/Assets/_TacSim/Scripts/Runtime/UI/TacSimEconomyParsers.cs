@@ -62,6 +62,31 @@ namespace TacSim.UI
         public int RequiredQty;
     }
 
+    public struct IndustryOrderHoldDelivery
+    {
+        public string GoodSlug;
+        public int DeliverQty;
+        public int RequiredQty;
+        public string Label;
+        public string Command;
+    }
+
+    public sealed class IndustryOrderBillAudit
+    {
+        public readonly List<IndustryOrderHoldDelivery> Deliveries = new List<IndustryOrderHoldDelivery>();
+        public string DeliverAllLabel = string.Empty;
+        public readonly List<string> DeliverAllCommands = new List<string>();
+        public long FullBillAskMinor;
+        public long HoldSavingsMinor;
+        public long NextLineAskMinor;
+        public bool HasPricedShortfall;
+        public bool CanAffordNextLine = true;
+        public long NextLineShortfallMinor;
+        public long FullBillShortfallMinor;
+        public bool IsCancelPastHalf;
+        public string SummaryBadge = string.Empty;
+    }
+
     public sealed class ParsedIndustryOrderCard
     {
         public string OrderId = string.Empty;
@@ -713,7 +738,7 @@ namespace TacSim.UI
                         if (low.Contains("ready to collect") || low.Contains("delivered")) phase = IndustryOrderPhase.Ready;
                         else if (low.Contains("short") || low == "booked") phase = IndustryOrderPhase.NeedsBill;
                         else if (low.Contains("running") || low.Contains("delivering")) phase = IndustryOrderPhase.Running;
-                        else if (low.Contains("cancelled") || low.Contains("failed")) phase = IndustryOrderPhase.Closed;
+                        else if (low.Contains("cancelled") || low.Contains("canceled") || low.Contains("failed")) phase = IndustryOrderPhase.Closed;
 
                         int done = 0, total = 0;
                         var pm = RxOrderProgress.Match(state);
@@ -767,6 +792,118 @@ namespace TacSim.UI
                 list.Add(new IndustryOrderShortfall { GoodSlug = slug, RequiredQty = qty });
             }
             return list;
+        }
+
+        /// <summary>
+        /// Wave NU: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff` (`progress_units * 2 > total_units`).
+        /// </summary>
+        public static bool IsIndustryOrderCancelPastHalf(ParsedIndustryOrderCard ord)
+        {
+            return ord != null &&
+                ord.Phase == IndustryOrderPhase.Running &&
+                ord.ProgressTotal > 0 &&
+                (long)ord.ProgressDone * 2L > (long)ord.ProgressTotal;
+        }
+
+        /// <summary>
+        /// Wave NU: Audits an active Works/Shipyard order for multi-input hold deliveries,
+        /// live market ask buy-in cost, hold savings, credit affordability on `+works/buy`,
+        /// and the server's past-half cancel cutoff.
+        /// </summary>
+        public static IndustryOrderBillAudit AuditIndustryOrder(
+            ParsedIndustryOrderCard ord,
+            Func<string, int> resolveHoldQty,
+            Func<string, long> resolveBestLocalAskMinor,
+            long availableCreditsMinor,
+            bool hasKnownBalance)
+        {
+            var audit = new IndustryOrderBillAudit();
+            if (ord == null) return audit;
+
+            audit.IsCancelPastHalf = IsIndustryOrderCancelPastHalf(ord);
+            string pfx = ord.IsYard ? "+yard" : "+works";
+
+            if (ord.Phase == IndustryOrderPhase.NeedsBill && ord.Shortfalls != null && ord.Shortfalls.Count > 0)
+            {
+                for (int i = 0; i < ord.Shortfalls.Count; i++)
+                {
+                    var sf = ord.Shortfalls[i];
+                    if (sf.RequiredQty <= 0 || string.IsNullOrEmpty(sf.GoodSlug)) continue;
+
+                    int held = resolveHoldQty != null ? Math.Max(0, resolveHoldQty(sf.GoodSlug)) : 0;
+                    int deliverQty = Math.Min(sf.RequiredQty, held);
+                    if (deliverQty > 0)
+                    {
+                        string lbl = deliverQty >= sf.RequiredQty
+                            ? $"DELIVER {deliverQty} {sf.GoodSlug.ToUpperInvariant()}"
+                            : $"DELIVER {deliverQty}/{sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}";
+                        string cmd = $"{pfx}/deliver {ord.OrderId}={sf.GoodSlug} {deliverQty}";
+                        audit.Deliveries.Add(new IndustryOrderHoldDelivery
+                        {
+                            GoodSlug = sf.GoodSlug,
+                            DeliverQty = deliverQty,
+                            RequiredQty = sf.RequiredQty,
+                            Label = lbl,
+                            Command = cmd
+                        });
+                        audit.DeliverAllCommands.Add(cmd);
+                    }
+
+                    long unitAsk = resolveBestLocalAskMinor != null ? Math.Max(0L, resolveBestLocalAskMinor(sf.GoodSlug)) : 0L;
+                    if (unitAsk > 0L)
+                    {
+                        long lineAsk = unitAsk * sf.RequiredQty;
+                        audit.FullBillAskMinor += lineAsk;
+                        if (audit.NextLineAskMinor <= 0L)
+                            audit.NextLineAskMinor = lineAsk;
+                        if (deliverQty > 0)
+                            audit.HoldSavingsMinor += unitAsk * deliverQty;
+                    }
+                }
+
+                if (audit.Deliveries.Count == 1)
+                {
+                    audit.DeliverAllLabel = audit.Deliveries[0].Label;
+                }
+                else if (audit.Deliveries.Count >= 2)
+                {
+                    audit.DeliverAllLabel = $"DELIVER ALL HELD ({audit.Deliveries.Count})";
+                }
+
+                audit.HasPricedShortfall = audit.FullBillAskMinor > 0L || audit.NextLineAskMinor > 0L;
+                if (audit.HasPricedShortfall && hasKnownBalance)
+                {
+                    long avail = Math.Max(0L, availableCreditsMinor);
+                    if (audit.NextLineAskMinor > 0L && avail < audit.NextLineAskMinor)
+                    {
+                        audit.CanAffordNextLine = false;
+                        audit.NextLineShortfallMinor = audit.NextLineAskMinor - avail;
+                    }
+                    if (audit.FullBillAskMinor > avail)
+                    {
+                        audit.FullBillShortfallMinor = audit.FullBillAskMinor - avail;
+                    }
+                }
+            }
+
+            if (audit.IsCancelPastHalf)
+            {
+                audit.SummaryBadge = "Past 50% (Cancel Locked)";
+            }
+            else if (audit.HasPricedShortfall)
+            {
+                var parts = new List<string>(3);
+                parts.Add(string.Format(CultureInfo.InvariantCulture, "Bill ~{0:0.00}cr", audit.FullBillAskMinor / 100.0));
+                if (audit.HoldSavingsMinor > 0L)
+                    parts.Add(string.Format(CultureInfo.InvariantCulture, "Hold saves ~{0:0.00}cr", audit.HoldSavingsMinor / 100.0));
+                if (!audit.CanAffordNextLine && audit.NextLineShortfallMinor > 0L)
+                    parts.Add(string.Format(CultureInfo.InvariantCulture, "Short {0:0.00}cr", audit.NextLineShortfallMinor / 100.0));
+                else if (audit.FullBillShortfallMinor > 0L)
+                    parts.Add(string.Format(CultureInfo.InvariantCulture, "Full bill short {0:0.00}cr", audit.FullBillShortfallMinor / 100.0));
+                audit.SummaryBadge = string.Join(" · ", parts);
+            }
+
+            return audit;
         }
 
         public static List<ParsedDebtCard> ParseDebtLines(IReadOnlyList<string> rawLines, out bool settledEmpty)
