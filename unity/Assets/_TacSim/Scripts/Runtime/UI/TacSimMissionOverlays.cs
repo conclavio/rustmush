@@ -184,6 +184,17 @@ namespace TacSim.UI
         public string SpaceTopOreRockButtonLabelSnapshot => _spaceTopOreRockBtnLbl != null ? _spaceTopOreRockBtnLbl.text : string.Empty;
         public string SpaceTopOreRockSummarySnapshot { get; private set; } = string.Empty;
         public string OrbitalAssaySummarySnapshot { get; private set; } = string.Empty;
+        public string OrbitalBestAssaySummarySnapshot { get; private set; } = string.Empty;
+        public bool IsActiveRockDepleted { get; private set; }
+        public bool IsSpaceBestAssayVisible => _spaceBestAssayBtn != null && _spaceBestAssayBtn.gameObject.activeSelf;
+        public bool IsSpaceBestAssayInteractable => _spaceBestAssayBtn != null && _spaceBestAssayBtn.gameObject.activeSelf && _spaceBestAssayBtn.interactable;
+        public string SpaceBestAssayLabelSnapshot => _spaceBestAssayBtnLbl != null ? _spaceBestAssayBtnLbl.text : string.Empty;
+        public bool TriggerSpaceBestAssayForTests()
+        {
+            if (!IsSpaceBestAssayInteractable || string.IsNullOrEmpty(_spaceBestAssayRockId)) return false;
+            OnCommandRequested?.Invoke($"space:rock:{_spaceBestAssayRockId}");
+            return true;
+        }
         public bool IsSpaceMineStatusInteractable => _spaceMineStatusBtn != null && _spaceMineStatusBtn.interactable;
         public string OrbitalLicenseStatusSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceLicenseButtonVisible => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf;
@@ -453,6 +464,10 @@ namespace TacSim.UI
         private Image _spaceTopOreRockBtnImg;
         private Text _spaceTopOreRockBtnLbl;
         private string _spaceTopOreRockId = string.Empty;
+        private Button _spaceBestAssayBtn;
+        private Image _spaceBestAssayBtnImg;
+        private Text _spaceBestAssayBtnLbl;
+        private string _spaceBestAssayRockId = string.Empty;
         private Button _spaceMatchVelBtn;
         private Button _spaceMiningLaserBtn;
         private Button _spaceDroneSortieBtn;
@@ -2755,9 +2770,65 @@ namespace TacSim.UI
                     _spaceTopOreRockBtn.interactable = false;
                 }
             }
+            // Wave ND: Live +mine/ping Cluster Assay Ranker & Safe Best-Rock Approach CTA
+            OrbitalBestAssaySummarySnapshot = string.Empty;
+            _spaceBestAssayRockId = string.Empty;
+            if (_spaceBestAssayBtn != null)
+            {
+                if (_tradeState != null && _tradeState.TryPickBestAssayedRock(out var bestAssay))
+                {
+                    _spaceBestAssayRockId = bestAssay.RockId;
+                    long estCr = (long)Math.Round(bestAssay.EstValueMinor / 100.0);
+                    string tenureBit = !string.IsNullOrEmpty(bestAssay.TenureLabel) ? $" · {bestAssay.TenureLabel}" : string.Empty;
+                    string riskBit = bestAssay.IsBloomRisk ? " · +18 Bloom Risk" : string.Empty;
+                    OrbitalBestAssaySummarySnapshot =
+                        $"BEST ASSAY: Rock {bestAssay.RockId} (~{estCr:0}cr · {bestAssay.TotalReserveTonnes}t{tenureBit}{riskBit})";
+                    bool onBestAssay =
+                        string.Equals(activeMatchedRock, bestAssay.RockId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(activeApproachRock, bestAssay.RockId, StringComparison.OrdinalIgnoreCase);
+                    bool canApproachAssay = canMineBurn && !onBestAssay;
+                    _spaceBestAssayBtn.gameObject.SetActive(true);
+                    _spaceBestAssayBtn.interactable = canApproachAssay;
+                    if (_spaceBestAssayBtnLbl != null)
+                    {
+                        if (onBestAssay)
+                            _spaceBestAssayBtnLbl.text = $"ON BEST ASSAY: {bestAssay.RockId}";
+                        else if (hullWrecked)
+                            _spaceBestAssayBtnLbl.text = "HULL WRECKED";
+                        else if (dockingActive)
+                            _spaceBestAssayBtnLbl.text = "DOCKING";
+                        else if (!hasBurnDv)
+                            _spaceBestAssayBtnLbl.text = "0 dV";
+                        else
+                            _spaceBestAssayBtnLbl.text = estCr > 0
+                                ? $"BEST ASSAY: {bestAssay.RockId} (~{estCr:0}cr)"
+                                : $"BEST ASSAY: {bestAssay.RockId} ({bestAssay.TotalReserveTonnes}t)";
+                    }
+                    if (_spaceBestAssayBtnImg != null)
+                    {
+                        _spaceBestAssayBtnImg.color = onBestAssay
+                            ? new Color(0.14f, 0.52f, 0.36f)
+                            : (canApproachAssay ? new Color(0.16f, 0.50f, 0.44f) : new Color(0.24f, 0.22f, 0.20f));
+                    }
+                }
+                else
+                {
+                    _spaceBestAssayBtn.gameObject.SetActive(false);
+                    _spaceBestAssayBtn.interactable = false;
+                }
+            }
+            string activeAssayRock = !string.IsNullOrEmpty(_lastCollarActiveRock)
+                ? _lastCollarActiveRock
+                : activeMatchedRock;
+            bool activeDepletedNow = _tradeState != null &&
+                !string.IsNullOrEmpty(activeAssayRock) &&
+                _tradeState.TryGetOrbitalRockAssay(activeAssayRock, out var opsAssay) &&
+                opsAssay != null &&
+                opsAssay.TotalReserveTonnes <= 0;
+            IsActiveRockDepleted = activeDepletedNow;
             if (_spaceMatchVelBtn != null) _spaceMatchVelBtn.interactable = canMineBurn;
-            if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine;
-            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine;
+            if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine && !activeDepletedNow;
+            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine && !activeDepletedNow;
             OrbitalAssaySummarySnapshot = _tradeState != null ? _tradeState.FormatOrbitalAssaySummary() : string.Empty;
             string tenureRockId = !string.IsNullOrEmpty(_lastCollarActiveRock)
                 ? _lastCollarActiveRock
@@ -3032,8 +3103,14 @@ namespace TacSim.UI
             bool collarNeedsDv = string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal);
             bool collarIsExtract = string.Equals(_orbitalCollarPrimaryCmd, "space:mine_laser", StringComparison.Ordinal);
             bool hasCollarDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
+            bool collarRockDepleted = _tradeState != null &&
+                _tradeState.TryGetOrbitalRockAssay(activeRock, out var preAssay) &&
+                preAssay != null &&
+                preAssay.TotalReserveTonnes <= 0;
+            IsActiveRockDepleted = collarRockDepleted;
             bool collarBlockedByFullHold = holdFull && collarIsExtract;
-            bool collarInteractable = !hullWrecked && !dockingActive && !collarBlockedByFullHold && (!collarNeedsDv || hasCollarDv);
+            bool collarBlockedByDepleted = collarRockDepleted && collarIsExtract;
+            bool collarInteractable = !hullWrecked && !dockingActive && !collarBlockedByFullHold && !collarBlockedByDepleted && (!collarNeedsDv || hasCollarDv);
             if (hullWrecked)
             {
                 btnLabel = "HULL WRECKED";
@@ -3043,6 +3120,11 @@ namespace TacSim.UI
             {
                 btnLabel = collarNeedsDv ? "DOCKING — MATCH" : "DOCKING — LASER";
                 btnCol = new Color(0.22f, 0.24f, 0.28f, 0.85f);
+            }
+            else if (collarBlockedByDepleted)
+            {
+                btnLabel = "ROCK DEPLETED";
+                btnCol = new Color(0.54f, 0.18f, 0.16f, 0.92f);
             }
             else if (collarBlockedByFullHold)
             {
@@ -3119,7 +3201,7 @@ namespace TacSim.UI
             if (hasSelectedFamOpt && isMatched)
             {
                 _orbitalCollarPrimaryCmd = $"space:mine_laser:{selectedFamOpt.FamilyToken}";
-                if (!hullWrecked && !dockingActive && !holdFull)
+                if (!hullWrecked && !dockingActive && !holdFull && !collarRockDepleted)
                     btnLabel = $"EXTRACT {selectedFamOpt.OreLabel.ToUpperInvariant()}";
                 targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BestBidMinor / 100}cr/t)";
             }
@@ -3136,6 +3218,7 @@ namespace TacSim.UI
             }
             string assayTxt = string.Empty;
             string bloomHeatTxt = string.Empty;
+            string assayRiskOrDepletedTxt = string.Empty;
             if (_tradeState != null)
             {
                 OrbitalAssaySummarySnapshot = _tradeState.FormatOrbitalAssaySummary();
@@ -3144,6 +3227,10 @@ namespace TacSim.UI
                     string compactAssay = _tradeState.FormatOrbitalRockAssayCompact(rockAssay);
                     if (!string.IsNullOrEmpty(compactAssay))
                         assayTxt = $" · Assay: {compactAssay}";
+                    if (rockAssay.TotalReserveTonnes <= 0)
+                        assayRiskOrDepletedTxt = " · [ROCK DEPLETED — SWITCH ROCK]";
+                    else if (rockAssay.TenureKind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held)
+                        assayRiskOrDepletedTxt = " · [+18 BLOOM HEAT RISK]";
                 }
                 if (_tradeState.OrbitalMiningStatus.Active && _tradeState.OrbitalMiningStatus.FrontierBloomHeat > 0)
                 {
@@ -3151,7 +3238,7 @@ namespace TacSim.UI
                 }
             }
             string cycleForecastTxt = string.Empty;
-            if (isMatched && !holdFull && freeT > 0)
+            if (isMatched && !holdFull && !collarRockDepleted && freeT > 0)
             {
                 int cyclesToFill = (int)Math.Ceiling(freeT / 4.0);
                 cycleForecastTxt = $" · ~{cyclesToFill} laser cycles (~{cyclesToFill}m to fill)";
@@ -3161,7 +3248,7 @@ namespace TacSim.UI
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{cycleForecastTxt}{targetFamilyTxt}{assayTxt}{bloomHeatTxt}{licenseCollarTxt}{upsideOrAlertTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{cycleForecastTxt}{targetFamilyTxt}{assayTxt}{assayRiskOrDepletedTxt}{bloomHeatTxt}{licenseCollarTxt}{upsideOrAlertTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {
@@ -3170,14 +3257,14 @@ namespace TacSim.UI
             if (_orbitalCollarDronesBtn != null)
             {
                 _orbitalCollarDronesBtn.gameObject.SetActive(showCollarDrones);
-                _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull;
+                _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted;
                 if (_orbitalCollarDronesBtnLbl != null)
                     _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones})" : "DRONES";
             }
             if (_orbitalCollarFullDronesBtn != null)
             {
                 _orbitalCollarFullDronesBtn.gameObject.SetActive(showCollarFullDrones);
-                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull;
+                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted;
                 if (_orbitalCollarFullDronesBtnLbl != null)
                     _orbitalCollarFullDronesBtnLbl.text = "4x DRONES";
             }
@@ -3320,6 +3407,14 @@ namespace TacSim.UI
             _spaceTopOreRockBtnImg = _spaceTopOreRockBtn.GetComponent<Image>();
             _spaceTopOreRockBtnLbl = _spaceTopOreRockBtn.GetComponentInChildren<Text>();
             _spaceTopOreRockBtn.gameObject.SetActive(false);
+            _spaceBestAssayBtn = CreateBtn(rowMine.transform, "BEST ASSAY", new Color(0.16f, 0.50f, 0.44f), () =>
+            {
+                if (_spaceBestAssayBtn != null && _spaceBestAssayBtn.interactable && !string.IsNullOrEmpty(_spaceBestAssayRockId))
+                    OnCommandRequested?.Invoke($"space:rock:{_spaceBestAssayRockId}");
+            });
+            _spaceBestAssayBtnImg = _spaceBestAssayBtn.GetComponent<Image>();
+            _spaceBestAssayBtnLbl = _spaceBestAssayBtn.GetComponentInChildren<Text>();
+            _spaceBestAssayBtn.gameObject.SetActive(false);
             _spaceMatchVelBtn = CreateBtn(rowMine.transform, "MATCH VEL", new Color(0.18f, 0.46f, 0.56f), () => OnCommandRequested?.Invoke("space:helm_match"));
             _spaceMiningLaserBtn = CreateBtn(rowMine.transform, "MINING LASER", new Color(0.12f, 0.50f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_laser"));
             _spaceDroneSortieBtn = CreateBtn(rowMine.transform, "DRONE SORTIE", new Color(0.46f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("space:mine_drones"));

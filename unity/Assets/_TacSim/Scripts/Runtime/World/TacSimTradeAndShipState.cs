@@ -5610,6 +5610,76 @@ namespace TacSim.World
             return sb.ToString();
         }
 
+        public struct OrbitalClusterAssayRankEntry
+        {
+            public string RockId;
+            public string SpectralCode;
+            public int TotalReserveTonnes;
+            public long EstValueMinor;
+            public int RangeM;
+            public OrbitalRockTenureKind TenureKind;
+            public string TenureLabel;
+            public bool IsDepleted;
+            public bool IsBloomRisk;
+        }
+
+        /// <summary>
+        /// Wave ND: Ranks all live `+mine/ping` assayed rocks across the cluster by non-depleted
+        /// status first, then safe/non-held tenure (avoiding +18 Frontier Bloom Heat claim-jumps),
+        /// then highest live Daily Bulletin reserve valuation, then reserve tonnage, then proximity.
+        /// </summary>
+        public List<OrbitalClusterAssayRankEntry> RankOrbitalClusterAssays()
+        {
+            var ranked = new List<OrbitalClusterAssayRankEntry>(OrbitalRockAssays.Count);
+            foreach (var kv in OrbitalRockAssays)
+            {
+                var rec = kv.Value;
+                if (rec == null || string.IsNullOrWhiteSpace(rec.RockId)) continue;
+                int totalT = rec.TotalReserveTonnes;
+                long valMinor = EvaluateOrbitalRockReserveValueMinor(rec);
+                ranked.Add(new OrbitalClusterAssayRankEntry
+                {
+                    RockId = rec.RockId.Trim().ToUpperInvariant(),
+                    SpectralCode = rec.SpectralCode ?? string.Empty,
+                    TotalReserveTonnes = totalT,
+                    EstValueMinor = valMinor,
+                    RangeM = rec.RangeM,
+                    TenureKind = rec.TenureKind,
+                    TenureLabel = rec.TenureLabel ?? string.Empty,
+                    IsDepleted = totalT <= 0,
+                    IsBloomRisk = rec.TenureKind == OrbitalRockTenureKind.Held
+                });
+            }
+            ranked.Sort((a, b) =>
+            {
+                if (a.IsDepleted != b.IsDepleted) return a.IsDepleted ? 1 : -1;
+                if (a.IsBloomRisk != b.IsBloomRisk) return a.IsBloomRisk ? 1 : -1;
+                int vc = b.EstValueMinor.CompareTo(a.EstValueMinor);
+                if (vc != 0) return vc;
+                int tc = b.TotalReserveTonnes.CompareTo(a.TotalReserveTonnes);
+                if (tc != 0) return tc;
+                int rc = a.RangeM.CompareTo(b.RangeM);
+                if (rc != 0) return rc;
+                return string.Compare(a.RockId, b.RockId, StringComparison.OrdinalIgnoreCase);
+            });
+            return ranked;
+        }
+
+        public bool TryPickBestAssayedRock(out OrbitalClusterAssayRankEntry best)
+        {
+            best = default;
+            var ranked = RankOrbitalClusterAssays();
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                if (!ranked[i].IsDepleted)
+                {
+                    best = ranked[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private static decimal ParseDecimalMoney(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return 0m;

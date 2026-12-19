@@ -4738,6 +4738,63 @@ export function evaluateOrbitalRockAssayValueMinor(
   return totalMinor;
 }
 
+// ── Wave ND: Live +mine/ping Cluster Assay Ranker & Depletion Guard ──────────
+
+export interface OrbitalRankedAssayRock {
+  assay: OrbitalRockAssay;
+  rockId: string;
+  estValueMinor: number;
+  estValueCr: number;
+  isDepleted: boolean;
+  isBloomRisk: boolean;
+}
+
+export interface OrbitalClusterAssayRanking {
+  ranked: OrbitalRankedAssayRock[];
+  bestPick: OrbitalRankedAssayRock | null;
+  depletedIds: string[];
+}
+
+export function rankOrbitalClusterAssays(
+  clusterAssay: OrbitalClusterAssayState | null | undefined,
+  lookupBestBidMinor: (goodId: string) => number | null,
+): OrbitalClusterAssayRanking | null {
+  const rocks = clusterAssay?.rocks;
+  if (!rocks) return null;
+  const entries = Object.values(rocks);
+  if (entries.length === 0) return null;
+
+  const ranked: OrbitalRankedAssayRock[] = entries.map((assay) => {
+    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupBestBidMinor);
+    const isDepleted = assay.totalReserveTonnes <= 0;
+    const isBloomRisk = assay.tenureKind === "held";
+    return {
+      assay,
+      rockId: assay.rockId.trim().toUpperCase(),
+      estValueMinor,
+      estValueCr: estValueMinor > 0 ? Math.round(estValueMinor / 100) : 0,
+      isDepleted,
+      isBloomRisk,
+    };
+  });
+
+  ranked.sort((a, b) => {
+    if (a.isDepleted !== b.isDepleted) return a.isDepleted ? 1 : -1;
+    if (a.isBloomRisk !== b.isBloomRisk) return a.isBloomRisk ? 1 : -1;
+    if (b.estValueMinor !== a.estValueMinor) return b.estValueMinor - a.estValueMinor;
+    if (b.assay.totalReserveTonnes !== a.assay.totalReserveTonnes) {
+      return b.assay.totalReserveTonnes - a.assay.totalReserveTonnes;
+    }
+    if (a.assay.rangeM !== b.assay.rangeM) return a.assay.rangeM - b.assay.rangeM;
+    return a.rockId.localeCompare(b.rockId);
+  });
+
+  const bestPick = ranked.find((r) => !r.isDepleted) ?? null;
+  const depletedIds = ranked.filter((r) => r.isDepleted).map((r) => r.rockId);
+
+  return { ranked, bestPick, depletedIds };
+}
+
 export function foldOrbitalMiningAssayLine(
   current: OrbitalClusterAssayState,
   rawLine: string,
