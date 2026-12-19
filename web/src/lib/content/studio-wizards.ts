@@ -1,6 +1,7 @@
-// One-Click Content Creation Wizards for Stations (+ companion Cast NPCs),
-// Ships & Combat Units, Storefront Bundles, and Components/Recipes.
-// Generates schema-faithful JSON ready to edit visually and stage into a PR.
+// One-Click Content Creation Wizards for Stations (+ companion Cast NPCs & optional
+// Region Biome pack), Ships & Combat Units, Storefront Bundles, and Components/Recipes.
+// Generates engine-valid JSON ready to edit visually, pass every Content Studio auditor
+// at 100%, and stage into a source-tree PR.
 import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type StudioSubTab } from "./store";
 
@@ -43,20 +44,30 @@ export function sanitizeSlug(raw: string, fallback = "custom_entry"): string {
   return cleaned || fallback;
 }
 
-/** Generate a complete multi-deck Station Neighborhood + optional companion Cast NPC pack. */
+/** Generate a complete engine-valid multi-deck Station Neighborhood + optional Cast & Region packs. */
 export function buildNewStationDraft(opts: {
   slug: string;
   name: string;
   archetype: StationArchetype;
   decks: number;
   includeStarterCast?: boolean;
+  includeRegionPack?: boolean;
 }): WizardResult {
   const slug = sanitizeSlug(opts.slug, "new_station");
   const stationName = opts.name.trim() || slug;
   const deckCount = Math.max(1, Math.min(3, Math.round(opts.decks || 1)));
   const packId = `neighborhood.${slug}`;
   const repoPath = `atlas/neighborhood.${slug}.json`;
+  const regionId = `region.${slug}`;
   const structureId = `structure.${slug}_hub`;
+  const localityId = "locality.main";
+  const siteId = "site.main";
+
+  const isSurface = opts.archetype === "mining_outpost";
+  const isRelay = opts.archetype === "relay_platform";
+  const setting = isSurface ? "surface" : "station";
+  const siteKind = isRelay ? "relay_compound" : isSurface ? "surface_site" : "site.transit";
+  const localityKind = isRelay ? "facility" : isSurface ? "outpost" : "port";
 
   const deckNamesByArchetype: Record<StationArchetype, string[]> = {
     orbital_hub: ["Docking Concourse", "Public Exchange Deck", "Command & Registry"],
@@ -73,66 +84,208 @@ export function buildNewStationDraft(opts: {
     height_m: 4.5,
   }));
 
+  const footprintPoly: Array<[number, number]> = [
+    [90, 90],
+    [215, 90],
+    [215, 135],
+    [90, 135],
+  ];
+
+  const roomSpecs: Array<
+    Array<{
+      suffix: string;
+      name: string;
+      kind: string;
+      rect: [[number, number], [number, number]];
+      detailKey: string;
+      detailProse: string;
+      isDock?: boolean;
+    }>
+  > = [
+    [
+      {
+        suffix: "berth",
+        name: `${stationName} Berth`,
+        kind: "circulation",
+        rect: [
+          [100, 100],
+          [130, 125],
+        ],
+        detailKey: "berth manifest",
+        detailProse: `Stamped cargo chits, seal indicators, and berth clearance slips posted beside the ${stationName} lock.`,
+        isDock: true,
+      },
+      {
+        suffix: "concourse",
+        name: `${stationName} Concourse`,
+        kind: "circulation",
+        rect: [
+          [135, 100],
+          [170, 125],
+        ],
+        detailKey: "status board",
+        detailProse: `Backlit transit schedule and corridor arrival board bolted along the central bulkhead of ${stationName}.`,
+      },
+      {
+        suffix: "exchange",
+        name: `${stationName} Storefront`,
+        kind: "indoor",
+        rect: [
+          [175, 100],
+          [205, 125],
+        ],
+        detailKey: "trade counter",
+        detailProse: `Brass-edged ledger counter and spot commodity ticker serving active brokers at ${stationName}.`,
+      },
+    ],
+    [
+      {
+        suffix: "gallery",
+        name: "Upper Gallery",
+        kind: "circulation",
+        rect: [
+          [135, 100],
+          [170, 125],
+        ],
+        detailKey: "deck directory",
+        detailProse: `Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for ${stationName}.`,
+      },
+      {
+        suffix: "registry",
+        name: "Registry & Dispatch",
+        kind: "indoor",
+        rect: [
+          [175, 100],
+          [205, 125],
+        ],
+        detailKey: "registry terminal",
+        detailProse: `Sealed charter printer and customs clearance ledger bolted to the ${stationName} dispatch counter.`,
+      },
+    ],
+    [
+      {
+        suffix: "ops",
+        name: "Operations Overlook",
+        kind: "indoor",
+        rect: [
+          [135, 100],
+          [175, 125],
+        ],
+        detailKey: "watch console",
+        detailProse: `Traffic telemetry screens and transponder logs tracking inbound hulls approaching ${stationName}.`,
+      },
+    ],
+  ];
+
+  let totalRooms = 0;
+  for (let d = 0; d < deckCount; d++) {
+    totalRooms += (roomSpecs[d] ?? [1]).length;
+  }
+
   const entries: Record<string, unknown> = {
+    neighborhood: {
+      kind: "neighborhood",
+      def: {
+        name: stationName,
+        locality: localityId,
+        region: regionId,
+        setting,
+        representation: "authored",
+        resolution_cm: 100,
+        footprint: footprintPoly,
+        hydration: { enabled: false, max_player_sites: 0 },
+        room_budget: { target: totalRooms, maximum: totalRooms + 4 },
+      },
+    },
+    [localityId]: {
+      kind: "locality",
+      def: {
+        region: regionId,
+        name: stationName,
+        kind: localityKind,
+        footprint: footprintPoly,
+      },
+    },
+    [siteId]: {
+      kind: "site",
+      def: {
+        name: stationName,
+        site_kind: siteKind,
+        footprint: footprintPoly,
+      },
+    },
     [structureId]: {
       kind: "structure",
       def: {
         name: stationName,
-        setting: opts.archetype === "mining_outpost" ? "surface" : "station",
+        site: siteId,
+        setting,
+        footprint: footprintPoly,
         floors,
       },
     },
   };
 
   const firstRoomPerDeck: string[] = [];
-  const roomSpecs: Array<Array<{ suffix: string; name: string; kind: string; rect: [[number, number], [number, number]] }>> = [
-    [
-      { suffix: "berth", name: `${stationName} Berth`, kind: "circulation", rect: [[100, 100], [130, 125]] },
-      { suffix: "concourse", name: `${stationName} Concourse`, kind: "circulation", rect: [[135, 100], [170, 125]] },
-      { suffix: "exchange", name: `${stationName} Storefront`, kind: "indoor", rect: [[175, 100], [205, 125]] },
-    ],
-    [
-      { suffix: "gallery", name: "Upper Gallery", kind: "circulation", rect: [[135, 100], [170, 125]] },
-      { suffix: "registry", name: "Registry & Dispatch", kind: "indoor", rect: [[175, 100], [205, 125]] },
-    ],
-    [
-      { suffix: "ops", name: "Operations Overlook", kind: "indoor", rect: [[135, 100], [175, 125]] },
-    ],
-  ];
 
   for (let d = 0; d < deckCount; d++) {
     const specs = roomSpecs[d] ?? [
-      { suffix: `deck_${d}_hall`, name: `Deck ${d + 1} Hall`, kind: "circulation", rect: [[135, 100], [170, 125]] },
+      {
+        suffix: `deck_${d}_hall`,
+        name: `Deck ${d + 1} Hall`,
+        kind: "circulation",
+        rect: [
+          [135, 100],
+          [170, 125],
+        ] as [[number, number], [number, number]],
+        detailKey: "bulkhead plaque",
+        detailProse: `Bolted station deck plate listing pressure ratings and emergency seals on Deck ${d + 1} of ${stationName}.`,
+      },
     ];
     let prevRoomId: string | null = null;
     for (const sp of specs) {
       const rid = `room.${slug}_${sp.suffix}`;
       if (!firstRoomPerDeck[d]) firstRoomPerDeck[d] = rid;
+      const roomDef: Record<string, unknown> = {
+        name: sp.name,
+        kind: sp.kind,
+        site: siteId,
+        access: "public",
+        surface: { floor: [structureId, d] },
+        footprint: { rect: sp.rect },
+        short_desc: `${sp.name} aboard ${stationName}.`,
+        desc: `${sp.name} occupies ${floors[d]?.name ?? "Deck 1"} of ${stationName}. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.`,
+        details: {
+          [sp.detailKey]: sp.detailProse,
+        },
+      };
+      if (sp.isDock) {
+        roomDef.markers = ["port.dock"];
+      }
       entries[rid] = {
         kind: "room",
-        def: {
-          name: sp.name,
-          kind: sp.kind,
-          structure: structureId,
-          floor: d,
-          footprint: { rect: sp.rect },
-          short_desc: `${sp.name} aboard ${stationName}.`,
-          desc: `${sp.name} on ${floors[d]?.name ?? "Deck 1"} of ${stationName}. Clean deck plates, clear signage, and sealed bulkheads.`,
-          details: {
-            board: `Station status board for ${stationName}.`,
-          },
-        },
+        def: roomDef,
       };
       if (prevRoomId) {
         const fwd = `exit.${prevRoomId.replace("room.", "")}_to_${sp.suffix}`;
         const rev = `exit.${sp.suffix}_to_${prevRoomId.replace("room.", "")}`;
         entries[fwd] = {
           kind: "exit",
-          def: { from: prevRoomId, to: rid, names: ["east", "e"], portal_mode: "door" },
+          def: {
+            from: prevRoomId,
+            to: rid,
+            names: ["east", "e"],
+            portal: { mode: "door" },
+          },
         };
         entries[rev] = {
           kind: "exit",
-          def: { from: rid, to: prevRoomId, names: ["west", "w"], portal_mode: "door" },
+          def: {
+            from: rid,
+            to: prevRoomId,
+            names: ["west", "w"],
+            portal: { mode: "door" },
+          },
         };
       }
       prevRoomId = rid;
@@ -142,11 +295,21 @@ export function buildNewStationDraft(opts: {
       const upper = firstRoomPerDeck[d]!;
       entries[`exit.lift_${d - 1}_to_${d}`] = {
         kind: "exit",
-        def: { from: lower, to: upper, names: ["up", "u", "lift"], portal_mode: "lift", dz_m: 5 },
+        def: {
+          from: lower,
+          to: upper,
+          names: ["up", "u", "lift"],
+          portal: { mode: "lift", dz_m: 5 },
+        },
       };
       entries[`exit.lift_${d}_to_${d - 1}`] = {
         kind: "exit",
-        def: { from: upper, to: lower, names: ["down", "d", "lift"], portal_mode: "lift", dz_m: -5 },
+        def: {
+          from: upper,
+          to: lower,
+          names: ["down", "d", "lift"],
+          portal: { mode: "lift", dz_m: -5 },
+        },
       };
     }
   }
@@ -162,12 +325,17 @@ export function buildNewStationDraft(opts: {
     },
   };
 
+  const stationRequires: Array<{ id: string; version: number }> = [];
+  if (opts.includeRegionPack === true) {
+    stationRequires.push({ id: regionId, version: 1 });
+  }
+
   const stationDoc: JsonValue = {
     manifest: {
       id: packId,
       version: 1,
       kind: "neighborhood",
-      requires: [],
+      requires: stationRequires,
     },
     entries: entries as JsonValue,
   };
@@ -237,6 +405,82 @@ export function buildNewStationDraft(opts: {
     });
   }
 
+  if (opts.includeRegionPack === true) {
+    const regionRepoPath = `atlas/region.${slug}.json`;
+    const regionDoc: JsonValue = {
+      manifest: {
+        id: regionId,
+        version: 1,
+        kind: "region",
+        requires: [],
+      },
+      entries: {
+        [regionId]: {
+          kind: "region",
+          def: {
+            name: stationName,
+            kind: isSurface ? "surface" : "orbital",
+            body: isSurface ? "ceres" : "sol",
+            extent: [
+              [0, 0],
+              [400, 400],
+            ],
+            datum_m: 0,
+            background: {
+              surface: isSurface ? "regolith" : "basalt",
+              mix: [],
+              relief_cm: isSurface ? 120 : 0,
+              relief_period_cm: 1000,
+              seed: 2350,
+            },
+            ground_resolution_cm: 1000,
+            theme: {
+              name: "TacSim 2350",
+              banned: [
+                "warp",
+                "hyperspace",
+                "FTL",
+                "teleport",
+                "alien",
+                "android",
+                "gravity plating",
+                "you see",
+              ],
+              desc_length: "medium",
+              pov_rules:
+                'Present tense, no second person, no "you see"; no named NPCs in a room desc.',
+            },
+          },
+        },
+        [`locality.${slug}`]: {
+          kind: "locality",
+          def: {
+            region: regionId,
+            name: stationName,
+            kind: localityKind,
+            footprint: [
+              [0, 0],
+              [400, 0],
+              [400, 400],
+              [0, 400],
+            ],
+          },
+        },
+      },
+    };
+    companions.push({
+      id: regionId,
+      repoPath: regionRepoPath,
+      tab: "corridor",
+      doc: regionDoc,
+      registrationSnippet: newPackRegistrationSnippet(regionId, regionRepoPath),
+    });
+  }
+
+  const companionLabels: string[] = [];
+  if (opts.includeStarterCast !== false) companionLabels.push("starter Cast NPCs");
+  if (opts.includeRegionPack === true) companionLabels.push("Region Biome pack");
+
   return {
     primary: {
       id: packId,
@@ -246,11 +490,11 @@ export function buildNewStationDraft(opts: {
       registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
     },
     companions,
-    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companions.length > 0 ? " + starter Cast NPCs" : ""}.`,
+    summary: `Generated ${deckCount}-deck ${opts.archetype} station ${stationName} (${repoPath})${companionLabels.length > 0 ? ` + ${companionLabels.join(" + ")}` : ""}.`,
   };
 }
 
-/** Generate a complete Ship or Combat Unit design pack (`units/<slug>.json`). */
+/** Generate a complete engine-valid Ship or Combat Unit design pack (`units/<slug>.json`). */
 export function buildNewUnitDraft(opts: {
   slug: string;
   label: string;
@@ -263,6 +507,7 @@ export function buildNewUnitDraft(opts: {
   const unitId = `tacsim.unit.${slug}`;
 
   const isShip = opts.archetype === "bulk_hauler" || opts.archetype === "corvette";
+  const isDrone = opts.archetype === "drone";
   const unitClass =
     opts.archetype === "bulk_hauler"
       ? "hauler"
@@ -270,159 +515,471 @@ export function buildNewUnitDraft(opts: {
         ? "capital"
         : opts.archetype === "assault_biped"
           ? "walker"
-          : opts.archetype === "drone"
-            ? "drone"
-            : "armour";
+          : opts.archetype === "scout_recon"
+            ? "wheeled"
+            : isDrone
+              ? "drone"
+              : "armour";
 
   const sections = isShip
     ? [
         {
           id: "bow",
           facets: [
-            { id: "front", armor: opts.archetype === "corvette" ? 180 : 90 },
-            { id: "side", armor: opts.archetype === "corvette" ? 140 : 70 },
+            { id: "front", armor: opts.archetype === "corvette" ? 180 : 120 },
+            { id: "left", armor: opts.archetype === "corvette" ? 140 : 80 },
+            { id: "right", armor: opts.archetype === "corvette" ? 140 : 80 },
+            { id: "top", armor: opts.archetype === "corvette" ? 100 : 60 },
           ],
-          internals: opts.archetype === "corvette" ? 420 : 280,
-          consequences: ["sensor_degraded"],
+          internals: opts.archetype === "corvette" ? 420 : 320,
+          consequences: [{ kind: "destroy_unit" }],
         },
         {
           id: "midships",
           facets: [
-            { id: "side", armor: opts.archetype === "corvette" ? 160 : 80 },
+            { id: "left", armor: opts.archetype === "corvette" ? 160 : 80 },
+            { id: "right", armor: opts.archetype === "corvette" ? 160 : 80 },
             { id: "top", armor: opts.archetype === "corvette" ? 120 : 60 },
           ],
           internals: opts.archetype === "corvette" ? 560 : 420,
-          consequences: ["hold_breach"],
+          consequences: [{ kind: "slow", percent: 75 }],
         },
         {
           id: "stern",
           facets: [
             { id: "rear", armor: opts.archetype === "corvette" ? 130 : 60 },
-            { id: "side", armor: opts.archetype === "corvette" ? 120 : 60 },
+            { id: "left", armor: opts.archetype === "corvette" ? 120 : 60 },
+            { id: "right", armor: opts.archetype === "corvette" ? 120 : 60 },
           ],
           internals: opts.archetype === "corvette" ? 380 : 260,
-          consequences: ["drive_damaged"],
+          consequences: [{ kind: "disable_motion" }],
         },
       ]
-    : [
-        {
-          id: "hull",
-          facets: [
-            { id: "front", armor: opts.archetype === "scout_recon" ? 60 : opts.archetype === "drone" ? 25 : 140 },
-            { id: "side", armor: opts.archetype === "scout_recon" ? 40 : opts.archetype === "drone" ? 20 : 95 },
-            { id: "rear", armor: opts.archetype === "scout_recon" ? 30 : opts.archetype === "drone" ? 15 : 55 },
-          ],
-          internals: opts.archetype === "drone" ? 60 : 180,
-          consequences: ["mobility_loss"],
-        },
-        {
-          id: "turret",
-          facets: [
-            { id: "front", armor: opts.archetype === "scout_recon" ? 50 : opts.archetype === "drone" ? 20 : 150 },
-            { id: "side", armor: opts.archetype === "scout_recon" ? 35 : opts.archetype === "drone" ? 15 : 100 },
-            { id: "rear", armor: opts.archetype === "scout_recon" ? 25 : opts.archetype === "drone" ? 10 : 60 },
-          ],
-          internals: opts.archetype === "drone" ? 40 : 120,
-          consequences: ["weapons_offline"],
-        },
-      ];
+    : isDrone
+      ? [
+          {
+            id: "body",
+            facets: [
+              { id: "front", armor: 60 },
+              { id: "left", armor: 50 },
+              { id: "right", armor: 50 },
+              { id: "rear", armor: 40 },
+              { id: "top", armor: 40 },
+            ],
+            internals: 60,
+            consequences: [{ kind: "destroy_unit" }],
+          },
+        ]
+      : [
+          {
+            id: "hull",
+            facets: [
+              { id: "front", armor: opts.archetype === "scout_recon" ? 200 : 400 },
+              { id: "left", armor: opts.archetype === "scout_recon" ? 140 : 250 },
+              { id: "right", armor: opts.archetype === "scout_recon" ? 140 : 250 },
+              { id: "rear", armor: opts.archetype === "scout_recon" ? 100 : 150 },
+              { id: "top", armor: opts.archetype === "scout_recon" ? 80 : 100 },
+            ],
+            internals: opts.archetype === "scout_recon" ? 120 : 200,
+            consequences: [{ kind: "destroy_unit" }],
+          },
+          {
+            id: "turret",
+            facets: [
+              { id: "front", armor: opts.archetype === "scout_recon" ? 150 : 350 },
+              { id: "left", armor: opts.archetype === "scout_recon" ? 100 : 220 },
+              { id: "right", armor: opts.archetype === "scout_recon" ? 100 : 220 },
+              { id: "rear", armor: opts.archetype === "scout_recon" ? 80 : 140 },
+            ],
+            internals: opts.archetype === "scout_recon" ? 80 : 150,
+            consequences: [
+              { kind: "remove_weapons", section: "turret" },
+              { kind: "destroy_core" },
+            ],
+          },
+        ];
 
-  const mainSection = sections[0]!.id;
-  const turretSection = sections[sections.length > 1 ? 1 : 0]!.id;
+  const facets = isShip
+    ? [
+        { band: "front", sections: [{ section: "bow", weight: 100 }] },
+        {
+          band: "left",
+          sections: [
+            { section: "bow", weight: 30 },
+            { section: "midships", weight: 45 },
+            { section: "stern", weight: 25 },
+          ],
+        },
+        {
+          band: "right",
+          sections: [
+            { section: "bow", weight: 30 },
+            { section: "midships", weight: 45 },
+            { section: "stern", weight: 25 },
+          ],
+        },
+        {
+          band: "rear",
+          sections: [
+            { section: "stern", weight: 70 },
+            { section: "midships", weight: 30 },
+          ],
+        },
+        {
+          band: "top",
+          sections: [
+            { section: "bow", weight: 30 },
+            { section: "midships", weight: 50 },
+            { section: "stern", weight: 20 },
+          ],
+        },
+      ]
+    : isDrone
+      ? [
+          { band: "front", sections: [{ section: "body", weight: 100 }] },
+          { band: "left", sections: [{ section: "body", weight: 100 }] },
+          { band: "right", sections: [{ section: "body", weight: 100 }] },
+          { band: "rear", sections: [{ section: "body", weight: 100 }] },
+          { band: "top", sections: [{ section: "body", weight: 100 }] },
+        ]
+      : [
+          {
+            band: "front",
+            sections: [
+              { section: "hull", weight: 50 },
+              { section: "turret", weight: 50 },
+            ],
+          },
+          {
+            band: "left",
+            sections: [
+              { section: "hull", weight: 65 },
+              { section: "turret", weight: 35 },
+            ],
+          },
+          {
+            band: "right",
+            sections: [
+              { section: "hull", weight: 65 },
+              { section: "turret", weight: 35 },
+            ],
+          },
+          {
+            band: "rear",
+            sections: [
+              { section: "hull", weight: 70 },
+              { section: "turret", weight: 30 },
+            ],
+          },
+          {
+            band: "top",
+            sections: [
+              { section: "hull", weight: 50 },
+              { section: "turret", weight: 50 },
+            ],
+          },
+        ];
+
+  const silhouettes = isShip
+    ? [
+        { band: "front", width_cm: 1800, height_cm: 1600 },
+        { band: "left", width_cm: 6000, height_cm: 1600 },
+        { band: "right", width_cm: 6000, height_cm: 1600 },
+        { band: "rear", width_cm: 1800, height_cm: 1600 },
+        { band: "top", width_cm: 6000, height_cm: 1800 },
+      ]
+    : opts.archetype === "assault_biped"
+      ? [
+          { band: "front", width_cm: 520, height_cm: 1100 },
+          { band: "left", width_cm: 340, height_cm: 1100 },
+          { band: "right", width_cm: 340, height_cm: 1100 },
+          { band: "rear", width_cm: 520, height_cm: 1100 },
+          { band: "top", width_cm: 520, height_cm: 340 },
+        ]
+      : isDrone
+        ? [
+            { band: "front", width_cm: 150, height_cm: 100 },
+            { band: "left", width_cm: 250, height_cm: 100 },
+            { band: "right", width_cm: 250, height_cm: 100 },
+            { band: "rear", width_cm: 150, height_cm: 100 },
+            { band: "top", width_cm: 250, height_cm: 150 },
+          ]
+        : opts.archetype === "scout_recon"
+          ? [
+              { band: "front", width_cm: 260, height_cm: 220 },
+              { band: "left", width_cm: 520, height_cm: 220 },
+              { band: "right", width_cm: 520, height_cm: 220 },
+              { band: "rear", width_cm: 260, height_cm: 220 },
+              { band: "top", width_cm: 520, height_cm: 260 },
+            ]
+          : [
+              { band: "front", width_cm: 350, height_cm: 250 },
+              { band: "left", width_cm: 700, height_cm: 250 },
+              { band: "right", width_cm: 700, height_cm: 250 },
+              { band: "rear", width_cm: 350, height_cm: 250 },
+              { band: "top", width_cm: 700, height_cm: 350 },
+            ];
+
+  const weaponId =
+    opts.archetype === "scout_recon" || isDrone
+      ? "tacsim.weapon.autocannon_30"
+      : "tacsim.weapon.cannon_105";
+  const weaponPackId =
+    weaponId === "tacsim.weapon.autocannon_30"
+      ? "tacsim.pack.autocannon_30"
+      : "tacsim.pack.cannon_105";
+  const sensorId =
+    opts.archetype === "scout_recon"
+      ? "tacsim.sensor.thermal_mk1"
+      : "tacsim.sensor.visual_mk1";
+  const sensorPackId =
+    sensorId === "tacsim.sensor.thermal_mk1"
+      ? "tacsim.pack.thermal_mk1"
+      : "tacsim.pack.visual_mk1";
+  const coreId =
+    opts.archetype === "corvette"
+      ? "tacsim.core.command"
+      : opts.archetype === "line_tank" || opts.archetype === "assault_biped"
+        ? "tacsim.core.line"
+        : "tacsim.core.doctrine";
+  const plantId =
+    opts.archetype === "corvette"
+      ? "tacsim.plant.capital_mk1"
+      : opts.archetype === "bulk_hauler"
+        ? "tacsim.plant.hauler_mk1"
+        : opts.archetype === "assault_biped"
+          ? "tacsim.plant.walker_mk1"
+          : opts.archetype === "scout_recon" || isDrone
+            ? "tacsim.plant.light_mk1"
+            : "tacsim.plant.vehicle_mk1";
+
+  const mainSection = isShip ? "midships" : sections[0]!.id;
+  const weaponSection = isShip ? "bow" : sections[sections.length > 1 ? 1 : 0]!.id;
+  const plantSection = isShip ? "stern" : sections[0]!.id;
+
   const components: Array<Record<string, unknown>> = [
     {
       id: "primary_weapon",
-      section: turretSection,
+      section: weaponSection,
       role: {
         kind: "weapon",
-        weapon:
-          opts.archetype === "scout_recon" || opts.archetype === "drone"
-            ? "tacsim.weapon.autocannon_30"
-            : "tacsim.weapon.cannon_105",
+        weapon: weaponId,
+        coaxial: false,
       },
     },
     {
       id: "main_sensor",
-      section: turretSection,
+      section: weaponSection,
       role: {
         kind: "sensor",
-        sensor:
-          opts.archetype === "scout_recon"
-            ? "tacsim.sensor.thermal_mk1"
-            : "tacsim.sensor.visual_mk1",
+        sensor: sensorId,
       },
     },
     {
       id: "core_unit",
       section: mainSection,
-      role: { kind: "core", core: "tacsim.core.class_1" },
+      role: { kind: "core", core: coreId },
     },
     {
       id: "power_plant",
-      section: mainSection,
+      section: plantSection,
       role: {
-        kind: "plant",
-        plant:
-          opts.archetype === "corvette"
-            ? "tacsim.plant.capital_mk1"
-            : opts.archetype === "bulk_hauler"
-              ? "tacsim.plant.hauler_mk1"
-              : opts.archetype === "assault_biped"
-                ? "tacsim.plant.walker_mk1"
-                : "tacsim.plant.vehicle_mk1",
+        kind: "power",
+        plant: plantId,
+        capability: "tacsim.power",
+        states: ["off", "starting", "online"],
+        initial: opts.archetype === "corvette" ? "online" : "off",
       },
     },
   ];
 
+  const mobility = isShip
+    ? {
+        tracked: {
+          max_speed_cms: 0,
+          accel_cms2: 100,
+          brake_cms2: 200,
+          turn_rate_mdeg_s: 1000,
+          reverse_factor_pct: 0,
+        },
+      }
+    : opts.archetype === "scout_recon"
+      ? {
+          wheeled: {
+            max_speed_cms: 2800,
+            accel_cms2: 280,
+            brake_cms2: 380,
+            turn_rate_mdeg_s: 55000,
+            reverse_factor_pct: 60,
+          },
+        }
+      : opts.archetype === "assault_biped"
+        ? {
+            legged: {
+              max_speed_cms: 1200,
+              accel_cms2: 160,
+              brake_cms2: 240,
+              turn_rate_mdeg_s: 45000,
+              reverse_factor_pct: 40,
+            },
+          }
+        : isDrone
+          ? {
+              tracked: {
+                max_speed_cms: 2000,
+                accel_cms2: 200,
+                brake_cms2: 300,
+                turn_rate_mdeg_s: 90000,
+                reverse_factor_pct: 100,
+              },
+            }
+          : {
+              tracked: {
+                max_speed_cms: 1500,
+                accel_cms2: 100,
+                brake_cms2: 200,
+                turn_rate_mdeg_s: 30000,
+                reverse_factor_pct: 50,
+              },
+            };
+
   const def: Record<string, unknown> = {
     label,
     class: unitClass,
-    sensor_height_cm: isShip ? 400 : opts.archetype === "assault_biped" ? 360 : 180,
+    sensor_height_cm: isShip
+      ? 1500
+      : opts.archetype === "assault_biped"
+        ? 900
+        : isDrone
+          ? 250
+          : 180,
+    heat_max: isShip ? 1000 : 100,
+    heat_dissipation_per_s: isShip ? 30 : 10,
     sections,
     components,
+    mobility,
+    facets,
+    silhouettes,
     note: `Created via Content Studio Unit Wizard (${opts.archetype}).`,
   };
 
   if (isShip) {
+    const isCorvette = opts.archetype === "corvette";
     def.logistics = {
-      dry_mass_t: opts.archetype === "corvette" ? 240 : 140,
-      propellant_t: opts.archetype === "corvette" ? 120 : 80,
+      dry_mass_t: 240,
+      berths: 2,
+      occupant_allowance_kg: 100,
+      payload_ceiling_kg: isCorvette ? 121000 : 181000,
       drive: {
+        class: isCorvette ? "patrol_corvette" : "coast_hauler",
         law: {
           flip: {
-            accel_mg: opts.archetype === "corvette" ? 1200 : 500,
-            exhaust_kms: opts.archetype === "corvette" ? 450 : 320,
-            landing_accel_mg: 400,
+            accel_mg: isCorvette ? 3000 : 1000,
+            exhaust_kms: isCorvette ? 29394 : 26833,
+            landing_accel_mg: isCorvette ? 500 : 50,
           },
         },
       },
       stowage: {
-        hold: {
+        cargo: {
           accepts: ["stow.bulk"],
           limits: {
-            "si.mass_kg": opts.archetype === "corvette" ? 25000 : 100000,
-            "si.volume_l": opts.archetype === "corvette" ? 30000 : 120000,
+            "si.mass_kg": isCorvette ? 40000 : 100000,
+            "si.volume_l": isCorvette ? 50000 : 120000,
+          },
+        },
+        propellant: {
+          accepts: ["stow.propellant"],
+          limits: {
+            "si.mass_kg": 80000,
+          },
+        },
+        provisions: {
+          accepts: ["stow.provisions"],
+          limits: {
+            "si.mass_kg": 480,
+            "si.volume_l": 1200,
           },
         },
       },
     };
     def.interior = {
+      space: "airlock",
+      store: "stowage",
+      berths_slot: { id: "berths", maximum_items: 2 },
       rooms: [
-        { id: "bridge", name: "Bridge", kind: "walkable", short_desc: `${label} command bridge.` },
-        { id: "deck", name: "Main Deck", kind: "walkable", short_desc: `${label} central passage.` },
-        { id: "engineering", name: "Engineering", kind: "walkable", short_desc: `${label} reactor and drive bay.` },
+        {
+          id: "airlock",
+          name: "Airlock",
+          kind: "walkable",
+          short_desc: `${label} two-place boarding lock with pressure gauge.`,
+          desc: `A two-place boarding lock aboard ${label} with suit lockers, grab rails, and a pressure indicator beside the outer hatch.`,
+        },
+        {
+          id: "deck",
+          name: "Central Passage",
+          kind: "walkable",
+          short_desc: `${label} central passage linking lock, bridge, and drive bay.`,
+          desc: `Pressurized central spine aboard ${label} lined with cable trays, tie-points, and manifest slates.`,
+        },
+        {
+          id: "bridge",
+          name: "Bridge",
+          kind: "walkable",
+          short_desc: `${label} command bridge with acceleration couches and flight displays.`,
+          desc: `Two acceleration couches face flight, tankage, and hold telemetry displays at the bow of ${label}.`,
+        },
+        {
+          id: "engineering",
+          name: "Engineering",
+          kind: "walkable",
+          short_desc: `${label} reactor crawlway and reaction-mass manifold.`,
+          desc: `Warm pump housings, reaction-mass isolation valves, and tank gauges fill the aft drive crawlway of ${label}.`,
+        },
+        {
+          id: "stowage",
+          name: "Hold Stowage",
+          kind: "store",
+          desc: `Sealed cargo racks, propellant tankage, and crew stores frames behind the bulkhead plating of ${label}.`,
+        },
       ],
       exits: [
-        { from: "bridge", to: "deck", names: ["aft"] },
-        { from: "deck", to: "bridge", names: ["fore"] },
-        { from: "deck", to: "engineering", names: ["aft"] },
-        { from: "engineering", to: "deck", names: ["fore"] },
+        {
+          from: "airlock",
+          to: "deck",
+          names: ["Inner Hatch <IN>;in;inner;deck", "Airlock <AL>;al;airlock;forward"],
+        },
+        {
+          from: "deck",
+          to: "airlock",
+          names: ["Airlock <AL>;al;airlock;forward", "Inner Hatch <IN>;in;inner;deck"],
+        },
+        {
+          from: "deck",
+          to: "bridge",
+          names: ["Bridge <U>;bridge;up;u", "Passage <D>;deck;passage;down;d"],
+        },
+        {
+          from: "bridge",
+          to: "deck",
+          names: ["Passage <D>;deck;passage;down;d", "Bridge <U>;bridge;up;u"],
+        },
+        {
+          from: "deck",
+          to: "engineering",
+          names: ["Engineering <E>;e;engineering;aft", "Passage <F>;f;deck;passage;forward"],
+        },
+        {
+          from: "engineering",
+          to: "deck",
+          names: ["Passage <F>;f;deck;passage;forward", "Engineering <E>;e;engineering;aft"],
+        },
       ],
-    };
-  } else {
-    def.mobility = {
-      max_speed_cms: opts.archetype === "scout_recon" ? 2200 : opts.archetype === "drone" ? 1600 : 1400,
-      turn_rate_mdeg_s: opts.archetype === "scout_recon" ? 45000 : 30000,
+      gauges: {
+        cargo: ["deck", "bridge"],
+        propellant: ["engineering", "bridge"],
+        provisions: ["deck", "bridge"],
+      },
     };
   }
 
@@ -431,7 +988,12 @@ export function buildNewUnitDraft(opts: {
       id: packId,
       version: 1,
       kind: "rules_definition",
-      requires: [],
+      requires: [
+        { id: weaponPackId, version: 1 },
+        { id: sensorPackId, version: 1 },
+        { id: "tacsim.pack.cores", version: 1 },
+        { id: "tacsim.pack.plants", version: 1 },
+      ],
     },
     entries: {
       [unitId]: {
@@ -454,7 +1016,7 @@ export function buildNewUnitDraft(opts: {
   };
 }
 
-/** Generate a standalone Weapon, Sensor/ECM, Space Mount, or Industry Recipe pack. */
+/** Generate a standalone engine-valid Weapon, Sensor/ECM, Space Mount, or Industry Recipe pack. */
 export function buildNewComponentDraft(opts: {
   slug: string;
   label: string;
@@ -476,10 +1038,12 @@ export function buildNewComponentDraft(opts: {
   let entryId = `tacsim.weapon.${slug}`;
   let kind = "weapon";
   let def: Record<string, unknown> = {};
+  const requires: Array<{ id: string; version: number }> = [];
 
   if (opts.archetype === "weapon") {
     entryId = `tacsim.weapon.${slug}`;
     kind = "weapon";
+    requires.push({ id: "tacsim.pack.he_105", version: 1 });
     def = {
       label,
       delivery: "direct",
@@ -545,7 +1109,7 @@ export function buildNewComponentDraft(opts: {
       id: packId,
       version: 1,
       kind: "rules_definition",
-      requires: [],
+      requires,
     },
     entries: {
       [entryId]: { kind, def: def as JsonValue },

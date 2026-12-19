@@ -16,6 +16,18 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.companions).toHaveLength(1);
   });
 
+  it("stages companion Region Biome pack when Region checkbox is checked", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
+
+    await fireEvent.click(screen.getByLabelText(/Region Biome pack/i));
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.companions).toHaveLength(2);
+    expect(res.companions[1].repoPath).toContain("atlas/region.");
+  });
+
   it("switches to Ship / Unit domain and generates a unit pack", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });

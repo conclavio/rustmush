@@ -29,6 +29,7 @@
   let stationArchetype = $state<StationArchetype>("orbital_hub");
   let decks = $state<number>(2);
   let includeStarterCast = $state<boolean>(true);
+  let includeRegionPack = $state<boolean>(false);
   let unitArchetype = $state<UnitArchetype>("corvette");
   let componentArchetype = $state<ComponentArchetype>("weapon");
 
@@ -92,6 +93,7 @@
           archetype: stationArchetype,
           decks,
           includeStarterCast,
+          includeRegionPack,
         }),
       );
     } else if (domain === "unit") {
@@ -204,6 +206,10 @@
       <label class="checkbox-row">
         <input type="checkbox" bind:checked={includeStarterCast} />
         <span>Also generate companion starter Cast NPCs (Dockmaster + Trade Factor)</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" bind:checked={includeRegionPack} />
+        <span>Also generate companion Region Biome pack (atlas/region.&lt;slug&gt;.json)</span>
       </label>
     {:else if domain === "unit"}
       <label class="field-label">

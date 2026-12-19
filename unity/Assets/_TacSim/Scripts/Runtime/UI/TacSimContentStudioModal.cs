@@ -414,9 +414,9 @@ namespace TacSim.UI
             RefreshAllViews();
         }
 
-        public void CreateNewStationFromWizard(string slug = "vesta_outpost", string name = "Vesta Outpost", string archetype = "orbital_hub", int decks = 2)
+        public void CreateNewStationFromWizard(string slug = "vesta_outpost", string name = "Vesta Outpost", string archetype = "orbital_hub", int decks = 2, bool includeRegionPack = false)
         {
-            ApplyWizardResult(TacSimContentWizardModel.BuildNewStationDraft(slug, name, archetype, decks, true));
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewStationDraft(slug, name, archetype, decks, true, includeRegionPack));
         }
 
         public void CreateNewUnitFromWizard(string slug = "clipper_mk1", string label = "Clipper Fast Hauler", string archetype = "corvette")
